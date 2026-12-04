@@ -77,6 +77,8 @@ type TenantSpec struct {
 	Namespaces  []string `json:"namespaces,omitempty"`
 	// DeletionPolicy is Retain (default: a tenant with data is not deleted) or Purge (docs/16 D21).
 	DeletionPolicy string `json:"deletionPolicy,omitempty"`
+	// InternalPackages are purl patterns of the tenant's own packages, never sent outside the cluster (docs/54 W7, D160).
+	InternalPackages []string `json:"internalPackages,omitempty"`
 }
 
 type TenantStatus struct {

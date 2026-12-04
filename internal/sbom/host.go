@@ -27,7 +27,9 @@ import (
 // The module reads the document on stdin and writes one JSON object per line on stdout:
 //
 //	{"type":"metadata","format":"CycloneDX","spec_version":"1.5","serial_number":"...","root_ref":"..."}
-//	{"type":"component","ref":"...","name":"...","version":"...","purl":"...","purl_base":"...","scope":"...","licenses":[],"hashes":{},"is_root":false}
+//	{"type":"component","ref":"...","name":"...","version":"...","purl":"...","purl_base":"...","scope":"...","licenses":[],"hashes":{},"is_root":false,
+//	 "cpe":"cpe:2.3:...","supplier":"...","authors":["..."],"publisher":"...","copyright":"...","component_type":"library",
+//	 "external_refs":[{"type":"vcs","url":"https://..."}]}
 //	{"type":"edge","from":"...","to":"...","direct":true}
 //	{"type":"vulnerability","id":"CVE-...","affected_ref":"...","severity":"high","score":7.5,"vector":"...","cwes":[79],"source":"NVD","aliases":[],"description":"..."}
 //
@@ -35,6 +37,11 @@ import (
 // host ignores one it did not ask for.
 //
 // A line of another type is ignored, so a newer module can add events without breaking an older host.
+//
+// The identity keys of a component line (cpe to external_refs) are contract version 2 (domain.SBOMReaderContract, docs/54
+// W7). Each is optional: a module that does not write them gives components without them, and the host fills in none.
+// What a module writes is cleaned (domain.CleanIdentityText and the others): a component_type that is not a CycloneDX
+// type, a CPE that is not one, or a reference that is not an http(s), git or ssh address is dropped, not stored.
 
 const (
 	// maxEventLine is the longest line the host accepts from a module.
@@ -232,6 +239,9 @@ func readEvents(r io.Reader, lim Limits) (*Result, error) {
 			res.Components = append(res.Components, domain.SBOMComponent{
 				Ref: ev.Ref, Name: ev.Name, Version: ev.Version, Purl: ev.Purl, PurlBase: ev.PurlBase,
 				Scope: ev.Scope, Licenses: nonEmpty(ev.Licenses), Hashes: ev.Hashes,
+				CPE: domain.CleanCPE(ev.CPE), Supplier: domain.CleanIdentityText(ev.Supplier), Authors: domain.CleanAuthors(identityStrings(ev.Authors)),
+				Publisher: domain.CleanIdentityText(ev.Publisher), Copyright: domain.CleanIdentityText(ev.Copyright),
+				Type: domain.ComponentType(ev.ComponentType), ExternalRefs: domain.CleanExternalRefs(identityRefs(ev.ExternalRefs)),
 			})
 		case "edge":
 			if ev.From == "" || ev.To == "" {
@@ -357,6 +367,15 @@ type event struct {
 	To           string            `json:"to"`
 	Direct       bool              `json:"direct"`
 
+	// component identity (contract version 2)
+	CPE           string          `json:"cpe"`
+	Supplier      string          `json:"supplier"`
+	Authors       json.RawMessage `json:"authors"` // a list of names; read leniently (identityStrings)
+	Publisher     string          `json:"publisher"`
+	Copyright     string          `json:"copyright"`
+	ComponentType string          `json:"component_type"`
+	ExternalRefs  json.RawMessage `json:"external_refs"` // a list of {type, url}; read leniently (identityRefs)
+
 	// vulnerability
 	ID          string   `json:"id"`
 	Source      string   `json:"source"`
@@ -376,6 +395,43 @@ type event struct {
 	ImpactStatement string `json:"impact_statement"`
 	ActionStatement string `json:"action_statement"`
 	Timestamp       string `json:"timestamp"`
+}
+
+// identityStrings reads the authors of a component: a list of names, or one name. Anything else is dropped rather than
+// failing the whole SBOM: the identity keys are optional, and a reader that writes one wrongly loses that key only.
+func identityStrings(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var list []string
+	if json.Unmarshal(raw, &list) == nil {
+		return list
+	}
+	var one string
+	if json.Unmarshal(raw, &one) == nil && one != "" {
+		return []string{one}
+	}
+	return nil
+}
+
+// identityRefs reads the external references of a component, with the same leniency: an entry that is not an object
+// with a type and a url is dropped.
+func identityRefs(raw json.RawMessage) []domain.ExternalRef {
+	if len(raw) == 0 {
+		return nil
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
+		return nil
+	}
+	var out []domain.ExternalRef
+	for _, it := range items {
+		var r domain.ExternalRef
+		if json.Unmarshal(it, &r) == nil {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func nonEmpty(in []string) []string {

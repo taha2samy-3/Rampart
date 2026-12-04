@@ -16,6 +16,8 @@ type Tenant struct {
 	K8sNamespace string          `json:"k8s_namespace"`
 	Settings     json.RawMessage `json:"settings,omitempty"`
 	CreatedAt    time.Time       `json:"created_at"`
+	// InternalPackages are the purl patterns of Tenant.spec.internalPackages (docs/54 W7, D160).
+	InternalPackages []string `json:"internal_packages,omitempty"`
 }
 
 // Validate checks Tenant domain invariants.
@@ -163,6 +165,16 @@ type SBOMComponent struct {
 	Scope    string            `json:"scope,omitempty"` // required | optional | excluded
 	Direct   bool              `json:"direct"`
 	Hashes   map[string]string `json:"hashes,omitempty"`
+
+	// Identity (docs/54 W7, D160), each as the SBOM states it and empty when it states nothing; a reader that does not
+	// emit these yet leaves them empty. CPE is shown and exported, never matched (docs/53 section 4).
+	CPE          string        `json:"cpe,omitempty"`
+	Supplier     string        `json:"supplier,omitempty"`
+	Authors      []string      `json:"authors,omitempty"`
+	Publisher    string        `json:"publisher,omitempty"`
+	Copyright    string        `json:"copyright,omitempty"`
+	Type         string        `json:"component_type,omitempty"` // the CycloneDX component type: library, application, container...
+	ExternalRefs []ExternalRef `json:"external_refs,omitempty"`
 }
 
 // UploadContext represents the canonical context payload supplied at upload time (D10).
