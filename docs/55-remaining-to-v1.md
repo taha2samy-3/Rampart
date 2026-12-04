@@ -10,7 +10,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 
 | Area | Left | Section |
 |---|---|---|
-| Open pull requests | W4 (#3), W6 (#4), W7 (#5, draft, plus `sbom-parsers` #1) | 2 |
+| Open pull requests | W6 (#4), W7 (#5, draft, plus `sbom-parsers` #1) | 2 |
 | Ticketing | `TicketTracker` CRD, retry from the queue, Jira and GitHub as containers, built-in trackers removed | 3 |
 | Dependency-Track parity | W2, W3, W5, W8; W1's switch to `ecosystem` | 4 |
 | Before Phase 4 | owner decisions Q2, Q3, Q5, Q6; AB2, AB5, AB6; feeds D7 to D9; matcher corpus E1; generated API client; UI pass | 5 |
@@ -23,8 +23,8 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 
 | PR | What | State on 2026-12-05 |
 |---|---|---|
-| #3 | W4: component history, SBOM diff, SBOM retention, `asset_version` dropped (D159). Migration renumbered 00065 to follow the merge order | CI running |
-| #4 | W6: licence groups, the first new CRD of the plan (D158). Its migrations take 00066 and up when it is rebased | waiting for #3 |
+| #3 | W4: component history, SBOM diff, SBOM retention, `asset_version` dropped (D159). Migration renumbered 00065 to follow the merge order | merged |
+| #4 | W6: licence groups, the first new CRD of the plan (D158). Migrations renumbered 00066 and 00067, schema 67 | CI running |
 | #5 | W7: component identity and internal packages (D160). Needs `Rampart-Aspm/sbom-parsers` #1 (reader contract v2), then `.github/parser-modules.env` moved to it | draft, waiting for #4 |
 
 ## 3. Ticketing (docs/49): built in part
@@ -45,9 +45,9 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 | W1 version comparison per ecosystem | merged (#2), default `shadow`, metric `rampart_matcher_version_comparisons_total`. **Left:** read the shadow reports, then switch the default to `ecosystem` in the next release; remove `version.go` one release later |
 | W2 package metadata (`ClusterPackageRegistry`, `PackageRegistry`) | not started |
 | W3 outdated packages (latest version, distance, age) | not started (needs W2) |
-| W4 component history and SBOM retention | PR #3 |
+| W4 component history and SBOM retention | merged (#3). **Left:** a load test on a large tenant |
 | W5 component policy (`ComponentPolicy`, `ClusterComponentPolicy`) | not started |
-| W6 licence groups | PR #4 |
+| W6 licence groups | PR #4. **Left after it:** the `spdxLicenses` source in `ClusterFeed` (OSI and FSF flags, newer ids; today ids are checked against the SPDX list 3.29.0 embedded in go-spdx), and the example groups in the rampart-policies chart |
 | W7 component identity and internal packages | PR #5 (draft) |
 | W8 snapshots and trends | not started |
 | W9 | see docs/54 |
