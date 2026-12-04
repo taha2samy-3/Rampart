@@ -60,7 +60,7 @@ Legend: **done** (code and tests), **partial** (part done; the rest is listed), 
 | 2.6 fail closed on a source lookup error | done | All four reads refuse the upload (503, or the transaction fails). This row first said one was left; that was wrong. Not covered by a test. |
 | 2.7 clean rescan | done | Scope is the parser's name, not its id. The test fails without the fix ("closed 0 of the 3") and passes with it. |
 | 2.8 old parser ids | done | Migration **00059** rewrites `builtin:`, `lua:` and `wasm:` to `cluster:`, and scope families to the tool's name. |
-| 2.9 presigned fail-fast, orphan asset | partial (PR #1) | The presigned completion refuses a named parser whose module is missing before creating anything (D155). **Left:** a 404 on the direct path can still leave an asset behind. |
+| 2.9 presigned fail-fast, orphan asset | done (PR #1) | The presigned completion refuses a named parser whose module is missing before creating anything (D155). The direct path resolves the asset and the application in one transaction, so a refusal leaves no asset (section 11). |
 | 2.10 cascade | done | Migration **00060**: `ON DELETE SET NULL`. |
 | 2.11 ticket reference per connector | done | See 1.4. |
 | 2.12 `POST /inventory/components/scan` | done | Answers 501 with the reason. **Left:** the two UI buttons that call it (`InventoryRoute.tsx:73`, `ApplicationSBOMSection.tsx:123`) are still there and show the 501 reason. |
@@ -194,22 +194,25 @@ The owner committed sections 1 to 10 (91d1257) and fixed the store CI step (1686
 
 | Item | State |
 |---|---|
-| CI: `internal/ingest` in its own race step (45 m, slowest tests printed) | pushed; waiting on CI |
+| CI: `internal/ingest` in its own race step (45 m, slowest tests printed) | done; green on CI |
 | Lint: two duplicate files defined the race constant twice (`race_enabled_test.go`/`race_disabled_test.go` beside `race_on_test.go`/`race_off_test.go`); the unused pair removed | pushed |
 | 2.9 presigned fail-fast | done |
+| 2.9 orphan asset on the direct path | done: the asset and the application are resolved in one transaction, so a refused upload (404, 403) rolls the asset back. PostgreSQL test `TestDirectUpload_RefusedApplicationLeavesNoAsset` fails on the old code. |
+| CI: `TestApplicationChanges_LargeApplication_OnPostgreSQL` timed out at random (on main too) | fixed: `loadTransitions` joined `finding` a second time for `first_seen`; with stale statistics the plan became a nested loop over every row (4 to 6 minutes). The join is gone; reproduced with stale statistics, now 0.3 s under `-race`. |
+| CI: the analysis PostgreSQL tests never ran (skipped, no URL) | fixed: the PostgreSQL job runs `./internal/analysis/`; `TestAnalysisLifecycle_OnPostgreSQL` updated to D153 (pending while a retry is due, failed on the last attempt). |
 | 2.5 selector mode on PostgreSQL | done, PostgreSQL test added |
 | 1.4 ticket live events (migration 00063, schema 63) | done |
 | Refresh button names the refusal (403, 429, 409) | done |
 | `hack/test-modules.sh` by source, not file times | done |
 | Parser module refs pinned | done |
 | Docs: 09 (status after Phase 3, v1.0 line), 12 (migrations 43 to 63), 13 (navigation), 35 (progress), 48 (correction box), 42 to 47 and 49 (correction boxes), D155 | done |
-| Gap analysis against Dependency-Track's source | running; will be docs/53 |
+| Gap analysis against Dependency-Track's source | done: docs/53, plan in docs/54 |
+| ScanSource kept as the report source, Dependency-Track leftovers removed (Q1) | done: D156, migration 00064 |
 
 **Still open before Phase 4.**
-- The owner's decisions Q1 to Q6.
+- The owner's decisions Q2 to Q6 (Q1 answered: D156).
 - 1.2's request flow (Q2).
 - 1.5's `ClusterAdvisorySource` and the sweeper (Q5).
-- 2.9's orphan asset on a 404.
 - docs/35 E1 (a matching corpus) and E7 (shadow mode).
 - AB2 to AB6 (after Q1).
 - docs/49 slice 6.

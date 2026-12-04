@@ -384,3 +384,52 @@ func TestPresignedUpload_AppliesTheTokensOptions(t *testing.T) {
 		}
 	}
 }
+
+// A direct upload refused for its application leaves nothing behind: the asset is created in the same transaction as the
+// application is resolved, so the refusal rolls it back (docs/51 step 2.9). Before, a 404 left an orphan asset per repository.
+func TestDirectUpload_RefusedApplicationLeavesNoAsset(t *testing.T) {
+	h := newUploadHarness(t)
+	report, err := os.ReadFile("../testdata/reports/sarif/semgrep.sarif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := "github.com/acme/orphan-" + uuid.NewString()[:8]
+	assets := func() int {
+		var n int
+		if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM asset WHERE tenant_id = $1 AND key LIKE '%' || $2 || '%'`, h.tenant, repo).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	post := func(app string) (int, string) {
+		req, _ := http.NewRequest("POST", h.server.URL+"/ingest/v1/reports?format=sarif&application="+app+"&repository="+repo, bytes.NewReader(report))
+		req.Header.Set("Authorization", "Bearer "+h.token)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+
+	if code, body := post("no-such-app"); code != http.StatusNotFound || !strings.Contains(body, "application-not-found") {
+		t.Fatalf("an unknown application: %d %s", code, body)
+	}
+	if n := assets(); n != 0 {
+		t.Fatalf("a refused upload left %d asset(s) behind", n)
+	}
+
+	// The same upload to an application that exists creates the asset once.
+	if err := h.store.CreateApplication(context.Background(), &domain.Application{ID: uuid.New(), TenantID: h.tenant, Slug: "orphan-shop", Name: "Shop",
+		BusinessCriticality: "medium", Lifecycle: "production", Version: 1, CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := post("orphan-shop"); code >= 300 {
+		t.Fatalf("an existing application: %d %s", code, body)
+	}
+	if n := assets(); n != 1 {
+		t.Fatalf("an accepted upload must create its asset once: %d", n)
+	}
+}

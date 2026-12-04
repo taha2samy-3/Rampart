@@ -218,7 +218,8 @@ func TestAnalysisLifecycle_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("analysis runs of alpha: %d of %d runs", seen, len(runs))
 	}
 
-	// alpha is down: nothing is closed, and the record and the event say why
+	// alpha is down: nothing is closed, and the record says why. While a retry is due the row stays pending (claimed) with
+	// the error, so nothing else claims it beside the retry (D153); only the last attempt marks it failed.
 	e.svcs[alpha.Name].err = errors.New("rpc error: code = Unavailable desc = connection refused")
 	if err := e.run(alpha, 1); err == nil {
 		t.Fatal("a failed analysis returned no error")
@@ -227,8 +228,19 @@ func TestAnalysisLifecycle_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("a failing analyzer closed findings on PostgreSQL: %v", st)
 	}
 	rec, _ = e.app.GetSBOMAnalysis(e.ctx, e.tenant, e.sbom, alpha)
-	if rec.State != domain.AnalysisFailed || !strings.Contains(rec.Error, "connection refused") {
-		t.Fatalf("record: %+v", rec)
+	if rec.State != domain.AnalysisPending || rec.FinishedAt != nil || !strings.Contains(rec.Error, "connection refused") {
+		t.Fatalf("record after a failure with a retry due: %+v", rec)
+	}
+	if err := e.svc.Run(e.ctx, jobs.AnalyzeSBOMArgs{TenantID: e.tenant, SBOMID: e.sbom, AnalyzerKind: alpha.Kind, AnalyzerScope: alpha.Scope, AnalyzerName: alpha.Name, Trigger: "manual"},
+		jobs.AnalysisMaxAttempts, jobs.AnalysisMaxAttempts); err == nil {
+		t.Fatal("the last failed attempt returned no error")
+	}
+	if st := e.states(famA); st["CVE-A1"] != domain.StateOpen || st["CVE-A2"] != domain.StateOpen {
+		t.Fatalf("the last failed attempt closed findings: %v", st)
+	}
+	rec, _ = e.app.GetSBOMAnalysis(e.ctx, e.tenant, e.sbom, alpha)
+	if rec.State != domain.AnalysisFailed || rec.FinishedAt == nil || !strings.Contains(rec.Error, "connection refused") {
+		t.Fatalf("record after the last attempt: %+v", rec)
 	}
 
 	// alpha answers again, with one finding fewer: only that one closes
