@@ -157,7 +157,7 @@ func validateInternalPattern(p string) error {
 	}
 	rest, ok := strings.CutPrefix(p, "pkg:")
 	if !ok {
-		return fmt.Errorf("a pattern starts with pkg:")
+		return fmt.Errorf("a pattern starts with \"pkg:\"")
 	}
 	typ, path, ok := strings.Cut(rest, "/")
 	if !ok || path == "" {
@@ -189,7 +189,9 @@ func isPurlType(t string) bool {
 		return false
 	}
 	for _, r := range t {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '+' || r == '-') {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '+', r == '-':
+		default:
 			return false
 		}
 	}
