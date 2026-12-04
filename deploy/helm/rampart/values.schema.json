@@ -15,6 +15,10 @@
         "maxInFlight": {
           "type": "integer",
           "minimum": 1
+        },
+        "versionComparison": {
+          "type": "string",
+          "enum": ["legacy", "shadow", "ecosystem"]
         }
       }
     },

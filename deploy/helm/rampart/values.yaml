@@ -172,6 +172,9 @@ analysis:
   enabled: true
   maxAge: 24h        # an SBOM is analysed again by an analyzer when its last analysis is older than this
   maxInFlight: 50    # analyses queued or running at once, in every tenant
+  # How the built-in matcher compares versions (docs/54 W1): legacy, shadow or ecosystem. shadow decides with the old comparator and
+  # records, on each analysis, where OSV's per-ecosystem comparator decides otherwise; ecosystem decides with OSV's comparator.
+  versionComparison: shadow
 
 retention:
   enabled: true

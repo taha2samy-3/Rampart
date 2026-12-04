@@ -2782,3 +2782,33 @@ D143 records the design. These are the choices made while building it that D143 
 **Consequence.** A `ScanSource` that still sets the removed fields is accepted with those fields pruned by the API server (the CRD's schema no longer lists them); one with `type: apiPull` or `webhook` is refused by the schema. What Dependency-Track does that Rampart does not yet do is written in docs/53.
 
 **Not done.** The other legacy fields of `ScanSource` (`scannerFamily`, `secretRef`, `trackedRefs`, `trustRules`) still work beside their replacements; `auth.tokenSecretRef` is still copied and not read for authentication (docs/48's correction box).
+
+## D157: The Dependency-Track parity plan is adopted; versions are compared per ecosystem with OSV's comparators (2026-12-04)
+
+**Context.** docs/53 compared Rampart with Dependency-Track's source and docs/54 planned what is missing (W1 to W9). The owner adopted the plan with its proposed answers ("do what is right, to the best standard").
+
+**Decisions taken with the plan (docs/54 section 9).**
+
+| Q | Decision | Why |
+|---|---|---|
+| Q1 | Maintained libraries, each checked for licence and upkeep; our own code only where none is good. | A version scheme or an SPDX expression grammar written from scratch repeats bugs these libraries fixed long ago. |
+| Q2 | The new comparator runs one release in shadow mode before it decides. | Findings change on the switch; the shadow report on each analysis is the evidence that the switch is right. |
+| Q3 | Registries, licence groups and example policies ship in the rampart-policies chart, off by default. | The core ships mechanisms, not opinions (the rule of that repository). |
+| Q4 | No public registry is called unless a `ClusterPackageRegistry` exists. | Egress is the administrator's choice; air-gapped installs must not try. |
+| Q5 | `asset_version` (never written) is dropped by a contract migration in W4. | The SBOM list per track replaces it. |
+| Q6 | SBOM retention keeps 50 per track and 400 days, never the newest. | Bounded storage, and enough history for a year of diffs. |
+| Q7 | A component-policy finding can fail the gate by its severity; `mode: audit` writes `info` only. | One gate, one rule. |
+
+**W1, as built.**
+- **Library.** The built-in matcher compares versions with `github.com/google/osv-scalibr/semantic`. It is Apache-2.0, it is Google's OSV team's own comparator, and it imports only the standard library. It is pinned to v0.5.3 (2026-09-22), not v0.5.4 (2026-11-26, newer than two weeks).
+- **Why this one.** The ranges in `vulnerability_affected` are OSV's, so reading them with OSV's own per-ecosystem rules makes a range mean what its publisher meant. The alternatives were one library per scheme (go-version, go-pep440-version, go-deb-version, go-rpm-version, go-apk-version, go-mvn-version), or Dependency-Track's `versatile`, which is Java.
+- **The scheme.** A `SEMVER` range is read as SemVer 2.0; an `ECOSYSTEM` or `VERSIONS` range by its ecosystem, release suffix included (`Debian:12`).
+- **Not compared, never guessed.** A version or bound the scheme cannot read decides nothing: in `ecosystem` mode the component is not matched, and the analysis counts it as not compared.
+- **The mode** is `analysis.versionComparison` (`legacy`, `shadow`, `ecosystem`; Helm value and `RAMPART_ANALYSIS_VERSION_COMPARISON`), default `shadow`. In shadow the old comparator decides, and each completed analysis records:
+  - how many pairs were compared;
+  - how many the two comparators decided differently;
+  - how many could not be compared;
+  - up to 20 samples, in its event detail (the Analyzers tab history).
+- **Next.** Switch the default to `ecosystem` in the following release, after the shadow reports are read. The sweep then re-analyses every SBOM, and the mass-close guard holds any large close. `version.go` goes one release after that.
+
+**Tests.** Every case of docs/53 section 4 as a table, each row also stating what the old comparator decided; the not-compared rule; the three modes over the same components; the configuration and its environment variable.

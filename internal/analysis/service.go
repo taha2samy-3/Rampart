@@ -8,6 +8,7 @@ package analysis
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -42,6 +43,8 @@ type Config struct {
 	StaleAfter time.Duration
 	// ManualCooldown is the minimum cooldown between manual analyses of the same application.
 	ManualCooldown time.Duration
+	// VersionComparison is how the built-in matcher compares versions (docs/54 W1); empty is shadow.
+	VersionComparison matcher.Comparison
 }
 
 func (c Config) withDefaults() Config {
@@ -59,6 +62,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.ManualCooldown <= 0 {
 		c.ManualCooldown = 5 * time.Minute
+	}
+	if c.VersionComparison == "" {
+		c.VersionComparison = matcher.CompareShadow
 	}
 	return c
 }
@@ -420,7 +426,7 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 		return err
 	}
 
-	findings, callErr := s.call(ctx, *found, sbom, comps)
+	findings, cmpReport, callErr := s.call(ctx, *found, sbom, comps)
 	if callErr != nil {
 		return s.failed(ctx, rec, args, attempt, maxAttempts, started, "analyzer", callErr)
 	}
@@ -444,6 +450,20 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 	if res.Reason == "close_held" {
 		msg += "; a close of findings is held for confirmation"
 		detail["close_held"] = "true"
+	}
+	if cmpReport != nil && cmpReport.Mode != matcher.CompareLegacy {
+		// What the per-ecosystem comparator would have decided, or could not read (docs/54 W1): the evidence for the switch.
+		detail["version_comparison"] = string(cmpReport.Mode)
+		detail["version_compared"] = fmt.Sprint(cmpReport.Compared)
+		detail["version_disagreements"] = fmt.Sprint(cmpReport.Disagreements)
+		detail["version_not_compared"] = fmt.Sprint(cmpReport.NotCompared)
+		if cmpReport.Disagreements > 0 || cmpReport.NotCompared > 0 {
+			if b, err := json.Marshal(cmpReport.Samples); err == nil {
+				detail["version_samples"] = string(b)
+			}
+			s.log.Info("analysis: version comparison differences", "mode", cmpReport.Mode, "sbom", args.SBOMID,
+				"compared", cmpReport.Compared, "disagreements", cmpReport.Disagreements, "not_compared", cmpReport.NotCompared)
+		}
 	}
 	s.event(ctx, args.TenantID, ref, "succeeded", msg, detail, finished.Sub(started), "")
 	return nil
@@ -529,28 +549,30 @@ func (s *Service) notifyFailure(ctx context.Context, args jobs.AnalyzeSBOMArgs, 
 	}
 }
 
-// call asks the analyzer for the findings of the components.
-func (s *Service) call(ctx context.Context, e entry, sbom *domain.SBOM, comps []domain.SBOMComponent) ([]domain.RawFinding, error) {
+// call asks the analyzer for the findings of the components. For the built-in matcher it also says how the version comparison went
+// (docs/54 W1): nil for a service.
+func (s *Service) call(ctx context.Context, e entry, sbom *domain.SBOM, comps []domain.SBOMComponent) ([]domain.RawFinding, *matcher.Report, error) {
 	if e.sbom != nil {
 		if s.advisories == nil {
-			return nil, errors.New("this server has no advisory data to match against")
+			return nil, nil, errors.New("this server has no advisory data to match against")
 		}
-		return matcher.New(s.advisories).MatchComponentsWith(ctx, comps, matcher.Options{DirectOnly: e.sbom.Rules.MatchDirectOnly})
+		findings, report, err := matcher.New(s.advisories).MatchComponentsReport(ctx, comps, matcher.Options{DirectOnly: e.sbom.Rules.MatchDirectOnly, Comparison: s.cfg.VersionComparison})
+		return findings, &report, err
 	}
 	spec := e.external
 	target := spec.Target(e.object.Namespace)
 	cl, err := s.dial(target, spec.UseTLS())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = cl.Close() }()
 	cctx, cancel := context.WithTimeout(ctx, spec.Timeout())
 	defer cancel()
 	found, err := cl.Analyze(cctx, sbom.ID.String(), sbom.AssetID.String(), comps, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return attach(found, comps), nil
+	return attach(found, comps), nil, nil
 }
 
 // attach fills in the package of each finding from the component it names. An analyzer answers with the reference it was given; the

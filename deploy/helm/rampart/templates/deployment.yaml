@@ -117,6 +117,8 @@ spec:
               value: {{ .Values.analysis.maxAge | quote }}
             - name: RAMPART_ANALYSIS_MAX_IN_FLIGHT
               value: {{ .Values.analysis.maxInFlight | quote }}
+            - name: RAMPART_ANALYSIS_VERSION_COMPARISON
+              value: {{ .Values.analysis.versionComparison | default "shadow" | quote }}
             # Threat intelligence (KEV, EPSS, optionally OSV). Needs egress, or a mirror set in the URLs below.
             - name: RAMPART_FEEDS_ENABLED
               value: {{ .Values.feeds.enabled | quote }}

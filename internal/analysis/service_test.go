@@ -597,6 +597,12 @@ func TestTheBuiltInMatcherFindsWhatTheAdvisoriesName(t *testing.T) {
 	if _, ok := st["CVE-2024-3333"]; ok {
 		t.Fatal("a version below the range was reported")
 	}
+	// docs/54 W1: the default mode is shadow, and the analysis says how the ecosystem comparator went. The VERSIONS advisory names
+	// no ecosystem, so it cannot be compared under one: counted, and decided by the old comparator as before.
+	ev := e.lastEvent(ref)
+	if ev.Detail["version_comparison"] != "shadow" || ev.Detail["version_compared"] != "4" || ev.Detail["version_not_compared"] != "1" || ev.Detail["version_samples"] == "" {
+		t.Fatalf("shadow report in the event: %v", ev.Detail)
+	}
 }
 
 func TestTheMatcherCanLookAtDirectDependenciesOnly(t *testing.T) {
