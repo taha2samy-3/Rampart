@@ -62,11 +62,13 @@ Left navigation, in this order:
 | **Vulnerabilities** | Vulnerability explorer by CVE with impact across the tenant, KEV and EPSS watchlists |
 | **Workflow** | Risk acceptances (requests, approvals, expiring), Tickets, SLA breaches, My work (assigned to me or my teams) |
 | **Compliance** | Frameworks (OWASP Top 10, CWE Top 25, PCI DSS, ISO 27001, SSDF, ASVS), per-control status, evidence export |
-| **Ingestion** | Ingest runs, scan sources, Parsers and formats |
+| **Ingestion** | Ingest runs and the upload. Scan sources are on the application page (Sources tab) |
+| **Parsers** | Report parsers by category, SBOM readers, analyzers (services and the built-in matcher) with Test and history; a mapping parser's package (runtime, version, error, used by) in its inspector (D141, D143, D154) |
 | **Policies** | Risk, SLA, Automation (with simulate results), Dedup, Exceptions, Retention |
-| **Feeds** | Where the vulnerability data comes from: each feed, its last sync, its records, Sync and Test, the ClusterFeed in force (D135) |
-| **Integrations** | Catalogue (search, support level, what each needs), Connectors (Jira, GitHub, Slack, Dependency-Track …), Webhooks, API tokens. Every connector form is generated from the integration's config schema, so a new integration needs no frontend change |
-| **Administration** | Users, Teams, Access bindings, Identity providers, Audit log, Tenant settings |
+| **Feeds** | Where the vulnerability data comes from: each feed, its last sync, its records, Sync and Test, the ClusterFeed in force (D135); advisory sources |
+| **Ticketing** | Tracker containers (`ClusterExternalTracker`, `ExternalTracker`) with Test, tracker bindings (Jira, GitHub, external, filtered by the connector `kind` the server sends), and the tickets and outbox queue (docs/49, D152) |
+| **Notifiers** | Notifier connectors (Slack, Teams, email, webhook, plugin), notifier packages, and the catalogue filtered to notifiers. `/integrations` redirects here. Not called "Notifications": that is the person's inbox under the bell (D45, D154) |
+| **Administration** | Users, Teams, Access bindings, Identity providers, Audit log, Tenant settings, API access (guidance; there is no token API, D82) |
 
 Objects managed by a CRD show a "Managed by Kubernetes" badge with the namespace/name, are read-only in the UI, and offer "View YAML" and "Copy kubectl command". Objects created in the UI offer "Export as YAML" so teams can move them to GitOps. **Connectors are never created in the UI** (D82): they carry secrets, and the operator is the only reader of Secrets (D1); the catalogue produces a resource and validates it against the server.
 
@@ -91,11 +93,7 @@ Objects managed by a CRD show a "Managed by Kubernetes" badge with the namespace
 - SBOM tab: components table, licence summary, dependency tree, link to the Dependency-Track project when mapped.
 
 ### Dependency-Track source page
-- Connection health, DT version, permissions present or missing.
-- Counters: discovered, mapped, unmapped projects; last portfolio sync; last webhook event; pending write-backs.
-- Unmapped projects table with inline "assign to application" and "create rule from this".
-- Mapping rules editor with a live preview of which projects each rule matches.
-- Triage sync mode and authority, with a log of the last conflicts.
+Removed with Dependency-Track (D129). Matching packages to vulnerabilities is the analyzers' work (D143); the page that shows it is the Analyzers tab on Parsers.
 
 ### Integration catalogue and mapping editor
 - Catalogue list with kind, runtime, support level (Core, Verified, Community) and conformance status. Platform admins install; tenant admins enable.
@@ -204,7 +202,7 @@ WCAG 2.1 AA, full keyboard operation, visible 2 px focus ring in brand indigo, c
 ```
 web/src/
   app/            router, providers, shell, error boundaries
-  routes/         one folder per section (findings, applications, inventory, workflow, compliance, ingestion, policies, integrations, admin)
+  routes/         one folder per section (findings, applications, inventory, vulnerabilities, workflow, compliance, ingestion, parsers, policies, feeds, ticketing, notifiers, administration)
   features/       feature modules: filter-bar, finding-inspector, score-bar, triage-dialogs, mapping-editor, cel-editor
   components/     design-system primitives (button, table, dialog, badge …)
   api/            generated types and client, query-key factory, SSE client

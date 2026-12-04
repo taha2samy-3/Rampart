@@ -5,10 +5,10 @@ Rewritten after the design review. Assumes a team of **four to five engineers** 
 | Milestone | End of | Meaning |
 |---|---|---|
 | **MVP** | Phase 2 (week 17) | Every P0 feature. A team can ingest, triage, score, enforce deadlines and gate CI |
-| **v1.0** | Phase 4 (week 29) | Every P1 feature. Replaces DefectDojo in production, including Dependency-Track |
+| **v1.0** | Phase 4 (week 29) | Every P1 feature. Replaces DefectDojo in production; Dependency-Track is no longer needed (its matching is done by Rampart's analyzers, D129, D143) |
 | v1.x | Phase 5 | P2 features |
 
-## Status (2026-11-12)
+## Status (2026-11-12, extended below)
 
 What is built and tested, against the phases below. Everything marked built has automated tests and runs in CI; the kind end-to-end job is written but has not yet run on GitHub.
 
@@ -57,6 +57,25 @@ What is built and tested, against the phases below. Everything marked built has 
 | Phase 3.4: Dependency-Track upstream source, FPF streaming parser, sync & debounce state machine (D74) | built (D92): `ScanSource.connector`/`schedule`/`dependencyTrack`, `dtrack_sync` River jobs, 30-min schedule, `/hooks/dependency-track/{id}`, asset key by connector and project name, settle without holding a worker, count check, runs and held closes, decisions as requests, `/sources/{id}/unmapped`, `/map`, `/decisions`; tested on PostgreSQL. Not built: policy violations, SBOM pull and forwarding, write-back (Phase 5); a run against a real DT in CI (DT7) |
 | Phase 3.5: Integration SDK, CEL mapping engine, parser conformance kit, Wave 2 native parsers (D75) | built: 10 native parsers (the 8 of D75, GitLab security reports and Generic JSON, D98); `IntegrationPackage` for notifiers (D94) and parsers (`runtime: mapping`, per tenant, by name or detection, D98); `Connector.type: plugin`; feed plugins that push (D89, D94); contract docs/25; notifications as River jobs (D97). Removed: the tracker, notifier and source contracts nothing implemented (D96). Moved to Phase 4: declarative trackers and sources (D98); tier 2 (gRPC, WebAssembly) stays Phase 4/5 |
 | Phase 3.6: Groups, views, streaming exports, SSE live updates, NVD/CODEOWNERS, Grafana dashboards (D76) | built: groups (scoped by application, one ticket per group and per correlation group, D90), views, exports (CSV defused D84, OCSF 2007 D86), live updates (`/stream`, triggers + per-replica poller, D91), dashboards built; application charts (trend by band, velocity, age, time to fix, deadlines, list mix bar; D93); NVD synced and `ClusterFeedMirror` built (D86); optional sources (Vulnrichment/SSVC, ExploitDB, Metasploit, EUVD, VulnCheck KEV, licensed feeds via intel-jsonl/OSV) built (D88); feed plugins built (D89, D94: pull via `custom[].url`, push via `POST /api/v1/feeds/{name}`, Helm `feeds.plugins`, contract docs/25); SBOM export as CycloneDX 1.6 and SPDX 2.3, per asset and merged per application (D95) |
+
+## Status after Phase 3 (2026-12-04)
+
+Work since 2026-11-17 that the table above does not list. The plan it followed is docs/29 to docs/35; the review of 2026-11-26 and its fixes are [51](51-fix-plan-after-review-2026-11-26.md) and [52](52-fix-progress-2026-11-26.md).
+
+| Area | State |
+|---|---|
+| Parsers as resources: `ClusterParser`, `ClusterSBOMParser`, `Parser`; nothing compiled in or named in the server; WASM and Lua runtimes; modules by digest through an image volume or an init container (D127, D141, D145, D146) | built; tested in CI with the modules the two parser repositories build (refs pinned in `.github/parser-modules.env`) |
+| SBOM pipeline: one host, readers as resources, inventory by asset and track, dependency graph, optional vulnerabilities and VEX from the document (docs/35 C1 to C9, D131 to D133, D148, D150) | built; VEX applies only for a triager's upload (D150) |
+| Dependency-Track removed; scan sources no longer pull from it (D129) | done |
+| Analyzers: the built-in matcher and gRPC services (`ExternalAnalyzer`), on upload, on request and on a schedule, with Test, history and the Analyzers tab (D142 to D144, D153); Sonatype OSS Index as a separate repository | built; the Sonatype image has not been run against a cluster |
+| Feeds as `ClusterFeed`, the feeds page, the scheduler that keeps syncing (D121, D134, D137) | built; docs/35 D7 to D9 open |
+| Advisory sources and the vulnerability page (docs/43, docs/44) | page built; live fetch only on refresh by a triager (D152); `ClusterAdvisorySource` is read by nothing and the docs/44 sweeper is not wired |
+| Application as one branch with `type`, `environment`, `attributes` (D140, AB1) | AB1 built; AB2 to AB6 not started |
+| `ScanSource`: retired by D139/D140, extended by docs/48 (binding, categories, federation) | **open decision**; the unsafe parts of docs/48 were fixed (D151, D154) |
+| Ticketing as containers: `ClusterExternalTracker`/`ExternalTracker`, the `/ticketing` page (docs/49, D152) | slices 1 to 5 in part (no `TicketTracker` CRD); slice 6 (Jira and GitHub as containers, removing the built-in trackers) not started |
+| Scanner evidence on findings (D147), secrets redacted by the core (D149) | built |
+| `/integrations` retired for `/notifiers`; connector `kind` from the server (D154) | built |
+| CI tells the truth: `pipefail` on piped test steps, store and ingest race steps with their own timeouts (D149) | built; a failing test now fails the job |
 
 ## Left for the MVP
 

@@ -41,4 +41,18 @@ func TestFindApplicationByRef_OnPostgreSQL(t *testing.T) {
 	if _, err := appStore.FindApplicationByRef(ctx, tn.ID, domain.ApplicationRef{Repository: "https://github.com/acme/shop.git"}); !errors.Is(err, domain.ErrAmbiguousApplicationRef) {
 		t.Fatalf("two branch applications of one repository are ambiguous, got %v", err)
 	}
+
+	// Selector mode matches the Application's attributes or tags; before, it read only tags, which nothing fills.
+	if err := appStore.SaveApplication(ctx, domain.Application{ID: domain.NewID(), TenantID: tn.ID, Slug: "ledger", Name: "ledger", Type: "repo",
+		Repository: "https://github.com/acme/ledger", Branch: "main", Attributes: map[string]any{"team": "payments", "tier": "1"},
+		Version: 1, CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	app, err = appStore.FindApplicationByRef(ctx, tn.ID, domain.ApplicationRef{Selector: &domain.ApplicationSelector{MatchLabels: map[string]string{"team": "payments", "tier": "1"}}})
+	if err != nil || app == nil || app.Slug != "ledger" {
+		t.Fatalf("a selector matches the application's attributes: %+v %v", app, err)
+	}
+	if app, err := appStore.FindApplicationByRef(ctx, tn.ID, domain.ApplicationRef{Selector: &domain.ApplicationSelector{MatchLabels: map[string]string{"team": "payments", "tier": "2"}}}); err != nil || app != nil {
+		t.Fatalf("every label must match: %+v %v", app, err)
+	}
 }

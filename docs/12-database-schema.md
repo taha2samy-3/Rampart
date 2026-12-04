@@ -47,6 +47,21 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | `scan_source.connector`, `dtrack_spec`, `schedule_seconds`, `last_portfolio_sync_at`, `last_portfolio_error`; policy `webhook_lookup` on `scan_source`; `dtrack_decision` (DT's analysis per finding, `applied`) (40) | D92 |
 > | `integration_package` (tenant, name, kind, runtime, version, spec, error) (41) | D94 |
 > | `feed_push` (feed, body, sha256, records), global; written by the application role, loaded by the system role (42) | D94 |
+> | `application.compliance_scope` (43) | D102 |
+> | `compliance_attestation`, `compliance_reading` and framework evidence (44) | D102 |
+> | `sbom.track`: one SBOM per asset and track (45) | D114 |
+> | Attestation `owner` and the reminders sent (46); `attestation_ticket` outbox (47); the application role may retry one (48) | D123, D124, D126 |
+> | `cluster_policy` and `policy_object` kind `parser` (49) | D127 |
+> | `vulnerability_affected` (one row per affected interval of an advisory), nullable `vulnerability_alias.source` (50) | docs/35 D4, D143 |
+> | `application.type`, `repository`, `branch`, `environment` (51) | D140 |
+> | Kinds `external_analyzer`, `sbom_analyzer`; `analyzer_event` with row-level security (52) | D143, D144 |
+> | `sbom_analysis`, one row per SBOM and analyzer: claim and state (53); `last_manual_at` (62) | D143, D153 |
+> | `live_event` topic `analysis`, triggers on `sbom_analysis` and `feed_state` (54); `operations` also from `ticket`, `action_ledger`, `tracker_event` (63) | D91, D152 |
+> | `application.attributes` JSONB with a GIN index (55) | docs/36 |
+> | `scan_source.application_id`, `categories`, `auth_type`, `token_hash` (never written), `bound_claims`; `source_trust.bound_claims` (56); the application key `ON DELETE SET NULL` (60) | docs/48, D154 |
+> | Kind `external_tracker`; `tracker_event` with row-level security (57) | D152 |
+> | Data: secret evidence removed from `occurrence.raw` and `normalized` (58); stored parser ids `builtin:`/`lua:`/`wasm:` become `cluster:` (59) | D149, D154 |
+> | `source_trust.repository_claim`, `ref_claim` (61) | D151 |
 >
 > From schema version 6 on, each decision in 16 names its migration; `internal/store/migrations` is the DDL.
 

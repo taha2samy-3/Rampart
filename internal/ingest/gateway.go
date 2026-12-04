@@ -453,6 +453,14 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Fail fast (AGENTS.md section 1, docs/51 step 2.9): a parser the client named whose module is not on this server cannot read
+	// the report, so no asset and no run are created for it. A report left to detection is checked by the worker.
+	if hint := strings.TrimSpace(upload.FormatHint); hint != "" && g.parsers != nil {
+		if p := g.parsers.byName(r.Context(), tenantID, hint); p != nil && parserUnavailable(w, p) {
+			return
+		}
+	}
+
 	// D10: asset, application and track from the declared context. Without a parsed report the asset is
 	// a repository, or an image when the context names one.
 	cat := g.categoryOf(r.Context(), upload)
@@ -774,17 +782,8 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 
 	// Before anything is created: a parser whose module is not on this server cannot read the file, and the upload must not leave an application, an
 	// asset and a failed run behind for it (docs/34 item 21, W3).
-	if mr, ok := selectedParser.(interface{ RequiredModules() []string }); ok {
-		if names := mr.RequiredModules(); len(names) > 0 && !wasmstore.Default().Has(names...) {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"type": "https://rampart.aspm.dev/problems/parser-unavailable", "title": "The parser cannot run on this server", "status": http.StatusServiceUnavailable,
-				"detail": fmt.Sprintf("%s needs a WASM module that is not installed here (parsers.delivery in the chart). Nothing was created.", selectedParser.Descriptor().ID),
-				"code":   "parser_unavailable",
-			})
-			return
-		}
+	if parserUnavailable(w, selectedParser) {
+		return
 	}
 	assetType := DetermineAssetType(primaryCategory, uploadCtx)
 	assetKey := DeriveAssetKey(assetType, uploadCtx)
@@ -1099,5 +1098,26 @@ func sourceLookupFailed(w http.ResponseWriter, err error) bool {
 	}
 	slog.Error("ingest: reading the scan source failed; the upload is refused", "error", err)
 	problemJSON(w, http.StatusServiceUnavailable, "unavailable", "The scan source could not be read", "Try again in a moment.")
+	return true
+}
+
+// parserUnavailable answers 503 parser_unavailable when the parser needs a WASM module this server does not hold. It is called
+// before anything is created, so the upload leaves no application, asset or failed run behind (docs/34 item 21, W3).
+func parserUnavailable(w http.ResponseWriter, p integrations.ParserContract) bool {
+	mr, ok := p.(interface{ RequiredModules() []string })
+	if !ok {
+		return false
+	}
+	names := mr.RequiredModules()
+	if len(names) == 0 || wasmstore.Default().Has(names...) {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"type": "https://rampart.aspm.dev/problems/parser-unavailable", "title": "The parser cannot run on this server", "status": http.StatusServiceUnavailable,
+		"detail": fmt.Sprintf("%s needs a WASM module that is not installed here (parsers.delivery in the chart). Nothing was created.", p.Descriptor().ID),
+		"code":   "parser_unavailable",
+	})
 	return true
 }

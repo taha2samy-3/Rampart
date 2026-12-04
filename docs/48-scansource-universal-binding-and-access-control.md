@@ -1,8 +1,22 @@
 # 48. ScanSource Universal Binding & Access Control Architecture
 
-**Status:** Approved Architecture & Implementation Plan  
+**Status:** Partly built (8a4208a, 2026-11-23); corrected 2026-12-04, see the box below. Whether `ScanSource` stays at all is an open decision (D139, D140 retire it; docs/51 Q1).  
 **Related Documents:** [docs/04 (CRDs)](./04-crds.md), [docs/10 (Dependency-Track & Sources)](./10-dependency-track-integration.md), [docs/12 (Database Schema)](./12-database-schema.md), [docs/16 (Implementation Decisions: D10, D17, D22, D140)](./16-implementation-decisions.md)  
-**Authors:** Rampart Core Security & Architecture Team  
+> **What the code does, checked 2026-12-04 (docs/51 step 4.2).** Where this document and the code disagree, the code is described here and this box wins.
+>
+> | This document says | The code |
+> |---|---|
+> | Standard-auth tokens are hashed with Argon2id and kept in `scan_source.token_hash` | API tokens are hashed with SHA-256 in `api_token` (`internal/auth/auth.go`), as before. `scan_source.token_hash` exists (migration 56) and is never written. Argon2id is used only for the break-glass administrator's password. |
+> | Mode A: CI authenticates with the token in `spec.auth.tokenSecretRef` | The operator copies that Secret into `secret_material`; nothing reads it back for authentication. CI authenticates with an API token or through the federation. |
+> | Mode B: any issuer through `boundClaims`, with no provider-specific schema | A federation must name `provider: github|gitlab` (and then bind the immutable ids, D22) or `repositoryClaim` and `refClaim`, so the token is bound to one repository and branch (D151). The generic form alone let a feature branch upload as `main`. Removing a federation now revokes it. |
+> | An upload for an application that is not declared gets 404 `application_not_registered` | It gets 404 with the problem type `application-not-found` (`internal/ingest/gateway.go`). |
+> | `applicationRef` and `categories` are required; `trackedRefs` is removed from `ScanSource` | The CRD requires neither (no `categories` means all), and `trackedRefs` is still in the CRD. |
+> | `applicationRef.repository` and `.selector` bind to the application | They do. A reference that matches several applications (one repository, several branch applications under D140) is refused as ambiguous, and a selector matches the Application's attributes or tags (D154, PR #1). |
+> | The whole design is approved | It extends a kind that D139 and D140 retire; no D-entry records the change of direction. The owner's decision Q1 of docs/51 settles it. |
+>
+> The text below is kept as it was written, for its reasoning and examples.
+
+**Authors:** not recorded (the earlier byline, "Rampart Core Security & Architecture Team", named a team that does not exist).  
 
 ---
 

@@ -1,5 +1,7 @@
 # 42. Parsers Categories & Feeds Enabled Option Enhancements
 
+> **Checked 2026-12-04 (docs/51 step 4.5).** No report parser is of category VEX any more: OpenVEX moved to the SBOM readers (D148), so the VEX category that `web/src/routes/parsers/ParserList.tsx` still knows has nothing to list, and a VEX inside an SBOM decides findings only for a triager's upload (D150). The "Verification Battery" below was not reproducible from CI at the time: CI's PostgreSQL job hid failing tests until D149.
+
 **Documentation of Architectural Enhancements in Releases v0.3.10 & v0.3.11**  
 *Date: 2026-11-20*  
 *Related Documents: [docs/04 (CRDs)](04-crds.md), [docs/13 (Frontend)](13-frontend.md), [docs/16 (Decisions D86, D88, D94)](16-implementation-decisions.md), [docs/29 (Parsers as CRDs)](29-plan-parsers-as-crds.md), [docs/33 (Vulnerability Feeds)](33-vulnerability-feeds-and-kev-architecture.md).*

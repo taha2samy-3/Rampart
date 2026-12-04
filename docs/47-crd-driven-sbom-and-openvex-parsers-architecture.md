@@ -1,5 +1,7 @@
 # 47. CRD-Driven SBOM and OpenVEX Parsers Architecture
 
+> **Checked 2026-12-04 (docs/51 step 4.5).** The VEX code is in `internal/ingest/processor.go` (`applyVEXStatements`), not `processor_sbom.go`. Since D150 a VEX statement decides findings only when the uploader holds the triager role or higher, only for the uploaded asset, never from an ephemeral run, and never over a person when it carries no time; a document with statements and no component is not stored as the asset's SBOM. "Status: Accepted / Production" read as more than it was: see docs/52.
+
 Document Version: 1.0  
 Date: 2026-11-22  
 Status: Accepted / Production (Rampart v0.3.23 / rampart-sbom-parsers v0.2.0)  

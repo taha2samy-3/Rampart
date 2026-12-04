@@ -1,5 +1,7 @@
 # Document 45: Kubernetes CRD Parser Architecture & Root-Level Builtin Elimination
 
+> **Checked 2026-12-04 (docs/51 step 4.5).** The backward compatibility for old ids that a commit message mentions was removed 12 minutes later (da25c2d), with no data migration, so runs stored as `builtin:<name>` stopped counting in compliance, the gate and "last run". Migration 00059 rewrites them to `cluster:<name>` (D154).
+
 ## 1. Executive Summary & Historical Context
 
 A foundational principle of Rampart's cloud-native architecture is that **no scanner parser or SBOM reader is compiled into the binary** (D127 / D141). Every parser reaches the running process externally as an artifact (WASM module or Lua script) described by a Kubernetes Custom Resource:

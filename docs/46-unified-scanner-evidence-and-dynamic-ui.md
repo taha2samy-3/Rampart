@@ -1,5 +1,7 @@
 # 46. Unified Scanner Evidence Pipeline & Dynamic Key-Value UI
 
+> **Checked 2026-12-04 (docs/51 step 4.5).** "Secrets and sensitive credentials are strictly redacted" was not true when written: `occurrence.raw` stored the parser's record as given. Since D149 the core redacts every finding's evidence (`internal/ingest/redact.go`) and keeps no raw record for a secret finding; migration 00058 removed what was stored.
+
 This document describes the design and implementation of Rampart's unified, lossless scanner evidence ingestion pipeline and declarative, auto-adaptive UI presentation system (Decision D147).
 
 ---

@@ -206,5 +206,5 @@ the test.
 ## 8. The partial attempt
 
 A first pass at 3.1, 3.2, 3.3 and 3.4 was written and then reverted. Its patch is at
-`/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/b6c58cdb-5c3e-4254-8bbe-7a209d837160/scratchpad/license-pills-partial.patch`
+a patch kept outside the repository (no longer available)
 (temporary files can be cleared: copy it if you want it). `git apply` it to start from there; it does not include 3.5, 3.6, 3.7 or any test.
