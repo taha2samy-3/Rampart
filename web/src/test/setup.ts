@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, expect } from 'vitest';
-import { cleanup, configure } from '@testing-library/react';
+import { act, cleanup, configure } from '@testing-library/react';
 import * as matchers from 'vitest-axe/matchers';
 import '@/lib/i18n';
 
@@ -10,7 +10,13 @@ expect.extend(matchers);
 // busy machine and passed alone, which teaches people to ignore red. Wait for what the screen needs, not for the load.
 configure({ asyncUtilTimeout: 4000 });
 
-afterEach(() => {
+afterEach(async () => {
+  // A test may end as soon as its request is sent (a waitFor on the recorded call). Let the mocked answers that are already
+  // on their way land while the page is still mounted and jsdom still exists: otherwise a state update arrives after the
+  // environment is torn down and fails the run with "window is not defined", in whichever file happens to end on one.
+  for (let i = 0; i < 3; i++) {
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  }
   cleanup();
   localStorage.clear();
   document.documentElement.removeAttribute('data-theme');

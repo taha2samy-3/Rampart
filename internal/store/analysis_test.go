@@ -364,3 +364,42 @@ func TestLastRunByParser_OnPostgreSQL(t *testing.T) {
 		t.Fatal("another tenant's run was read")
 	}
 }
+
+// docs/54 W1 on PostgreSQL: a shadow run over the real advisory table writes the old decision and only reports the new
+// one. The Debian range below is decided differently by the two comparators (the epoch in 1:2.30-1 puts it past 2.31 for
+// dpkg); shadow keeps the old finding and counts the disagreement, ecosystem drops it.
+func TestMatcherShadowModeKeepsTheOldDecision_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	appStore, sys := setupStores(t, ctx)
+	pool := sys.Pool()
+	suffix := uuid.NewString()[:8]
+	base := "pkg:deb/debian/glibc-" + suffix
+	id := "DSA-W1-" + suffix
+	if _, err := pool.Exec(ctx, `INSERT INTO vulnerability (id, summary, description, cvss_best_score, cvss_best_vector) VALUES ($1, 'glibc', 'long text', 7.5, 'CVSS:3.1/AV:N')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO vulnerability_affected
+		(vulnerability_id, source_id, ecosystem, package_name, package_name_normalised, purl_base, range_type, introduced, fixed, versions)
+		VALUES ($1, $1, 'Debian:12', 'glibc', 'glibc', $2, 'ECOSYSTEM', '0', '2.31', '{}')`, id, base); err != nil {
+		t.Fatal(err)
+	}
+	comps := []domain.SBOMComponent{{Ref: "glibc", Name: "glibc", Version: "1:2.30-1", Purl: base + "@1:2.30-1", PurlBase: base}}
+	m := matcher.New(appStore)
+
+	legacy, _, err := m.MatchComponentsReport(ctx, comps, matcher.Options{Comparison: matcher.CompareLegacy})
+	if err != nil || len(legacy) != 1 {
+		t.Fatalf("legacy: %d findings, %v", len(legacy), err)
+	}
+	shadow, r, err := m.MatchComponentsReport(ctx, comps, matcher.Options{Comparison: matcher.CompareShadow})
+	if err != nil || len(shadow) != 1 || shadow[0].RuleID != legacy[0].RuleID {
+		t.Fatalf("shadow must keep the old finding: %+v, %v", shadow, err)
+	}
+	if r.Compared != 1 || r.Disagreements != 1 || len(r.Samples) != 1 || r.Samples[0].Advisory != id {
+		t.Fatalf("shadow report: %+v", r)
+	}
+	eco, r, err := m.MatchComponentsReport(ctx, comps, matcher.Options{Comparison: matcher.CompareEcosystem})
+	if err != nil || len(eco) != 0 || r.Disagreements != 1 {
+		t.Fatalf("ecosystem: %d findings, report %+v, %v", len(eco), r, err)
+	}
+}

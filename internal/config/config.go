@@ -189,6 +189,9 @@ type AnalysisConfig struct {
 	MaxInFlight int `json:"max_in_flight" yaml:"maxInFlight"`
 	// ManualCooldown is the minimum time between manual analyses of the same application.
 	ManualCooldown time.Duration `json:"manual_cooldown" yaml:"manualCooldown"`
+	// VersionComparison is how the built-in matcher compares versions (docs/54 W1, D157): legacy (the old comparator), shadow (decide
+	// with the old one and report where OSV's per-ecosystem comparator disagrees; the default of this release) or ecosystem.
+	VersionComparison string `json:"version_comparison" yaml:"versionComparison"`
 }
 
 type TelemetryConfig struct {
@@ -311,7 +314,7 @@ func DefaultConfig() *Config {
 			MaxReportBytes: 536870912, // 512 MiB per D6
 			BatchRows:      5000,      // 5 000 rows per transaction per D2
 		},
-		Analysis: AnalysisConfig{Enabled: true, MaxAge: 24 * time.Hour, MaxInFlight: 50, ManualCooldown: 5 * time.Minute},
+		Analysis: AnalysisConfig{Enabled: true, MaxAge: 24 * time.Hour, MaxInFlight: 50, ManualCooldown: 5 * time.Minute, VersionComparison: "shadow"},
 		Telemetry: TelemetryConfig{
 			LogLevel:  "info",
 			LogFormat: "json",
@@ -456,6 +459,11 @@ func (c *Config) Validate() error {
 	}
 	if c.Analysis.ManualCooldown < 0 {
 		return fmt.Errorf("config: analysis.manual_cooldown cannot be negative")
+	}
+	switch c.Analysis.VersionComparison {
+	case "", "legacy", "shadow", "ecosystem":
+	default:
+		return fmt.Errorf("config: analysis.version_comparison %q: want legacy, shadow or ecosystem", c.Analysis.VersionComparison)
 	}
 	if c.Limits.IngestPerHour < 0 {
 		return fmt.Errorf("config: limits.ingest_per_hour cannot be negative")
@@ -696,6 +704,9 @@ func applyEnv(cfg *Config) {
 		} else {
 			cfg.Analysis.MaxInFlight = -1
 		}
+	}
+	if v := get("ANALYSIS_VERSION_COMPARISON"); v != "" {
+		cfg.Analysis.VersionComparison = strings.ToLower(strings.TrimSpace(v))
 	}
 	// Support both RAMPART_LOG_LEVEL and RAMPART_TELEMETRY_LOG_LEVEL
 	if v := get("LOG_LEVEL"); v != "" {

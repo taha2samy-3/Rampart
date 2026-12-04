@@ -67,6 +67,8 @@ func New(store AdvisoryStore) *Matcher {
 type Options struct {
 	// DirectOnly leaves out the components that are not direct dependencies (rules.matchDirectOnly of the SBOMAnalyzer).
 	DirectOnly bool
+	// Comparison chooses the version comparator (docs/54 W1); empty is legacy, the behaviour before W1.
+	Comparison Comparison
 }
 
 // MatchComponents evaluates a list of SBOM components against candidate advisories.
@@ -76,6 +78,17 @@ func (m *Matcher) MatchComponents(ctx context.Context, components []domain.SBOMC
 
 // MatchComponentsWith is MatchComponents under the given options.
 func (m *Matcher) MatchComponentsWith(ctx context.Context, components []domain.SBOMComponent, opts Options) ([]domain.RawFinding, error) {
+	findings, _, err := m.MatchComponentsReport(ctx, components, opts)
+	return findings, err
+}
+
+// MatchComponentsReport is MatchComponentsWith, and also says how the version comparison went (docs/54 W1).
+func (m *Matcher) MatchComponentsReport(ctx context.Context, components []domain.SBOMComponent, opts Options) ([]domain.RawFinding, Report, error) {
+	mode := opts.Comparison
+	if mode == "" {
+		mode = CompareLegacy
+	}
+	report := Report{Mode: mode}
 	if opts.DirectOnly {
 		direct := make([]domain.SBOMComponent, 0, len(components))
 		for _, c := range components {
@@ -86,7 +99,7 @@ func (m *Matcher) MatchComponentsWith(ctx context.Context, components []domain.S
 		components = direct
 	}
 	if len(components) == 0 {
-		return nil, nil
+		return nil, report, nil
 	}
 
 	// 1. Group components by PurlBase for batched candidate lookup
@@ -103,13 +116,13 @@ func (m *Matcher) MatchComponentsWith(ctx context.Context, components []domain.S
 	}
 
 	if len(purlBases) == 0 {
-		return nil, nil
+		return nil, report, nil
 	}
 
 	// 2. Query candidates from local knowledge base
 	advisories, err := m.store.FindCandidatesByPurlBase(ctx, purlBases)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query vulnerability candidates: %w", err)
+		return nil, report, fmt.Errorf("failed to query vulnerability candidates: %w", err)
 	}
 
 	// 3. Match candidate version ranges against installed component versions
@@ -121,7 +134,7 @@ func (m *Matcher) MatchComponentsWith(ctx context.Context, components []domain.S
 		}
 
 		for _, comp := range comps {
-			if !adv.Affects(comp.Version) {
+			if !report.decide(adv, comp.Purl, comp.Version) {
 				continue
 			}
 
@@ -168,5 +181,5 @@ func (m *Matcher) MatchComponentsWith(ctx context.Context, components []domain.S
 		}
 	}
 
-	return findings, nil
+	return findings, report, nil
 }

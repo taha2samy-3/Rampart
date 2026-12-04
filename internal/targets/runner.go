@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"rampart/internal/analysis"
+	"rampart/internal/analyzer/matcher"
 	"rampart/internal/auth"
 	"rampart/internal/config"
 	"rampart/internal/config/apply"
@@ -280,7 +281,8 @@ func (r *Runner) Run(ctx context.Context) error {
 			return fmt.Errorf("initializing river job queue: %w", err)
 		}
 		if r.cfg.Analysis.Enabled {
-			acfg := analysis.Config{MaxAge: r.cfg.Analysis.MaxAge, MaxInFlight: r.cfg.Analysis.MaxInFlight, ManualCooldown: r.cfg.Analysis.ManualCooldown}
+			cmp, _ := matcher.ParseComparison(r.cfg.Analysis.VersionComparison) // validated with the configuration
+			acfg := analysis.Config{MaxAge: r.cfg.Analysis.MaxAge, MaxInFlight: r.cfg.Analysis.MaxInFlight, ManualCooldown: r.cfg.Analysis.ManualCooldown, VersionComparison: cmp}
 			analysisSvc = analysis.New(pgStore, processor, riverQ, pgStore, acfg, r.logger)
 			analysisWorker.Handle = analysisSvc.Run
 			processor.SetAnalysisTrigger(analysisSvc)

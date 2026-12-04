@@ -207,3 +207,22 @@ func TestConnectorsSSRFAllowlistConfig(t *testing.T) {
 		t.Errorf("unexpected allowlist fields: %+v", al)
 	}
 }
+
+// docs/54 W1: analysis.versionComparison defaults to shadow, reads the environment, and refuses an unknown mode.
+func TestAnalysisVersionComparison(t *testing.T) {
+	if got := config.DefaultConfig().Analysis.VersionComparison; got != "shadow" {
+		t.Fatalf("default: %q, want shadow", got)
+	}
+	t.Setenv("RAMPART_ANALYSIS_VERSION_COMPARISON", "Ecosystem")
+	cfg, err := config.Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Analysis.VersionComparison != "ecosystem" {
+		t.Fatalf("from the environment: %q", cfg.Analysis.VersionComparison)
+	}
+	cfg.Analysis.VersionComparison = "strict"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("an unknown mode must be refused")
+	}
+}
