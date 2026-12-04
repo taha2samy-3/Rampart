@@ -215,13 +215,13 @@ type ConnectorsConfig struct {
 	SSRFAllowlist SSRFAllowlistConfig `json:"ssrf_allowlist" yaml:"ssrfAllowlist"`
 }
 
-// SSRFAllowlistConfig configures platform network ranges and hosts allowed for connectors (e.g. Dependency-Track on .svc:8080).
+// SSRFAllowlistConfig configures platform network ranges and hosts allowed for connectors (e.g. an in-cluster tracker on .svc:8080).
 type SSRFAllowlistConfig struct {
 	CIDRs             []string `json:"cidrs" yaml:"cidrs"`
 	Hosts             []string `json:"hosts" yaml:"hosts"`
 	AllowInternalHTTP bool     `json:"allow_internal_http" yaml:"allowInternalHttp"`
 	// Tenants and ConnectorTypes scope the exception (D77): tenant ids (Tenant.status.tenantId) or "*",
-	// connector types (dependencyTrack, jira, …) or "*". Both are required when anything is allowed.
+	// connector types (jira, webhook, …) or "*". Both are required when anything is allowed.
 	Tenants        []string `json:"tenants" yaml:"tenants"`
 	ConnectorTypes []string `json:"connector_types" yaml:"connectorTypes"`
 }

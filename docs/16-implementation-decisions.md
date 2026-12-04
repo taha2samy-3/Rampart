@@ -2763,3 +2763,22 @@ D143 records the design. These are the choices made while building it that D143 
 | Tests run only in GitHub Actions, on a branch with a pull request (PR #1). | The owner's instruction: local test runs used their machine's resources, and CI runs the whole battery anyway. |
 
 **Already done before this entry, found while checking.** A second analyzer with the same name and another kind is refused at reconcile (docs/51 step 2.4, in 91d1257); every scan-source read in the gateway fails closed (2.6; docs/52 said one read was left, which was wrong).
+
+## D156: `ScanSource` stays, as where reports come from; the Dependency-Track leftovers are removed (2026-12-04)
+
+**Context.** D139 retired `ScanSource` and D140 proposed new homes for its three roles (CI trust on the `Tenant`, ingestion rules and the branch on the `Application`). docs/48 then extended the kind instead (an application binding, categories, token and federation authentication), and the owner settled the question (docs/51 Q1): a `ScanSource` represents the source a report comes from.
+
+**Decision.**
+1. `ScanSource` stays. It is the contract between a source of reports and the application they belong to: which application (`applicationRef`), which kinds of testing (`categories`), who may send them (`auth`: an API token or a federation bound to a repository and branch, D151), and what a report may close (`ingestionPolicy`). This reverses the retirement of D139 and the homes proposed in D140 item 4; D140's other rules stand (an application is one branch with a `type`). docs/35 AB3 and AB4 are dropped.
+2. Everything Dependency-Track left in it goes:
+   - from the `ScanSource` CRD: `connector`, `schedule`, `dependencyTrack`, and the `type` values `apiPull` and `webhook` (`type` is now `upload`, `ci` or `manual`);
+   - from the `Connector` CRD: the type `dependencyTrack` and its block;
+   - from the database, by migration 64 (`-- contract:`, the second half of D129's removal): `dtrack_sync`, `dtrack_project`, `dtrack_decision`, the `scan_source` columns `connector`, `dtrack_spec`, `schedule_seconds`, `last_portfolio_sync_at`, `last_portfolio_error`, and the policy `webhook_lookup` on `scan_source`;
+   - the comments and the chart text that still named it as a live part, and the screenshot script's Dependency-Track tab.
+   No Go code read any of them any more (checked by search). Comments that cite Dependency-Track as the model for how analyzers behave (D143) stay: they are the reason for that design.
+
+**Why a contract migration now.** D124 makes migrations expand-only, and a removal happens in two releases: first the code stops using the objects, then a `contract` migration drops them. The code stopped in D129 (2026-11-18), and every release since has run without it.
+
+**Consequence.** A `ScanSource` that still sets the removed fields is accepted with those fields pruned by the API server (the CRD's schema no longer lists them); one with `type: apiPull` or `webhook` is refused by the schema. What Dependency-Track does that Rampart does not yet do is written in docs/53.
+
+**Not done.** The other legacy fields of `ScanSource` (`scannerFamily`, `secretRef`, `trackedRefs`, `trustRules`) still work beside their replacements; `auth.tokenSecretRef` is still copied and not read for authentication (docs/48's correction box).

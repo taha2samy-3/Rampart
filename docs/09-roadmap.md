@@ -66,12 +66,12 @@ Work since 2026-11-17 that the table above does not list. The plan it followed i
 |---|---|
 | Parsers as resources: `ClusterParser`, `ClusterSBOMParser`, `Parser`; nothing compiled in or named in the server; WASM and Lua runtimes; modules by digest through an image volume or an init container (D127, D141, D145, D146) | built; tested in CI with the modules the two parser repositories build (refs pinned in `.github/parser-modules.env`) |
 | SBOM pipeline: one host, readers as resources, inventory by asset and track, dependency graph, optional vulnerabilities and VEX from the document (docs/35 C1 to C9, D131 to D133, D148, D150) | built; VEX applies only for a triager's upload (D150) |
-| Dependency-Track removed; scan sources no longer pull from it (D129) | done |
+| Dependency-Track removed; scan sources no longer pull from it (D129); its last fields, types, tables and columns removed (D156, migration 64). What it does that Rampart does not yet do: [53](53-dependency-track-gap-analysis.md) | done |
 | Analyzers: the built-in matcher and gRPC services (`ExternalAnalyzer`), on upload, on request and on a schedule, with Test, history and the Analyzers tab (D142 to D144, D153); Sonatype OSS Index as a separate repository | built; the Sonatype image has not been run against a cluster |
 | Feeds as `ClusterFeed`, the feeds page, the scheduler that keeps syncing (D121, D134, D137) | built; docs/35 D7 to D9 open |
 | Advisory sources and the vulnerability page (docs/43, docs/44) | page built; live fetch only on refresh by a triager (D152); `ClusterAdvisorySource` is read by nothing and the docs/44 sweeper is not wired |
 | Application as one branch with `type`, `environment`, `attributes` (D140, AB1) | AB1 built; AB2 to AB6 not started |
-| `ScanSource`: retired by D139/D140, extended by docs/48 (binding, categories, federation) | **open decision**; the unsafe parts of docs/48 were fixed (D151, D154) |
+| `ScanSource`: kept as where reports come from (D156, reversing the retirement of D139/D140); binding, categories and federation from docs/48 | decided; the unsafe parts of docs/48 were fixed (D151, D154) |
 | Ticketing as containers: `ClusterExternalTracker`/`ExternalTracker`, the `/ticketing` page (docs/49, D152) | slices 1 to 5 in part (no `TicketTracker` CRD); slice 6 (Jira and GitHub as containers, removing the built-in trackers) not started |
 | Scanner evidence on findings (D147), secrets redacted by the core (D149) | built |
 | `/integrations` retired for `/notifiers`; connector `kind` from the server (D154) | built |

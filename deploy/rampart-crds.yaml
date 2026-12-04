@@ -1906,7 +1906,6 @@ spec:
                     - teams
                     - email
                     - webhook
-                    - dependencyTrack
                     - externalTracker
                     - plugin
                 direction:
@@ -2110,19 +2109,6 @@ spec:
                             type: string
                           key:
                             type: string
-                dependencyTrack:
-                  type: object
-                  properties:
-                    url:
-                      type: string
-                    credentialsSecretRef:
-                      type: object
-                      required: [name]
-                      properties:
-                        name:
-                          type: string
-                        key:
-                          type: string
                 externalTracker:
                   type: object
                   description: Binds this tenant connector to a ClusterExternalTracker or ExternalTracker gRPC microservice.
@@ -3243,12 +3229,10 @@ spec:
                   description: Legacy scanner family or parser ID; optional when categories is declared.
                 type:
                   type: string
-                  description: Ingestion mode (upload, apiPull, webhook, ci, manual).
+                  description: How reports from this source arrive (upload, ci, manual). A ScanSource is where reports come from; it pulls nothing (the Dependency-Track pull, apiPull, was removed, D129, D156).
                   default: upload
                   enum:
                     - upload
-                    - apiPull
-                    - webhook
                     - ci
                     - manual
                 secretRef:
@@ -3318,16 +3302,6 @@ spec:
                     required:
                       - issuer
                       - provider
-                connector:
-                  type: string
-                  description: Name of a Connector of type dependencyTrack in this namespace; makes the source an apiPull source (docs/10 §8, D92).
-                schedule:
-                  type: string
-                  description: Portfolio sync interval, a duration such as 30m or the cron form "*/N * * * *"; default 30m, at least 5m.
-                dependencyTrack:
-                  type: object
-                  description: Projects, mapping, pull, webhook and triageSync (docs/10 §8). Validated by the operator, which refuses fields this version does not build.
-                  x-kubernetes-preserve-unknown-fields: true
             status:
               type: object
               properties:

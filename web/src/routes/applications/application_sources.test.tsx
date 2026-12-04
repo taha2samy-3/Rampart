@@ -29,7 +29,7 @@ const sampleSources: ApplicationScanSourcesResponse = {
     {
       id: 'src-2',
       name: 'dast-scheduled',
-      type: 'apiPull',
+      type: 'ci',
       categories: ['dast'],
       auth_type: 'token',
       active: false,
@@ -81,7 +81,7 @@ describe('Application Sources & Pipelines Tab', () => {
 
     // Source 2 checks
     expect(screen.getByText('dast-scheduled')).toBeInTheDocument();
-    expect(screen.getByText('apiPull')).toBeInTheDocument();
+    expect(screen.getByText('ci')).toBeInTheDocument();
     expect(screen.getByText('Disabled')).toBeInTheDocument();
     expect(screen.getAllByText('3').length).toBeGreaterThanOrEqual(1);
 

@@ -127,15 +127,6 @@ async function run() {
       await page.waitForTimeout(400);
     }
 
-    // 9. Dependency-Track View (Tab 2)
-    console.log('9. Ingestion Dependency-Track View');
-    const dtrackTab = page.getByRole('tab', { name: /dependency-track/i });
-    if (await dtrackTab.isVisible()) {
-      await dtrackTab.click();
-      await page.waitForTimeout(800);
-      await snap('09_ingestion_dependency_track.png', 600);
-    }
-
     // 10. Parsers & Formats Catalog (Tab 3)
     console.log('10. Ingestion Parsers & Formats');
     const parsersTab = page.getByRole('tab', { name: /parsers & formats/i });

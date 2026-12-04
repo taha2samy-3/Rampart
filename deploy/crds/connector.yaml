@@ -44,7 +44,6 @@ spec:
                     - teams
                     - email
                     - webhook
-                    - dependencyTrack
                     - externalTracker
                     - plugin
                 direction:
@@ -248,19 +247,6 @@ spec:
                             type: string
                           key:
                             type: string
-                dependencyTrack:
-                  type: object
-                  properties:
-                    url:
-                      type: string
-                    credentialsSecretRef:
-                      type: object
-                      required: [name]
-                      properties:
-                        name:
-                          type: string
-                        key:
-                          type: string
                 externalTracker:
                   type: object
                   description: Binds this tenant connector to a ClusterExternalTracker or ExternalTracker gRPC microservice.

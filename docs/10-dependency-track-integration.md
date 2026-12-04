@@ -1,5 +1,7 @@
 # 10 — Dependency-Track integration
 
+> **Superseded (2026-12-04).** Dependency-Track is no longer part of Rampart: the integration was removed in D129, and its last leftovers (the `ScanSource` fields `connector`, `schedule`, `dependencyTrack`, the `apiPull` type, the `Connector` type `dependencyTrack`, and the `dtrack_*` tables and columns) were removed in D156 (migration 64). Rampart matches packages to vulnerabilities itself with analyzers (D142 to D144, docs/38). What Dependency-Track does that Rampart does not yet do is in [53](53-dependency-track-gap-analysis.md). This document is kept as history.
+
 > Release scope ([16-implementation-decisions.md](16-implementation-decisions.md) D23): v1.0 ships flows B and C with triage mode `import` and the FPF file parser. SBOM forwarding (A), write-back (D), policy violations and the DefectDojo-compatible shim follow after v1.0. D23 also lists corrections on webhook secrets, debounce, analysis settling and gate linking.
 
 ![Dependency-Track flows](images/dependency-track-flows.svg)
