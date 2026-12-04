@@ -2894,7 +2894,7 @@ D143 records the design. These are the choices made while building it that D143 
 - CycloneDX (JSON and XML, nested components) emits all seven keys;
 - SPDX 2 (JSON and tag-value) emits `cpe`, `supplier`, `authors` (from the originator), `copyright`, `component_type` (only for the eight purposes with a CycloneDX equivalent) and `external_refs`;
 - Syft emits `cpe`.
-`.github/parser-modules.env` is not moved to that branch. Rampart's tests do not depend on it, and the ref moves when it is merged.
+It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins that commit, so the CI tests run the readers that emit the fields.
 
 **Tests.**
 - Domain: the type list, the cleaning rules, pattern validation, the matcher (encoded scope, slashes, look-alike namespaces) and the glob.

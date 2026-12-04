@@ -225,7 +225,7 @@ spec:
 
 ## 8. W7: component identity (field on `Tenant`), and W8: snapshots (no CRD)
 
-**W7.** Status: built (D160), migration 00068 (written as 00069, renumbered to the merge order); the readers in `sbom-parsers` emit the fields on branch `feat/component-identity` (Rampart-Aspm/sbom-parsers#1), and `.github/parser-modules.env` moves once that is merged. Not built yet: the W2 half (no registry is called today) and `component.internal` in CEL (W5).
+**W7.** Status: built (D160), migration 00068 (written as 00069, renumbered to the merge order); the readers in `sbom-parsers` emit the fields (Rampart-Aspm/sbom-parsers#1, merged 2026-12-05 as b7e10dd, pinned in `.github/parser-modules.env`). Not built yet: the W2 half (no registry is called today) and `component.internal` in CEL (W5).
 
 - `sbom_component` gains `cpe`, `supplier`, `authors`, `publisher`, `copyright`, `component_type` (the CycloneDX `type`: library, application, container, operating-system, firmware, ...) and `external_refs` JSONB (VCS, website, advisories).
 - **The reader contract gains the fields first** (`internal/domain/sbom_parser.go`, contract version bumped). Then the CycloneDX, SPDX and Syft readers in the `sbom-parsers` repository emit them, and the ref in `.github/parser-modules.env` moves. A reader that does not emit them yet stores nothing, not a guess.
