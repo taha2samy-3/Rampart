@@ -64,6 +64,8 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | `source_trust.repository_claim`, `ref_claim` (61) | D151 |
 > | Contract: `dtrack_sync`, `dtrack_project`, `dtrack_decision`, the `scan_source` pull columns (`connector`, `dtrack_spec`, `schedule_seconds`, `last_portfolio_*`) and the `webhook_lookup` policy on `scan_source` are dropped (64) | D129, D156 |
 > | Contract: `asset_version` (never read or written) is dropped (65); the SBOMs of a track replace it. No index was added for component history: it reads the existing keys and `idx_sbom_comp_tenant_purl` | D159 |
+> | `sbom_component.license_expression` (valid SPDX expression or null) and `license_ids` (SPDX ids named), beside the raw `licenses` (66) | D158 |
+> | Kind `license_group` in `cluster_policy` and `policy_object` (67) | D158 |
 >
 > From schema version 6 on, each decision in 16 names its migration; `internal/store/migrations` is the DDL.
 

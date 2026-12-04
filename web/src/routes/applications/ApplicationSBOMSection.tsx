@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { locationOf } from '@/lib/location';
-import { classifyLicenseRisk } from '@/lib/license';
+import { isNotRecognised, licenceLabel, NO_LICENCE, type LicensedPackage } from '@/lib/license';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { get, listFindings, post, toProblem, ProblemError, qk } from '@/api';
@@ -13,7 +13,6 @@ import {
   EmptyState,
   IconChevronDown,
   IconRefresh,
-  IconWarning,
   Input,
   Menu,
   MenuContent,
@@ -38,7 +37,7 @@ import { toBand } from '@/lib/band';
 import { FindingDetailModal, type FindingDetailTarget } from './ChangesSection';
 import { ApplicationSBOMHistorySection, PackageSeen } from './ApplicationSBOMHistorySection';
 
-export interface AppPackage {
+export interface AppPackage extends LicensedPackage {
   asset_id?: string;
   asset_name?: string;
   application_name?: string;
@@ -387,15 +386,16 @@ function PackageRowGroup({
           </Td>
         )}
         <Td className="text-12 text-ink-2">
-          {pkg.license && pkg.license.trim() !== '' ? (
-            <span className="inline-flex items-center gap-1.5">
-              <span className="font-mono text-12 text-ink">{pkg.license}</span>
-              {classifyLicenseRisk(pkg.license) === 'copyleft' && (
-                <IconWarning className="size-3.5 shrink-0 text-high" role="img" aria-label="Copyleft licence" />
+          {licenceLabel(pkg) === NO_LICENCE ? (
+            <span className="text-12 text-ink-2">{NO_LICENCE}</span>
+          ) : (
+            <span className="block">
+              <span className="font-mono text-12 text-ink">{licenceLabel(pkg)}</span>
+              {isNotRecognised(pkg) && <span className="block text-12 text-ink-2">Not recognised as SPDX</span>}
+              {(pkg.license_groups ?? []).length > 0 && (
+                <span className="block text-12 text-ink-2">{(pkg.license_groups ?? []).join(', ')}</span>
               )}
             </span>
-          ) : (
-            <span className="text-12 text-ink-2">Unknown</span>
           )}
         </Td>
         <Td align="end">

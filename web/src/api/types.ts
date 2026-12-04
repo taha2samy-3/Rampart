@@ -1104,6 +1104,26 @@ export interface TrackerEvent {
   at: string;
 }
 
+/** A licence group as GET /api/v1/license-groups gives it (D158). Components name it by key. */
+export interface LicenseGroupItem {
+  key: string;
+  scope: 'cluster' | 'tenant' | string;
+  namespace?: string;
+  name: string;
+  description: string;
+  licenses: string[];
+  basis: string;
+  state: 'ready' | 'refused' | string;
+  reason?: string;
+  updated_at?: string;
+}
+
+export interface LicenseGroupList {
+  items: LicenseGroupItem[];
+  total: number;
+  spdx_list_version: string;
+}
+
 export interface TrackerContainerItem {
   scope: 'cluster' | 'tenant' | string;
   namespace?: string;

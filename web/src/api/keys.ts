@@ -99,6 +99,9 @@ export const qk = {
     events: (ref: { scope: string; namespace?: string; name: string }) =>
       ['trackers', 'events', ref.scope, ref.namespace ?? '', ref.name] as const,
   },
+  licenseGroups: {
+    list: () => ['license-groups', 'list'] as const,
+  },
   tickets: {
     all: () => ['tickets'] as const,
     list: () => ['tickets', 'list'] as const,

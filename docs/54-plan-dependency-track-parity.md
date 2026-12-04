@@ -192,6 +192,8 @@ spec:
 
 ## 7. W6: licences (CRD `LicenseGroup` / `ClusterLicenseGroup`)
 
+> **Status (2026-12-04): built, decision D158.** Normalisation on ingest (migration 66), `ClusterLicenseGroup` and `LicenseGroup` (kind `license_group`, migration 67; planned as 65 and 66, renumbered to the merge order), resolution by structure, `GET /api/v1/license-groups`, licence fields and groups on the component rows, and the Licenses and SBOM tabs reading them; `web/src/lib/license.ts` no longer classifies. **Not in this slice:** the `spdxLicenses` source in `ClusterFeed` (ids are checked against the SPDX licence list 3.29.0 that go-spdx embeds; OSI and FSF flags wait for the feed) and the example groups, which belong in the rampart-policies chart. Both are follow-ups.
+
 **Problem (docs/53 §6).** Licences are stored as the parser gave them. The permissive/copyleft classification is a list hard-coded in the browser (`web/src/lib/license.ts`): it cannot be audited, changed, or used by a gate or a policy.
 
 **Design.**

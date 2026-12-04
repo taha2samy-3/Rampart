@@ -1141,6 +1141,8 @@ const server = http.createServer((req, res) => {
         return;
       }
     }
+    // Licence groups (D158): none installed, as on a fresh install (defaults live in the rampart-policies chart).
+    if (p === '/api/v1/license-groups' && req.method === 'GET') return json(res, { items: [], total: 0, spdx_list_version: '3.29.0' });
     // Ticketing containers & queue (docs/49): external gRPC trackers, probe events, opened tickets + outbox.
     if (p.startsWith('/api/v1/trackers')) {
       const ago = (m) => new Date(Date.now() - m * 60_000).toISOString();

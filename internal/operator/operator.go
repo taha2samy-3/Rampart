@@ -28,6 +28,8 @@ type Operator struct {
 	clusterSBOMAn  *PolicyReconciler
 	extTrackers    *PolicyReconciler
 	clusterExtTr   *PolicyReconciler
+	licenseGroups  *PolicyReconciler
+	clusterLicGr   *PolicyReconciler
 }
 
 // NewOperator creates a new Rampart operator instance.
@@ -58,6 +60,8 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		clusterSBOMAn:  NewClusterSBOMAnalyzerReconciler(store),
 		extTrackers:    NewExternalTrackerReconciler(store),
 		clusterExtTr:   NewClusterExternalTrackerReconciler(store),
+		licenseGroups:  NewLicenseGroupReconciler(store),
+		clusterLicGr:   NewClusterLicenseGroupReconciler(store),
 	}
 }
 
@@ -202,6 +206,28 @@ func (op *Operator) ReconcileClusterSBOMAnalyzer(ctx context.Context, cr *Policy
 func (op *Operator) ReconcileExternalTracker(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
 	op.logger.Debug("reconciling external tracker", "name", cr.Metadata.Name, "namespace", cr.Metadata.Namespace)
 	return op.extTrackers.Reconcile(ctx, cr)
+}
+
+// ReconcileLicenseGroup installs a LicenseGroup CR (tenant-scoped).
+func (op *Operator) ReconcileLicenseGroup(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	op.logger.Debug("reconciling licence group", "name", cr.Metadata.Name, "namespace", cr.Metadata.Namespace)
+	return op.licenseGroups.Reconcile(ctx, cr)
+}
+
+// FinalizeLicenseGroup removes a LicenseGroup.
+func (op *Operator) FinalizeLicenseGroup(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.licenseGroups.Finalize(ctx, cr)
+}
+
+// ReconcileClusterLicenseGroup installs a ClusterLicenseGroup CR.
+func (op *Operator) ReconcileClusterLicenseGroup(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	op.logger.Debug("reconciling cluster licence group", "name", cr.Metadata.Name)
+	return op.clusterLicGr.Reconcile(ctx, cr)
+}
+
+// FinalizeClusterLicenseGroup removes a ClusterLicenseGroup.
+func (op *Operator) FinalizeClusterLicenseGroup(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.clusterLicGr.Finalize(ctx, cr)
 }
 
 // ReconcileClusterExternalTracker installs a ClusterExternalTracker CR.
