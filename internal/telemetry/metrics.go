@@ -140,3 +140,24 @@ func RecordFindingsRekeyed(ctx context.Context, outcome string, n int) {
 		findingsRekeyed.Add(ctx, int64(n), metric.WithAttributes(attribute.String("outcome", outcome)))
 	}
 }
+
+// versionComparisons counts the advisory ranges the built-in matcher checked with the ecosystem comparator (docs/54 W1,
+// rampart_matcher_version_comparisons_total), by mode (shadow, ecosystem) and outcome: agreed (both comparators decide the
+// same), disagreed (the ecosystem comparator decides otherwise than the old one) and not_compared (the version or the ecosystem
+// cannot be read, so nothing is matched by a guess). In shadow mode, disagreed is the evidence for switching the default;
+// in ecosystem mode it counts the decisions that changed.
+var versionComparisons, _ = meter.Int64Counter("rampart.matcher.version.comparisons",
+	metric.WithDescription("Advisory ranges checked by the ecosystem version comparator, by mode (shadow, ecosystem) and outcome (agreed, disagreed, not_compared)."))
+
+// RecordVersionComparison records one analysis's comparison report. checked counts every range looked at; disagreed and
+// notCompared are among them, and the rest agreed.
+func RecordVersionComparison(ctx context.Context, mode string, checked, disagreed, notCompared int) {
+	add := func(outcome string, n int) {
+		if n > 0 {
+			versionComparisons.Add(ctx, int64(n), metric.WithAttributes(attribute.String("mode", mode), attribute.String("outcome", outcome)))
+		}
+	}
+	add("agreed", checked-disagreed-notCompared)
+	add("disagreed", disagreed)
+	add("not_compared", notCompared)
+}

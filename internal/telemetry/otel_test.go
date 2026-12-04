@@ -1,7 +1,6 @@
 package telemetry_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,11 +15,7 @@ import (
 // Metric labels use the matched route pattern, never the raw path, so ids in URLs cannot blow up
 // the number of series.
 func TestHTTPMetricsUseTheRoutePatternNotTheRawPath(t *testing.T) {
-	p, err := telemetry.Setup(context.Background(), telemetry.Config{Version: "test", Target: "all"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	p := provider(t)
 
 	rec := tracetest.NewSpanRecorder()
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)))

@@ -29,6 +29,7 @@ import (
 	"rampart/internal/integrations"
 	"rampart/internal/jobs"
 	"rampart/internal/store"
+	"rampart/internal/telemetry"
 )
 
 // Config sets how often and how much. The zero value is replaced by Dependency-Track's own numbers.
@@ -457,6 +458,7 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 		detail["version_compared"] = fmt.Sprint(cmpReport.Compared)
 		detail["version_disagreements"] = fmt.Sprint(cmpReport.Disagreements)
 		detail["version_not_compared"] = fmt.Sprint(cmpReport.NotCompared)
+		telemetry.RecordVersionComparison(ctx, string(cmpReport.Mode), cmpReport.Compared, cmpReport.Disagreements, cmpReport.NotCompared)
 		if cmpReport.Disagreements > 0 || cmpReport.NotCompared > 0 {
 			if b, err := json.Marshal(cmpReport.Samples); err == nil {
 				detail["version_samples"] = string(b)

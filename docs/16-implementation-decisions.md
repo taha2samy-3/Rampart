@@ -2809,6 +2809,7 @@ D143 records the design. These are the choices made while building it that D143 
   - how many the two comparators decided differently;
   - how many could not be compared;
   - up to 20 samples, in its event detail (the Analyzers tab history).
+- **The metric** `rampart_matcher_version_comparisons_total{mode, outcome}` (`agreed`, `disagreed`, `not_compared`) adds every analysis up, so the switch can be judged across the whole install, not one analysis at a time.
 - **Next.** Switch the default to `ecosystem` in the following release, after the shadow reports are read. The sweep then re-analyses every SBOM, and the mass-close guard holds any large close. `version.go` goes one release after that.
 
-**Tests.** Every case of docs/53 section 4 as a table, each row also stating what the old comparator decided; the not-compared rule; the three modes over the same components; the configuration and its environment variable.
+**Tests.** Every case of docs/53 section 4 as a table, each row also stating what the old comparator decided; the not-compared rule; the three modes over the same components; the configuration and its environment variable; the metric by outcome; and on PostgreSQL, over the real advisory table, that shadow keeps the old finding and reports the disagreement while ecosystem drops it.
