@@ -226,3 +226,43 @@ func TestAnalysisVersionComparison(t *testing.T) {
 		t.Fatal("an unknown mode must be refused")
 	}
 }
+
+// docs/54 W4, D159: SBOM retention sits beside the other retention values, in the file and in the environment, and is
+// validated with them.
+func TestSBOMRetention(t *testing.T) {
+	d := config.DefaultConfig().Retention.SBOMs
+	if d.KeepPerTrack != 50 || d.MaxAgeDays != 400 {
+		t.Fatalf("defaults: %+v, want 50 per track and 400 days", d)
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("retention:\n  sboms: {keepPerTrack: 10, maxAgeDays: 90}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RAMPART_CONFIG_FILE", path)
+	cfg, err := config.Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Retention.SBOMs.KeepPerTrack != 10 || cfg.Retention.SBOMs.MaxAgeDays != 90 || cfg.Retention.RunResultsDays != 30 {
+		t.Fatalf("from the file: %+v", cfg.Retention)
+	}
+	t.Setenv("RAMPART_RETENTION_SBOMS_KEEP_PER_TRACK", "0")
+	t.Setenv("RAMPART_RETENTION_SBOMS_MAX_AGE_DAYS", "30")
+	if cfg, err = config.Load(nil); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Retention.SBOMs.KeepPerTrack != 0 || cfg.Retention.SBOMs.MaxAgeDays != 30 {
+		t.Fatalf("the environment beats the file: %+v", cfg.Retention.SBOMs)
+	}
+	for _, bad := range []string{"-1", "many"} {
+		t.Setenv("RAMPART_RETENTION_SBOMS_KEEP_PER_TRACK", bad)
+		if _, err := config.Load(nil); err == nil {
+			t.Errorf("keepPerTrack %q must be refused", bad)
+		}
+	}
+	t.Setenv("RAMPART_RETENTION_SBOMS_KEEP_PER_TRACK", "5")
+	t.Setenv("RAMPART_RETENTION_SBOMS_MAX_AGE_DAYS", "-3")
+	if _, err := config.Load(nil); err == nil {
+		t.Error("a negative maxAgeDays must be refused")
+	}
+}

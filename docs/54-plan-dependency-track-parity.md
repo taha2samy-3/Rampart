@@ -123,6 +123,8 @@ spec:
 
 ## 5. W4: component history and SBOM retention (no CRD)
 
+> **Status (2026-12-04): built, decision [D159](16-implementation-decisions.md).** The three endpoints, SBOM retention (`retention.sboms.keepPerTrack` 50, `.maxAgeDays` 400, never the newest), migration 00065 (contract, drops `asset_version`; planned as 00067, renumbered to the merge order), and the History view are in. Two departures from the sketch below: the history endpoint is `GET /api/v1/applications/{id}/components/history?purl_base=` (a purl holds slashes, so it is not a path segment), and SBOM retention runs in the server's per-tenant sweep, not the maintenance CronJob (the CronJob only maintains partitions as the owner; SBOMs are tenant data, D53). No index was needed. Not done: a load test on a large tenant.
+
 **Problem (docs/53 §2, §3).** Rampart keeps every SBOM, so it holds more history than DT, which deletes the components a new BOM no longer lists ([src]). But no API reads that history, and nothing bounds it.
 
 **API.**

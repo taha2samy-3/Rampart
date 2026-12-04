@@ -24,6 +24,10 @@ import {
   ProblemMessage,
   Spinner,
   Table,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   TBody,
   Td,
   Th,
@@ -32,6 +36,7 @@ import {
 } from '@/components';
 import { toBand } from '@/lib/band';
 import { FindingDetailModal, type FindingDetailTarget } from './ChangesSection';
+import { ApplicationSBOMHistorySection, PackageSeen } from './ApplicationSBOMHistorySection';
 
 export interface AppPackage {
   asset_id?: string;
@@ -63,6 +68,7 @@ export function ApplicationSBOMSection({
   const [scanStatus, setScanStatus] = useState<{ purl: string; message: string; ok: boolean } | null>(null);
   const [expandedPurls, setExpandedPurls] = useState<Set<string>>(new Set());
   const [localSelectedFinding, setLocalSelectedFinding] = useState<FindingDetailTarget | null>(null);
+  const [view, setView] = useState<'packages' | 'history'>('packages');
 
   const handleSelectFinding = onSelectFinding ?? setLocalSelectedFinding;
 
@@ -245,85 +251,96 @@ export function ApplicationSBOMSection({
         <ApplicationFreshnessSection appId={app.id} />
       </div>
 
-      {vulnPackages.length > 0 && (
-        <div className="mt-3 flex items-center justify-between border-b border-rule pb-2 text-13">
-          <p className="m-0 text-ink">
-            <span className="font-semibold text-critical">
-              {vulnPackages.length} package{vulnPackages.length > 1 ? 's' : ''} in this application {vulnPackages.length > 1 ? 'have' : 'has'} active CVEs.
+      <Tabs value={view} onValueChange={(v) => setView(v === 'history' ? 'history' : 'packages')} className="mt-4">
+        <TabsList label="SBOM view">
+          <TabsTrigger value="packages">Packages</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
+        </TabsList>
+        <TabsContent value="history" className="focus-visible:outline-none">
+          {view === 'history' && <ApplicationSBOMHistorySection appId={app.id} />}
+        </TabsContent>
+        <TabsContent value="packages" className="focus-visible:outline-none">
+          {vulnPackages.length > 0 && (
+            <div className="mt-3 flex items-center justify-between border-b border-rule pb-2 text-13">
+              <p className="m-0 text-ink">
+                <span className="font-semibold text-critical">
+                  {vulnPackages.length} package{vulnPackages.length > 1 ? 's' : ''} in this application {vulnPackages.length > 1 ? 'have' : 'has'} active CVEs.
+                </span>
+              </p>
+              <Link
+                to="/findings"
+                search={{ q: `app:${appQuerySlug} state:open,under_investigation,affected` }}
+                className="text-12 font-medium text-accent hover:underline"
+              >
+                View all application CVEs →
+              </Link>
+            </div>
+          )}
+
+          <div className="mt-3 flex items-center justify-between gap-4">
+            <div className="w-64">
+              <Input
+                placeholder="Filter application packages..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <span className="text-12 text-ink-2">
+              {packages.length} package{packages.length === 1 ? '' : 's'} total
+              {vulnPackages.length > 0 && ` • ${vulnPackages.length} vulnerable`}
             </span>
-          </p>
-          <Link
-            to="/findings"
-            search={{ q: `app:${appQuerySlug} state:open,under_investigation,affected` }}
-            className="text-12 font-medium text-accent hover:underline"
-          >
-            View all application CVEs →
-          </Link>
-        </div>
-      )}
-
-      <div className="mt-3 flex items-center justify-between gap-4">
-        <div className="w-64">
-          <Input
-            placeholder="Filter application packages..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <span className="text-12 text-ink-2">
-          {packages.length} package{packages.length === 1 ? '' : 's'} total
-          {vulnPackages.length > 0 && ` • ${vulnPackages.length} vulnerable`}
-        </span>
-      </div>
-
-      <div className="mt-3">
-        {query.isLoading ? (
-          <div className="flex h-32 items-center justify-center">
-            <Spinner />
           </div>
-        ) : query.isError ? (
-          <ProblemMessage problem={toProblem(query.error)} title="Failed to load SBOM packages" onRetry={() => void query.refetch()} />
-        ) : filtered.length === 0 ? (
-          <EmptyState title="No packages found">
-            {search.trim()
-              ? 'No packages match your search filter.'
-              : 'No SBOM packages have been ingested for this application yet. Ingest CycloneDX or SPDX reports to populate the dependency list.'}
-          </EmptyState>
-        ) : (
-          <div className="overflow-x-auto">
-            <Table aria-label="Application packages table">
-              <THead>
-                <tr>
-                  <Th>Package</Th>
-                  <Th>Version</Th>
-                  <Th>Ecosystem</Th>
-                  {manyAssets && <Th>Asset / Target</Th>}
-                  <Th>License</Th>
-                  <Th align="end">CVEs / Status</Th>
-                </tr>
-              </THead>
-              <TBody>
-                {filtered.map((pkg) => {
-                  const pkgKey = `${pkg.asset_id ?? ''}|${pkg.track ?? ''}|${pkg.purl}`;
-                  const isExpanded = expandedPurls.has(pkgKey);
-                  return (
-                    <PackageRowGroup
-                      key={pkgKey}
-                      pkgKey={pkgKey}
-                      pkg={pkg}
-                      app={app}
-                      manyAssets={manyAssets}
-                      isExpanded={isExpanded}
-                      onToggleExpand={() => toggleExpand(pkgKey)}
-                      onSelectFinding={handleSelectFinding}
-                    />
-                  );
-                })}
-              </TBody>
-            </Table>
+
+          <div className="mt-3">
+            {query.isLoading ? (
+              <div className="flex h-32 items-center justify-center">
+                <Spinner />
+              </div>
+            ) : query.isError ? (
+              <ProblemMessage problem={toProblem(query.error)} title="Failed to load SBOM packages" onRetry={() => void query.refetch()} />
+            ) : filtered.length === 0 ? (
+              <EmptyState title="No packages found">
+                {search.trim()
+                  ? 'No packages match your search filter.'
+                  : 'No SBOM packages have been ingested for this application yet. Ingest CycloneDX or SPDX reports to populate the dependency list.'}
+              </EmptyState>
+            ) : (
+              <div className="overflow-x-auto">
+                <Table aria-label="Application packages table">
+                  <THead>
+                    <tr>
+                      <Th>Package</Th>
+                      <Th>Version</Th>
+                      <Th>Ecosystem</Th>
+                      {manyAssets && <Th>Asset / Target</Th>}
+                      <Th>License</Th>
+                      <Th align="end">CVEs / Status</Th>
+                    </tr>
+                  </THead>
+                  <TBody>
+                    {filtered.map((pkg) => {
+                      const pkgKey = `${pkg.asset_id ?? ''}|${pkg.track ?? ''}|${pkg.purl}`;
+                      const isExpanded = expandedPurls.has(pkgKey);
+                      return (
+                        <PackageRowGroup
+                          key={pkgKey}
+                          pkgKey={pkgKey}
+                          pkg={pkg}
+                          app={app}
+                          manyAssets={manyAssets}
+                          isExpanded={isExpanded}
+                          onToggleExpand={() => toggleExpand(pkgKey)}
+                          onSelectFinding={handleSelectFinding}
+                        />
+                      );
+                    })}
+                  </TBody>
+                </Table>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </TabsContent>
+      </Tabs>
 
       {localSelectedFinding && (
         <FindingDetailModal change={localSelectedFinding} onClose={() => setLocalSelectedFinding(null)} />
@@ -461,6 +478,9 @@ function PackageCVEsDrawer({
         >
           View all in Findings Explorer →
         </Link>
+      </div>
+      <div className="mb-2">
+        <PackageSeen appId={app.id} purlBase={base} />
       </div>
 
       {query.isLoading ? (

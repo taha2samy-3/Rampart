@@ -419,6 +419,74 @@ export interface ApplicationFreshness {
   rescored_at?: string;
 }
 
+/** One stored SBOM of an application (GET /applications/{id}/sboms, docs/54 W4, D159). */
+export interface SBOMSummary {
+  id: string;
+  asset_id: string;
+  asset: string;
+  track: string;
+  created_at: string;
+  ingest_run_id: string | null;
+  format: string;
+  spec_version: string;
+  component_count: number;
+  /** the newest SBOM of its asset and track: the one analysed, never removed by retention */
+  newest: boolean;
+}
+
+export interface SBOMListResponse {
+  application: string;
+  track: string;
+  items: SBOMSummary[];
+  tracks: string[];
+  truncated: boolean;
+}
+
+export interface DiffComponent {
+  purl_base: string;
+  name: string;
+  versions: string[];
+  licenses: string[];
+}
+
+export interface ComponentChange {
+  purl_base: string;
+  name: string;
+  from_versions: string[];
+  to_versions: string[];
+  from_licenses: string[];
+  to_licenses: string[];
+}
+
+export interface SBOMDiff {
+  from: SBOMSummary;
+  to: SBOMSummary;
+  added: DiffComponent[];
+  removed: DiffComponent[];
+  version_changed: ComponentChange[];
+  license_changed: ComponentChange[];
+  unchanged: number;
+}
+
+export interface VersionSeen {
+  version: string;
+  first_seen: string;
+  last_seen: string;
+  sboms: number;
+  tracks: string[];
+}
+
+export interface ComponentHistory {
+  purl_base: string;
+  name: string;
+  first_seen: string | null;
+  last_seen: string | null;
+  present: boolean;
+  versions: VersionSeen[];
+  sboms_held: number;
+  oldest_held: string | null;
+}
+
 export interface ApplicationScanSource {
   id: string;
   name: string;

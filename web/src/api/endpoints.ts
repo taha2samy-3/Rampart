@@ -1,5 +1,5 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, ApplicationPage, ApplicationFreshness, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, ConnectorSummary, IntegrationPackageItem } from './types';
+import type { AppSummary, ApplicationPage, ApplicationFreshness, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, ConnectorSummary, IntegrationPackageItem } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 
@@ -261,6 +261,15 @@ export const getApplicationTrend = (id: string, days: number, signal?: AbortSign
   get<{ days: number; points: AppTrendPoint[]; aging: AgeBuckets }>(`/api/v1/applications/${encodeURIComponent(id)}/trend?days=${days}`, { signal });
 export const getApplicationFreshness = (id: string, signal?: AbortSignal) =>
   get<ApplicationFreshness>(`/api/v1/applications/${encodeURIComponent(id)}/freshness`, { signal });
+/** The SBOMs of an application, newest first; an empty track means every track (D159). */
+export const listApplicationSBOMs = (id: string, track: string, signal?: AbortSignal) =>
+  get<SBOMListResponse>(`/api/v1/applications/${encodeURIComponent(id)}/sboms`, { query: track ? { track } : {}, signal });
+/** What changed between two SBOMs of an application, by purl_base (D159). */
+export const getApplicationSBOMDiff = (id: string, from: string, to: string, signal?: AbortSignal) =>
+  get<SBOMDiff>(`/api/v1/applications/${encodeURIComponent(id)}/sboms/diff`, { query: { from, to }, signal });
+/** First seen, last seen and the versions over time of one package in an application (D159). */
+export const getComponentHistory = (id: string, purlBase: string, signal?: AbortSignal) =>
+  get<ComponentHistory>(`/api/v1/applications/${encodeURIComponent(id)}/components/history`, { query: { purl_base: purlBase }, signal });
 export async function getApplicationSources(id: string, signal?: AbortSignal): Promise<ApplicationScanSource[]> {
   const raw = await get<ApplicationScanSourcesResponse>(`/api/v1/applications/${encodeURIComponent(id)}/sources`, { signal });
   return raw.sources ?? [];

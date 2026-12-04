@@ -145,4 +145,9 @@ Retention settings (docs/16 D53), shared by the server and the maintenance CronJ
   value: {{ $r.auditDays | quote }}
 - name: RAMPART_RETENTION_RUN_RESULTS_DAYS
   value: {{ $r.runResultsDays | quote }}
+{{- $s := $r.sboms | default dict }}
+- name: RAMPART_RETENTION_SBOMS_KEEP_PER_TRACK
+  value: {{ (hasKey $s "keepPerTrack" | ternary $s.keepPerTrack 50) | quote }}
+- name: RAMPART_RETENTION_SBOMS_MAX_AGE_DAYS
+  value: {{ (hasKey $s "maxAgeDays" | ternary $s.maxAgeDays 400) | quote }}
 {{- end -}}
