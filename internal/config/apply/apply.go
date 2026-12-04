@@ -275,6 +275,24 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("parser.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
 
+	case "licensegroup": // D158: one tenant's licence group
+		namespace := defaultNamespace(header.Metadata.Namespace)
+		tenant, err := a.store.GetTenantByNamespace(ctx, namespace)
+		if err != nil || tenant == nil {
+			return "", fmt.Errorf("apply: no tenant owns namespace %q (TenantNotFound)", namespace)
+		}
+		obj := PolicyObject{Namespace: namespace, Name: header.Metadata.Name, Spec: header.Spec}
+		if _, err := domain.ParseLicenseGroupSpec(header.Spec); err != nil {
+			obj.Error = err.Error()
+		}
+		if err := a.store.SaveTenantPolicy(ctx, tenant.ID, domain.LicenseGroupKind, obj); err != nil {
+			return "", err
+		}
+		if obj.Error != "" {
+			return "", fmt.Errorf("apply: licensegroup %q was stored but is not applied: %s", header.Metadata.Name, obj.Error)
+		}
+		return fmt.Sprintf("licensegroup.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
+
 	case "externalanalyzer", "sbomanalyzer", "externaltracker": // D143: one tenant's analyzer or tracker container
 		namespace := defaultNamespace(header.Metadata.Namespace)
 		// A namespaced analyzer or tracker may name a Service only in its own namespace (docs/51 step 1.4).
@@ -301,7 +319,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("%s.rampart.aspm.dev/%s configured", lk, header.Metadata.Name), nil
 
-	case "clusterriskpolicy", "clusterslapolicy", "clusterfeedmirror", "clusterfeed", "clustercomplianceframework", "clusterparser", "clustersbomparser", "clusterexternalanalyzer", "clustersbomanalyzer", "clusterexternaltracker":
+	case "clusterriskpolicy", "clusterslapolicy", "clusterfeedmirror", "clusterfeed", "clustercomplianceframework", "clusterparser", "clustersbomparser", "clusterexternalanalyzer", "clustersbomanalyzer", "clusterexternaltracker", "clusterlicensegroup":
 		kind, parse := "risk", func(b []byte) error { _, err := risk.ParseRiskPolicySpec(b); return err }
 		if lk == "clustercomplianceframework" { // D102: a framework every tenant sees
 			name := header.Metadata.Name
@@ -325,6 +343,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		if lk == "clusterexternaltracker" {
 			kind, parse = domain.TrackerKindExternal, func(b []byte) error { _, err := domain.ParseExternalTrackerSpec(b, false); return err }
+		}
+		if lk == "clusterlicensegroup" { // D158: a licence group every tenant sees
+			kind, parse = domain.LicenseGroupKind, func(b []byte) error { _, err := domain.ParseLicenseGroupSpec(b); return err }
 		}
 		if lk == "clusterslapolicy" {
 			kind, parse = "sla", func(b []byte) error { _, err := domain.ParseSLAPolicySpec(b); return err }
@@ -1120,6 +1141,28 @@ func (m *MemoryConfigStore) ListTrackers(ctx context.Context, tenantID uuid.UUID
 			return a.Namespace < b.Namespace
 		}
 		return a.Name < b.Name
+	})
+	return out, nil
+}
+
+// ListLicenseGroups returns the cluster's licence groups and the tenant's own (D158).
+func (m *MemoryConfigStore) ListLicenseGroups(_ context.Context, tenantID uuid.UUID) ([]domain.StoredLicenseGroup, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []domain.StoredLicenseGroup
+	for k, p := range m.policies {
+		switch {
+		case strings.HasPrefix(k, "cluster:"+domain.LicenseGroupKind+":"):
+			out = append(out, domain.StoredLicenseGroup{Origin: "cluster", Name: p.Name, Spec: p.Spec, InForce: p.Error == "", Error: p.Error})
+		case strings.HasPrefix(k, domain.LicenseGroupKind+":"+tenantID.String()+":"):
+			out = append(out, domain.StoredLicenseGroup{Origin: "tenant", Namespace: p.Namespace, Name: p.Name, Spec: p.Spec, InForce: p.Error == "", Error: p.Error})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Origin != out[j].Origin {
+			return out[i].Origin < out[j].Origin
+		}
+		return out[i].Key() < out[j].Key()
 	})
 	return out, nil
 }

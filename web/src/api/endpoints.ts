@@ -1,5 +1,5 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, ApplicationPage, ApplicationFreshness, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, ConnectorSummary, IntegrationPackageItem } from './types';
+import type { AppSummary, ApplicationPage, ApplicationFreshness, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, ConnectorSummary, IntegrationPackageItem, LicenseGroupList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 
@@ -312,6 +312,12 @@ export const getScoring = (signal?: AbortSignal) => get<ScoringResponse>('/api/v
 /** Changes what the score knows about an application; 409 when an Application resource owns it. */
 export const updateApplicationContext = (id: string, body: ApplicationContextUpdate) =>
   patch<unknown>(`/api/v1/applications/${encodeURIComponent(id)}`, body);
+
+/** The licence groups the tenant sees (ClusterLicenseGroup and its own LicenseGroup, D158). Empty when none is installed. */
+export async function listLicenseGroups(signal?: AbortSignal): Promise<LicenseGroupList> {
+  const raw = await get<Partial<LicenseGroupList>>('/api/v1/license-groups', { signal });
+  return { items: raw.items ?? [], total: raw.total ?? 0, spdx_list_version: raw.spdx_list_version ?? '' };
+}
 
 // --- External Ticketing Containers & Queue (docs/49) ---
 export async function listTrackers(signal?: AbortSignal): Promise<TrackerContainerItem[]> {

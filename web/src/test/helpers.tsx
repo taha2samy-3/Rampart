@@ -50,6 +50,8 @@ export interface Scenario {
   appCompliance?: unknown | 'error';
   /** GET /inventory and /inventory/components. error answers 500 (a missing endpoint is a 404 in production). */
   inventory?: { assets?: unknown[]; components?: unknown[]; total?: number; truncated?: boolean; error?: boolean };
+  /** GET /license-groups items (default: none installed); 'error' answers 500. */
+  licenseGroups?: Record<string, unknown>[] | 'error';
   loggedIn?: boolean;
   /** Sign-in methods ui-config reports (default: one OIDC provider). */
   methods?: { id: string; name: string; type: string }[];
@@ -436,6 +438,11 @@ export function mockFetch(sc: Scenario): Calls {
           secrets: [{ field: 'tokenSecretRef', holds: 'a bot token', purpose: 'posts messages' }],
           example: 'kind: Connector\nmetadata: {name: slack-appsec}\nspec:\n  type: slack\n' },
       ] });
+    }
+    if (path === '/api/v1/license-groups') {
+      if (sc.licenseGroups === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      const items = sc.licenseGroups ?? [];
+      return json({ items, total: items.length, spdx_list_version: '3.29.0' });
     }
     if (path === '/api/v1/trackers') {
       return json({ items: [

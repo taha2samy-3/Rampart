@@ -17,6 +17,7 @@ import (
 	"rampart/internal/auth"
 	"rampart/internal/config/apply"
 	"rampart/internal/domain"
+	"rampart/internal/license"
 	"rampart/internal/normalize"
 )
 
@@ -1242,8 +1243,9 @@ func (s *PostgresStore) SaveSBOM(ctx context.Context, sbom *domain.SBOM, compone
 		}
 
 		compQuery := `
-			INSERT INTO sbom_component (tenant_id, sbom_id, ref, purl, purl_base, name, version, licenses, scope, direct, hashes)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			INSERT INTO sbom_component (tenant_id, sbom_id, ref, purl, purl_base, name, version, licenses, scope, direct, hashes,
+			                            license_expression, license_ids)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 			ON CONFLICT (tenant_id, sbom_id, ref) DO UPDATE SET
 				purl = EXCLUDED.purl,
 				version = EXCLUDED.version`
@@ -1261,8 +1263,15 @@ func (s *PostgresStore) SaveSBOM(ctx context.Context, sbom *domain.SBOM, compone
 			if compTenantID == domain.NilID {
 				compTenantID = sbom.TenantID
 			}
+			// D158: the raw strings stay as the reader gave them; the SPDX reading of them is stored beside.
+			lic := license.Normalize(licenses)
+			ids := lic.IDs
+			if ids == nil {
+				ids = []string{}
+			}
 			_, err := tx.Exec(ctx, compQuery,
 				compTenantID, sbom.ID, c.Ref, c.Purl, c.PurlBase, c.Name, c.Version, licenses, c.Scope, c.Direct, hashesJSON,
+				nonEmpty(lic.Expression), ids,
 			)
 			if err != nil {
 				return err
@@ -2693,7 +2702,7 @@ func (s *PostgresStore) ListFeedStates(ctx context.Context) ([]domain.FeedState,
 func (s *PostgresStore) DeleteClusterPolicy(ctx context.Context, kind, name string) error {
 	return s.withSystemTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `DELETE FROM cluster_policy WHERE kind = $1 AND name = $2`, kind, name)
-		if err != nil || tag.RowsAffected() == 0 || kind == "compliance" { // a framework moves no score (D102)
+		if err != nil || tag.RowsAffected() == 0 || kind == "compliance" || kind == domain.LicenseGroupKind { // a framework or a licence group moves no score (D102, D158)
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE application SET rescore_needed = TRUE`)

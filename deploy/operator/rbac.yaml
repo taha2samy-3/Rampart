@@ -40,6 +40,8 @@ rules:
       - clusterexternalanalyzers
       - externaltrackers
       - clusterexternaltrackers
+      - licensegroups
+      - clusterlicensegroups
       - connectors/status
       - integrationpackages/status
       - parsers/status
@@ -52,6 +54,8 @@ rules:
       - clusterexternalanalyzers/status
       - externaltrackers/status
       - clusterexternaltrackers/status
+      - licensegroups/status
+      - clusterlicensegroups/status
       - complianceframeworks
       - complianceframeworks/status
       - clustercomplianceframeworks
@@ -76,6 +80,8 @@ rules:
       - clusterexternalanalyzers/finalizers
       - externaltrackers/finalizers
       - clusterexternaltrackers/finalizers
+      - licensegroups/finalizers
+      - clusterlicensegroups/finalizers
       - complianceframeworks/finalizers
       - clustercomplianceframeworks/finalizers
     verbs:

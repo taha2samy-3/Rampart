@@ -101,6 +101,12 @@ func (a *API) handleInventoryComponents(w http.ResponseWriter, r *http.Request) 
 		}
 		components = filtered
 	}
+	groups, err := a.licenceGroupsFor(r.Context(), tenantID)
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "Failed to read the licence groups")
+		return
+	}
+	withLicences(components, groups)
 	writeJSON(w, http.StatusOK, map[string]any{"components": components, "total": total, "truncated": total > len(components)})
 }
 
@@ -139,6 +145,12 @@ func (a *API) handleApplicationComponents(w http.ResponseWriter, r *http.Request
 			out = append(out, c)
 		}
 	}
+	groups, err := a.licenceGroupsFor(r.Context(), tenantID)
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "Failed to read the licence groups")
+		return
+	}
+	withLicences(out, groups)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"components": out,
 		"total":      len(out),

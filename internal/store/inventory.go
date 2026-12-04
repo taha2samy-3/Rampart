@@ -27,17 +27,26 @@ type InventoryAsset struct {
 
 // InventoryComponent is a package of the latest SBOM of an asset.
 type InventoryComponent struct {
-	Name            string    `json:"name"`
-	Version         string    `json:"version"`
-	Purl            string    `json:"purl"`
-	Type            string    `json:"type"`  // the purl type: npm, maven, apk, golang...
-	Track           string    `json:"track"` // the track (branch or environment) whose SBOM lists it
-	License         string    `json:"license,omitempty"`
-	Direct          bool      `json:"direct"`
-	AssetID         uuid.UUID `json:"asset_id"`
-	Asset           string    `json:"asset_name"`
-	Application     string    `json:"application_name,omitempty"`
-	Vulnerabilities int       `json:"vulnerabilities"` // open findings of this package on this asset
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Purl    string `json:"purl"`
+	Type    string `json:"type"`              // the purl type: npm, maven, apk, golang...
+	Track   string `json:"track"`             // the track (branch or environment) whose SBOM lists it
+	License string `json:"license,omitempty"` // the raw strings joined, as before (kept for older clients)
+	// D158: the licence read as SPDX. Licenses are the raw strings; LicenseExpression is the valid SPDX expression for
+	// all of them (null when any is not recognised); LicenseIDs the SPDX ids it names; LicensesNotRecognised the raw
+	// strings that are not SPDX; LicenseGroups the keys of the licence groups the component is in. The query layer
+	// fills all but Licenses.
+	Licenses              []string  `json:"licenses"`
+	LicenseExpression     *string   `json:"license_expression"`
+	LicenseIDs            []string  `json:"license_ids"`
+	LicensesNotRecognised []string  `json:"licenses_not_recognised"`
+	LicenseGroups         []string  `json:"license_groups"`
+	Direct                bool      `json:"direct"`
+	AssetID               uuid.UUID `json:"asset_id"`
+	Asset                 string    `json:"asset_name"`
+	Application           string    `json:"application_name,omitempty"`
+	Vulnerabilities       int       `json:"vulnerabilities"` // open findings of this package on this asset
 }
 
 // PackageRisk is the open findings one package has on an asset, by severity band (info counts as low). Version is
@@ -193,6 +202,7 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 				return err
 			}
 			c.License = strings.Join(licenses, ", ")
+			c.Licenses = licenses
 			c.Type = purlType(c.Purl)
 			out = append(out, c)
 		}

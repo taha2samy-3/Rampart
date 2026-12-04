@@ -25,7 +25,12 @@ const componentsList = [
     version: '2.14.1',
     purl: 'pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1',
     type: 'maven',
-    license: 'Apache-2.0',
+    license: 'The Apache Software License, Version 2.0',
+    licenses: ['The Apache Software License, Version 2.0'],
+    license_expression: 'Apache-2.0',
+    license_ids: ['Apache-2.0'],
+    licenses_not_recognised: [],
+    license_groups: ['permissive'],
     vulnerabilities: 1,
   },
   {
@@ -34,6 +39,11 @@ const componentsList = [
     purl: 'pkg:npm/react@18.2.0',
     type: 'npm',
     license: 'MIT',
+    licenses: ['MIT'],
+    license_expression: 'MIT',
+    license_ids: ['MIT'],
+    licenses_not_recognised: [],
+    license_groups: ['permissive'],
     vulnerabilities: 0,
   },
   {
@@ -41,9 +51,33 @@ const componentsList = [
     version: '1.0.0',
     purl: 'pkg:generic/gpl-tool@1.0.0',
     type: 'generic',
-    license: 'GPL-3.0',
+    license: 'GPL-3.0-only',
+    licenses: ['GPL-3.0-only'],
+    license_expression: 'GPL-3.0-only',
+    license_ids: ['GPL-3.0-only'],
+    licenses_not_recognised: [],
+    license_groups: ['acme/strong-copyleft'],
     vulnerabilities: 0,
   },
+  {
+    name: 'odd-tool',
+    version: '0.1.0',
+    purl: 'pkg:generic/odd-tool@0.1.0',
+    type: 'generic',
+    license: 'Custom EULA',
+    licenses: ['Custom EULA'],
+    license_expression: null,
+    license_ids: [],
+    licenses_not_recognised: ['Custom EULA'],
+    license_groups: [],
+    vulnerabilities: 0,
+  },
+];
+
+const licenseGroups = [
+  { key: 'permissive', scope: 'cluster', name: 'permissive', description: 'Few conditions beyond notice.', licenses: ['MIT', 'Apache-2.0'], basis: 'Convention', state: 'ready' },
+  { key: 'acme/strong-copyleft', scope: 'tenant', namespace: 'acme', name: 'strong-copyleft', description: '', licenses: ['GPL-3.0-only'], basis: '', state: 'ready' },
+  { key: 'typo', scope: 'cluster', name: 'typo', description: '', licenses: [], basis: '', state: 'refused', reason: 'not SPDX licence ids: GPLv3' },
 ];
 
 const risk = (r: Partial<Record<'critical' | 'high' | 'medium' | 'low', number>> = {}) => ({ critical: 0, high: 0, medium: 0, low: 0, ...r });
@@ -100,31 +134,80 @@ describe('Application Route: Tags, Licenses & Dependency Graph Tabs', () => {
     expect(screen.getByText('production, backend, pci-dss')).toBeInTheDocument();
   });
 
-  it('navigates to Licenses tab and groups components by license and risk', async () => {
+  it('lists licences as the server read them and the groups it resolved, without classifying in the browser', async () => {
     mockFetch({
       loggedIn: true,
       appPages: { [APP_ID]: appWithTags },
       inventory: { components: componentsList },
+      licenseGroups,
     });
 
     renderApp(`/applications/${APP_ID}?tab=licenses`);
 
-    // Should display summary metrics
-    expect(await screen.findByText('Unique Licenses')).toBeInTheDocument();
-    expect(screen.getAllByText('Apache-2.0').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('MIT').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('GPL-3.0').length).toBeGreaterThan(0);
+    expect(await screen.findByText('Distinct licences')).toBeInTheDocument();
+    // every tab is mounted; read only the Licenses one
+    const panel = within(screen.getByText("Distinct licences").closest<HTMLElement>('[role="tabpanel"]')!);
+    // the SPDX expression is shown, not the raw name the POM gave
+    expect(panel.getAllByText('Apache-2.0').length).toBeGreaterThan(0);
+    expect(panel.getAllByText('GPL-3.0-only').length).toBeGreaterThan(0);
+    // a string that is not SPDX is shown as given, and says so
+    expect(panel.getByText('Custom EULA')).toBeInTheDocument();
+    expect(panel.getByText('Not recognised as SPDX')).toBeInTheDocument();
 
-    // Verify Copyleft and Permissive badges
-    expect(screen.getByText('Copyleft')).toBeInTheDocument();
-    expect(screen.getAllByText('Permissive')).toHaveLength(3);
+    // the groups come from the API, with what they hold and their basis
+    const groups = await panel.findByRole('region', { name: 'Licence groups' });
+    expect(within(groups).getByText('Few conditions beyond notice.')).toBeInTheDocument();
+    expect(within(groups).getByText('Convention')).toBeInTheDocument();
+    expect(within(groups).getByText('this tenant')).toBeInTheDocument();
+    expect(within(groups).getByText(/Licence group typo is refused and places no component: not SPDX licence ids: GPLv3/)).toBeInTheDocument();
+    expect(within(groups).getByText(/SPDX licence list 3\.29\.0/)).toBeInTheDocument();
 
-    // Click View Packages for Apache-2.0
-    const viewButtons = screen.getAllByRole('button', { name: /View Packages/i });
-    expect(viewButtons.length).toBeGreaterThan(0);
+    // each licence row names its groups in words, from the component rows
+    const table = within(panel.getAllByRole('table').find((t) => within(t).queryByRole('columnheader', { name: 'Licence' }))!);
+    expect(table.getAllByText('permissive')).toHaveLength(2); // Apache-2.0 and MIT
+    expect(table.getByText('acme/strong-copyleft')).toBeInTheDocument();
+    expect(table.getByText('Not recognised')).toBeInTheDocument();
+
+    // filter by a group
+    await userEvent.selectOptions(panel.getByRole('combobox', { name: 'Show licences' }), 'group:acme/strong-copyleft');
+    expect(table.queryByText('MIT')).not.toBeInTheDocument();
+    expect(table.getByText('GPL-3.0-only')).toBeInTheDocument();
+    await userEvent.selectOptions(panel.getByRole('combobox', { name: 'Show licences' }), 'all');
+
+    // the drawer shows the packages and the string as the SBOM gave it
+    const viewButtons = panel.getAllByRole('button', { name: /View Packages/i });
     await userEvent.click(viewButtons[0]!);
+    expect(panel.getAllByText('log4j-core').length).toBeGreaterThan(0);
+    expect(panel.getByText('As the SBOM gives it: The Apache Software License, Version 2.0')).toBeInTheDocument();
+  });
 
-    expect(screen.getAllByText('log4j-core').length).toBeGreaterThan(0);
+  it('says that no licence group is installed, and invents none', async () => {
+    mockFetch({
+      loggedIn: true,
+      appPages: { [APP_ID]: appWithTags },
+      inventory: { components: componentsList.map((c) => ({ ...c, license_groups: [] })) },
+    });
+
+    renderApp(`/applications/${APP_ID}?tab=licenses`);
+
+    expect(await screen.findByText('No licence groups installed')).toBeInTheDocument();
+    const panel = within(screen.getByText("Distinct licences").closest<HTMLElement>('[role="tabpanel"]')!);
+    expect(panel.queryByRole('columnheader', { name: 'Licence groups' })).not.toBeInTheDocument();
+    expect(panel.queryByText(/permissive|copyleft/i)).not.toBeInTheDocument();
+    expect(panel.queryByRole('option', { name: 'In no group' })).not.toBeInTheDocument();
+  });
+
+  it('says when the licence groups cannot be read', async () => {
+    mockFetch({
+      loggedIn: true,
+      appPages: { [APP_ID]: appWithTags },
+      inventory: { components: componentsList },
+      licenseGroups: 'error',
+    });
+
+    renderApp(`/applications/${APP_ID}?tab=licenses`);
+
+    expect(await screen.findByText(/The licence groups could not be read/)).toBeInTheDocument();
   });
 
   it('draws the dependency tree, marks what has findings, and shows how a component is reached', async () => {

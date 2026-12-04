@@ -470,6 +470,19 @@ func NewExternalTrackerReconciler(store apply.ConfigStore) *PolicyReconciler {
 		}}
 }
 
+// NewClusterLicenseGroupReconciler reconciles ClusterLicenseGroup resources: a named set of SPDX licences every tenant
+// sees (docs/54 W6, D158).
+func NewClusterLicenseGroupReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: domain.LicenseGroupKind, cluster: true, label: "ClusterLicenseGroup",
+		parse: func(b []byte) error { _, err := domain.ParseLicenseGroupSpec(b); return err }}
+}
+
+// NewLicenseGroupReconciler reconciles the namespaced LicenseGroup: the same, for one tenant.
+func NewLicenseGroupReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: domain.LicenseGroupKind, label: "LicenseGroup",
+		parse: func(b []byte) error { _, err := domain.ParseLicenseGroupSpec(b); return err }}
+}
+
 func (r *PolicyReconciler) validate(namespace, name string, spec []byte) error {
 	if r.checkNS != nil {
 		return r.checkNS(namespace, name, spec)
@@ -590,6 +603,9 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 	}
 	if r.kind == domain.TrackerKindExternal {
 		msg = r.label + " reconciled; the Ticketing tab lists it and can test it"
+	}
+	if r.kind == domain.LicenseGroupKind {
+		msg = r.label + " reconciled; the Licenses tab of each application reads it"
 	}
 	if r.kind == "parser" {
 		msg = r.label + " reconciled; the ingestion pipeline reads it"
