@@ -157,10 +157,28 @@ spec:
   auth:
     federation:
       issuer: "https://token.actions.githubusercontent.com"
+      provider: github
+      boundClaims:
+        repository_id: "123456789"
+        repository_owner_id: "987654"
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready scansource/checkout-sast --timeout=60s
+
+log "A federation that binds neither the repository nor the branch is refused with InvalidFederation (D151)"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ScanSource
+metadata: {name: unbound-federation, namespace: $TEAM_NS}
+spec:
+  applicationRef: {name: checkout}
+  categories: [sast]
+  auth:
+    federation:
+      issuer: "https://token.actions.githubusercontent.com"
       boundClaims:
         repository: "acme/checkout"
 YAML
-kubectl -n "$TEAM_NS" wait --for=condition=Ready scansource/checkout-sast --timeout=60s
+wait_until 60 "InvalidFederation" bash -c "[ \"\$(kubectl -n $TEAM_NS get scansource unbound-federation -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].reason}')\" = InvalidFederation ]"
 
 log "A ScanSource referencing a non-existent Application gets Ready=False with ApplicationNotFound (D140)"
 kubectl apply -f - <<YAML
