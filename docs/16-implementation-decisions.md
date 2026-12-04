@@ -2865,3 +2865,50 @@ D143 records the design. These are the choices made while building it that D143 
 **Verified.** On PostgreSQL 16 locally and in CI (`internal/store/sbom_history_test.go`), as `rampart_app`: three SBOMs on one track plus others on two more tracks, another application and another tenant; the list order and the `newest` flag; the diff (added, removed, a version set that changed, a licence that changed, unchanged); refusal of another application's, another tenant's and an unknown SBOM; the history across one track and all tracks, of a removed package and of an unknown one; retention removing the third SBOM of a track and a 450-day-old one while keeping a 500-day-old newest, waiting for a running analysis, removing the components and the analysis record by cascade, keeping the ingest run, a third pass removing nothing, and one audit entry per pass that removed something, none for the other tenant. Handler tests for every validation, 401, another tenant's 404, and 501 without PostgreSQL. The configuration, its environment variables and its refusals. Vitest with axe for the History view, the comparison, the package history and the inspector sentence. `helm lint` and `helm template` with both parser value files, and the schema refusing a negative value.
 
 **Not verified.** Timing on a large tenant (thousands of SBOMs of thousands of components): the queries use the indexes above, but no load test was run. The migration was numbered 00067 while 00065 and 00066 were reserved for other workstreams; W4 merged first, so it was renumbered 00065 before the merge: goose without `allowMissing` refuses a lower number added after a higher one ran, so numbers follow the merge order, not the plan.
+
+## D160: A component carries the identity its SBOM states; a tenant names its internal packages, which never leave the cluster (2026-12-04)
+
+**Context.** docs/53 section 1 and docs/54 W7: Dependency-Track keeps a component's CPE, supplier, authors, publisher, copyright, CycloneDX type and external references, and Rampart dropped them in the reader. Nothing told Rampart which packages are a tenant's own, so their names went to Sonatype OSS Index with the rest.
+
+**Decision.**
+1. **Reader contract version 2** (`domain.SBOMReaderContract`). A `component` line may carry `cpe`, `supplier`, `authors`, `publisher`, `copyright`, `component_type` and `external_refs` (a list of `{type, url}`). Every key is optional. A reader that writes none (every reader released before Rampart-Aspm/sbom-parsers#1) gives components without them, and nothing is filled in.
+2. **The host cleans what it reads** (`internal/sbom/host.go`, `domain.Clean*`):
+   - `component_type` is kept only when it is a CycloneDX 1.6 type, lower-cased;
+   - a CPE only when it starts with `cpe:2.3:` or `cpe:/`;
+   - a reference only with an absolute http(s), git or ssh address, or mailto, at most 50; at most 20 authors; 1024 bytes a value;
+   - `NOASSERTION` and `NONE` are nothing;
+   - a key written in the wrong shape loses that key only, not the SBOM. The identity keys are optional, so failing the whole upload for one of them would be out of proportion.
+3. **Storage.** Nullable columns on `sbom_component` (migration 00068, expand-only, D124). NULL means the SBOM did not say. They are read by `GetSBOM`, `GetSBOMByID` and the inventory, returned on the package rows of `/api/v1/inventory/components` and `/api/v1/applications/{id}/components`, and written into the CycloneDX and SPDX exports. The SPDX export writes no supplier or author, because SPDX needs to know whether each one is a person or an organisation, and the stored name does not say.
+4. **The CPE is stored and never matched.** `internal/sbom/findings.go` still attaches a stated vulnerability only by reference or purl, and a test proves that a CPE attaches nothing (docs/53 section 4).
+5. **Internal packages.** `Tenant.spec.internalPackages` is a list of purl patterns, such as `pkg:maven/com.acme/*` or `pkg:npm/@acme/*`:
+   - `*` stands for any run of characters after the type, slashes included;
+   - the scope is decoded, so `%40acme` and `@acme` are the same;
+   - a pattern has no version, qualifiers or subpath, names its type, and names more than `*`, so `pkg:npm/*` is refused;
+   - at most 200 patterns.
+   The CRD checks the shape. The operator and `rampart apply` check the rest (`domain.ValidateInternalPackages`). A list that is refused is not stored, the previous list stays in force, and Ready says `InvalidInternalPackages`. The list goes to `tenant.internal_packages`, written apart from the rest of the row (`SaveTenantInternalPackages`), so the default tenant saved at start cannot clear it.
+6. **Internal is computed on read, not stored per component.** A flag written at save time would be stale as soon as the list changed. A pattern added after an upload would then not protect the SBOMs already stored, and the leak it is meant to stop would happen on the next daily sweep. Reading the list costs one indexed row per analysis; matching costs a string compare per component.
+7. **Never sent out.** Before an `ExternalAnalyzer` is called, the analysis reads the tenant's list and drops the components that match. Their count is `internal_skipped` in the analysis event detail, and the message says how many were not sent. When the list cannot be read, the analysis fails and is retried; sending everything is the one wrong answer. The built-in matcher runs in the cluster, so it still sees internal packages: a fork or a vendored copy can carry a public advisory.
+8. **UI.** On the application's SBOM & Packages tab, a package whose SBOM states any identity has an "Identity of <name>" toggle. It opens a definition list with the type, supplier, authors, publisher, copyright, the CPE (marked as not used for matching) and the references; only http(s) references are links. An internal package is labelled "Internal" in plain text (docs/13).
+
+**The readers.** Rampart-Aspm/sbom-parsers#1 (branch `feat/component-identity`):
+- CycloneDX (JSON and XML, nested components) emits all seven keys;
+- SPDX 2 (JSON and tag-value) emits `cpe`, `supplier`, `authors` (from the originator), `copyright`, `component_type` (only for the eight purposes with a CycloneDX equivalent) and `external_refs`;
+- Syft emits `cpe`.
+`.github/parser-modules.env` is not moved to that branch. Rampart's tests do not depend on it, and the ref moves when it is merged.
+
+**Tests.**
+- Domain: the type list, the cleaning rules, pattern validation, the matcher (encoded scope, slashes, look-alike namespaces) and the glob.
+- Host: identity kept, a reader without it, wrong shapes, and a CPE never attaching a vulnerability.
+- Analysis: an internal package is not sent; with no list everything is sent; the matcher still sees internal packages; an unreadable list stops the call.
+- PostgreSQL: the round trip, NULL for what was not stated, the inventory columns, the list kept when the tenant is saved again, and the application role refused.
+- Operator: unit and envtest, including the CRD refusing a pattern that is not a purl. `rampart apply`.
+- API: identity on the package rows, and internal on read.
+- Exports.
+- Vitest and axe for the inspector.
+
+**Not done.**
+- W2 (registries) does not exist yet. When it does, it must use the same filter.
+- `component.internal` in CEL is W5.
+- SPDX 3 readers emit none of the keys.
+- Syft's CPEs may be Syft's own guesses, stored as the document states them.
+- The migration was written as 00069 while 00065 to 00068 were reserved for other workstreams. W7 merged after W4 (00065) and W6 (00066, 00067), so it was renumbered 00068 to follow the merge order; schema version 68.

@@ -1,7 +1,9 @@
 package query
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"rampart/internal/auth"
+	"rampart/internal/domain"
 	"rampart/internal/store"
 )
 
@@ -107,6 +110,7 @@ func (a *API) handleInventoryComponents(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	withLicences(components, groups)
+	a.markInternal(r, tenantID, components)
 	writeJSON(w, http.StatusOK, map[string]any{"components": components, "total": total, "truncated": total > len(components)})
 }
 
@@ -151,10 +155,35 @@ func (a *API) handleApplicationComponents(w http.ResponseWriter, r *http.Request
 		return
 	}
 	withLicences(out, groups)
+	a.markInternal(r, tenantID, out)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"components": out,
 		"total":      len(out),
 	})
+}
+
+// markInternal sets Internal on each row from the tenant's internalPackages as they are now (docs/54 W7, D160): it is
+// computed on read, so a pattern added to the Tenant shows on every stored SBOM at once. It is shown, not enforced, here:
+// what is enforced is that an internal package is never sent to an external analyzer (internal/analysis).
+func (a *API) markInternal(r *http.Request, tenantID uuid.UUID, rows []store.InventoryComponent) {
+	rd, ok := a.store.(interface {
+		TenantInternalPackages(ctx context.Context, tenantID uuid.UUID) ([]string, error)
+	})
+	if !ok || len(rows) == 0 {
+		return
+	}
+	patterns, err := rd.TenantInternalPackages(r.Context(), tenantID)
+	if err != nil {
+		slog.Warn("inventory: reading the tenant's internal packages failed", "error", err)
+		return
+	}
+	m := domain.NewInternalMatcher(patterns)
+	if m.Empty() {
+		return
+	}
+	for i := range rows {
+		rows[i].Internal = m.Internal(domain.SBOMComponent{Purl: rows[i].Purl})
+	}
 }
 
 // ScanComponentRequest is the request body for POST /api/v1/inventory/components/scan.

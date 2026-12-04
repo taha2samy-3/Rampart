@@ -109,10 +109,15 @@ func CycloneDX(subject Subject, parts []Part, now time.Time) map[string]any {
 	deps := make([]map[string]any, 0, len(comps))
 	for _, m := range comps {
 		c := m.comp
-		e := map[string]any{"type": "library", "bom-ref": bomRef(m.key), "name": c.Name}
+		typ := c.Type
+		if typ == "" {
+			typ = "library" // the type is required; a component whose SBOM stated none was always written as a library
+		}
+		e := map[string]any{"type": typ, "bom-ref": bomRef(m.key), "name": c.Name}
 		if c.Version != "" {
 			e["version"] = c.Version
 		}
+		cdxIdentity(e, c)
 		if c.Purl != "" {
 			e["purl"] = c.Purl
 		}
@@ -196,9 +201,21 @@ func SPDX(subject Subject, parts []Part, now time.Time, namespaceBase string) ma
 		if c.Version != "" {
 			p["versionInfo"] = c.Version
 		}
+		var refs []map[string]any
 		if c.Purl != "" {
-			p["externalRefs"] = []map[string]any{{"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": c.Purl}}
+			refs = append(refs, map[string]any{"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": c.Purl})
 		}
+		if c.CPE != "" {
+			t := "cpe22Type"
+			if strings.HasPrefix(strings.ToLower(c.CPE), "cpe:2.3:") {
+				t = "cpe23Type"
+			}
+			refs = append(refs, map[string]any{"referenceCategory": "SECURITY", "referenceType": t, "referenceLocator": c.CPE})
+		}
+		if len(refs) > 0 {
+			p["externalRefs"] = refs
+		}
+		spdxIdentity(p, c)
 		pkgs = append(pkgs, p)
 		for k := range m.edges {
 			rels = append(rels, map[string]any{"spdxElementId": id(m.key), "relationshipType": "DEPENDS_ON", "relatedSpdxElement": id(k)})
@@ -213,5 +230,79 @@ func SPDX(subject Subject, parts []Part, now time.Time, namespaceBase string) ma
 		"documentNamespace": fmt.Sprintf("%s/spdx/%s/%s", strings.TrimRight(namespaceBase, "/"), spdxIDUnsafe.ReplaceAllString(subject.Name, "-"), uuid.NewString()),
 		"creationInfo":      map[string]any{"created": now.UTC().Format(time.RFC3339), "creators": []string{"Tool: rampart"}},
 		"packages":          pkgs, "relationships": rels,
+	}
+}
+
+// cdxIdentity writes what the SBOM stated about who made a component and where it lives (docs/54 W7, D160). Nothing is
+// written for what it did not state.
+func cdxIdentity(e map[string]any, c domain.SBOMComponent) {
+	if c.CPE != "" {
+		e["cpe"] = c.CPE
+	}
+	if c.Supplier != "" {
+		e["supplier"] = map[string]any{"name": c.Supplier}
+	}
+	if len(c.Authors) > 0 {
+		as := make([]map[string]any, 0, len(c.Authors))
+		for _, a := range c.Authors {
+			as = append(as, map[string]any{"name": a})
+		}
+		e["authors"] = as
+	}
+	if c.Publisher != "" {
+		e["publisher"] = c.Publisher
+	}
+	if c.Copyright != "" {
+		e["copyright"] = c.Copyright
+	}
+	if len(c.ExternalRefs) > 0 {
+		rs := make([]map[string]any, 0, len(c.ExternalRefs))
+		for _, r := range c.ExternalRefs {
+			rs = append(rs, map[string]any{"type": cdxRefType(r.Type), "url": r.URL})
+		}
+		e["externalReferences"] = rs
+	}
+}
+
+// cdxRefTypes are the CycloneDX 1.6 external reference types; a type from another format (SPDX) is written as other.
+var cdxRefTypes = map[string]bool{
+	"vcs": true, "issue-tracker": true, "website": true, "advisories": true, "bom": true, "mailing-list": true, "social": true,
+	"chat": true, "documentation": true, "support": true, "source-distribution": true, "distribution": true,
+	"distribution-intake": true, "license": true, "build-meta": true, "build-system": true, "release-notes": true,
+	"security-contact": true, "model-card": true, "log": true, "configuration": true, "evidence": true, "formulation": true,
+	"attestation": true, "threat-model": true, "adversary-model": true, "risk-assessment": true, "vulnerability-assertion": true,
+	"exploitability-statement": true, "pentest-report": true, "static-analysis-report": true, "dynamic-analysis-report": true,
+	"runtime-analysis-report": true, "component-analysis-report": true, "maturity-report": true, "certification-report": true,
+	"codified-infrastructure": true, "quality-metrics": true, "poam": true, "electronic-signature": true, "digital-signature": true,
+	"rfc-9116": true, "other": true,
+}
+
+func cdxRefType(t string) string {
+	if cdxRefTypes[t] {
+		return t
+	}
+	return "other"
+}
+
+// spdxPurposes maps a CycloneDX component type to the SPDX 2.3 primaryPackagePurpose with the same meaning.
+var spdxPurposes = map[string]string{
+	"application": "APPLICATION", "framework": "FRAMEWORK", "library": "LIBRARY", "container": "CONTAINER",
+	"operating-system": "OPERATING-SYSTEM", "device": "DEVICE", "firmware": "FIRMWARE", "file": "FILE",
+}
+
+// spdxIdentity writes the SPDX fields that have a stated value. The supplier and the authors are not written: SPDX
+// needs to know whether each is a person or an organisation, which the stored name does not say.
+func spdxIdentity(p map[string]any, c domain.SBOMComponent) {
+	if c.Copyright != "" {
+		p["copyrightText"] = c.Copyright
+	}
+	if purpose, ok := spdxPurposes[c.Type]; ok {
+		p["primaryPackagePurpose"] = purpose
+	}
+	for _, r := range c.ExternalRefs {
+		if r.Type == "website" && strings.HasPrefix(r.URL, "http") {
+			p["homepage"] = r.URL
+			break
+		}
 	}
 }

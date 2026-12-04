@@ -1244,8 +1244,8 @@ func (s *PostgresStore) SaveSBOM(ctx context.Context, sbom *domain.SBOM, compone
 
 		compQuery := `
 			INSERT INTO sbom_component (tenant_id, sbom_id, ref, purl, purl_base, name, version, licenses, scope, direct, hashes,
-			                            license_expression, license_ids)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			                            license_expression, license_ids, cpe, supplier, authors, publisher, copyright, component_type, external_refs)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 			ON CONFLICT (tenant_id, sbom_id, ref) DO UPDATE SET
 				purl = EXCLUDED.purl,
 				version = EXCLUDED.version`
@@ -1272,6 +1272,8 @@ func (s *PostgresStore) SaveSBOM(ctx context.Context, sbom *domain.SBOM, compone
 			_, err := tx.Exec(ctx, compQuery,
 				compTenantID, sbom.ID, c.Ref, c.Purl, c.PurlBase, c.Name, c.Version, licenses, c.Scope, c.Direct, hashesJSON,
 				nonEmpty(lic.Expression), ids,
+				nullText(c.CPE), nullText(c.Supplier), nullTextArray(c.Authors), nullText(c.Publisher), nullText(c.Copyright),
+				nullText(c.Type), externalRefsJSON(c.ExternalRefs),
 			)
 			if err != nil {
 				return err
@@ -1314,7 +1316,7 @@ func (s *PostgresStore) GetSBOM(ctx context.Context, tenantID, assetID uuid.UUID
 		}
 
 		compQuery := `
-			SELECT ref, purl, purl_base, name, version, licenses, coalesce(scope, ''), direct, hashes
+			SELECT ` + componentCols + `
 			FROM sbom_component
 			WHERE tenant_id = $1 AND sbom_id = $2`
 
@@ -1325,18 +1327,12 @@ func (s *PostgresStore) GetSBOM(ctx context.Context, tenantID, assetID uuid.UUID
 		defer rows.Close()
 
 		for rows.Next() {
-			var (
-				c          domain.SBOMComponent
-				hashesJSON []byte
-			)
-			c.TenantID = tenantID
-			c.SBOMID = sbom.ID
-			if err := rows.Scan(&c.Ref, &c.Purl, &c.PurlBase, &c.Name, &c.Version, &c.Licenses, &c.Scope, &c.Direct, &hashesJSON); err != nil {
+			c, err := scanComponent(rows)
+			if err != nil {
 				return err
 			}
-			if len(hashesJSON) > 0 {
-				_ = json.Unmarshal(hashesJSON, &c.Hashes)
-			}
+			c.TenantID = tenantID
+			c.SBOMID = sbom.ID
 			components = append(components, c)
 		}
 		return rows.Err()

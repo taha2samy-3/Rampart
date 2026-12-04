@@ -76,6 +76,8 @@ type Store interface {
 	domain.AnalyzerEvents
 	domain.AnalysisStore
 	GetIngestRun(ctx context.Context, tenantID, runID uuid.UUID) (*domain.IngestRun, error)
+	// TenantInternalPackages is Tenant.spec.internalPackages: components that match never leave the cluster (docs/54 W7).
+	TenantInternalPackages(ctx context.Context, tenantID uuid.UUID) ([]string, error)
 	CreateIngestRun(ctx context.Context, run *domain.IngestRun) error
 	ListTenantIDs(ctx context.Context) ([]uuid.UUID, error)
 }
@@ -427,6 +429,18 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 		return err
 	}
 
+	// An internal package is never sent outside the cluster (docs/54 W7, D160). Whether a component is internal is decided
+	// here, from the tenant's list as it is now, so a pattern added a minute ago already holds. When the list cannot be
+	// read, the external analyzer is not called: sending everything would be the one wrong answer.
+	internalSkipped := 0
+	if found.external != nil {
+		patterns, err := s.store.TenantInternalPackages(ctx, args.TenantID)
+		if err != nil {
+			return s.failed(ctx, rec, args, attempt, maxAttempts, started, "analyzer", fmt.Errorf("reading the tenant's internal packages: %w", err))
+		}
+		comps, internalSkipped = external(comps, domain.NewInternalMatcher(patterns))
+	}
+
 	findings, cmpReport, callErr := s.call(ctx, *found, sbom, comps)
 	if callErr != nil {
 		return s.failed(ctx, rec, args, attempt, maxAttempts, started, "analyzer", callErr)
@@ -447,6 +461,12 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 	detail := map[string]string{
 		"sbom": args.SBOMID.String(), "trigger": args.Trigger, "components": fmt.Sprint(rec.Components), "findings": fmt.Sprint(rec.Findings),
 		"created": fmt.Sprint(rec.Created), "closed": fmt.Sprint(rec.Closed), "run": run.ID.String(), "attempt": fmt.Sprintf("%d of %d", attempt, maxAttempts),
+	}
+	if found.external != nil {
+		detail["internal_skipped"] = fmt.Sprint(internalSkipped)
+		if internalSkipped > 0 {
+			msg += fmt.Sprintf("; %d internal %s not sent", internalSkipped, plural(internalSkipped, "package was", "packages were"))
+		}
 	}
 	if res.Reason == "close_held" {
 		msg += "; a close of findings is held for confirmation"
@@ -575,6 +595,21 @@ func (s *Service) call(ctx context.Context, e entry, sbom *domain.SBOM, comps []
 		return nil, nil, err
 	}
 	return attach(found, comps), nil, nil
+}
+
+// external returns the components that may be sent to an analyzer outside the cluster, and how many internal ones were
+// kept back.
+func external(comps []domain.SBOMComponent, m domain.InternalMatcher) ([]domain.SBOMComponent, int) {
+	if m.Empty() {
+		return comps, 0
+	}
+	out := make([]domain.SBOMComponent, 0, len(comps))
+	for _, c := range comps {
+		if !m.Internal(c) {
+			out = append(out, c)
+		}
+	}
+	return out, len(comps) - len(out)
 }
 
 // attach fills in the package of each finding from the component it names. An analyzer answers with the reference it was given; the
