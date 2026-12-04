@@ -1,7 +1,8 @@
 // Package retention removes data whose time is up (docs/01 H7, docs/04 RetentionPolicy, docs/16 D53).
 //
 // Two kinds of work, with two kinds of rights:
-//   - Tenant data (stale occurrences, old resolved findings, run results, old finding keys, raw reports) is
+//   - Tenant data (stale occurrences, old resolved findings, run results, old finding keys, raw reports, SBOMs past
+//     their per-track count or age, never the newest of a track) is
 //     removed per tenant as the application role, under row-level security, in small batches. Each tenant that
 //     lost anything gets one audit entry saying what and how much (ISO/IEC 27001:2022 A.8.10 asks for evidence of
 //     deletion).
@@ -30,6 +31,7 @@ type Store interface {
 	PurgeKeyAliases(ctx context.Context, tenantID uuid.UUID, cutoff time.Time) (int64, error)
 	ExpiredReports(ctx context.Context, tenantID uuid.UUID, abandonedBefore, secretBefore, rawBefore time.Time, limit int) ([]store.ExpiredReport, error)
 	MarkReportPurged(ctx context.Context, tenantID, uploadID uuid.UUID, at time.Time) error
+	PurgeSBOMs(ctx context.Context, tenantID uuid.UUID, keepPerTrack int, cutoff time.Time) (store.SBOMPurge, error)
 	RecordAudit(ctx context.Context, e auth.AuditEvent) error
 }
 
@@ -61,10 +63,13 @@ type TenantResult struct {
 	KeyAliases       int64 `json:"key_aliases"`
 	Reports          int64 `json:"raw_reports"`
 	AbandonedUploads int64 `json:"abandoned_uploads"`
+	// SBOMs past retention (docs/54 W4, D159), and the component rows that went with them.
+	SBOMs          int64 `json:"sboms"`
+	SBOMComponents int64 `json:"sbom_components"`
 }
 
 func (r TenantResult) total() int64 {
-	return r.Occurrences + r.ResolvedFindings + r.RunResults + r.KeyAliases + r.Reports + r.AbandonedUploads
+	return r.Occurrences + r.ResolvedFindings + r.RunResults + r.KeyAliases + r.Reports + r.AbandonedUploads + r.SBOMs
 }
 
 // reportsPerPass bounds the object deletions of one tenant in one sweep; the rest wait for the next.
@@ -92,6 +97,14 @@ func (s *Sweeper) sweepTenant(ctx context.Context, tenantID uuid.UUID) (TenantRe
 	}
 	if c := domain.Cutoff(now, p.RunResultsDays); !c.IsZero() {
 		if res.RunResults, err = s.store.PurgeRunResults(ctx, tenantID, c); err != nil {
+			return res, err
+		}
+	}
+	// SBOMs beyond the newest keepPerTrack of their asset and track, or older than maxAgeDays; never the newest.
+	if sb := p.SBOMs; sb.KeepPerTrack > 0 || sb.MaxAgeDays > 0 {
+		gone, err := s.store.PurgeSBOMs(ctx, tenantID, sb.KeepPerTrack, domain.Cutoff(now, sb.MaxAgeDays))
+		res.SBOMs, res.SBOMComponents = gone.SBOMs, gone.Components
+		if err != nil {
 			return res, err
 		}
 	}
@@ -147,7 +160,7 @@ func (s *Sweeper) Sweep(ctx context.Context) {
 		if res.total() > 0 {
 			s.log.Info("retention removed expired data", "tenant", t, "occurrences", res.Occurrences,
 				"resolved_findings", res.ResolvedFindings, "run_results", res.RunResults, "key_aliases", res.KeyAliases,
-				"raw_reports", res.Reports, "abandoned_uploads", res.AbandonedUploads)
+				"raw_reports", res.Reports, "abandoned_uploads", res.AbandonedUploads, "sboms", res.SBOMs, "sbom_components", res.SBOMComponents)
 		}
 		if err != nil {
 			s.log.Warn("retention failed for a tenant", "tenant", t, "error", err)

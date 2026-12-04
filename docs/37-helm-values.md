@@ -86,7 +86,7 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.podMonitor` | `false` | Sets `enablePodMonitor` on the cluster. |
 | `database.cnpg.storage.size` | `20Gi` | Volume size per instance. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
-| `database.minSchemaVersion` | `53` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.minSchemaVersion` | `65` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
 
 ### 3.4 `objectStorage` and `seaweedfs`
 
@@ -182,6 +182,8 @@ partitions, so keep it on even with retention off.
 | `retention.eventsDays` | `730` | Finding timelines, dropped a month at a time. |
 | `retention.auditDays` | `2555` | The audit log, dropped a month at a time. |
 | `retention.runResultsDays` | `30` | What each run found new or fixed, kept for the CI gate. |
+| `retention.sboms.keepPerTrack` | `50` | SBOMs kept per asset and track; older ones go with their components. The newest of a track is never removed. `0` keeps any number (D159). |
+| `retention.sboms.maxAgeDays` | `400` | An SBOM older than this goes, unless it is the newest of its track. `0` keeps it for ever. The component history and the SBOM comparison can only look back this far. |
 | `retention.maintenance.schedule` | `17 3 * * *` | When the CronJob runs (cron syntax). |
 
 Minimums are enforced: `auditDays` and `eventsDays` at least 365 (PCI DSS 10.5.1), `resolvedFindingsDays` at least 180 (SLA and trend views look back that far).

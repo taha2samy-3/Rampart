@@ -153,6 +153,8 @@ func TestRetention_PolicyMinimums(t *testing.T) {
 		"timeline under a year":               {EventsDays: 30},
 		"resolved findings under 180 days":    {ResolvedFindingsDays: 30},
 		"negative":                            {RawReportsDays: -1},
+		"negative SBOM count":                 {SBOMs: domain.SBOMRetention{KeepPerTrack: -1}},
+		"negative SBOM age":                   {SBOMs: domain.SBOMRetention{MaxAgeDays: -1}},
 	} {
 		if err := p.Validate(); err == nil {
 			t.Fatalf("%s: accepted", name)

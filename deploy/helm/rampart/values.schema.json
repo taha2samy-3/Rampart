@@ -22,6 +22,25 @@
         }
       }
     },
+    "retention": {
+      "type": "object",
+      "properties": {
+        "sboms": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "keepPerTrack": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxAgeDays": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
     "replicaCount": {
       "type": "integer",
       "minimum": 1

@@ -25,7 +25,24 @@ type RetentionPolicy struct {
 	AuditDays int `json:"auditDays" yaml:"auditDays"`
 	// RunResultsDays: what each run found new or fixed, kept for the CI gate (D10).
 	RunResultsDays int `json:"runResultsDays" yaml:"runResultsDays"`
+	// SBOMs bounds the stored SBOM documents and their components (docs/54 W4, D159).
+	SBOMs SBOMRetention `json:"sboms" yaml:"sboms"`
 }
+
+// SBOMRetention bounds the SBOMs kept per asset and track (D114). An SBOM goes when it is outside the newest
+// KeepPerTrack of its asset and track, or older than MaxAgeDays. The newest SBOM of an asset and track is never
+// removed: it is the application's current inventory and the one the analyzers read (D143). Zero switches a bound off.
+type SBOMRetention struct {
+	KeepPerTrack int `json:"keepPerTrack" yaml:"keepPerTrack"`
+	MaxAgeDays   int `json:"maxAgeDays" yaml:"maxAgeDays"`
+}
+
+// Default SBOM retention (docs/54 Q6): 50 per track and 400 days. 400 days is a year of history with a month to
+// spare for a yearly audit; 50 is several weeks of a busy branch's uploads.
+const (
+	DefaultSBOMsKeepPerTrack = 50
+	DefaultSBOMsMaxAgeDays   = 400
+)
 
 // DefaultRetentionPolicy is docs/04's RetentionPolicy example plus the two values other documents fix: secret
 // reports 7 days (docs/07) and run results 30 days (D10).
@@ -38,6 +55,7 @@ func DefaultRetentionPolicy() RetentionPolicy {
 		EventsDays:           730,
 		AuditDays:            2555, // seven years
 		RunResultsDays:       30,
+		SBOMs:                SBOMRetention{KeepPerTrack: DefaultSBOMsKeepPerTrack, MaxAgeDays: DefaultSBOMsMaxAgeDays},
 	}
 }
 
@@ -79,10 +97,14 @@ func (p RetentionPolicy) Validate() error {
 		{"rawReportsDays", p.RawReportsDays, 1, "one day"},
 		{"secretReportsDays", p.SecretReportsDays, 1, "one day"},
 		{"runResultsDays", p.RunResultsDays, 1, "one day"},
+		{"sboms.maxAgeDays", p.SBOMs.MaxAgeDays, 1, "one day"},
 	} {
 		if err := check(c.name, c.v, c.min, c.why); err != nil {
 			return err
 		}
+	}
+	if p.SBOMs.KeepPerTrack < 0 {
+		return fmt.Errorf("retention.sboms.keepPerTrack must not be negative (0 keeps any number; the newest SBOM of a track is always kept)")
 	}
 	return nil
 }

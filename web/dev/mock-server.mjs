@@ -388,6 +388,96 @@ const json = (res, body, status = 200) => {
   res.end(JSON.stringify(body));
 };
 
+// SBOM history (docs/54 W4, D159): three uploads on main and one on staging, the same for every application. The
+// answers have the shapes of internal/store/sbom_history.go: list, diff by purl_base, and one package over time.
+const SBOM_HISTORY = (() => {
+  const day = 86_400_000;
+  const c = (base, version, ...licenses) => ({ purl_base: base, name: base.split('/').pop(), version, licenses });
+  const docs = [
+    { n: 1, track: 'main', age: 30, comps: [c('pkg:npm/lodash', '4.17.20', 'MIT'), c('pkg:npm/left-pad', '1.0.0', 'WTFPL'), c('pkg:npm/react', '17.0.2', 'MIT')] },
+    { n: 2, track: 'main', age: 10, comps: [c('pkg:npm/lodash', '4.17.21', 'MIT'), c('pkg:npm/react', '17.0.2', 'MIT'), c('pkg:npm/express', '4.18.2', 'MIT')] },
+    { n: 3, track: 'main', age: 1, comps: [c('pkg:npm/lodash', '4.17.21', 'MIT'), c('pkg:npm/react', '18.2.0', 'MIT'), c('pkg:npm/express', '4.19.2', 'MIT'), c('pkg:npm/axios', '1.6.0', 'MIT')] },
+    { n: 4, track: 'staging', age: 5, comps: [c('pkg:npm/lodash', '4.17.21', 'MIT'), c('pkg:npm/react', '17.0.2', 'Apache-2.0')] },
+  ];
+  return docs.map((d) => ({
+    id: `0193d000-0000-7000-8000-00000000000${d.n}`,
+    asset_id: 'asset-1',
+    asset: 'github.com/acme/payments',
+    track: d.track,
+    created_at: new Date(Date.now() - d.age * day).toISOString(),
+    ingest_run_id: `0193d100-0000-7000-8000-00000000000${d.n}`,
+    format: 'cyclonedx',
+    spec_version: '1.5',
+    component_count: d.comps.length,
+    comps: d.comps,
+  }));
+})();
+const sbomSummary = (s) => {
+  const rest = { ...s };
+  delete rest.comps;
+  const newer = SBOM_HISTORY.some((o) => o.track === s.track && o.asset_id === s.asset_id && (o.created_at > s.created_at || (o.created_at === s.created_at && o.id < s.id)));
+  return { ...rest, newest: !newer };
+};
+function sbomDiff(a, b) {
+  const side = (s) => {
+    const m = new Map();
+    for (const c of s.comps) {
+      const e = m.get(c.purl_base) ?? { purl_base: c.purl_base, name: c.name, versions: [], licenses: [] };
+      if (c.version && !e.versions.includes(c.version)) e.versions.push(c.version);
+      for (const l of c.licenses) if (!e.licenses.includes(l)) e.licenses.push(l);
+      m.set(c.purl_base, e);
+    }
+    for (const e of m.values()) { e.versions.sort(); e.licenses.sort(); }
+    return m;
+  };
+  const before = side(a), after = side(b);
+  const same = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
+  const out = { from: sbomSummary(a), to: sbomSummary(b), added: [], removed: [], version_changed: [], license_changed: [], unchanged: 0 };
+  for (const [base, e] of after) {
+    const o = before.get(base);
+    if (!o) { out.added.push(e); continue; }
+    const ch = { purl_base: base, name: e.name, from_versions: o.versions, to_versions: e.versions, from_licenses: o.licenses, to_licenses: e.licenses };
+    const vc = !same(o.versions, e.versions), lc = !same(o.licenses, e.licenses);
+    if (vc) out.version_changed.push(ch);
+    if (lc) out.license_changed.push(ch);
+    if (!vc && !lc) out.unchanged++;
+  }
+  for (const [base, e] of before) if (!after.has(base)) out.removed.push(e);
+  const by = (x, y) => (x.purl_base < y.purl_base ? -1 : x.purl_base > y.purl_base ? 1 : 0);
+  for (const k of ['added', 'removed', 'version_changed', 'license_changed']) out[k].sort(by);
+  return out;
+}
+function componentHistory(base, track) {
+  const held = SBOM_HISTORY.filter((s) => !track || s.track === track);
+  const versions = new Map();
+  for (const s of held) {
+    for (const c of s.comps.filter((x) => x.purl_base === base)) {
+      const v = versions.get(c.version) ?? { version: c.version, first_seen: s.created_at, last_seen: s.created_at, sboms: 0, tracks: [] };
+      if (s.created_at < v.first_seen) v.first_seen = s.created_at;
+      if (s.created_at > v.last_seen) v.last_seen = s.created_at;
+      v.sboms++;
+      if (!v.tracks.includes(s.track)) v.tracks.push(s.track);
+      v.tracks.sort();
+      versions.set(c.version, v);
+    }
+  }
+  const list = [...versions.values()].sort((x, y) => (x.first_seen < y.first_seen ? -1 : x.first_seen > y.first_seen ? 1 : 0));
+  const first = list.length ? list.reduce((m, v) => (v.first_seen < m ? v.first_seen : m), list[0].first_seen) : null;
+  const last = list.length ? list.reduce((m, v) => (v.last_seen > m ? v.last_seen : m), list[0].last_seen) : null;
+  const newest = held.filter((s) => sbomSummary(s).newest);
+  const oldest = held.length ? held.reduce((m, s) => (s.created_at < m ? s.created_at : m), held[0].created_at) : null;
+  return {
+    purl_base: base,
+    name: list.length ? base.split('/').pop() : '',
+    first_seen: first,
+    last_seen: last,
+    present: list.length > 0 && newest.some((s) => s.comps.some((c) => c.purl_base === base)),
+    versions: list,
+    sboms_held: held.length,
+    oldest_held: oldest,
+  };
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const p = url.pathname;
@@ -1405,6 +1495,29 @@ const server = http.createServer((req, res) => {
         message: `On-demand vulnerability scan initiated for ${purl}`,
         scanned_at: new Date().toISOString(),
       }, 202);
+    }
+    const sbomsMatch = /^\/api\/v1\/applications\/([^/]+)\/sboms$/.exec(p);
+    if (sbomsMatch) {
+      const track = (url.searchParams.get('track') ?? '').trim();
+      const items = SBOM_HISTORY.filter((s) => !track || s.track === track)
+        .map(sbomSummary)
+        .sort((x, y) => (x.created_at < y.created_at ? 1 : x.created_at > y.created_at ? -1 : 0));
+      return json(res, { application: sbomsMatch[1], track, items, tracks: [...new Set(SBOM_HISTORY.map((s) => s.track))].sort(), truncated: false });
+    }
+    if (/^\/api\/v1\/applications\/[^/]+\/sboms\/diff$/.test(p)) {
+      const from = url.searchParams.get('from') ?? '';
+      const to = url.searchParams.get('to') ?? '';
+      if (!from || !to) return problem(res, 400, 'validation', 'from and to are the ids of two SBOMs of this application');
+      if (from === to) return problem(res, 400, 'validation', 'from and to are the same SBOM');
+      const a = SBOM_HISTORY.find((s) => s.id === from);
+      const b = SBOM_HISTORY.find((s) => s.id === to);
+      if (!a || !b) return problem(res, 404, 'not-found', 'Both SBOMs must belong to this application');
+      return json(res, sbomDiff(a, b));
+    }
+    if (/^\/api\/v1\/applications\/[^/]+\/components\/history$/.test(p)) {
+      const base = (url.searchParams.get('purl_base') ?? '').trim();
+      if (!base) return problem(res, 400, 'validation', 'purl_base is a package without its version, such as pkg:npm/lodash');
+      return json(res, componentHistory(base, (url.searchParams.get('track') ?? '').trim()));
     }
     const appFreshMatch = /^\/api\/v1\/applications\/([^/]+)\/freshness$/.exec(p);
     if (appFreshMatch) {

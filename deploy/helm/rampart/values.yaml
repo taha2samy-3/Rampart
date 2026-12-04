@@ -70,7 +70,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 64
+  minSchemaVersion: 65
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -186,6 +186,12 @@ retention:
   eventsDays: 730
   auditDays: 2555
   runResultsDays: 30
+  # SBOMs (docs/54 W4, D159): an SBOM is removed when it is outside the newest keepPerTrack of its asset and track, or
+  # older than maxAgeDays; the newest SBOM of each asset and track is never removed. Its components go with it; the
+  # findings stay. 0 switches a bound off. The component history and the SBOM diff can only look back this far.
+  sboms:
+    keepPerTrack: 50
+    maxAgeDays: 400
   maintenance:
     schedule: "17 3 * * *"
 

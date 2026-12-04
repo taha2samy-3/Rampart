@@ -669,6 +669,8 @@ func applyEnv(cfg *Config) {
 		"RETENTION_EVENTS_DAYS":            &cfg.Retention.EventsDays,
 		"RETENTION_AUDIT_DAYS":             &cfg.Retention.AuditDays,
 		"RETENTION_RUN_RESULTS_DAYS":       &cfg.Retention.RunResultsDays,
+		"RETENTION_SBOMS_KEEP_PER_TRACK":   &cfg.Retention.SBOMs.KeepPerTrack,
+		"RETENTION_SBOMS_MAX_AGE_DAYS":     &cfg.Retention.SBOMs.MaxAgeDays,
 	} {
 		if v := get(key); v != "" {
 			if n, err := strconv.Atoi(v); err == nil {
