@@ -41,9 +41,18 @@ func (f *fakeTracker) Close(_ context.Context, ref string) error {
 	return nil
 }
 
-type fakeResolver struct{ t domain.Tracker }
+// fakeResolver gives its tracker to one tenant only. The sweeps read every tenant's pending tickets, and the tests of
+// a package share one database: other tests' leftovers get no tracker (deferred, not counted), so a test counts only
+// its own tickets whatever ran before it (the PostgreSQL suite is split over jobs by name).
+type fakeResolver struct {
+	t      domain.Tracker
+	tenant uuid.UUID
+}
 
-func (f fakeResolver) ResolveTracker(context.Context, uuid.UUID) (domain.Tracker, error) {
+func (f fakeResolver) ResolveTracker(_ context.Context, tenantID uuid.UUID) (domain.Tracker, error) {
+	if tenantID != f.tenant {
+		return nil, nil
+	}
 	return f.t, nil
 }
 
@@ -102,11 +111,11 @@ func TestTicketOutbox_OnPostgreSQL(t *testing.T) {
 	}
 
 	// No tracker yet: the ticket waits, is not counted as an attempt, and is given up after the grace period.
-	opened, failed := connectors.ProcessTickets(ctx, sys, fakeResolver{}, now.Add(time.Minute), log)
+	opened, failed := connectors.ProcessTickets(ctx, sys, fakeResolver{nil, tn.ID}, now.Add(time.Minute), log)
 	if opened != 0 || failed != 0 || pendingOf(now.Add(time.Minute)) != 0 || pendingOf(now.Add(15*time.Minute)) != 1 {
 		t.Fatalf("with no tracker the ticket waits: opened %d failed %d", opened, failed)
 	}
-	connectors.ProcessTickets(ctx, sys, fakeResolver{}, now.Add(connectors.TicketGrace+time.Hour), log)
+	connectors.ProcessTickets(ctx, sys, fakeResolver{nil, tn.ID}, now.Add(connectors.TicketGrace+time.Hour), log)
 	if pendingOf(now.Add(48*time.Hour)) != 0 {
 		t.Fatal("after the grace period with no tracker the reservation is closed, not kept for ever")
 	}
@@ -116,10 +125,10 @@ func TestTicketOutbox_OnPostgreSQL(t *testing.T) {
 	reserve(good)
 	tr := &fakeTracker{}
 	at := now.Add(2 * time.Minute)
-	if opened, _ := connectors.ProcessTickets(ctx, sys, fakeResolver{tr}, at, log); opened != 1 || tr.calls != 1 {
+	if opened, _ := connectors.ProcessTickets(ctx, sys, fakeResolver{tr, tn.ID}, at, log); opened != 1 || tr.calls != 1 {
 		t.Fatalf("one ticket: opened %d calls %d", opened, tr.calls)
 	}
-	connectors.ProcessTickets(ctx, sys, fakeResolver{tr}, at.Add(time.Hour), log)
+	connectors.ProcessTickets(ctx, sys, fakeResolver{tr, tn.ID}, at.Add(time.Hour), log)
 	if tr.calls != 1 {
 		t.Fatalf("a ticket already opened is not opened again: %d calls", tr.calls)
 	}
@@ -150,7 +159,7 @@ func TestTicketOutbox_OnPostgreSQL(t *testing.T) {
 	failing := &fakeTracker{err: errors.New("jira: issue creation returned status 500")}
 	clock := now.Add(3 * time.Minute)
 	for i := 0; i < connectors.MaxTicketAttempts; i++ {
-		_, f := connectors.ProcessTickets(ctx, sys, fakeResolver{failing}, clock, log)
+		_, f := connectors.ProcessTickets(ctx, sys, fakeResolver{failing, tn.ID}, clock, log)
 		if f != 1 {
 			t.Fatalf("attempt %d: %d failures", i+1, f)
 		}
@@ -182,7 +191,7 @@ func TestTicketOutbox_OnPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr2 := &fakeTracker{}
-	connectors.ProcessTickets(ctx, sys, fakeResolver{tr2}, clock.Add(time.Hour), log)
+	connectors.ProcessTickets(ctx, sys, fakeResolver{tr2, tn.ID}, clock.Add(time.Hour), log)
 	if tr2.calls != 0 {
 		t.Fatalf("no ticket for a finding that is no longer open: %d", tr2.calls)
 	}
@@ -344,14 +353,14 @@ func TestProcessTickets_LookupBeforeRetry_OnPostgreSQL(t *testing.T) {
 	}
 
 	// Sweep 1: attempt 1 fails
-	opened, failed := connectors.ProcessTickets(ctx, sys, fakeResolver{failingTracker}, now.Add(time.Minute), log)
+	opened, failed := connectors.ProcessTickets(ctx, sys, fakeResolver{failingTracker, tn.ID}, now.Add(time.Minute), log)
 	if opened != 0 || failed != 1 {
 		t.Fatalf("sweep 1: opened %d, failed %d", opened, failed)
 	}
 
 	// Sweep 2: attempt > 0, FindIssueByLabel finds the ticket created in attempt 1!
 	clock := now.Add(10 * time.Minute)
-	opened2, failed2 := connectors.ProcessTickets(ctx, sys, fakeResolver{failingTracker}, clock, log)
+	opened2, failed2 := connectors.ProcessTickets(ctx, sys, fakeResolver{failingTracker, tn.ID}, clock, log)
 	if opened2 != 1 || failed2 != 0 {
 		t.Fatalf("sweep 2: opened %d, failed %d", opened2, failed2)
 	}
@@ -434,7 +443,7 @@ func TestProcessTickets_FatalErrorsGiveUp_OnPostgreSQL(t *testing.T) {
 	fatalTracker := &fatalTrackerStub{err: &domain.TrackerError{Status: 403, Message: "Forbidden: invalid credentials"}}
 
 	// Attempt 1: 403 error is fatal (D70 B4) -> give up immediately!
-	opened, failed := connectors.ProcessTickets(ctx, sys, fakeResolver{fatalTracker}, now.Add(time.Minute), log)
+	opened, failed := connectors.ProcessTickets(ctx, sys, fakeResolver{fatalTracker, tn.ID}, now.Add(time.Minute), log)
 	if opened != 0 || failed != 1 {
 		t.Fatalf("opened %d, failed %d", opened, failed)
 	}
@@ -518,7 +527,7 @@ func TestCloseTicketsForFinding_OnPostgreSQL(t *testing.T) {
 	}
 
 	tr := &fakeTracker{}
-	if err := connectors.CloseTicketsForFinding(ctx, appStore, fakeResolver{tr}, tn.ID, f.ID, "fixed by rescan", log); err != nil {
+	if err := connectors.CloseTicketsForFinding(ctx, appStore, fakeResolver{tr, tn.ID}, tn.ID, f.ID, "fixed by rescan", log); err != nil {
 		t.Fatalf("CloseTicketsForFinding failed: %v", err)
 	}
 

@@ -453,6 +453,14 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Fail fast (AGENTS.md section 1, docs/51 step 2.9): a parser the client named whose module is not on this server cannot read
+	// the report, so no asset and no run are created for it. A report left to detection is checked by the worker.
+	if hint := strings.TrimSpace(upload.FormatHint); hint != "" && g.parsers != nil {
+		if p := g.parsers.byName(r.Context(), tenantID, hint); p != nil && parserUnavailable(w, p) {
+			return
+		}
+	}
+
 	// D10: asset, application and track from the declared context. Without a parsed report the asset is
 	// a repository, or an image when the context names one.
 	cat := g.categoryOf(r.Context(), upload)
@@ -774,121 +782,138 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 
 	// Before anything is created: a parser whose module is not on this server cannot read the file, and the upload must not leave an application, an
 	// asset and a failed run behind for it (docs/34 item 21, W3).
-	if mr, ok := selectedParser.(interface{ RequiredModules() []string }); ok {
-		if names := mr.RequiredModules(); len(names) > 0 && !wasmstore.Default().Has(names...) {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"type": "https://rampart.aspm.dev/problems/parser-unavailable", "title": "The parser cannot run on this server", "status": http.StatusServiceUnavailable,
-				"detail": fmt.Sprintf("%s needs a WASM module that is not installed here (parsers.delivery in the chart). Nothing was created.", selectedParser.Descriptor().ID),
-				"code":   "parser_unavailable",
-			})
-			return
-		}
+	if parserUnavailable(w, selectedParser) {
+		return
 	}
 	assetType := DetermineAssetType(primaryCategory, uploadCtx)
 	assetKey := DeriveAssetKey(assetType, uploadCtx)
 
-	asset, err := ResolveAsset(r.Context(), g.store, tenantID, assetType, assetKey)
-	if err != nil {
-		http.Error(w, `{"type":"https://rampart.aspm.dev/problems/internal","title":"Failed to resolve asset"}`, http.StatusInternalServerError)
+	// The asset and the application are resolved in one transaction: an upload refused here (no such application, a
+	// mismatch, a role that may not create one) rolls back and leaves no asset behind (docs/51 step 2.9).
+	var (
+		asset      *domain.Asset
+		appID      uuid.UUID
+		appCreated bool
+		scanApp    *domain.Application
+		refuse     func() // writes the refusal after the rollback
+		failTitle  = "Failed to resolve asset"
+	)
+	createChoice := strings.ToLower(strings.TrimSpace(get("createApplication")))
+	txErr := g.store.InTenantTx(r.Context(), tenantID, func(st Store) error {
+		var err error
+		asset, err = ResolveAsset(r.Context(), st, tenantID, assetType, assetKey)
+		if err != nil {
+			return err
+		}
+		failTitle = "Failed to resolve application"
+
+		if scanSrc != nil && scanSrc.ApplicationID != domain.NilID {
+			var appErr error
+			scanApp, appErr = st.GetApplication(r.Context(), tenantID, scanSrc.ApplicationID)
+			if appErr != nil || scanApp == nil {
+				refuse = func() {
+					w.Header().Set("Content-Type", "application/problem+json")
+					w.WriteHeader(http.StatusNotFound)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"type":   "https://rampart.aspm.dev/problems/application-not-found",
+						"status": http.StatusNotFound,
+						"title":  "Bound application not found",
+						"detail": fmt.Sprintf("ScanSource %q references application %s which does not exist", scanSrc.Name, scanSrc.ApplicationID),
+					})
+				}
+				return errRefused
+			}
+
+			if declaredApp != "" && strings.ToLower(declaredApp) != "unassigned" {
+				if !strings.EqualFold(declaredApp, scanApp.Slug) && declaredApp != scanSrc.ApplicationID.String() {
+					refuse = func() {
+						w.Header().Set("Content-Type", "application/problem+json")
+						w.WriteHeader(http.StatusForbidden)
+						_ = json.NewEncoder(w).Encode(map[string]any{
+							"type":   "https://rampart.aspm.dev/problems/forbidden",
+							"status": http.StatusForbidden,
+							"title":  "Application mismatch",
+							"detail": fmt.Sprintf("ScanSource %q is bound to application %q, cannot ingest to declared application %q", scanSrc.Name, scanApp.Slug, declaredApp),
+							"code":   "application_mismatch",
+						})
+					}
+					return errRefused
+				}
+			}
+
+			appID = scanSrc.ApplicationID
+			if asset != nil {
+				if sel, ok := st.(selectorStore); ok {
+					_, _ = sel.MoveAssetToApplication(r.Context(), tenantID, asset.ID, appID)
+				}
+				asset.ApplicationID = &appID
+			}
+		} else {
+			// Creating an application from an upload is restricted. CI tokens and automated ingestion can NEVER create applications
+			// (GitOps governance: applications must be declared declaratively via Application CRD).
+			// Only maintainers or admins can explicitly pass createApplication=true.
+			// Without createApplication=true, createMissing defaults to false (fail-closed: missing application returns 404).
+			createChoice := strings.ToLower(strings.TrimSpace(get("createApplication")))
+			createMissing := false
+			if createChoice == "true" || createChoice == "1" || createChoice == "yes" {
+				if caller.Role == auth.RoleIngest {
+					refuse = func() {
+						w.Header().Set("Content-Type", "application/problem+json")
+						w.WriteHeader(http.StatusForbidden)
+						_ = json.NewEncoder(w).Encode(map[string]any{
+							"type":   "https://rampart.aspm.dev/problems/forbidden",
+							"status": http.StatusForbidden,
+							"title":  "CI tokens cannot create applications",
+							"detail": "Applications must be declared declaratively via Application CRD. Ingestion tokens are restricted to reporting against existing applications.",
+						})
+					}
+					return errRefused
+				}
+				if caller.Role.Rank() < auth.RoleMaintainer.Rank() {
+					refuse = func() {
+						w.Header().Set("Content-Type", "application/problem+json")
+						w.WriteHeader(http.StatusForbidden)
+						_ = json.NewEncoder(w).Encode(map[string]any{
+							"type":   "https://rampart.aspm.dev/problems/forbidden",
+							"status": http.StatusForbidden,
+							"title":  "Creating an application needs the maintainer or admin role",
+						})
+					}
+					return errRefused
+				}
+				createMissing = true
+			}
+			appID, appCreated, err = ResolveApplicationWith(r.Context(), st, tenantID, asset, declaredApp, createMissing)
+			if errors.Is(err, ErrApplicationNotFound) {
+				refuse = func() {
+					w.Header().Set("Content-Type", "application/problem+json")
+					w.WriteHeader(http.StatusNotFound)
+					detail := fmt.Sprintf("There is no application %q in this tenant. Applications must be declared declaratively via Application CRD or created by an administrator.", strings.ToLower(declaredApp))
+					if caller.Role.Rank() >= auth.RoleMaintainer.Rank() && caller.Role != auth.RoleIngest {
+						detail = fmt.Sprintf("There is no application %q in this tenant. Check the name, create it via CRD, or send createApplication=true.", strings.ToLower(declaredApp))
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"type":   "https://rampart.aspm.dev/problems/application-not-found",
+						"status": http.StatusNotFound,
+						"title":  "No such application",
+						"detail": detail,
+					})
+				}
+				return errRefused
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if refuse != nil {
+		refuse()
 		return
 	}
-
-	var appID uuid.UUID
-	var appCreated bool
-	var scanApp *domain.Application
-	createChoice := strings.ToLower(strings.TrimSpace(get("createApplication")))
-
-	if scanSrc != nil && scanSrc.ApplicationID != domain.NilID {
-		var appErr error
-		scanApp, appErr = g.store.GetApplication(r.Context(), tenantID, scanSrc.ApplicationID)
-		if appErr != nil || scanApp == nil {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"type":   "https://rampart.aspm.dev/problems/application-not-found",
-				"status": http.StatusNotFound,
-				"title":  "Bound application not found",
-				"detail": fmt.Sprintf("ScanSource %q references application %s which does not exist", scanSrc.Name, scanSrc.ApplicationID),
-			})
-			return
-		}
-
-		if declaredApp != "" && strings.ToLower(declaredApp) != "unassigned" {
-			if !strings.EqualFold(declaredApp, scanApp.Slug) && declaredApp != scanSrc.ApplicationID.String() {
-				w.Header().Set("Content-Type", "application/problem+json")
-				w.WriteHeader(http.StatusForbidden)
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"type":   "https://rampart.aspm.dev/problems/forbidden",
-					"status": http.StatusForbidden,
-					"title":  "Application mismatch",
-					"detail": fmt.Sprintf("ScanSource %q is bound to application %q, cannot ingest to declared application %q", scanSrc.Name, scanApp.Slug, declaredApp),
-					"code":   "application_mismatch",
-				})
-				return
-			}
-		}
-
-		appID = scanSrc.ApplicationID
-		if asset != nil {
-			if sel, ok := g.store.(selectorStore); ok {
-				_, _ = sel.MoveAssetToApplication(r.Context(), tenantID, asset.ID, appID)
-			}
-			asset.ApplicationID = &appID
-		}
-	} else {
-		// Creating an application from an upload is restricted. CI tokens and automated ingestion can NEVER create applications
-		// (GitOps governance: applications must be declared declaratively via Application CRD).
-		// Only maintainers or admins can explicitly pass createApplication=true.
-		// Without createApplication=true, createMissing defaults to false (fail-closed: missing application returns 404).
-		createChoice := strings.ToLower(strings.TrimSpace(get("createApplication")))
-		createMissing := false
-		if createChoice == "true" || createChoice == "1" || createChoice == "yes" {
-			if caller.Role == auth.RoleIngest {
-				w.Header().Set("Content-Type", "application/problem+json")
-				w.WriteHeader(http.StatusForbidden)
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"type":   "https://rampart.aspm.dev/problems/forbidden",
-					"status": http.StatusForbidden,
-					"title":  "CI tokens cannot create applications",
-					"detail": "Applications must be declared declaratively via Application CRD. Ingestion tokens are restricted to reporting against existing applications.",
-				})
-				return
-			}
-			if caller.Role.Rank() < auth.RoleMaintainer.Rank() {
-				w.Header().Set("Content-Type", "application/problem+json")
-				w.WriteHeader(http.StatusForbidden)
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"type":   "https://rampart.aspm.dev/problems/forbidden",
-					"status": http.StatusForbidden,
-					"title":  "Creating an application needs the maintainer or admin role",
-				})
-				return
-			}
-			createMissing = true
-		}
-		var err error
-		appID, appCreated, err = ResolveApplicationWith(r.Context(), g.store, tenantID, asset, declaredApp, createMissing)
-		if errors.Is(err, ErrApplicationNotFound) {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusNotFound)
-			detail := fmt.Sprintf("There is no application %q in this tenant. Applications must be declared declaratively via Application CRD or created by an administrator.", strings.ToLower(declaredApp))
-			if caller.Role.Rank() >= auth.RoleMaintainer.Rank() && caller.Role != auth.RoleIngest {
-				detail = fmt.Sprintf("There is no application %q in this tenant. Check the name, create it via CRD, or send createApplication=true.", strings.ToLower(declaredApp))
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"type":   "https://rampart.aspm.dev/problems/application-not-found",
-				"status": http.StatusNotFound,
-				"title":  "No such application",
-				"detail": detail,
-			})
-			return
-		}
-		if err != nil {
-			http.Error(w, `{"type":"https://rampart.aspm.dev/problems/internal","title":"Failed to resolve application"}`, http.StatusInternalServerError)
-			return
-		}
+	if txErr != nil {
+		problemJSON(w, http.StatusInternalServerError, "internal", failTitle, "")
+		return
 	}
 
 	// D10: an asset that already belongs to an application stays in it, whatever the upload names. Say so, instead
@@ -1099,5 +1124,29 @@ func sourceLookupFailed(w http.ResponseWriter, err error) bool {
 	}
 	slog.Error("ingest: reading the scan source failed; the upload is refused", "error", err)
 	problemJSON(w, http.StatusServiceUnavailable, "unavailable", "The scan source could not be read", "Try again in a moment.")
+	return true
+}
+
+// errRefused rolls back a transaction whose refusal is written after it.
+var errRefused = errors.New("refused")
+
+// parserUnavailable answers 503 parser_unavailable when the parser needs a WASM module this server does not hold. It is called
+// before anything is created, so the upload leaves no application, asset or failed run behind (docs/34 item 21, W3).
+func parserUnavailable(w http.ResponseWriter, p integrations.ParserContract) bool {
+	mr, ok := p.(interface{ RequiredModules() []string })
+	if !ok {
+		return false
+	}
+	names := mr.RequiredModules()
+	if len(names) == 0 || wasmstore.Default().Has(names...) {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"type": "https://rampart.aspm.dev/problems/parser-unavailable", "title": "The parser cannot run on this server", "status": http.StatusServiceUnavailable,
+		"detail": fmt.Sprintf("%s needs a WASM module that is not installed here (parsers.delivery in the chart). Nothing was created.", p.Descriptor().ID),
+		"code":   "parser_unavailable",
+	})
 	return true
 }

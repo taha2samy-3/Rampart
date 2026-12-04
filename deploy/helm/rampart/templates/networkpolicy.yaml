@@ -103,7 +103,7 @@ spec:
         - {port: 6443, protocol: TCP}
     {{- end }}
     {{- if .Values.networkPolicy.allowHttpsEgress }}
-    # Feeds, the identity provider, connectors, Dependency-Track.
+    # Feeds, the identity provider, connectors.
     - ports:
         - {port: 443, protocol: TCP}
     {{- end }}

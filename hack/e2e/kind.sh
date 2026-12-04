@@ -157,10 +157,28 @@ spec:
   auth:
     federation:
       issuer: "https://token.actions.githubusercontent.com"
+      provider: github
+      boundClaims:
+        repository_id: "123456789"
+        repository_owner_id: "987654"
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready scansource/checkout-sast --timeout=60s
+
+log "A federation that binds neither the repository nor the branch is refused with InvalidFederation (D151)"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ScanSource
+metadata: {name: unbound-federation, namespace: $TEAM_NS}
+spec:
+  applicationRef: {name: checkout}
+  categories: [sast]
+  auth:
+    federation:
+      issuer: "https://token.actions.githubusercontent.com"
       boundClaims:
         repository: "acme/checkout"
 YAML
-kubectl -n "$TEAM_NS" wait --for=condition=Ready scansource/checkout-sast --timeout=60s
+wait_until 60 "InvalidFederation" bash -c "[ \"\$(kubectl -n $TEAM_NS get scansource unbound-federation -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].reason}')\" = InvalidFederation ]"
 
 log "A ScanSource referencing a non-existent Application gets Ready=False with ApplicationNotFound (D140)"
 kubectl apply -f - <<YAML
@@ -203,7 +221,8 @@ assert_eq "$(pg "select tenant_id is not null from tenant_namespace where namesp
 assert_eq "$(pg "select count(*) from application where slug='checkout'")" "1" "application stored"
 assert_eq "$(pg "select count(*) from connector where name='e2e-webhook'")" "1" "connector stored"
 assert_eq "$(pg "select count(*) from scan_source where name='checkout-sast' and application_id is not null and 'sast' = any(categories)")" "1" "checkout-sast stored with application_id and categories"
-assert_eq "$(pg "select count(*) from source_trust where bound_claims->>'repository' = 'acme/checkout'")" "1" "source_trust recorded bound claims"
+assert_eq "$(pg "select count(*) from source_trust where provider = 'github' and bound_claims->>'repository_id' = '123456789'")" "1" "source_trust recorded the provider and immutable ids (D151)"
+assert_eq "$(pg "select count(*) from source_trust t join scan_source s on s.id = t.scan_source_id where s.name = 'unbound-federation'")" "0" "a refused federation stores no trust rule (D151)"
 assert_eq "$(pg "select count(*) from secret_material")" "2" "two secrets synced (scansource and connector)"
 assert_eq "$(pg "select count(*) from secret_material where position('$SECRET_VALUE'::bytea in encrypted_value) > 0")" "0" "no Secret is stored in plaintext"
 assert_eq "$(pg "select count(*) from information_schema.tables where table_schema='river' and table_name='river_job'")" "1" "river schema"

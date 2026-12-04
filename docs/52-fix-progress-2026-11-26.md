@@ -1,6 +1,6 @@
 # 52. Fix progress after the review of 2026-11-26
 
-Status: report. Written 2026-11-26, when the owner asked to stop all work. It records how far the fix plan
+Status: report. Written 2026-11-26, when the owner asked to stop all work; updated 2026-12-04 with the follow-up on PR #1 (section 11). It records how far the fix plan
 ([docs/51](51-fix-plan-after-review-2026-11-26.md)) and the `/integrations` retirement plan ([docs/50](50-retiring-integrations-page.md)) got,
 what was verified and what was not, and what is left. **Nothing is committed**; every change is in the working tree for the owner to review.
 
@@ -45,8 +45,8 @@ Legend: **done** (code and tests), **partial** (part done; the rest is listed), 
 | 1.1 secrets never stored | done | `internal/ingest/redact.go`, applied in the processor before the merge. The WASM host no longer copies the emitted line as the raw payload of a secret finding. Migration **00058** scrubs stored rows, lifting FORCE RLS inside its transaction. D149, plus the D147 correction. | New `redact_test.go` (hostile record, nested key, renamed key, short value). `native_reports_test.go` now also checks `normalized`. 00058 applied on PostgreSQL 16. |
 | 1.2 VEX inside an SBOM | partial | The gateway sets `context.vex_decider` from the caller, never from the client. Without a decider nothing is applied and `stats.vex_skipped` counts it. Only the uploaded asset is touched. No VEX from ephemeral runs. A statement without a time never overrides a person. A decided finding is scored again. VEX-only is detected by content, not by the name `openvex`. D150. **Left:** turning a CI token's statements into requests a triager approves (Q2), and CycloneDX statements still taking the document's `metadata.timestamp` as their time. | Two existing tests updated to a triager upload. New `TestProcessSBOM_OpenVEX_FromACITokenDecidesNothing` (CI token, then triager, then another asset). New `vex_decider_test.go`. |
 | 1.3 federation | done | A federation must name `provider` (and then the D22 immutable ids) or `repositoryClaim` and `refClaim`. The token is bound to those claims. The operator **and** `rampart apply` (which ignored `auth` before) replace the rules every time, with an empty list too. Disabling a source deletes its rules. Migration **00061**. CRD in both copies, plus the bundle (`crds-bundle.py --check` passes) and the chart example. D151. | Domain validation test, generic-issuer binding test (feature branch uploading as main is refused), operator revocation test. Old fixtures that encoded the unsafe behaviour were updated. |
-| 1.4 external trackers | partial (done by an agent) | TLS unless `tls.insecure: true`; `caSecretRef` and `auth.secretRef` are refused; a namespaced tracker or analyzer may only name a Service in its own namespace; one cached gRPC connection per tracker, closed on spec change and at shutdown (`internal/connectors/tracker_conns.go`); `examples/external-tracker` sets `insecure: true`. A ticket reference belongs to its connector (`FindingHasTicket` and `FindFindingByTicketRef`, done by me). D152. **Left:** `live_event` triggers for tickets (the "Live updates via SSE" text was removed instead); stored analyzer rows are re-checked for the namespace rule only at their next reconcile. | `tracker_conns_test.go` (25 resolves make 1 dial; a spec change makes 1 new dial; nothing dials after Close; a foreign namespace is refused); a PostgreSQL ticket test with another connector. |
-| 1.5 advisory live fetch | partial (agent) | Page views read only the database. Refresh needs the triager role, runs one fetch per id at a time, and has a 5-minute cooldown (429 with Retry-After; 409 in stored mode; 502 without upstream text). Writes go through the system pool, or nothing is stored and the log says so. The NVD key comes from `feeds.nvdApiKeyFile`. v4 scores no longer land in the v3 fields. The sweeper's priority and lock bugs are fixed. D152. **Left:** the sweeper is still not wired (Q5); `ClusterAdvisorySource` is still read by nothing (mode always hybrid). | `query/vulnerability_refresh_test.go`; enrich tests (no upstream call on a page view, 403 for a viewer, single flight, 429, no echoed error). |
+| 1.4 external trackers | partial | TLS unless `tls.insecure: true`; `caSecretRef` and `auth.secretRef` are refused; a namespaced tracker or analyzer may only name a Service in its own namespace; one cached gRPC connection per tracker, closed on spec change and at shutdown (`internal/connectors/tracker_conns.go`); `examples/external-tracker` sets `insecure: true`. A ticket reference belongs to its connector (`FindingHasTicket` and `FindFindingByTicketRef`, done by me). D152. **Left:** `live_event` triggers for tickets (the "Live updates via SSE" text was removed instead); stored analyzer rows are re-checked for the namespace rule only at their next reconcile. | `tracker_conns_test.go` (25 resolves make 1 dial; a spec change makes 1 new dial; nothing dials after Close; a foreign namespace is refused); a PostgreSQL ticket test with another connector. |
+| 1.5 advisory live fetch | partial | Page views read only the database. Refresh needs the triager role, runs one fetch per id at a time, and has a 5-minute cooldown (429 with Retry-After; 409 in stored mode; 502 without upstream text). Writes go through the system pool, or nothing is stored and the log says so. The NVD key comes from `feeds.nvdApiKeyFile`. v4 scores no longer land in the v3 fields. The sweeper's priority and lock bugs are fixed. D152. **Left:** the sweeper is still not wired (Q5); `ClusterAdvisorySource` is still read by nothing (mode always hybrid). | `query/vulnerability_refresh_test.go`; enrich tests (no upstream call on a page view, 403 for a viewer, single flight, 429, no echoed error). |
 
 ### Phase 2: correctness
 
@@ -55,18 +55,18 @@ Legend: **done** (code and tests), **partial** (part done; the rest is listed), 
 | 2.1 in-flight cap | done | Counts through the system store (`SetInFlightCounter`, wired in `runner.go`). Without `database.systemUrl` the cap is not applied. D153. |
 | 2.2 cooldown | done | Migration **00062** adds `sbom_analysis.last_manual_at`, which later claims keep. The cooldown also covers `POST /assets/{id}/analyze` (429). A failed dispatch now answers 503. Test updated: the manual time survives the sweep's claim. |
 | 2.3 duplicate merge during retry | done | A non-final failure keeps the row `pending` with its error; `failed` or `timed_out` is written on the last attempt. Analysis tests updated. |
-| 2.4 analyzer family collision across kinds | **not done** | A `ClusterSBOMAnalyzer/osv` and a `ClusterExternalAnalyzer/osv` still share `analyzer:osv`. The plan proposes refusing the second name. |
-| 2.5 repository binding | partial | `.git` is now matched as a suffix. A reference matching several applications is refused (`AmbiguousApplicationRef`). PostgreSQL test added. **Left:** selector mode matches `application.tags`, which no CRD field fills, so it still cannot match on PostgreSQL. |
-| 2.6 fail closed on a source lookup error | partial | Three of the four reads now refuse the upload (503, or the transaction fails). The read before the category check on the presigned path still treats a lookup error as "no source" and skips the check. Not covered by a test. |
+| 2.4 analyzer family collision across kinds | done | The reconciler refuses a second analyzer with the same name and another kind (in 91d1257; found 2026-12-04). |
+| 2.5 repository binding | partial | `.git` is now matched as a suffix. A reference matching several applications is refused (`AmbiguousApplicationRef`). PostgreSQL test added. Selector mode now matches attributes or tags on PostgreSQL (PR #1, D155). |
+| 2.6 fail closed on a source lookup error | done | All four reads refuse the upload (503, or the transaction fails). This row first said one was left; that was wrong. Not covered by a test. |
 | 2.7 clean rescan | done | Scope is the parser's name, not its id. The test fails without the fix ("closed 0 of the 3") and passes with it. |
 | 2.8 old parser ids | done | Migration **00059** rewrites `builtin:`, `lua:` and `wasm:` to `cluster:`, and scope families to the tool's name. |
-| 2.9 presigned fail-fast, orphan asset | **not done** | `handleCompleteUpload` still creates a run without checking that the modules are present; a 404 on the direct path can still leave an asset behind. |
+| 2.9 presigned fail-fast, orphan asset | done (PR #1) | The presigned completion refuses a named parser whose module is missing before creating anything (D155). The direct path resolves the asset and the application in one transaction, so a refusal leaves no asset (section 11). |
 | 2.10 cascade | done | Migration **00060**: `ON DELETE SET NULL`. |
 | 2.11 ticket reference per connector | done | See 1.4. |
-| 2.12 `POST /inventory/components/scan` | done (agent) | Answers 501 with the reason. **Left:** the two UI buttons that call it (`InventoryRoute.tsx:73`, `ApplicationSBOMSection.tsx:123`) are still there and show the 501 reason. |
+| 2.12 `POST /inventory/components/scan` | done | Answers 501 with the reason. **Left:** the two UI buttons that call it (`InventoryRoute.tsx:73`, `ApplicationSBOMSection.tsx:123`) are still there and show the 501 reason. |
 | 2.13 chart | done | The bootstrap Application renders `displayName` (no `name`, `lifecycle` or `tags`, which the CRD prunes). The values example names a tenant namespace. Chart 0.3.27. `helm lint` and `helm template` pass with both parser delivery files (local only). |
 
-### Phase 3: the UI tells the truth (done by an agent)
+### Phase 3: the UI tells the truth
 
 | Step | State | Note |
 |---|---|---|
@@ -122,8 +122,8 @@ All are expand-only. 00058 and 00059 change data; run them on the dev cluster fi
 - `internal/ingest` (full package, about 170 s); `internal/domain`; `internal/config/...`; `internal/analysis`; `internal/query`; `internal/targets`; `internal/connectors`; `internal/operator`. **For the operator, the envtest tests did not run** (`KUBEBUILDER_ASSETS` is not set locally): only the reconciler unit tests ran.
 - PostgreSQL (local container): the targeted tests `TestRunErrors_RecordsAndRawReport`, `TestFindApplicationByRef_OnPostgreSQL` and the ticket tests. Before the last changes, the full store suite ran once: 106 passed, with the one stale-module failure explained in 0.4.
 - `go build ./...`, `go vet` and gofmt on the touched packages.
-- Frontend (the agent's final run): `bun run typecheck`, `bun run lint`, `bun run test` (51 files, 339 tests), `bun run build` (one Vite warning: a chunk over 500 kB, possibly not new).
-- Trackers and advisory (agent): `go test -race` for connectors, tracker, enrich, query, jobs, config, config/apply, targets and examples.
+- Frontend (final run): `bun run typecheck`, `bun run lint`, `bun run test` (51 files, 339 tests), `bun run build` (one Vite warning: a chunk over 500 kB, possibly not new).
+- Trackers and advisory: `go test -race` for connectors, tracker, enrich, query, jobs, config, config/apply, targets and examples.
 - `python3 hack/crds-bundle.py --check`: 27 CRDs. `helm lint`. `helm template` with both parser delivery files.
 
 **Not run:**
@@ -136,21 +136,7 @@ All are expand-only. 00058 and 00059 change data; run them on the dev cluster fi
 
 ## 7. Screenshots
 
-Taken by the UI agent with Playwright and Chromium against the dev mock server, desktop 1440×900. **I have not looked at them myself.**
-They are in the session scratchpad, which a reboot can clear; copy them into `docs/images/` to keep them.
-
-| File | What it shows |
-|---|---|
-| ![](/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/ff220f8d-23fe-4eea-a45f-200dd227cfe1/scratchpad/screens/01-application-scorecard.png) `01-application-scorecard.png` | Billing, 650 High; band markers at 300/600/800 from the server |
-| ![](/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/ff220f8d-23fe-4eea-a45f-200dd227cfe1/scratchpad/screens/02-application-scorecard-dark.png) `02-application-scorecard-dark.png` | Checkout, dark theme, 1000 Critical |
-| ![](/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/ff220f8d-23fe-4eea-a45f-200dd227cfe1/scratchpad/screens/03-finding-detail-evidence.png) `03-finding-detail-evidence.png` | Finding page: state in words, scanner evidence |
-| ![](/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/ff220f8d-23fe-4eea-a45f-200dd227cfe1/scratchpad/screens/04-notifiers.png) `04-notifiers.png` | The new `/notifiers` page: notifier connectors and packages |
-| ![](/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/ff220f8d-23fe-4eea-a45f-200dd227cfe1/scratchpad/screens/05-ticketing-bindings.png) `05-ticketing-bindings.png` | Ticketing bindings, trackers only (filtered by `kind`) |
-| ![](/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/ff220f8d-23fe-4eea-a45f-200dd227cfe1/scratchpad/screens/06-administration-api-access.png) `06-administration-api-access.png` | Administration, "API access" section |
-| ![](/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/ff220f8d-23fe-4eea-a45f-200dd227cfe1/scratchpad/screens/07-parsers-mapping-package.png) `07-parsers-mapping-package.png` | Parser inspector of a mapping parser, with its package's compile error |
-| ![](/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/ff220f8d-23fe-4eea-a45f-200dd227cfe1/scratchpad/screens/08-compliance-refusal.png) `08-compliance-refusal.png` | Compliance: the server's out-of-scope reason, no Try again (docs/41) |
-| ![](/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/ff220f8d-23fe-4eea-a45f-200dd227cfe1/scratchpad/screens/09-integrations-redirect.png) `09-integrations-redirect.png` | `/integrations` landing on `/notifiers` |
-| ![](/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/ff220f8d-23fe-4eea-a45f-200dd227cfe1/scratchpad/screens/10-about-scoring.png) `10-about-scoring.png` | About: scoring factors and bands in words |
+Ten screenshots were taken with Playwright and Chromium against the dev mock server (desktop 1440×900): the application score card in light and dark, the finding page with scanner evidence, `/notifiers`, the ticketing bindings, Administration's API access, a mapping parser with its package error, a compliance refusal, the `/integrations` redirect and the scoring page. They were kept in a temporary folder that has since been cleared, so they are not in this repository. They can be taken again by the Playwright job in CI (`web/e2e/*screenshots*.spec.ts`), which is where they should come from from now on.
 
 ## 8. What is left, in order
 
@@ -179,7 +165,7 @@ They are in the session scratchpad, which a reboot can clear; copy them into `do
 **Left in the environment:**
 - A PostgreSQL test container named `rampart-test-pg` (port 5433) is still running. Stop it with `docker rm -f rampart-test-pg`.
 - `.cache/wasm` was rebuilt from the sibling repositories.
-- The old semgrep module was moved to `/tmp/claude-1000/-home-taha-Desktop-ourprojects-defectdojo/ff220f8d-23fe-4eea-a45f-200dd227cfe1/scratchpad/semgrep-old.wasm`.
+- The old semgrep module was moved to a temporary folder (since cleared).
 
 ## 9. Owner decisions, and what was assumed meanwhile
 
@@ -201,3 +187,32 @@ Today's fixes close the most serious of those holes, each with a test, but the t
 1. Stop adding features until docs/09 tells the truth again.
 2. Decide Q1, because ScanSource is now half-retired and half-extended.
 3. Keep the rule that every new doc gets a D-entry and that any "done" or "verified" in a doc names the test that shows it.
+
+## 11. Update 2026-12-04 (PR #1, branch `fix/pre-phase4-cleanup`)
+
+The owner committed sections 1 to 10 (91d1257) and fixed the store CI step (16868ab to decb7d0). Since then, on PR #1, tested only in GitHub Actions (D155):
+
+| Item | State |
+|---|---|
+| CI: `internal/ingest` in its own race step (45 m, slowest tests printed) | done; green on CI |
+| Lint: two duplicate files defined the race constant twice (`race_enabled_test.go`/`race_disabled_test.go` beside `race_on_test.go`/`race_off_test.go`); the unused pair removed | pushed |
+| 2.9 presigned fail-fast | done |
+| 2.9 orphan asset on the direct path | done: the asset and the application are resolved in one transaction, so a refused upload (404, 403) rolls the asset back. PostgreSQL test `TestDirectUpload_RefusedApplicationLeavesNoAsset` fails on the old code. |
+| CI: `TestApplicationChanges_LargeApplication_OnPostgreSQL` timed out at random (on main too) | fixed: `loadTransitions` joined `finding` a second time for `first_seen`; with stale statistics the plan became a nested loop over every row (4 to 6 minutes). The join is gone; reproduced with stale statistics, now 0.3 s under `-race`. |
+| CI: the analysis PostgreSQL tests never ran (skipped, no URL) | fixed: the PostgreSQL job runs `./internal/analysis/`; `TestAnalysisLifecycle_OnPostgreSQL` updated to D153 (pending while a retry is due, failed on the last attempt). |
+| 2.5 selector mode on PostgreSQL | done, PostgreSQL test added |
+| 1.4 ticket live events (migration 00063, schema 63) | done |
+| Refresh button names the refusal (403, 429, 409) | done |
+| `hack/test-modules.sh` by source, not file times | done |
+| Parser module refs pinned | done |
+| Docs: 09 (status after Phase 3, v1.0 line), 12 (migrations 43 to 63), 13 (navigation), 35 (progress), 48 (correction box), 42 to 47 and 49 (correction boxes), D155 | done |
+| Gap analysis against Dependency-Track's source | done: docs/53, plan in docs/54 |
+| ScanSource kept as the report source, Dependency-Track leftovers removed (Q1) | done: D156, migration 00064 |
+
+**Still open before Phase 4.**
+- The owner's decisions Q2 to Q6 (Q1 answered: D156).
+- 1.2's request flow (Q2).
+- 1.5's `ClusterAdvisorySource` and the sweeper (Q5).
+- docs/35 E1 (a matching corpus) and E7 (shadow mode).
+- AB2 to AB6 (after Q1).
+- docs/49 slice 6.

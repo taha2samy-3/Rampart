@@ -56,8 +56,16 @@ jobs:
       - uses: ./.github/actions/parser-modules
       - name: Race detector, shuffled order
         run: |
-          mapfile -t pkgs < <(go list ./... | grep -v -e '/internal/store$' -e '/internal/operator$')
+          mapfile -t pkgs < <(go list ./... | grep -v -e '/internal/store$' -e '/internal/operator$' -e '/internal/ingest$')
           go test -race -timeout 20m -shuffle=on -parallel 4 -count=1 -coverprofile=coverage-unit.out -covermode=atomic "${pkgs[@]}"
+      # internal/ingest runs every WASM parser over real reports; under -race it takes over 20 minutes on a hosted runner
+      # (run 45781918062 timed out with no test stuck). Its own step, its own timeout, and the slowest tests printed (docs/51 0.2).
+      - name: Race detector, internal/ingest
+        run: |
+          set -o pipefail
+          go test -race -timeout 45m -shuffle=on -parallel 4 -count=1 -v ./internal/ingest/ > /tmp/ingest.txt 2>&1 || { tail -80 /tmp/ingest.txt; exit 1; }
+          grep -E '^--- (PASS|FAIL)' /tmp/ingest.txt | sed -E 's/.*\(([0-9.]+)s\)/\1 &/' | sort -rn | head -15
+          tail -3 /tmp/ingest.txt
       - name: Fuzz untrusted inputs (30 s each)
         run: |
           go test ./internal/domain -run '^$' -fuzz '^FuzzCheckProof$' -fuzztime 30s
@@ -66,9 +74,14 @@ jobs:
         with: {name: coverage-unit, path: coverage-unit.out}
 
   test-store:
-    name: Tests - PostgreSQL (RLS, merge, sessions, River)
+    # Five jobs in parallel, each with its own PostgreSQL: hack/test-shard.sh deals the top-level tests out by name.
+    name: Tests - PostgreSQL ${{ matrix.shard }}/5 (RLS, merge, sessions, River)
     needs: lint
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
     services:
       postgres:
         image: postgres:16-alpine
@@ -110,11 +123,12 @@ jobs:
         # pipefail: without it the step takes tee's exit code and passes when a test fails (it did, from 2026-11-11 to 2026-11-26; docs/51 step 0.1).
         run: |
           set -o pipefail
-          go test -race -timeout 35m -count=1 -v -coverprofile=coverage-store.out -covermode=atomic ./internal/store/ ./internal/objectstore/ 2>&1 | tee /tmp/store.txt
+          GO_TEST_FLAGS="-race -timeout 35m -count=1 -v -covermode=atomic" \
+            hack/test-shard.sh ${{ matrix.shard }} 5 coverage-store.out ./internal/store/ ./internal/objectstore/ ./internal/analysis/ 2>&1 | tee /tmp/store.txt
       - name: A skipped suite is a failure in CI
         run: "! grep -q -- '--- SKIP' /tmp/store.txt"
       - uses: actions/upload-artifact@v4
-        with: {name: coverage-store, path: coverage-store.out}
+        with: {name: "coverage-store-${{ matrix.shard }}", path: coverage-store.out}
 
   test-operator:
     name: Tests - operator (real kube-apiserver and etcd)

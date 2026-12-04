@@ -22,7 +22,7 @@ var (
 type IntegrationKind string
 
 // Only parsers have a shared contract. Trackers, notifiers and sources run on their own interfaces
-// (domain.Tracker, connectors.Notifier, the Dependency-Track syncer); a shared contract for them is
+// (domain.Tracker, connectors.Notifier); a shared contract for them is
 // written when a second real implementation needs one (D96, docs/26).
 const KindParser IntegrationKind = "parser"
 

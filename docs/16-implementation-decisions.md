@@ -2743,3 +2743,42 @@ D143 records the design. These are the choices made while building it that D143 
 | A scan source that cannot be read (other than absent) refuses the upload with 503. | Its application binding and categories are checked from it; the error was ignored and the checks skipped. |
 | The chart's bootstrap Application renders `displayName`, not `name`, `lifecycle` and `tags`; chart 0.3.27. | The CRD prunes fields it does not list. |
 | `/integrations` is retired for `/notifiers`; `GET /api/v1/connectors` items carry `kind`; the UI takes bands from the server; a test refuses colour and size classes outside the theme. | docs/50 as revised: `/notifications` is the inbox (D45); two hard-coded type lists drifted; the UI invented a medium band at 400 and an `info` band, the server's default is 300 with no `info`; 13 files used classes that compile to nothing, so severity had no colour. |
+
+## D155: What was left before Phase 4, and testing in CI only (2026-12-04)
+
+**Context.** After D149 to D154 (docs/52) some steps of docs/51 were still open, the docs had drifted from the code, and CI's unit job timed out at 20 minutes in `internal/ingest` under the race detector (run 45781918062, no test stuck). The owner asked for all testing to happen in CI from now on, on a branch with a pull request, and not on their machine.
+
+**Decisions, and why.**
+
+| Decision | Why |
+|---|---|
+| `internal/ingest` runs in its own race step with a 45-minute timeout and prints its 15 slowest tests. | The package runs every WASM parser over real reports; under `-race` on a hosted runner it takes more than 20 minutes. Raising the whole unit job's timeout would hide a real hang elsewhere; the printed times say where to make it faster. |
+| The presigned completion refuses a named parser whose module is missing, before any asset or run is created (503 `parser_unavailable`, one helper shared with the direct path). | AGENTS.md section 1 (fail fast); docs/51 step 2.9. A report left to detection is still checked by the worker. |
+| An `applicationRef` selector matches each label against the Application's tags (`k=v`, `k:v`) or its `attributes`, all labels required. | The PostgreSQL store read only `tags`, which no field of the resource fills, while the in-memory store matched attributes too: tests passed and production could never match (docs/51 step 2.5). |
+| Migration 00063: `ticket`, `action_ledger` and `tracker_event` raise the `operations` live event. | The Ticketing queue went stale; the UI already refreshes tickets and trackers on `operations` (D91), so no new topic was needed (docs/51 step 1.4). |
+| The vulnerability refresh names a refusal by its status (403 role, 429 cooldown, 409 stored mode). | The page called every refusal an upstream failure and promised a sweeper that is not wired (D152). |
+| `hack/test-modules.sh` rebuilds a module when its repository's commit or uncommitted Go sources change, not by file times. | A checkout left a module newer than its changed source; a store test then ran a stale semgrep module and failed for no fault in the code (docs/52 section 3, 0.4). |
+| `.github/parser-modules.env` pins both parser repositories to commits. | A change pushed to a parser repository reached Rampart's CI unseen (docs/51 step 4.6). |
+| Corrections written into docs/09, 12, 13, 35, 42 to 49 as boxes "checked 2026-12-04" that say what the code does; the original text is kept. | The documents claimed things the code did not do (docs/51 steps 4.2, 4.4, 4.5). Keeping the text keeps the reasoning; the box wins where they disagree. |
+| Tests run only in GitHub Actions, on a branch with a pull request (PR #1). | The owner's instruction: local test runs used their machine's resources, and CI runs the whole battery anyway. |
+
+**Already done before this entry, found while checking.** A second analyzer with the same name and another kind is refused at reconcile (docs/51 step 2.4, in 91d1257); every scan-source read in the gateway fails closed (2.6; docs/52 said one read was left, which was wrong).
+
+## D156: `ScanSource` stays, as where reports come from; the Dependency-Track leftovers are removed (2026-12-04)
+
+**Context.** D139 retired `ScanSource` and D140 proposed new homes for its three roles (CI trust on the `Tenant`, ingestion rules and the branch on the `Application`). docs/48 then extended the kind instead (an application binding, categories, token and federation authentication), and the owner settled the question (docs/51 Q1): a `ScanSource` represents the source a report comes from.
+
+**Decision.**
+1. `ScanSource` stays. It is the contract between a source of reports and the application they belong to: which application (`applicationRef`), which kinds of testing (`categories`), who may send them (`auth`: an API token or a federation bound to a repository and branch, D151), and what a report may close (`ingestionPolicy`). This reverses the retirement of D139 and the homes proposed in D140 item 4; D140's other rules stand (an application is one branch with a `type`). docs/35 AB3 and AB4 are dropped.
+2. Everything Dependency-Track left in it goes:
+   - from the `ScanSource` CRD: `connector`, `schedule`, `dependencyTrack`, and the `type` values `apiPull` and `webhook` (`type` is now `upload`, `ci` or `manual`);
+   - from the `Connector` CRD: the type `dependencyTrack` and its block;
+   - from the database, by migration 64 (`-- contract:`, the second half of D129's removal): `dtrack_sync`, `dtrack_project`, `dtrack_decision`, the `scan_source` columns `connector`, `dtrack_spec`, `schedule_seconds`, `last_portfolio_sync_at`, `last_portfolio_error`, and the policy `webhook_lookup` on `scan_source`;
+   - the comments and the chart text that still named it as a live part, and the screenshot script's Dependency-Track tab.
+   No Go code read any of them any more (checked by search). Comments that cite Dependency-Track as the model for how analyzers behave (D143) stay: they are the reason for that design.
+
+**Why a contract migration now.** D124 makes migrations expand-only, and a removal happens in two releases: first the code stops using the objects, then a `contract` migration drops them. The code stopped in D129 (2026-11-18), and every release since has run without it.
+
+**Consequence.** A `ScanSource` that still sets the removed fields is accepted with those fields pruned by the API server (the CRD's schema no longer lists them); one with `type: apiPull` or `webhook` is refused by the schema. What Dependency-Track does that Rampart does not yet do is written in docs/53.
+
+**Not done.** The other legacy fields of `ScanSource` (`scannerFamily`, `secretRef`, `trackedRefs`, `trustRules`) still work beside their replacements; `auth.tokenSecretRef` is still copied and not read for authentication (docs/48's correction box).

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"rampart/internal/query/grammar"
 	"rampart/internal/query/sqlbuilder"
+	"sort"
 	"strings"
 	"time"
 
@@ -1628,18 +1629,29 @@ func (s *PostgresStore) FindApplicationByRef(ctx context.Context, tenantID uuid.
 		}
 	}
 	if ref.Selector != nil && len(ref.Selector.MatchLabels) > 0 {
-		var matchTags []string
-		for k, v := range ref.Selector.MatchLabels {
-			matchTags = append(matchTags, k+"="+v)
+		// Each label matches a tag ("k=v" or "k:v") or an attribute of the Application resource, as the in-memory store does.
+		// Before, only tags were read, and no field of the resource fills them, so a selector never matched (docs/51 step 2.5).
+		keys := make([]string, 0, len(ref.Selector.MatchLabels))
+		for k := range ref.Selector.MatchLabels {
+			keys = append(keys, k)
 		}
-		return s.findOneApplication(ctx, tenantID, `tags @> $2`, matchTags)
+		sort.Strings(keys)
+		var conds []string
+		args := []any{}
+		for _, k := range keys {
+			v := ref.Selector.MatchLabels[k]
+			n := len(args) + 2
+			conds = append(conds, fmt.Sprintf("(tags && ARRAY[$%d, $%d]::text[] OR attributes->>$%d = $%d)", n, n+1, n+2, n+3))
+			args = append(args, k+"="+v, k+":"+v, k, v)
+		}
+		return s.findOneApplication(ctx, tenantID, strings.Join(conds, " AND "), args...)
 	}
 	return nil, nil
 }
 
-// findOneApplication returns the one application of the tenant that matches where (with $2 as arg), nil when none does, and
+// findOneApplication returns the one application of the tenant that matches where (args are $2, $3, ...), nil when none does, and
 // domain.ErrAmbiguousApplicationRef when several do.
-func (s *PostgresStore) findOneApplication(ctx context.Context, tenantID uuid.UUID, where string, arg any) (*domain.Application, error) {
+func (s *PostgresStore) findOneApplication(ctx context.Context, tenantID uuid.UUID, where string, args ...any) (*domain.Application, error) {
 	query := `
 		SELECT id, tenant_id, hierarchy_node_id, coalesce(hierarchy_path, ''), slug, name,
 		       coalesce(description, ''), business_criticality, internet_facing, data_classification,
@@ -1651,7 +1663,7 @@ func (s *PostgresStore) findOneApplication(ctx context.Context, tenantID uuid.UU
 		LIMIT 2`
 	var found []domain.Application
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, query, tenantID, arg)
+		rows, err := tx.Query(ctx, query, append([]any{tenantID}, args...)...)
 		if err != nil {
 			return err
 		}

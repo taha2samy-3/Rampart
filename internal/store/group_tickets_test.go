@@ -66,7 +66,7 @@ func TestGroupAndCorrelationTickets_OnPostgreSQL(t *testing.T) {
 		}
 	}
 	tr := &tenantTracker{tenant: tn.ID}
-	connectors.ProcessTickets(ctx, sys, fakeResolver{tr}, now.Add(time.Minute), log)
+	connectors.ProcessTickets(ctx, sys, fakeResolver{tr, tn.ID}, now.Add(time.Minute), log)
 	if tr.mine != 1 || !has(semgrep.ID, "SEC-7") || !has(codeql.ID, "SEC-7") {
 		t.Fatalf("one ticket for the correlation group: %d calls", tr.mine)
 	}
@@ -94,7 +94,7 @@ func TestGroupAndCorrelationTickets_OnPostgreSQL(t *testing.T) {
 	}
 	tr2 := &tenantTracker{tenant: tn.ID}
 	gs := connectors.GroupTicketStore(sys)
-	connectors.ProcessGroupTickets(ctx, gs, fakeResolver{tr2}, now.Add(time.Hour), log)
+	connectors.ProcessGroupTickets(ctx, gs, fakeResolver{tr2, tn.ID}, now.Add(time.Hour), log)
 	if tr2.mine != 1 {
 		t.Fatalf("one group ticket: %d calls", tr2.mine)
 	}
@@ -105,7 +105,7 @@ func TestGroupAndCorrelationTickets_OnPostgreSQL(t *testing.T) {
 	if err != nil || got.Ticket == nil || got.Ticket.Status != "done" || got.Ticket.ExternalRef != "SEC-7" || got.ApplicationID == nil {
 		t.Fatalf("group after: %+v %v", got, err)
 	}
-	connectors.ProcessGroupTickets(ctx, gs, fakeResolver{tr2}, now.Add(2*time.Hour), log)
+	connectors.ProcessGroupTickets(ctx, gs, fakeResolver{tr2, tn.ID}, now.Add(2*time.Hour), log)
 	if tr2.mine != 1 {
 		t.Fatal("a done group ticket is not opened again")
 	}

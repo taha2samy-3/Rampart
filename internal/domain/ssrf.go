@@ -103,12 +103,12 @@ func IsBlockedIPWithAllowlist(ip net.IP, allowlist *PlatformSSRFAllowlist) bool 
 }
 
 // PlatformSSRFAllowlist defines administrator-configured network ranges and hosts
-// permitted for in-cluster (e.g. Dependency-Track on .svc:8080) or on-premise integrations (D69).
+// permitted for in-cluster (e.g. a tracker or notifier on .svc:8080) or on-premise integrations (D69).
 //
 // The exception is scoped (D77): it applies only to the tenants in Tenants and the connector types in
 // ConnectorTypes. "*" in either list matches every value; an empty list matches nothing. Every caller that
 // knows which connector it is working for narrows the allowlist with ScopedTo before using it, so one
-// tenant's in-cluster Dependency-Track never opens the cluster network to every other tenant's webhook.
+// tenant's in-cluster service never opens the cluster network to every other tenant's webhook.
 type PlatformSSRFAllowlist struct {
 	AllowedCIDRs      []*net.IPNet
 	AllowedHosts      []string
@@ -116,7 +116,7 @@ type PlatformSSRFAllowlist struct {
 	AllowLoopback     bool // Only for testing with local mock servers
 
 	// Tenants are tenant ids (Tenant.status.tenantId) or "*". ConnectorTypes are connector types
-	// (dependencyTrack, jira, …) or "*".
+	// (jira, webhook, …) or "*".
 	Tenants        []string
 	ConnectorTypes []string
 }

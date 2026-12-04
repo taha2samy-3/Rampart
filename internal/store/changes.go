@@ -87,19 +87,22 @@ type transition struct {
 
 func loadTransitions(ctx context.Context, tx pgx.Tx, tenantID, appID uuid.UUID) ([]transition, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT raw.finding_id, raw.at, raw.kind, raw.ret, f.first_seen FROM (
+		SELECT raw.finding_id, raw.at, raw.kind, raw.ret, raw.first_seen FROM (
 			SELECT e.finding_id, e.at,
 			       CASE WHEN e.type IN ('closed_by_rescan', 'risk_acceptance_approved') THEN 'close'
 			            WHEN e.type IN ('reactivated', 'risk_acceptance_expired', 'risk_acceptance_revoked') THEN 'open'
 			            WHEN e.type = 'state_changed' AND (e."to" #>> '{}') IN ('open', 'under_investigation', 'affected') THEN 'open'
 			            WHEN e.type = 'state_changed' AND (e."to" #>> '{}') IN ('fixed', 'not_affected', 'risk_accepted', 'out_of_scope', 'duplicate') THEN 'close'
 			       END AS kind,
-			       e.type IN ('reactivated', 'risk_acceptance_expired', 'risk_acceptance_revoked') AS ret
+			       e.type IN ('reactivated', 'risk_acceptance_expired', 'risk_acceptance_revoked') AS ret,
+			       f.first_seen
 			FROM finding_event e JOIN finding f ON f.id = e.finding_id AND f.tenant_id = e.tenant_id
 			WHERE e.tenant_id = $1 AND f.application_id = $2
 			UNION ALL
-			SELECT f.id, f.resolved_at, 'close', false FROM finding f WHERE f.tenant_id = $1 AND f.application_id = $2 AND f.resolved_at IS NOT NULL
-		) raw JOIN finding f ON f.id = raw.finding_id AND f.tenant_id = $1
+			SELECT f.id, f.resolved_at, 'close', false, f.first_seen FROM finding f WHERE f.tenant_id = $1 AND f.application_id = $2 AND f.resolved_at IS NOT NULL
+		) raw
+		-- Each branch already reads the finding row, so first_seen comes from there. A second join back to finding made
+		-- the plan depend on fresh statistics: with stale ones it ran a nested loop over every row and took minutes.
 		WHERE raw.kind IS NOT NULL
 		ORDER BY raw.finding_id, raw.at, raw.kind DESC`, tenantID, appID)
 	if err != nil {

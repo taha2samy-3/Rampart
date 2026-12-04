@@ -22,7 +22,7 @@ import (
 // What it writes, into the global vulnerability table (D19, as the system role): the English description when
 // none is stored, the CWEs, every CVSS metric as {version, vector, score, source}, and the best score and vector
 // (4.0, else 3.1, else 3.0). KEV and EPSS columns are never touched. Detection is not NVD's job: findings still
-// come from the scanners and Dependency-Track (D39).
+// come from the scanners and the analyzers (D39, D143).
 
 const (
 	DefaultNVDURL   = "https://services.nvd.nist.gov/rest/json/cves/2.0"

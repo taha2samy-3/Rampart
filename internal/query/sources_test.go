@@ -121,7 +121,7 @@ func TestApplicationSourcesAPI(t *testing.T) {
 		ID:            uuid.New(),
 		TenantID:      tenantA,
 		Name:          "checkout-nightly",
-		Type:          "apiPull",
+		Type:          "ci",
 		ApplicationID: appA,
 		Categories:    []string{"dast"},
 		DisabledAt:    &disabledAt,
@@ -163,7 +163,7 @@ func TestApplicationSourcesAPI(t *testing.T) {
 	if s2.Active {
 		t.Errorf("expected checkout-nightly to be inactive/disabled")
 	}
-	if s2.Type != "apiPull" {
-		t.Errorf("expected type apiPull, got %s", s2.Type)
+	if s2.Type != "ci" {
+		t.Errorf("expected type ci, got %s", s2.Type)
 	}
 }

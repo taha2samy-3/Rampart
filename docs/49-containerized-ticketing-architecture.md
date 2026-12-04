@@ -1,5 +1,7 @@
 # 49. Containerized Ticketing Architecture & Standalone `/ticketing` Workspace
 
+> **Checked 2026-12-04 (docs/51 step 4.5).** Built: the contract, the gRPC client and `GrpcTracker`, the two tracker CRDs (migration 57), the test endpoint, inbound webhooks handed to the container, and the `/ticketing` page. Not built: the `TicketTracker` CRD and `ticket_tracker` table, outbox retry actions, and slice 6 (Jira and GitHub as containers; the built-in trackers are still in the core). Since D152: TLS by default, `caSecretRef`/`auth.secretRef` refused, a namespaced tracker names a Service only in its own namespace, one cached connection per tracker; since migration 63 the queue follows the live stream. The contract's return (against D96) is recorded in D152.
+
 Date: 2026-11-26  
 Status: Planned / Implementation In Progress  
 Related Decisions: [D27](16-implementation-decisions.md#d27), [D66](16-implementation-decisions.md#d66), [D69](16-implementation-decisions.md#d69), [D70](16-implementation-decisions.md#d70), [D87](16-implementation-decisions.md#d87), [D143](16-implementation-decisions.md#d143)
