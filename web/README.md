@@ -50,7 +50,7 @@ RAMPART_BACKEND=http://127.0.0.1:8080 bun run dev
 
 `src/app` router, shell, bootstrap. `src/routes` screens. `src/features` filter bar, facets, findings table, inspector. `src/components` design-system primitives. `src/api` the only code that touches the network, plus the query-key factory. `src/lib` grammar, score maths, formatting, i18n (`lib/i18n/en.ts` holds every string). `src/styles` tokens and themes.
 
-The API types are written by hand from the Go structs. `/api/v1/openapi.json` does not exist yet; when it does, generate types with openapi-typescript and replace the calls in `src/api/endpoints.ts` with openapi-fetch. Nothing outside `api/` changes.
+The API types are written by hand from the Go structs (`src/api/types.ts`). `/api/v1/openapi.json` is served, and `src/api/schema.d.ts` was generated from it once with openapi-typescript, but CI does not regenerate it or check it against the server, and the calls do not use openapi-fetch yet (docs/55 section 5.2).
 
 ## Troubleshooting
 

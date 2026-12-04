@@ -2912,3 +2912,12 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 - SPDX 3 readers emit none of the keys.
 - Syft's CPEs may be Syft's own guesses, stored as the document states them.
 - The migration was written as 00069 while 00065 to 00068 were reserved for other workstreams. W7 merged after W4 (00065) and W6 (00066, 00067), so it was renumbered 00068 to follow the merge order; schema version 68.
+## D165: The UI stays in English; the Arabic locale is dropped from Phase 4 (2026-12-05)
+
+**Context.** docs/09 listed an Arabic locale in Phase 4. The UI has one locale (`web/src/lib/i18n/en.ts`); the strings go through the i18n layer, so a locale could be added.
+
+**Decision.** The owner decided there will be no Arabic locale. It is removed from Phase 4 and from the v1.0 exit. The i18n layer stays, because it keeps the strings in one place.
+
+**Why.** The owner's call (2026-12-05). A second locale, and a right-to-left layout with it, would be tested and maintained on every screen for users who have not asked for it.
+
+Numbers D161 to D164 are reserved for docs/54 W2, W3, W5 and W8.
