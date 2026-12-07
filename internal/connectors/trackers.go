@@ -11,15 +11,6 @@ import (
 	trackerclient "rampart/internal/tracker/client"
 )
 
-// Limits of the trackers' fields, so a long finding title or description cannot make the whole request fail.
-const (
-	jiraSummaryMax     = 255
-	jiraDescriptionMax = 30000
-	githubTitleMax     = 256
-	githubBodyMax      = 60000
-	trackerErrBodyMax  = 0 // an error body can echo what was sent (a finding's text): only the status is reported
-)
-
 // coreJiraFields are the fields a connector's customFields may not replace.
 var coreJiraFields = map[string]bool{"project": true, "issuetype": true, "summary": true, "description": true, "labels": true, "reporter": true}
 
@@ -324,25 +315,4 @@ func (r *DefaultTrackerResolver) dialExternalTracker(
 		t.SetTicketingPolicy(*ticketing)
 	}
 	return t, nil
-}
-
-// codeSpan writes s as a markdown code span that s itself cannot end.
-func codeSpan(s string) string {
-	s = strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
-	longest, run := 0, 0
-	for _, r := range s {
-		if r == '`' {
-			run++
-			if run > longest {
-				longest = run
-			}
-		} else {
-			run = 0
-		}
-	}
-	fence := strings.Repeat("`", longest+1)
-	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
-		return fence + " " + s + " " + fence
-	}
-	return fence + s + fence
 }

@@ -60,7 +60,7 @@ func TestGitHubTrackerContainer_Parity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	cli := trackerclient.NewFromConn(conn)
 	cfgJSON, _ := json.Marshal(map[string]any{"apiBaseUrl": ghAPI.URL, "owner": "acme", "repo": "shop"})

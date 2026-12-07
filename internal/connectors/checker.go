@@ -247,17 +247,3 @@ func (c *DefaultChecker) checkWebhook(ctx context.Context, conn domain.Connector
 	}
 	return nil
 }
-
-// checkJira validates Jira cloud URL syntax and SSRF policy.
-func (c *DefaultChecker) checkJira(ctx context.Context, conn domain.Connector, secret []byte) error {
-	if conn.Spec.Jira == nil || conn.Spec.Jira.URL == "" {
-		return errors.New("jira url is empty")
-	}
-	allowLoopback := c.allowlist != nil && c.allowlist.AllowLoopback
-	if !allowLoopback {
-		if err := domain.ValidateConnectorURLWithAllowlist(conn.Spec.Jira.URL, c.allowlist); err != nil {
-			return fmt.Errorf("jira url blocked by SSRF policy: %w", err)
-		}
-	}
-	return nil
-}

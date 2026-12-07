@@ -96,7 +96,7 @@ func (s *Server) doJSON(ctx context.Context, method, rawURL, authHeader string, 
 	if err != nil {
 		return 0, nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	return resp.StatusCode, b, nil
 }

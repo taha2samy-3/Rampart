@@ -46,7 +46,7 @@ func TestGrpcTracker_RenewalNoticeIsNotAVulnerability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	tr, err := connectors.NewGrpcTracker(domain.ExternalTrackerConnectorConfig{
 		TrackerRef:     domain.ExternalTrackerRef{Scope: "cluster", Name: "jira-tracker"},
