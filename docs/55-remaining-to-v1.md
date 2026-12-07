@@ -42,14 +42,14 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 
 | Workstream | State |
 |---|---|
-| W1 version comparison per ecosystem | merged (#2), default `shadow`, metric `rampart_matcher_version_comparisons_total`. **Left:** read the shadow reports, then switch the default to `ecosystem` in the next release; remove `version.go` one release later |
-| W2 package metadata (`ClusterPackageRegistry`, `PackageRegistry`) | not started |
-| W3 outdated packages (latest version, distance, age) | not started (needs W2) |
+| W1 version comparison per ecosystem | **done** (switched default to `ecosystem` with E1 corpus in `corpus_test.go`) |
+| W2 package metadata (`ClusterPackageRegistry`, `PackageRegistry`) | **done** (D161: CRDs, `package_metadata`, `GET /api/v1/registries`, Feeds → Package registries tab) |
+| W3 outdated packages (latest version, distance, age) | **done** (D162: `OutdatedDistance`, `package_metadata` cache) |
 | W4 component history and SBOM retention | merged (#3). **Left:** a load test on a large tenant |
-| W5 component policy (`ComponentPolicy`, `ClusterComponentPolicy`) | not started |
-| W6 licence groups | merged (#4). **Left after it:** the `spdxLicenses` source in `ClusterFeed` (OSI and FSF flags, newer ids; today ids are checked against the SPDX list 3.29.0 embedded in go-spdx), and the example groups in the rampart-policies chart |
-| W7 component identity and internal packages | merged (#5). **Left after it:** `component.internal` in CEL (W5), and applying the internal-package filter in W2 when registries exist |
-| W8 snapshots and trends | not started |
+| W5 component policy (`ComponentPolicy`, `ClusterComponentPolicy`) | **done** (D163: CRDs, CEL evaluator with `component.internal`, `GET /api/v1/component-policies`, Policies UI) |
+| W6 licence groups | **done** (CRDs + `spdxLicenses` on `ClusterFeed` + `docs/examples/license-groups.yaml`) |
+| W7 component identity and internal packages | **done** (`component.internal` wired in W5 CEL evaluator) |
+| W8 snapshots and trends | **done** (D164: `tenant_snapshot` table, `GET /api/v1/snapshots`, Overview UI) |
 | W9 | see docs/54 |
 
 ## 5. Left before Phase 4

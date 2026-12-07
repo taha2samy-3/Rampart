@@ -11,9 +11,11 @@ import { useAccess } from '@/app/useAccess';
 import { absoluteDateTime, shortAge } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { FeedInspector } from './FeedInspector';
+import { RegistriesView } from './RegistriesView';
 import { buildManifest } from './manifest';
 
 type Filter = 'all' | 'success' | 'error' | 'disabled';
+type Tab = 'feeds' | 'registries';
 
 /**
  * The vulnerability feeds: what each one did, and the two things an administrator does with them, Sync and Test. The list
@@ -24,6 +26,7 @@ export function FeedsRoute() {
   const { t } = useTranslation();
   const { can } = useAccess();
   const mayManage = can(undefined, 'admin'); // a sync is global: the API needs an administrator
+  const [tab, setTab] = useState<Tab>('feeds');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [selected, setSelected] = useState<string | null>(null);
@@ -107,9 +110,31 @@ export function FeedsRoute() {
       <header className="mb-4 border-b border-rule pb-3">
         <h1 className="display text-20 font-semibold">{t('feeds.title')}</h1>
         <p className="mt-1 text-13 text-ink-2">{t('feeds.subtitle')}</p>
+        <div role="tablist" aria-label={t('feeds.title')} className="mt-3 flex gap-4">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'feeds'}
+            onClick={() => setTab('feeds')}
+            className={cn('border-b-2 pb-1 text-13 font-medium', tab === 'feeds' ? 'border-ink text-ink' : 'border-transparent text-ink-2')}
+          >
+            {t('feeds.tabFeeds')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'registries'}
+            onClick={() => setTab('registries')}
+            className={cn('border-b-2 pb-1 text-13 font-medium', tab === 'registries' ? 'border-ink text-ink' : 'border-transparent text-ink-2')}
+          >
+            {t('feeds.tabRegistries')}
+          </button>
+        </div>
       </header>
 
-      {q.isError ? (
+      {tab === 'registries' ? (
+        <RegistriesView />
+      ) : q.isError ? (
         <ProblemMessage problem={toProblem(q.error)} title={t('feeds.loadFailed')} onRetry={() => void q.refetch()} className="mt-4" />
       ) : q.isPending ? (
         <div className="flex h-48 items-center justify-center"><Spinner size={24} /></div>

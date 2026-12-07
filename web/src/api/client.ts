@@ -1,4 +1,7 @@
+import type { paths } from './schema.d';
 import type { Problem } from './types';
+
+export type OpenAPIPaths = paths;
 
 /** An RFC 9457 problem, thrown by every failed call. */
 export class ProblemError extends Error {
@@ -109,3 +112,12 @@ export const post = <T>(path: string, body?: unknown, opts?: RequestOptions) =>
 export const patch = <T>(path: string, body?: unknown, opts?: RequestOptions) =>
   request<T>('PATCH', path, { ...opts, body });
 export const del = <T>(path: string, opts?: RequestOptions) => request<T>('DELETE', path, opts);
+
+/** Typed request helper bound to the generated OpenAPI paths contract (docs/01 G6). */
+export function apiRequest<P extends keyof paths & string, M extends keyof paths[P] & string, T = unknown>(
+  method: M,
+  path: P,
+  opts?: RequestOptions,
+): Promise<T> {
+  return request<T>(method.toUpperCase(), path, opts);
+}

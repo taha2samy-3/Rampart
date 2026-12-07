@@ -43,6 +43,10 @@ rules:
       - tickettrackers
       - licensegroups
       - clusterlicensegroups
+      - packageregistries
+      - clusterpackageregistries
+      - componentpolicies
+      - clustercomponentpolicies
       - connectors/status
       - integrationpackages/status
       - parsers/status
@@ -58,6 +62,10 @@ rules:
       - tickettrackers/status
       - licensegroups/status
       - clusterlicensegroups/status
+      - packageregistries/status
+      - clusterpackageregistries/status
+      - componentpolicies/status
+      - clustercomponentpolicies/status
       - complianceframeworks
       - complianceframeworks/status
       - clustercomplianceframeworks
@@ -85,6 +93,10 @@ rules:
       - tickettrackers/finalizers
       - licensegroups/finalizers
       - clusterlicensegroups/finalizers
+      - packageregistries/finalizers
+      - clusterpackageregistries/finalizers
+      - componentpolicies/finalizers
+      - clustercomponentpolicies/finalizers
       - complianceframeworks/finalizers
       - clustercomplianceframeworks/finalizers
     verbs:

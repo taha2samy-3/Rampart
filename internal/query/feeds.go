@@ -32,6 +32,8 @@ type FeedItemResponse struct {
 	Records        int64      `json:"records"`
 	LastSync       *time.Time `json:"last_sync,omitempty"`
 	Error          *string    `json:"error,omitempty"`
+	License        string     `json:"license,omitempty"`
+	Attribution    string     `json:"attribution,omitempty"`
 }
 
 // FeedsListResponse is the payload for GET /api/v1/feeds.
@@ -460,6 +462,7 @@ func buildFeedItem(name, displayName, category, description, targetURL string, i
 		status = st.Status
 	}
 
+	lic, attr := feedAttribution(name)
 	return FeedItemResponse{
 		Name:           name,
 		DisplayName:    displayName,
@@ -473,6 +476,33 @@ func buildFeedItem(name, displayName, category, description, targetURL string, i
 		Records:        st.Records,
 		LastSync:       st.LastSync,
 		Error:          st.Error,
+		License:        lic,
+		Attribution:    attr,
+	}
+}
+
+func feedAttribution(name string) (license, attribution string) {
+	switch name {
+	case "nvd":
+		return "Public Domain (NIST)", "NIST National Vulnerability Database (NVD)"
+	case "kev":
+		return "Public Domain (CISA)", "CISA Known Exploited Vulnerabilities Catalog"
+	case "epss":
+		return "Public / FIRST EPSS", "FIRST Exploit Prediction Scoring System (EPSS)"
+	case "osv":
+		return "CC-BY-4.0", "Open Source Vulnerabilities (OSV)"
+	case "mitre-cwe":
+		return "MITRE CWE Terms of Use", "MITRE Common Weakness Enumeration (CWE)"
+	case "mitre-capec":
+		return "MITRE CAPEC Terms of Use", "MITRE Common Attack Pattern Enumeration and Classification (CAPEC)"
+	case "ghsa":
+		return "CC-BY-4.0", "GitHub Security Advisory Database"
+	case "jvn":
+		return "JVN iPedia Terms", "JVN iPedia Vulnerability Countermeasure Information Database"
+	case "spdx-licenses":
+		return "CC0-1.0", "SPDX License List (Linux Foundation)"
+	default:
+		return "", ""
 	}
 }
 

@@ -31,6 +31,10 @@ type Operator struct {
 	ticketTrackers *TicketTrackerReconciler
 	licenseGroups  *PolicyReconciler
 	clusterLicGr   *PolicyReconciler
+	pkgRegistries  *PolicyReconciler
+	clusterPkgReg  *PolicyReconciler
+	compPolicies   *PolicyReconciler
+	clusterCompPol *PolicyReconciler
 }
 
 // NewOperator creates a new Rampart operator instance.
@@ -64,6 +68,10 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		ticketTrackers: NewTicketTrackerReconciler(store, secrets, secretStore),
 		licenseGroups:  NewLicenseGroupReconciler(store),
 		clusterLicGr:   NewClusterLicenseGroupReconciler(store),
+		pkgRegistries:  NewPackageRegistryReconciler(store),
+		clusterPkgReg:  NewClusterPackageRegistryReconciler(store),
+		compPolicies:   NewComponentPolicyReconciler(store),
+		clusterCompPol: NewClusterComponentPolicyReconciler(store),
 	}
 }
 
@@ -247,4 +255,29 @@ func (op *Operator) ReconcileTicketTracker(ctx context.Context, cr *PolicyCR) (*
 // FinalizeTicketTracker removes a TicketTracker CR.
 func (op *Operator) FinalizeTicketTracker(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
 	return op.ticketTrackers.Finalize(ctx, cr)
+}
+
+func (op *Operator) ReconcilePackageRegistry(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.pkgRegistries.Reconcile(ctx, cr)
+}
+func (op *Operator) FinalizePackageRegistry(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.pkgRegistries.Finalize(ctx, cr)
+}
+func (op *Operator) ReconcileClusterPackageRegistry(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.clusterPkgReg.Reconcile(ctx, cr)
+}
+func (op *Operator) FinalizeClusterPackageRegistry(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.clusterPkgReg.Finalize(ctx, cr)
+}
+func (op *Operator) ReconcileComponentPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.compPolicies.Reconcile(ctx, cr)
+}
+func (op *Operator) FinalizeComponentPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.compPolicies.Finalize(ctx, cr)
+}
+func (op *Operator) ReconcileClusterComponentPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.clusterCompPol.Reconcile(ctx, cr)
+}
+func (op *Operator) FinalizeClusterComponentPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.clusterCompPol.Finalize(ctx, cr)
 }

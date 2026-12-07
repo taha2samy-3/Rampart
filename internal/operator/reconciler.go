@@ -494,6 +494,30 @@ func NewLicenseGroupReconciler(store apply.ConfigStore) *PolicyReconciler {
 		parse: func(b []byte) error { _, err := domain.ParseLicenseGroupSpec(b); return err }}
 }
 
+// NewClusterPackageRegistryReconciler reconciles ClusterPackageRegistry resources (docs/54 W2, D161).
+func NewClusterPackageRegistryReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: domain.PackageRegistryKind, cluster: true, label: "ClusterPackageRegistry",
+		parse: func(b []byte) error { _, err := domain.ParsePackageRegistrySpec(b); return err }}
+}
+
+// NewPackageRegistryReconciler reconciles namespaced PackageRegistry resources.
+func NewPackageRegistryReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: domain.PackageRegistryKind, label: "PackageRegistry",
+		parse: func(b []byte) error { _, err := domain.ParsePackageRegistrySpec(b); return err }}
+}
+
+// NewClusterComponentPolicyReconciler reconciles ClusterComponentPolicy resources (docs/54 W5, D163).
+func NewClusterComponentPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: domain.ComponentPolicyKind, cluster: true, label: "ClusterComponentPolicy",
+		parse: func(b []byte) error { _, err := domain.ParseComponentPolicySpec(b); return err }}
+}
+
+// NewComponentPolicyReconciler reconciles namespaced ComponentPolicy resources.
+func NewComponentPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: domain.ComponentPolicyKind, label: "ComponentPolicy",
+		parse: func(b []byte) error { _, err := domain.ParseComponentPolicySpec(b); return err }}
+}
+
 func (r *PolicyReconciler) validate(namespace, name string, spec []byte) error {
 	if r.checkNS != nil {
 		return r.checkNS(namespace, name, spec)

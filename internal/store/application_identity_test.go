@@ -80,7 +80,10 @@ func TestApplicationEnvironment_ReachesTheStoredScore_OnPostgreSQL(t *testing.T)
 	if _, err := h.pool.Exec(ctx, `UPDATE application SET environment = 'prod' WHERE id = $1`, f.ApplicationID); err == nil {
 		t.Fatal("the database accepted an environment it does not know")
 	}
-	if _, err := h.pool.Exec(ctx, `UPDATE application SET type = 'machine' WHERE id = $1`, f.ApplicationID); err == nil {
-		t.Fatal("the database accepted a type that is not built")
+	if _, err := h.pool.Exec(ctx, `UPDATE application SET type = 'image' WHERE id = $1`, f.ApplicationID); err == nil {
+		t.Fatal("the database accepted an application type it does not know")
+	}
+	if _, err := h.pool.Exec(ctx, `UPDATE application SET type = 'machine' WHERE id = $1`, f.ApplicationID); err != nil {
+		t.Fatalf("the database refused type=machine: %v", err)
 	}
 }

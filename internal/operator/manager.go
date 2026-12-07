@@ -65,8 +65,12 @@ var (
 	gvkClusterExternalTracker  = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterExternalTracker"}
 	gvkTicketTracker           = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "TicketTracker"}
 	// D158: licence groups, for one tenant or for every tenant.
-	gvkLicenseGroup        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "LicenseGroup"}
-	gvkClusterLicenseGroup = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterLicenseGroup"}
+	gvkLicenseGroup           = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "LicenseGroup"}
+	gvkClusterLicenseGroup    = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterLicenseGroup"}
+	gvkPackageRegistry        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "PackageRegistry"}
+	gvkClusterPackageRegistry = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterPackageRegistry"}
+	gvkComponentPolicy        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ComponentPolicy"}
+	gvkClusterComponentPolicy = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterComponentPolicy"}
 )
 
 // ManagerConfig configures the operator process (D1, D3, D6 operator.*).
@@ -193,6 +197,10 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	ticketTrackers := &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvkTicketTracker, reconcile: op.ReconcileTicketTracker, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: op.FinalizeTicketTracker}
 	licenseGroups := policyCR(gvkLicenseGroup, NewLicenseGroupReconciler(cfg.Store))
 	clusterLicenseGroups := policyCR(gvkClusterLicenseGroup, NewClusterLicenseGroupReconciler(cfg.Store))
+	packageRegistries := policyCR(gvkPackageRegistry, NewPackageRegistryReconciler(cfg.Store))
+	clusterPackageRegistries := policyCR(gvkClusterPackageRegistry, NewClusterPackageRegistryReconciler(cfg.Store))
+	componentPolicies := policyCR(gvkComponentPolicy, NewComponentPolicyReconciler(cfg.Store))
+	clusterComponentPolicies := policyCR(gvkClusterComponentPolicy, NewClusterComponentPolicyReconciler(cfg.Store))
 	pkgR := NewIntegrationPackageReconciler(cfg.Store)
 	packages := &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvkIntegrationPackage, reconcile: pkgR.Reconcile, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: pkgR.Finalize}
 	parsers := &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvkParser, reconcile: pkgR.Reconcile, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: pkgR.Finalize}
@@ -207,7 +215,9 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"clusterparser": {gvkClusterParser, clusterParsers}, "clustersbomparser": {gvkClusterSBOMParser, clusterSBOMs},
 		"clusterexternalanalyzer": {gvkClusterExternalAnalyzer, clusterExternalAnalyzers}, "clustersbomanalyzer": {gvkClusterSBOMAnalyzer, clusterSBOMAnalyzers},
 		"clusterexternaltracker": {gvkClusterExternalTracker, clusterExternalTrackers},
-		"clusterlicensegroup":    {gvkClusterLicenseGroup, clusterLicenseGroups}} {
+		"clusterlicensegroup":    {gvkClusterLicenseGroup, clusterLicenseGroups},
+		"clusterpackageregistry": {gvkClusterPackageRegistry, clusterPackageRegistries},
+		"clustercomponentpolicy": {gvkClusterComponentPolicy, clusterComponentPolicies}} {
 		if err := ctrl.NewControllerManagedBy(mgr).Named(name).For(newObj(c.gvk), gen).Complete(c.r); err != nil {
 			return nil, err
 		}
@@ -223,7 +233,8 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	}{"application": {gvkApplication, apps}, "scansource": {gvkScanSource, sources}, "slapolicy": {gvkSLAPolicy, slaPolicies}, "riskpolicy": {gvkRiskPolicy, riskPolicies}, "connector": {gvkConnector, connectors}, "integrationpackage": {gvkIntegrationPackage, packages},
 		"complianceframework": {gvkComplianceFramework, frameworks}, "parser": {gvkParser, parsers},
 		"externalanalyzer": {gvkExternalAnalyzer, externalAnalyzers}, "sbomanalyzer": {gvkSBOMAnalyzer, sbomAnalyzers},
-		"externaltracker": {gvkExternalTracker, externalTrackers}, "tickettracker": {gvkTicketTracker, ticketTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups}} {
+		"externaltracker": {gvkExternalTracker, externalTrackers}, "tickettracker": {gvkTicketTracker, ticketTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups},
+		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}} {
 		gvk := c.gvk
 		if err := ctrl.NewControllerManagedBy(mgr).Named(name).For(newObj(gvk), gen).
 			Watches(newObj(gvkTenant), handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {

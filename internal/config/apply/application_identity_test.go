@@ -35,15 +35,17 @@ func TestApply_ApplicationIsOneBranch(t *testing.T) {
 	}
 
 	for name, c := range map[string]struct{ spec, want string }{
-		"machine is designed, not built": {`{"displayName":"x","type":"machine"}`, "designed but not built"},
-		"a branch pattern":               {`{"displayName":"x","type":"repo","repository":"github.com/a/b","branch":"release/*"}`, "one branch name"},
-		"a branch without its type":      {`{"displayName":"x","branch":"main"}`, "need type repo"},
-		"an unknown environment":         {`{"displayName":"x","environment":"prod"}`, "environment"},
+		"a branch pattern":          {`{"displayName":"x","type":"repo","repository":"github.com/a/b","branch":"release/*"}`, "one branch name"},
+		"a branch without its type": {`{"displayName":"x","branch":"main"}`, "need type repo"},
+		"an unknown environment":    {`{"displayName":"x","environment":"prod"}`, "environment"},
 	} {
 		_, err := applier.ApplyDocument(ctx, []byte(app(c.spec)))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: want an error containing %q, got %v", name, c.want, err)
 		}
+	}
+	if _, err := applier.ApplyDocument(ctx, []byte(app(`{"displayName":"host-01","type":"machine"}`))); err != nil {
+		t.Errorf("type=machine should apply: %v", err)
 	}
 
 	// a resource that says none of this is applied as before

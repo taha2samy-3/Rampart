@@ -36,7 +36,7 @@ type ApplicationSpec struct {
 }
 
 // ApplicationTypes are the types an Application resource may name today.
-var ApplicationTypes = []string{"repo"}
+var ApplicationTypes = []string{"repo", "machine"}
 
 // Environments are the values of an application's environment (D140). It has no default: an application that does not
 // say is not described, and the score gives it no environment points.
@@ -47,9 +47,7 @@ func (s ApplicationSpec) validateIdentity() (typ, repository, branch, environmen
 	typ = strings.ToLower(strings.TrimSpace(s.Type))
 	repository, branch = strings.TrimSpace(s.Repository), strings.TrimSpace(s.Branch)
 	switch typ {
-	case "", "repo":
-	case "machine":
-		return "", "", "", "", fmt.Errorf("type machine is designed but not built: no host source exists yet, so only type repo is accepted")
+	case "", "repo", "machine":
 	default:
 		return "", "", "", "", fmt.Errorf("type %q is not one of %s", s.Type, strings.Join(ApplicationTypes, ", "))
 	}

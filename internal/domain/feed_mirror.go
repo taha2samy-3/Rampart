@@ -23,13 +23,17 @@ type FeedMirrorSpec struct {
 	KEV  *FeedMirrorSource `json:"kev,omitempty"`
 	CWE  *FeedMirrorSource `json:"cwe,omitempty"`
 	// Optional sources (D88).
-	Vulnrichment *FeedSource  `json:"vulnrichment,omitempty"` // CISA ADP: SSVC, and CVSS/CWE NVD has not added (CC0)
-	ExploitDB    *FeedSource  `json:"exploitdb,omitempty"`    // public exploit code: maturity poc
-	Metasploit   *FeedSource  `json:"metasploit,omitempty"`   // exploit modules: maturity weaponized
-	EUVD         *FeedSource  `json:"euvd,omitempty"`         // ENISA: EUVD ids and EU-reported exploitation
-	VulnCheckKEV *FeedSource  `json:"vulncheckKev,omitempty"` // VulnCheck KEV: token required (community or commercial)
-	Custom       []CustomFeed `json:"custom,omitempty"`       // licensed or in-house intelligence, in a documented format
-	Egress       string       `json:"egress,omitempty"`       // allow (default) | deny: no feed is read from anywhere but its mirror
+	Vulnrichment     *FeedSource  `json:"vulnrichment,omitempty"`     // CISA ADP: SSVC, and CVSS/CWE NVD has not added (CC0)
+	ExploitDB        *FeedSource  `json:"exploitdb,omitempty"`        // public exploit code: maturity poc
+	Metasploit       *FeedSource  `json:"metasploit,omitempty"`       // exploit modules: maturity weaponized
+	EUVD             *FeedSource  `json:"euvd,omitempty"`             // ENISA: EUVD ids and EU-reported exploitation
+	VulnCheckKEV     *FeedSource  `json:"vulncheckKev,omitempty"`     // VulnCheck KEV: token required (community or commercial)
+	SPDXLicenses     *FeedSource  `json:"spdxLicenses,omitempty"`     // SPDX License List JSON (OSI/FSF flags, docs/54 W6)
+	GHSA             *FeedSource  `json:"ghsa,omitempty"`             // GitHub Security Advisories REST/mirror (docs/35 D7)
+	JVN              *FeedSource  `json:"jvn,omitempty"`              // Japan Vulnerability Notes MyJVN feed (docs/35 D7)
+	SourcePrecedence []string     `json:"sourcePrecedence,omitempty"` // D9: precedence for description/CVSS/CWE
+	Custom           []CustomFeed `json:"custom,omitempty"`           // licensed or in-house intelligence, in a documented format
+	Egress           string       `json:"egress,omitempty"`           // allow (default) | deny: no feed is read from anywhere but its mirror
 	// StorageMode controls whether vulnerability intelligence is cached incrementally (lightweight, default)
 	// or stored as a full offline local database (full / standalone, like Dependency-Track).
 	StorageMode string `json:"storageMode,omitempty"`
@@ -92,6 +96,17 @@ func (s *FeedSource) Off() bool { return s != nil && !On(s.Enabled) }
 
 // Off reports whether the feed is switched off.
 func (c CustomFeed) Off() bool { return !On(c.Enabled) }
+
+// DefaultSourcePrecedence is the default tie-break order across advisory sources (D9).
+var DefaultSourcePrecedence = []string{"kev", "nvd", "ghsa", "osv", "jvn"}
+
+// EffectiveSourcePrecedence returns the configured source precedence order or DefaultSourcePrecedence.
+func (s FeedMirrorSpec) EffectiveSourcePrecedence() []string {
+	if len(s.SourcePrecedence) > 0 {
+		return s.SourcePrecedence
+	}
+	return DefaultSourcePrecedence
+}
 
 // maxOSVEcosystems bounds the list: each is a download of up to gigabytes.
 const maxOSVEcosystems = 64

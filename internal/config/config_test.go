@@ -208,10 +208,10 @@ func TestConnectorsSSRFAllowlistConfig(t *testing.T) {
 	}
 }
 
-// docs/54 W1: analysis.versionComparison defaults to shadow, reads the environment, and refuses an unknown mode.
+// docs/54 W1: analysis.versionComparison defaults to ecosystem, reads the environment, and refuses an unknown mode.
 func TestAnalysisVersionComparison(t *testing.T) {
-	if got := config.DefaultConfig().Analysis.VersionComparison; got != "shadow" {
-		t.Fatalf("default: %q, want shadow", got)
+	if got := config.DefaultConfig().Analysis.VersionComparison; got != "ecosystem" {
+		t.Fatalf("default: %q, want ecosystem", got)
 	}
 	t.Setenv("RAMPART_ANALYSIS_VERSION_COMPARISON", "Ecosystem")
 	cfg, err := config.Load(nil)

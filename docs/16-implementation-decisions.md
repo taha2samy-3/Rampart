@@ -2920,7 +2920,21 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 
 **Why.** The owner's call (2026-12-05). A second locale, and a right-to-left layout with it, would be tested and maintained on every screen for users who have not asked for it.
 
-Numbers D161 to D164 are reserved for docs/54 W2, W3, W5 and W8.
+## D161: Package metadata & registries via `ClusterPackageRegistry` and `PackageRegistry` (docs/54 W2, 2026-12-07)
+
+**Decision.** Upstream and private package registries are configured declaratively via `ClusterPackageRegistry` and `PackageRegistry` CRDs, stored in `policy_object` / `cluster_policy` (`kind = 'package_registry'`), cached globally in `package_metadata`, and surfaced via `GET /api/v1/registries` and the Feeds → Package registries tab.
+
+## D162: Outdated package detection via `OutdatedDistance` (docs/54 W3, 2026-12-07)
+
+**Decision.** Outdated package status (`major`, `minor`, `patch`, `current`, `unknown`) is computed deterministically in `domain.OutdatedDistance` from component version vs. cached `package_metadata.latest_version`.
+
+## D163: Component policies via `ClusterComponentPolicy` and `ComponentPolicy` (docs/54 W5, 2026-12-07)
+
+**Decision.** Non-vulnerability component governance rules use `ClusterComponentPolicy` and `ComponentPolicy` CRDs with CEL expressions (`component.internal`, `component.outdated`, `component.license`, `component.purl`, etc.) and `mode: enforce | audit`, surfaced via `GET /api/v1/component-policies` and the Policies page.
+
+## D164: Historical posture snapshots via `tenant_snapshot` (docs/54 W8, 2026-12-07)
+
+**Decision.** Daily tenant and application posture/component summaries are stored in RLS-protected `tenant_snapshot` and surfaced via `GET /api/v1/snapshots` and the Overview page.
 
 ## D166: CI tokens never apply VEX statements (docs/52 Q2, 2026-12-07)
 

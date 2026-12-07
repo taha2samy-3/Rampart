@@ -314,7 +314,7 @@ func DefaultConfig() *Config {
 			MaxReportBytes: 536870912, // 512 MiB per D6
 			BatchRows:      5000,      // 5 000 rows per transaction per D2
 		},
-		Analysis: AnalysisConfig{Enabled: true, MaxAge: 24 * time.Hour, MaxInFlight: 50, ManualCooldown: 5 * time.Minute, VersionComparison: "shadow"},
+		Analysis: AnalysisConfig{Enabled: true, MaxAge: 24 * time.Hour, MaxInFlight: 50, ManualCooldown: 5 * time.Minute, VersionComparison: "ecosystem"},
 		Telemetry: TelemetryConfig{
 			LogLevel:  "info",
 			LogFormat: "json",

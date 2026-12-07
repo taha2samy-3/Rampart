@@ -1,5 +1,5 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, ApplicationPage, ApplicationFreshness, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList } from './types';
+import type { AppSummary, ApplicationPage, ApplicationFreshness, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, PackageRegistryItem, ComponentPolicyItem, TenantSnapshotItem } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 
@@ -360,3 +360,20 @@ export const listIntegrationPackages = (signal?: AbortSignal) =>
   get<{ items?: IntegrationPackageItem[] | null }>('/api/v1/integration-packages', { signal }).then((r) =>
     (r.items ?? []).map((p) => ({ ...p, egress: p.egress ?? [], secrets: p.secrets ?? [], config: p.config ?? [], used_by: p.used_by ?? [] })),
   );
+
+export async function listRegistries(signal?: AbortSignal): Promise<{ items: PackageRegistryItem[]; configured: boolean }> {
+  const raw = await get<{ items?: PackageRegistryItem[] | null; configured?: boolean }>('/api/v1/registries', { signal });
+  return { items: raw.items ?? [], configured: Boolean(raw.configured) };
+}
+
+export async function listComponentPolicies(signal?: AbortSignal): Promise<{ items: ComponentPolicyItem[]; configured: boolean }> {
+  const raw = await get<{ items?: ComponentPolicyItem[] | null; configured?: boolean }>('/api/v1/component-policies', { signal });
+  return { items: raw.items ?? [], configured: Boolean(raw.configured) };
+}
+
+export async function listSnapshots(appId?: string, limit = 30, signal?: AbortSignal): Promise<{ items: TenantSnapshotItem[]; configured: boolean }> {
+  const query: Record<string, string | number> = { limit };
+  if (appId) query.application_id = appId;
+  const raw = await get<{ items?: TenantSnapshotItem[] | null; configured?: boolean }>('/api/v1/snapshots', { query, signal });
+  return { items: raw.items ?? [], configured: Boolean(raw.configured) };
+}

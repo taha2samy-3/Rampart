@@ -900,6 +900,8 @@ export interface FeedItem {
   records: number;
   last_sync?: string | null;
   error?: string | null;
+  license?: string;
+  attribution?: string;
 }
 
 export interface FeedMirrorSpec {
@@ -1160,4 +1162,52 @@ export interface TicketTrackerItem {
   status?: {
     conditions?: Array<{ type: string; status: string; reason?: string; message?: string }>;
   };
+}
+
+export interface PackageRegistryItem {
+  origin: 'cluster' | 'tenant';
+  namespace?: string;
+  name: string;
+  spec: {
+    enabled?: boolean;
+    ecosystem: string;
+    url?: string;
+    cacheValidity?: string;
+    rateLimitPerMinute?: number;
+  };
+  error?: string;
+}
+
+export interface ComponentPolicyItem {
+  origin: 'cluster' | 'tenant';
+  namespace?: string;
+  name: string;
+  spec: {
+    enabled?: boolean;
+    mode?: 'enforce' | 'audit';
+    description?: string;
+    rules?: Array<{
+      id: string;
+      message?: string;
+      when: string;
+      severity?: string;
+    }>;
+  };
+  error?: string;
+}
+
+export interface TenantSnapshotItem {
+  id: string;
+  tenant_id?: string;
+  application_id?: string;
+  snapshot_date: string;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  info: number;
+  posture_score: number;
+  components_total: number;
+  components_outdated: number;
+  created_at: string;
 }

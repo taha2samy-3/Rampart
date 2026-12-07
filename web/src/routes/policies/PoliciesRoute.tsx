@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { getScoring, qk, toProblem } from '@/api';
+import { getScoring, listComponentPolicies, qk, toProblem } from '@/api';
 import { ProblemMessage, Spinner } from '@/components';
 import { BaseAndBands, FactorsTable, SlaMatrix } from '@/routes/about/ScoringTables';
 
@@ -16,6 +16,7 @@ export function PoliciesRoute() {
     document.title = `${t('nav.policies')} - Rampart`;
   }, [t]);
   const q = useQuery({ queryKey: qk.scoring(), queryFn: ({ signal }) => getScoring(signal), staleTime: 60_000 });
+  const cp = useQuery({ queryKey: qk.componentPolicies.list(), queryFn: ({ signal }) => listComponentPolicies(signal), staleTime: 60_000 });
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto px-6 py-5">
@@ -44,6 +45,29 @@ export function PoliciesRoute() {
             <h2 id="pol-risk" className="text-16 font-semibold">{t('policies.riskTitle')}</h2>
             <div className="mt-2"><BaseAndBands scoring={q.data} /></div>
             <div className="mt-4"><FactorsTable factors={q.data.risk.factors} /></div>
+          </section>
+
+          <section aria-labelledby="pol-comp">
+            <h2 id="pol-comp" className="text-16 font-semibold">{t('policies.componentPoliciesTitle')}</h2>
+            {!cp.data || cp.data.items.length === 0 ? (
+              <p className="mt-1 text-13 text-ink-2">{t('policies.componentPoliciesEmpty')}</p>
+            ) : (
+              <ul className="mt-2 divide-y divide-rule border-y border-rule text-13">
+                {cp.data.items.map((p) => (
+                  <li key={`${p.origin}:${p.namespace ?? ''}:${p.name}`} className="flex items-center justify-between gap-4 py-2">
+                    <div>
+                      <span className="font-medium">{p.name}</span>
+                      <span className="ms-2 text-12 text-ink-2">{p.origin === 'cluster' ? 'Cluster' : p.namespace || 'Tenant'}</span>
+                      {p.spec.description && <p className="text-12 text-ink-2">{p.spec.description}</p>}
+                    </div>
+                    <div className="text-right text-12 text-ink-2">
+                      <span className="font-mono">{p.spec.mode || 'audit'}</span>
+                      <span className="ms-2">{t('policies.componentPolicyRules', { count: p.spec.rules?.length ?? 0 })}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
       )}

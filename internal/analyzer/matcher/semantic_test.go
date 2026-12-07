@@ -100,7 +100,7 @@ func TestAffectsInEcosystem_NotCompared(t *testing.T) {
 }
 
 func TestParseComparison(t *testing.T) {
-	for in, want := range map[string]matcher.Comparison{"": matcher.CompareShadow, "Shadow": matcher.CompareShadow, "legacy": matcher.CompareLegacy, "ecosystem": matcher.CompareEcosystem} {
+	for in, want := range map[string]matcher.Comparison{"": matcher.CompareEcosystem, "Shadow": matcher.CompareShadow, "legacy": matcher.CompareLegacy, "ecosystem": matcher.CompareEcosystem} {
 		got, err := matcher.ParseComparison(in)
 		if err != nil || got != want {
 			t.Errorf("ParseComparison(%q) = %q, %v; want %q", in, got, err, want)

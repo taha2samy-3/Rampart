@@ -510,6 +510,57 @@ spec:
       subresources:
         status: {}
 ---
+# deploy/crds/clustercomponentpolicy.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: clustercomponentpolicies.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: ClusterComponentPolicy
+    listKind: ClusterComponentPolicyList
+    plural: clustercomponentpolicies
+    singular: clustercomponentpolicy
+    shortNames:
+      - ccomppol
+  scope: Cluster
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Mode, type: string, jsonPath: .spec.mode}
+        - {name: Severity, type: string, jsonPath: .spec.severity}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [condition]
+              properties:
+                enabled: {type: boolean, default: true}
+                description: {type: string}
+                mode:
+                  type: string
+                  enum: [enforce, audit]
+                  default: audit
+                severity:
+                  type: string
+                  enum: [info, low, medium, high, critical]
+                  default: medium
+                condition: {type: string}
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}
+---
 # deploy/crds/clusterexternalanalyzer.yaml
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -798,6 +849,27 @@ spec:
                     enabled: {type: boolean, default: true, description: "false is the same as leaving the block out: the source is not read and its rows are removed."}
                     url: {type: string, pattern: '^https?://'}
                     tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
+                spdxLicenses:
+                  type: object
+                  properties:
+                    enabled: {type: boolean, default: true}
+                    url: {type: string, pattern: '^https?://'}
+                    tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
+                ghsa:
+                  type: object
+                  properties:
+                    enabled: {type: boolean, default: true}
+                    url: {type: string, pattern: '^https?://'}
+                    tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
+                jvn:
+                  type: object
+                  properties:
+                    enabled: {type: boolean, default: true}
+                    url: {type: string, pattern: '^https?://'}
+                    tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
+                sourcePrecedence:
+                  type: array
+                  items: {type: string}
                 custom:
                   type: array
                   items:
@@ -1079,6 +1151,58 @@ spec:
                 basis:
                   type: string
                   description: Where the grouping comes from, for example "Standard", "Convention" or "Ours", with the source.
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}
+---
+# deploy/crds/clusterpackageregistry.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: clusterpackageregistries.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: ClusterPackageRegistry
+    listKind: ClusterPackageRegistryList
+    plural: clusterpackageregistries
+    singular: clusterpackageregistry
+    shortNames:
+      - cpkgreg
+  scope: Cluster
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Ecosystem, type: string, jsonPath: .spec.ecosystem}
+        - {name: URL, type: string, jsonPath: .spec.url}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [ecosystem]
+              properties:
+                enabled: {type: boolean, default: true}
+                ecosystem:
+                  type: string
+                  enum: [npm, pypi, maven, golang, cargo, nuget, rubygems]
+                url: {type: string}
+                cacheValidity: {type: string, default: 24h}
+                rateLimitPerMinute: {type: integer, minimum: 1, default: 60}
+                credentialsSecretRef:
+                  type: object
+                  properties:
+                    name: {type: string}
+                    key: {type: string}
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true
@@ -1764,6 +1888,57 @@ spec:
                     required:
                       - type
                       - status
+      subresources:
+        status: {}
+---
+# deploy/crds/componentpolicy.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: componentpolicies.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: ComponentPolicy
+    listKind: ComponentPolicyList
+    plural: componentpolicies
+    singular: componentpolicy
+    shortNames:
+      - comppol
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Mode, type: string, jsonPath: .spec.mode}
+        - {name: Severity, type: string, jsonPath: .spec.severity}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [condition]
+              properties:
+                enabled: {type: boolean, default: true}
+                description: {type: string}
+                mode:
+                  type: string
+                  enum: [enforce, audit]
+                  default: audit
+                severity:
+                  type: string
+                  enum: [info, low, medium, high, critical]
+                  default: medium
+                condition: {type: string}
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
       subresources:
         status: {}
 ---
@@ -2641,6 +2816,58 @@ spec:
                 basis:
                   type: string
                   description: Where the grouping comes from, for example "Standard", "Convention" or "Ours", with the source.
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}
+---
+# deploy/crds/packageregistry.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: packageregistries.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: PackageRegistry
+    listKind: PackageRegistryList
+    plural: packageregistries
+    singular: packageregistry
+    shortNames:
+      - pkgreg
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Ecosystem, type: string, jsonPath: .spec.ecosystem}
+        - {name: URL, type: string, jsonPath: .spec.url}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [ecosystem]
+              properties:
+                enabled: {type: boolean, default: true}
+                ecosystem:
+                  type: string
+                  enum: [npm, pypi, maven, golang, cargo, nuget, rubygems]
+                url: {type: string}
+                cacheValidity: {type: string, default: 24h}
+                rateLimitPerMinute: {type: integer, minimum: 1, default: 60}
+                credentialsSecretRef:
+                  type: object
+                  properties:
+                    name: {type: string}
+                    key: {type: string}
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true
