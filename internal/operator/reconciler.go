@@ -1162,3 +1162,115 @@ func (r *ConnectorReconciler) reconcilePlugin(ctx context.Context, cr *Connector
 	}
 	return status, nil
 }
+
+// TicketTrackerReconciler reconciles TicketTracker resources (docs/49 section 3).
+type TicketTrackerReconciler struct {
+	store       apply.ConfigStore
+	secrets     SecretProvider
+	secretStore SecretMaterialStore
+}
+
+// NewTicketTrackerReconciler creates a new TicketTrackerReconciler.
+func NewTicketTrackerReconciler(store apply.ConfigStore, secrets SecretProvider, secretStore SecretMaterialStore) *TicketTrackerReconciler {
+	return &TicketTrackerReconciler{store: store, secrets: secrets, secretStore: secretStore}
+}
+
+func (r *TicketTrackerReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	status := &cr.Status
+	tenant, err := r.store.GetTenantByNamespace(ctx, cr.Metadata.Namespace)
+	if err != nil {
+		status.SetCondition("Ready", "False", "StorageError", err.Error())
+		return status, err
+	}
+	if tenant == nil {
+		status.SetCondition("Ready", "False", "TenantNotFound", fmt.Sprintf("no tenant lists namespace %q", cr.Metadata.Namespace))
+		return status, nil
+	}
+	rawSpec, err := json.Marshal(cr.Spec)
+	if err != nil {
+		status.SetCondition("Ready", "False", "InvalidSpec", err.Error())
+		return status, nil
+	}
+	spec, err := domain.ParseTicketTrackerSpec(rawSpec, cr.Metadata.Namespace)
+	if err != nil {
+		status.SetCondition("Ready", "False", "InvalidSpec", err.Error())
+		return status, nil
+	}
+	if r.secrets != nil && r.secretStore != nil {
+		syncSlot := func(slot string, ref domain.SecretKeyRef) (bool, error) {
+			if ref.Name == "" {
+				return true, nil
+			}
+			key := ref.Key
+			if key == "" {
+				key = slot
+			}
+			raw, serr := r.secrets.GetSecret(ctx, cr.Metadata.Namespace, ref.Name, key)
+			if serr != nil {
+				status.SetCondition("Ready", "False", "SecretNotFound", fmt.Sprintf("failed to resolve secret %s/%s (%s): %v", ref.Name, key, slot, serr))
+				return false, nil
+			}
+			if err := r.secretStore.SaveSecretMaterial(ctx, tenant.ID, domain.TicketTrackerSecretStorageKey(cr.Metadata.Name, slot), raw); err != nil {
+				status.SetCondition("Ready", "False", "SecretSyncFailed", err.Error())
+				return false, err
+			}
+			return true, nil
+		}
+		if ok, err := syncSlot("credentials", spec.CredentialsSecretRef); err != nil || !ok {
+			return status, err
+		}
+		if ok, err := syncSlot("webhook", spec.WebhookSecretRef); err != nil || !ok {
+			return status, err
+		}
+		for slot, ref := range spec.Secrets {
+			if ok, err := syncSlot(slot, ref); err != nil || !ok {
+				return status, err
+			}
+		}
+	}
+	ts, ok := r.store.(domain.TicketTrackerStore)
+	if !ok {
+		status.SetCondition("Ready", "False", "StorageError", "config store does not support TicketTracker")
+		return status, nil
+	}
+	enabled := true
+	if spec.Enabled != nil {
+		enabled = *spec.Enabled
+	}
+	status.ObservedGeneration = cr.Metadata.Generation
+	status.SetCondition("Ready", "True", "Reconciled", fmt.Sprintf("bound to %s/%s", spec.TrackerRef.Scope, spec.TrackerRef.Name))
+	var conds []domain.ConnectorCondition
+	for _, c := range status.Conditions {
+		conds = append(conds, domain.ConnectorCondition{Type: c.Type, Status: c.Status, Reason: c.Reason, Message: c.Message, LastTransitionTime: c.LastTransitionTime})
+	}
+	if err := ts.SaveTicketTracker(ctx, domain.TicketTracker{
+		TenantID:   tenant.ID,
+		Namespace:  cr.Metadata.Namespace,
+		Name:       cr.Metadata.Name,
+		Generation: cr.Metadata.Generation,
+		Enabled:    enabled,
+		Spec:       spec,
+		Status:     domain.ConnectorStatus{ObservedGeneration: status.ObservedGeneration, Conditions: conds},
+	}); err != nil {
+		status.SetCondition("Ready", "False", "StorageError", err.Error())
+		return status, err
+	}
+	return status, nil
+}
+
+func (r *TicketTrackerReconciler) Finalize(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	status := &cr.Status
+	tenant, err := r.store.GetTenantByNamespace(ctx, cr.Metadata.Namespace)
+	if err != nil {
+		return status, false, err
+	}
+	if tenant == nil {
+		return status, true, nil
+	}
+	if ts, ok := r.store.(domain.TicketTrackerStore); ok {
+		if err := ts.DeleteTicketTracker(ctx, tenant.ID, cr.Metadata.Namespace, cr.Metadata.Name); err != nil {
+			return status, false, err
+		}
+	}
+	return status, true, nil
+}

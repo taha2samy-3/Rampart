@@ -917,10 +917,6 @@ func (r *DefaultTrackerResolver) ResolveTracker(ctx context.Context, tenantID uu
 	if r.store == nil {
 		return nil, nil
 	}
-	connectors, err := r.store.ListConnectors(ctx, tenantID)
-	if err != nil {
-		return nil, err
-	}
 
 	slug := ""
 	if ts, ok := r.store.(interface {
@@ -929,6 +925,36 @@ func (r *DefaultTrackerResolver) ResolveTracker(ctx context.Context, tenantID uu
 		if t, terr := ts.GetTenant(ctx, tenantID); terr == nil && t != nil {
 			slug = t.Slug
 		}
+	}
+
+	if tts, ok := r.store.(domain.TicketTrackerStore); ok {
+		if ttList, err := tts.ListTicketTrackers(ctx, tenantID); err == nil {
+			var ttCand *domain.TicketTracker
+			var ttCount int
+			for i := range ttList {
+				tt := &ttList[i]
+				if !tt.Enabled || (tt.Spec.Enabled != nil && !*tt.Spec.Enabled) {
+					continue
+				}
+				if tt.Spec.Ticketing != nil && tt.Spec.Ticketing.OnCritical {
+					ttCount++
+					if ttCand == nil {
+						ttCand = tt
+					}
+				}
+			}
+			if ttCount > 1 {
+				return nil, fmt.Errorf("multiple TicketTrackers have onCritical ticketing enabled; exactly one tracker must have onCritical: true")
+			}
+			if ttCand != nil {
+				return r.resolveTicketTracker(ctx, tenantID, slug, *ttCand)
+			}
+		}
+	}
+
+	connectors, err := r.store.ListConnectors(ctx, tenantID)
+	if err != nil {
+		return nil, err
 	}
 	secret := func(conn domain.Connector, ref domain.SecretKeyRef) ([]byte, error) {
 		if r.secretResolver == nil {
@@ -1016,37 +1042,51 @@ func (r *DefaultTrackerResolver) ResolveTracker(ctx context.Context, tenantID uu
 	return nil, nil
 }
 
+func (r *DefaultTrackerResolver) resolveTicketTracker(ctx context.Context, tenantID uuid.UUID, slug string, tt domain.TicketTracker) (Tracker, error) {
+	cfg := domain.ExternalTrackerConnectorConfig{
+		TrackerRef:       tt.Spec.TrackerRef,
+		DefaultProject:   tt.Spec.DefaultProject,
+		Config:           tt.Spec.Config,
+		Secrets:          tt.Spec.Secrets,
+		WebhookSecretRef: tt.Spec.WebhookSecretRef,
+	}
+	if tt.Spec.TwoWaySync != nil {
+		cfg.TwoWaySync = tt.Spec.TwoWaySync.Enabled
+	}
+	secrets := make(map[string]string, len(tt.Spec.Secrets)+2)
+	readSlot := func(slot string, ref domain.SecretKeyRef) error {
+		if ref.Name == "" {
+			return nil
+		}
+		if r.secretResolver == nil {
+			return fmt.Errorf("ticketTracker %q: no secret resolver for secret %q", tt.Name, slot)
+		}
+		b, serr := r.secretResolver.GetSecretMaterial(ctx, tenantID, domain.TicketTrackerSecretStorageKey(tt.Name, slot))
+		if serr != nil || len(b) == 0 {
+			return fmt.Errorf("ticketTracker %q: secret %q (%s) could not be read", tt.Name, slot, ref.Name)
+		}
+		secrets[slot] = string(b)
+		return nil
+	}
+	if err := readSlot("credentials", tt.Spec.CredentialsSecretRef); err != nil {
+		return nil, err
+	}
+	if err := readSlot("webhook", tt.Spec.WebhookSecretRef); err != nil {
+		return nil, err
+	}
+	for secName, ref := range tt.Spec.Secrets {
+		if err := readSlot(secName, ref); err != nil {
+			return nil, err
+		}
+	}
+	return r.dialExternalTracker(ctx, tenantID, slug, "ticketTracker", tt.Name, cfg, secrets, tt.Status.AcceptedFields, tt.Spec.Ticketing)
+}
+
 func (r *DefaultTrackerResolver) resolveExternalTracker(ctx context.Context, tenantID uuid.UUID, slug string, conn domain.Connector) (Tracker, error) {
 	if conn.Spec.ExternalTracker == nil {
 		return nil, errors.New("externalTracker config is nil")
 	}
 	cfg := *conn.Spec.ExternalTracker
-	ts, ok := r.store.(domain.TrackerStore)
-	if !ok {
-		return nil, fmt.Errorf("connector %q: store does not support external tracker lookup", conn.Name)
-	}
-	scope := strings.ToLower(strings.TrimSpace(cfg.TrackerRef.Scope))
-	if scope == "" {
-		scope = "cluster"
-	}
-	obj, found, err := ts.GetTracker(ctx, tenantID, scope, cfg.TrackerRef.Namespace, cfg.TrackerRef.Name)
-	if err != nil {
-		return nil, fmt.Errorf("connector %q: lookup external tracker %q: %w", conn.Name, cfg.TrackerRef.Name, err)
-	}
-	if !found {
-		return nil, fmt.Errorf("connector %q: referenced external tracker %q (%s) not found", conn.Name, cfg.TrackerRef.Name, scope)
-	}
-	if obj.Error != "" {
-		return nil, fmt.Errorf("connector %q: external tracker %q was refused: %s", conn.Name, cfg.TrackerRef.Name, obj.Error)
-	}
-	spec, err := parseStoredTracker(obj)
-	if err != nil {
-		return nil, fmt.Errorf("connector %q: invalid external tracker spec %q: %w", conn.Name, cfg.TrackerRef.Name, err)
-	}
-	if !spec.IsEnabled() {
-		return nil, fmt.Errorf("connector %q: external tracker %q is disabled", conn.Name, cfg.TrackerRef.Name)
-	}
-
 	secrets := make(map[string]string, len(cfg.Secrets))
 	for secName, ref := range cfg.Secrets {
 		if r.secretResolver == nil {
@@ -1057,6 +1097,43 @@ func (r *DefaultTrackerResolver) resolveExternalTracker(ctx context.Context, ten
 			return nil, fmt.Errorf("connector %q: secret %q (%s) could not be read", conn.Name, secName, ref.Name)
 		}
 		secrets[secName] = string(b)
+	}
+	return r.dialExternalTracker(ctx, tenantID, slug, "connector", conn.Name, cfg, secrets, conn.Status.AcceptedFields, conn.Spec.Ticketing)
+}
+
+func (r *DefaultTrackerResolver) dialExternalTracker(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	slug, kindLabel, name string,
+	cfg domain.ExternalTrackerConnectorConfig,
+	secrets map[string]string,
+	acceptedFields []string,
+	ticketing *domain.ConnectorTicketingPolicy,
+) (Tracker, error) {
+	ts, ok := r.store.(domain.TrackerStore)
+	if !ok {
+		return nil, fmt.Errorf("%s %q: store does not support external tracker lookup", kindLabel, name)
+	}
+	scope := strings.ToLower(strings.TrimSpace(cfg.TrackerRef.Scope))
+	if scope == "" {
+		scope = "cluster"
+	}
+	obj, found, err := ts.GetTracker(ctx, tenantID, scope, cfg.TrackerRef.Namespace, cfg.TrackerRef.Name)
+	if err != nil {
+		return nil, fmt.Errorf("%s %q: lookup external tracker %q: %w", kindLabel, name, cfg.TrackerRef.Name, err)
+	}
+	if !found {
+		return nil, fmt.Errorf("%s %q: referenced external tracker %q (%s) not found", kindLabel, name, cfg.TrackerRef.Name, scope)
+	}
+	if obj.Error != "" {
+		return nil, fmt.Errorf("%s %q: external tracker %q was refused: %s", kindLabel, name, cfg.TrackerRef.Name, obj.Error)
+	}
+	spec, err := parseStoredTracker(obj)
+	if err != nil {
+		return nil, fmt.Errorf("%s %q: invalid external tracker spec %q: %w", kindLabel, name, cfg.TrackerRef.Name, err)
+	}
+	if !spec.IsEnabled() {
+		return nil, fmt.Errorf("%s %q: external tracker %q is disabled", kindLabel, name, cfg.TrackerRef.Name)
 	}
 
 	if r.conns == nil { // a resolver built as a literal (tests)
@@ -1069,7 +1146,7 @@ func (r *DefaultTrackerResolver) resolveExternalTracker(ctx context.Context, ten
 		Timeout: spec.Timeout(),
 	}, r.dialTracker)
 	if err != nil {
-		return nil, fmt.Errorf("connector %q: dial external tracker %q: %w", conn.Name, cfg.TrackerRef.Name, err)
+		return nil, fmt.Errorf("%s %q: dial external tracker %q: %w", kindLabel, name, cfg.TrackerRef.Name, err)
 	}
 	t, err := NewGrpcTracker(cfg, cli, secrets, r.publicURL)
 	if err != nil {
@@ -1077,10 +1154,10 @@ func (r *DefaultTrackerResolver) resolveExternalTracker(ctx context.Context, ten
 	}
 	t.shared = true // the connection belongs to r.conns: CloseClient leaves it open
 	t.SetTenantSlug(slug)
-	t.SetConnectorName(conn.Name)
-	t.SetAcceptedFields(conn.Status.AcceptedFields)
-	if conn.Spec.Ticketing != nil {
-		t.SetTicketingPolicy(*conn.Spec.Ticketing)
+	t.SetConnectorName(name)
+	t.SetAcceptedFields(acceptedFields)
+	if ticketing != nil {
+		t.SetTicketingPolicy(*ticketing)
 	}
 	return t, nil
 }

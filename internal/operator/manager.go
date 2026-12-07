@@ -63,6 +63,7 @@ var (
 	gvkClusterSBOMAnalyzer     = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterSBOMAnalyzer"}
 	gvkExternalTracker         = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ExternalTracker"}
 	gvkClusterExternalTracker  = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterExternalTracker"}
+	gvkTicketTracker           = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "TicketTracker"}
 	// D158: licence groups, for one tenant or for every tenant.
 	gvkLicenseGroup        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "LicenseGroup"}
 	gvkClusterLicenseGroup = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterLicenseGroup"}
@@ -189,6 +190,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	clusterSBOMAnalyzers := policyCR(gvkClusterSBOMAnalyzer, NewClusterSBOMAnalyzerReconciler(cfg.Store))
 	externalTrackers := policyCR(gvkExternalTracker, NewExternalTrackerReconciler(cfg.Store))
 	clusterExternalTrackers := policyCR(gvkClusterExternalTracker, NewClusterExternalTrackerReconciler(cfg.Store))
+	ticketTrackers := &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvkTicketTracker, reconcile: op.ReconcileTicketTracker, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: op.FinalizeTicketTracker}
 	licenseGroups := policyCR(gvkLicenseGroup, NewLicenseGroupReconciler(cfg.Store))
 	clusterLicenseGroups := policyCR(gvkClusterLicenseGroup, NewClusterLicenseGroupReconciler(cfg.Store))
 	pkgR := NewIntegrationPackageReconciler(cfg.Store)
@@ -221,7 +223,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	}{"application": {gvkApplication, apps}, "scansource": {gvkScanSource, sources}, "slapolicy": {gvkSLAPolicy, slaPolicies}, "riskpolicy": {gvkRiskPolicy, riskPolicies}, "connector": {gvkConnector, connectors}, "integrationpackage": {gvkIntegrationPackage, packages},
 		"complianceframework": {gvkComplianceFramework, frameworks}, "parser": {gvkParser, parsers},
 		"externalanalyzer": {gvkExternalAnalyzer, externalAnalyzers}, "sbomanalyzer": {gvkSBOMAnalyzer, sbomAnalyzers},
-		"externaltracker": {gvkExternalTracker, externalTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups}} {
+		"externaltracker": {gvkExternalTracker, externalTrackers}, "tickettracker": {gvkTicketTracker, ticketTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups}} {
 		gvk := c.gvk
 		if err := ctrl.NewControllerManagedBy(mgr).Named(name).For(newObj(gvk), gen).
 			Watches(newObj(gvkTenant), handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {

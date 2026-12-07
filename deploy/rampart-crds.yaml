@@ -3488,3 +3488,118 @@ spec:
                       - status
       subresources:
         status: {}
+---
+# deploy/crds/tickettracker.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: tickettrackers.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: TicketTracker
+    listKind: TicketTrackerList
+    plural: tickettrackers
+    singular: tickettracker
+    shortNames:
+      - tt
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Tracker, type: string, jsonPath: .spec.trackerRef.name}
+        - {name: Scope, type: string, jsonPath: .spec.trackerRef.scope}
+        - {name: OnCritical, type: boolean, jsonPath: .spec.ticketing.onCritical}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              description: TicketTracker binds a tenant to an external ticketing container with credentials, project mapping, and ticketing policy.
+              properties:
+                enabled:
+                  type: boolean
+                  default: true
+                trackerRef:
+                  type: object
+                  required: [name]
+                  properties:
+                    scope:
+                      type: string
+                      enum: [cluster, tenant, namespaced]
+                      default: cluster
+                    namespace:
+                      type: string
+                    name:
+                      type: string
+                credentialsSecretRef:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    key:
+                      type: string
+                webhookSecretRef:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    key:
+                      type: string
+                secrets:
+                  type: object
+                  additionalProperties:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                      key:
+                        type: string
+                defaultProject:
+                  type: string
+                config:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                ticketing:
+                  type: object
+                  properties:
+                    onCritical:
+                      type: boolean
+                      default: false
+                    minBand:
+                      type: string
+                      enum: [low, medium, high, critical]
+                    project:
+                      type: string
+                    projects:
+                      type: object
+                      additionalProperties:
+                        type: string
+                    maxPerHour:
+                      type: integer
+                      minimum: 0
+                    template:
+                      type: string
+                twoWaySync:
+                  type: object
+                  properties:
+                    enabled:
+                      type: boolean
+                      default: false
+                    webhookUrl:
+                      type: string
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}
