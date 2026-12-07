@@ -292,11 +292,15 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		if err != nil || tenant == nil {
 			return "", fmt.Errorf("apply: no tenant owns namespace %q (TenantNotFound)", namespace)
 		}
-		kind, parse := domain.LicenseGroupKind, func(b []byte) error { _, err := domain.ParseLicenseGroupSpec(b); return err }
-		if lk == "packageregistry" {
+		var kind string
+		var parse func([]byte) error
+		switch lk {
+		case "packageregistry":
 			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParsePackageRegistrySpec(b); return err }
-		} else if lk == "componentpolicy" {
+		case "componentpolicy":
 			kind, parse = domain.ComponentPolicyKind, func(b []byte) error { _, err := domain.ParseComponentPolicySpec(b); return err }
+		default:
+			kind, parse = domain.LicenseGroupKind, func(b []byte) error { _, err := domain.ParseLicenseGroupSpec(b); return err }
 		}
 		obj := PolicyObject{Namespace: namespace, Name: header.Metadata.Name, Spec: header.Spec}
 		if err := parse(header.Spec); err != nil {
