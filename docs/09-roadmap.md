@@ -164,7 +164,8 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 - SAML; identity-provider screens.
 - **Integration SDK, part 2**: declarative trackers and sources, if a second tracker or source asks for them (D98); WebAssembly parser plugins, signed OCI packages, `rampart integration` CLI, the public catalogue repository and the catalogue page in the UI.
 - Performance validation of the query SLO on the 5M-finding dataset; parser fuzzing; external security review; upgrade and rollback tests across one minor version.
-- Arabic locale; documentation site; CRD reference.
+- Documentation site; CRD reference. (The Arabic locale was dropped: the UI stays in English, D165.)
+- What is left until v1.0, checked against the code: [55](55-remaining-to-v1.md).
 - **Exit**: v1.0 tagged; every P1 row done; signed images with SBOM and provenance; no open critical or high findings in our own tenant.
 
 ## Phase 5 — v1.x
