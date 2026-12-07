@@ -1,0 +1,42 @@
+# Example ClusterLicenseGroup resources (docs/54 W6, D158)
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterLicenseGroup
+metadata:
+  name: permissive
+spec:
+  description: Common permissive open-source licences
+  licenses:
+    - MIT
+    - Apache-2.0
+    - BSD-2-Clause
+    - BSD-3-Clause
+    - ISC
+    - 0BSD
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterLicenseGroup
+metadata:
+  name: weak-copyleft
+spec:
+  description: Weak copyleft / file-level copyleft licences
+  licenses:
+    - MPL-2.0
+    - LGPL-2.1-only
+    - LGPL-2.1-or-later
+    - LGPL-3.0-only
+    - LGPL-3.0-or-later
+    - EPL-2.0
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterLicenseGroup
+metadata:
+  name: strong-copyleft
+spec:
+  description: Strong copyleft licences requiring review
+  licenses:
+    - GPL-2.0-only
+    - GPL-2.0-or-later
+    - GPL-3.0-only
+    - GPL-3.0-or-later
+    - AGPL-3.0-only
+    - AGPL-3.0-or-later

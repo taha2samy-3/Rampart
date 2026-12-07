@@ -27,11 +27,11 @@ const (
 	CompareEcosystem Comparison = "ecosystem"
 )
 
-// ParseComparison reads a configuration value; empty is the default of this release, shadow.
+// ParseComparison reads a configuration value; empty is the default, ecosystem.
 func ParseComparison(s string) (Comparison, error) {
 	switch c := Comparison(strings.ToLower(strings.TrimSpace(s))); c {
 	case "":
-		return CompareShadow, nil
+		return CompareEcosystem, nil
 	case CompareLegacy, CompareShadow, CompareEcosystem:
 		return c, nil
 	default:

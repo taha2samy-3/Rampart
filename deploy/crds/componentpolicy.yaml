@@ -1,0 +1,49 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: componentpolicies.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: ComponentPolicy
+    listKind: ComponentPolicyList
+    plural: componentpolicies
+    singular: componentpolicy
+    shortNames:
+      - comppol
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Mode, type: string, jsonPath: .spec.mode}
+        - {name: Severity, type: string, jsonPath: .spec.severity}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [condition]
+              properties:
+                enabled: {type: boolean, default: true}
+                description: {type: string}
+                mode:
+                  type: string
+                  enum: [enforce, audit]
+                  default: audit
+                severity:
+                  type: string
+                  enum: [info, low, medium, high, critical]
+                  default: medium
+                condition: {type: string}
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}

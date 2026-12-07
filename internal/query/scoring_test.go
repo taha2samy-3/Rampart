@@ -171,7 +171,7 @@ func TestScoringEndpointListsWhatAnApplicationCanSay(t *testing.T) {
 	if strings.Join(got.Environments, ",") != "production,staging,test,development" {
 		t.Fatalf("environments: %v", got.Environments)
 	}
-	if strings.Join(got.ApplicationTypes, ",") != "repo" {
-		t.Fatalf("only repo is built: %v", got.ApplicationTypes)
+	if strings.Join(got.ApplicationTypes, ",") != "repo,machine" {
+		t.Fatalf("expected repo,machine: %v", got.ApplicationTypes)
 	}
 }

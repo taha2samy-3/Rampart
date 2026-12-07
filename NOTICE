@@ -1,0 +1,19 @@
+Rampart Third-Party Threat Intelligence & Data Attribution (docs/35 D8)
+=========================================================================
+
+Rampart synchronizes vulnerability intelligence and licence metadata from
+the following external sources when enabled via ClusterFeed:
+
+- CISA Known Exploited Vulnerabilities (KEV) — Public Domain (US Government)
+- FIRST EPSS (Exploit Prediction Scoring System) — CC0 / Public
+- NIST National Vulnerability Database (NVD) — Public Domain (US Government)
+- OSV (Open Source Vulnerabilities) — CC-BY 4.0 (Google / OSV contributors)
+- MITRE CWE — MITRE CWE Terms of Use
+- CISA Vulnrichment (ADP / SSVC) — CC0 1.0
+- ENISA European Vulnerability Database (EUVD) — European Union Open Data
+- Exploit-DB — GPL-2.0 / Offensive Security
+- Metasploit Framework Modules — BSD-3-Clause
+- VulnCheck KEV — VulnCheck Community / Commercial Terms
+- GitHub Security Advisories (GHSA) — CC-BY 4.0 (GitHub Advisory Database)
+- Japan Vulnerability Notes (MyJVN) — IPA / JPCERT/CC
+- SPDX License List — CC0 1.0 (Linux Foundation / SPDX)

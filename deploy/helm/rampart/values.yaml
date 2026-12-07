@@ -70,7 +70,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 69
+  minSchemaVersion: 70
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -174,7 +174,7 @@ analysis:
   maxInFlight: 50    # analyses queued or running at once, in every tenant
   # How the built-in matcher compares versions (docs/54 W1): legacy, shadow or ecosystem. shadow decides with the old comparator and
   # records, on each analysis, where OSV's per-ecosystem comparator decides otherwise; ecosystem decides with OSV's comparator.
-  versionComparison: shadow
+  versionComparison: ecosystem
 
 retention:
   enabled: true

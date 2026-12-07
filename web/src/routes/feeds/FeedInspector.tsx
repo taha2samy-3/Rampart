@@ -40,6 +40,16 @@ export function FeedInspector({
         <h4 id="f-source" className="font-semibold">{t('feeds.source')}</h4>
         <p className="mt-1 break-all font-mono text-12 text-ink-2">{feed.url}</p>
         {feed.is_mirror && <p className="mt-1 text-ink-2">{t('feeds.mirror')}</p>}
+        {feed.license && (
+          <p className="mt-1 text-12 text-ink-2">
+            <span className="font-medium text-ink">{t('feeds.license')}:</span> {feed.license}
+          </p>
+        )}
+        {feed.attribution && (
+          <p className="mt-0.5 text-12 text-ink-2">
+            <span className="font-medium text-ink">{t('feeds.attribution')}:</span> {feed.attribution}
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="f-last">

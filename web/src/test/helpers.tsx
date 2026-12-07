@@ -113,6 +113,9 @@ export interface Scenario {
   ticketOutbox?: Array<{ finding_id: string; finding_title?: string; severity?: string; status: string; attempts: number; next_attempt_at: string; last_error?: string; updated_at: string }>;
   /** TicketTracker bindings returned by GET /api/v1/ticket-trackers. */
   ticketTrackers?: Array<{ id: string; namespace?: string; name: string; enabled: boolean; spec: { trackerRef: { scope?: string; namespace?: string; name: string }; defaultProject?: string; ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number } }; status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }> } }>;
+  registries?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; ecosystem: string; url?: string; cacheValidity?: string; rateLimitPerMinute?: number }; error?: string }>;
+  componentPolicies?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; mode?: 'enforce' | 'audit'; description?: string; rules?: Array<{ id: string; message?: string; when: string; severity?: string }> }; error?: string }>;
+  snapshots?: Array<{ id: string; snapshot_date: string; critical: number; high: number; medium: number; low: number; info: number; posture_score: number; components_total: number; components_outdated: number; created_at: string }>;
 }
 
 export const analyzerKey = (a: Pick<AnalyzerItem, 'kind' | 'scope' | 'namespace' | 'name'>) => [a.kind, a.scope, a.namespace ?? '', a.name].join('/');
@@ -473,6 +476,15 @@ export function mockFetch(sc: Scenario): Calls {
         tickets: [{ id: 't-1', connector: 'jira-container-binding', external_ref: 'SEC-104', url: 'https://jira.example.com/browse/SEC-104', state: 'open', finding_count: 1, created_at: '2026-11-20T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' }],
         outbox,
       });
+    }
+    if (path === '/api/v1/registries') {
+      return json({ configured: true, items: sc.registries ?? [] });
+    }
+    if (path === '/api/v1/component-policies') {
+      return json({ configured: true, items: sc.componentPolicies ?? [] });
+    }
+    if (path === '/api/v1/snapshots') {
+      return json({ configured: true, items: sc.snapshots ?? [] });
     }
     const retryMatch = path.match(/^\/api\/v1\/tickets\/([^/]+)\/retry$/);
     if (retryMatch && init?.method === 'POST') {

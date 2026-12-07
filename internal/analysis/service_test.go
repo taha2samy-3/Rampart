@@ -578,7 +578,7 @@ func TestATenantsAnalyzerIsReachedAtItsNamespace(t *testing.T) {
 // --- the built-in matcher ---
 
 func TestTheBuiltInMatcherFindsWhatTheAdvisoriesName(t *testing.T) {
-	e := newEnv(t, analysis.Config{})
+	e := newEnv(t, analysis.Config{VersionComparison: matcher.CompareShadow})
 	e.st.SaveClusterAnalyzer(domain.AnalyzerKindSBOM, "default", []byte(matcherSpec), "")
 	e.st.SetAdvisories([]matcher.Advisory{
 		{ID: "CVE-2024-1111", PurlBase: "pkg:npm/lib0", Introduced: "0", Fixed: "1.0.1", Summary: "lib0 flaw", CVSSScore: 9.8, RangeType: "SEMVER"},

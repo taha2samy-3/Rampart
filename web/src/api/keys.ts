@@ -107,4 +107,13 @@ export const qk = {
     list: () => ['tickets', 'list'] as const,
     trackers: () => ['tickets', 'trackers'] as const,
   },
+  registries: {
+    list: () => ['registries', 'list'] as const,
+  },
+  componentPolicies: {
+    list: () => ['component-policies', 'list'] as const,
+  },
+  snapshots: {
+    list: (appId?: string) => ['snapshots', 'list', appId ?? 'tenant'] as const,
+  },
 };

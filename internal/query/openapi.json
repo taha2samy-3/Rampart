@@ -673,6 +673,30 @@
           "200": { "description": "OpenAPI specification" }
         }
       }
+    },
+    "/api/v1/registries": {
+      "get": {
+        "summary": "List configured package registries",
+        "responses": {
+          "200": { "description": "Package registry list" }
+        }
+      }
+    },
+    "/api/v1/component-policies": {
+      "get": {
+        "summary": "List configured component policies",
+        "responses": {
+          "200": { "description": "Component policy list" }
+        }
+      }
+    },
+    "/api/v1/snapshots": {
+      "get": {
+        "summary": "List historical posture snapshots",
+        "responses": {
+          "200": { "description": "Snapshot list" }
+        }
+      }
     }
   },
   "components": {

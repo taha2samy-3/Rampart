@@ -65,7 +65,7 @@ func (c Config) withDefaults() Config {
 		c.ManualCooldown = 5 * time.Minute
 	}
 	if c.VersionComparison == "" {
-		c.VersionComparison = matcher.CompareShadow
+		c.VersionComparison = matcher.CompareEcosystem
 	}
 	return c
 }
