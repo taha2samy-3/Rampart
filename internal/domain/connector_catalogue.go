@@ -39,60 +39,6 @@ type catalogueSpec struct {
 
 var connectorCatalogue = []catalogueSpec{
 	{ConnectorCatalogueEntry{
-		Type: ConnectorTypeJira, Name: "Jira Cloud", Kind: "tracker", ConfigKey: "jira",
-		Directions:  []ConnectorDirection{DirectionOutbound, DirectionBidirectional},
-		Description: "Opens Jira Cloud issues for findings; with twoWaySync, a resolution in Jira becomes a request in Rampart (D27). Jira Data Center is not supported (REST v3 only, D70).",
-		Secrets: []CatalogueSecret{
-			{Field: "credentialsSecretRef", Holds: "email:apiToken (Basic) or a personal access token", Purpose: "calls the Jira API"},
-			{Field: "webhookSecretRef", Holds: "the secret Jira signs webhooks with; required with twoWaySync", Purpose: "verifies Jira's callbacks (D70)"},
-		},
-		Example: `apiVersion: rampart.aspm.dev/v1alpha1
-kind: Connector
-metadata: {name: jira-sec, namespace: <tenant-namespace>}
-spec:
-  type: jira
-  jira:
-    url: https://example.atlassian.net
-    credentialsSecretRef: {name: jira-sec-creds, key: token}
-    defaultProject: SEC
-    issueType: Bug
-    twoWaySync: true
-    webhookSecretRef: {name: jira-sec-creds, key: webhook}
----
-apiVersion: v1
-kind: Secret
-metadata: {name: jira-sec-creds, namespace: <tenant-namespace>}
-stringData:
-  token: <email>:<api-token>
-  webhook: <random-webhook-secret>
-`,
-	}, JiraConnectorConfig{}},
-	{ConnectorCatalogueEntry{
-		Type: ConnectorTypeGitHub, Name: "GitHub Issues", Kind: "tracker", ConfigKey: "github",
-		Directions:  []ConnectorDirection{DirectionOutbound, DirectionBidirectional},
-		Description: "Opens GitHub issues for findings; with twoWaySync, closing an issue as not planned becomes a request in Rampart (D27).",
-		Secrets: []CatalogueSecret{
-			{Field: "credentialsSecretRef", Holds: "a token with Issues: write", Purpose: "calls the GitHub API"},
-			{Field: "webhookSecretRef", Holds: "the repository webhook secret; required with twoWaySync", Purpose: "verifies X-Hub-Signature-256 (D70)"},
-		},
-		Example: `apiVersion: rampart.aspm.dev/v1alpha1
-kind: Connector
-metadata: {name: github-issues, namespace: <tenant-namespace>}
-spec:
-  type: github
-  github:
-    owner: acme
-    repo: security-issues
-    credentialsSecretRef: {name: github-issues-creds, key: token}
----
-apiVersion: v1
-kind: Secret
-metadata: {name: github-issues-creds, namespace: <tenant-namespace>}
-stringData:
-  token: <github-token>
-`,
-	}, GitHubConnectorConfig{}},
-	{ConnectorCatalogueEntry{
 		Type: ConnectorTypeSlack, Name: "Slack", Kind: "notifier", ConfigKey: "slack",
 		Directions:  []ConnectorDirection{DirectionOutbound},
 		Description: "Posts notifications with chat.postMessage and a bot token (D69).",

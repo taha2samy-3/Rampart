@@ -84,11 +84,8 @@ func (c *DefaultChecker) check(ctx context.Context, conn domain.Connector, secre
 		return c.checkEmail(ctx, conn, secret)
 	case domain.ConnectorTypeWebhook:
 		return c.checkWebhook(ctx, conn, secret)
-	case domain.ConnectorTypeJira:
-		_, err := c.checkJiraDetailed(ctx, conn, secret) // calls Jira; checkJira alone only checks the address
-		return err
-	case domain.ConnectorTypeGitHub:
-		return c.checkGitHub(ctx, conn, secret)
+	case domain.ConnectorTypeJira, domain.ConnectorTypeGitHub:
+		return fmt.Errorf("built-in %s tracker was removed in Slice 6; migrate to ExternalTracker + TicketTracker", conn.Type)
 	case domain.ConnectorTypeExternalTracker:
 		_, err := c.checkExternalTrackerDetailed(ctx, conn, secret)
 		return err

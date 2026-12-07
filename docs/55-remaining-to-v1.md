@@ -11,7 +11,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Area | Left | Section |
 |---|---|---|
 | Open pull requests | none (#1–#5 merged) | 2 |
-| Ticketing | Jira and GitHub as containers, built-in trackers removed (slice 6) | 3 |
+| Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W2, W3, W5, W8; W1's switch to `ecosystem` | 4 |
 | Before Phase 4 | owner decisions Q2, Q3, Q5, Q6 answered (D166–D169); AB2, AB5, AB6; feeds D7 to D9; matcher corpus E1; generated API client; UI pass | 5 |
 | P1 features (v1.0 exit) | of 20: 3 not built, 8 in part, 9 done | 6 |
@@ -36,7 +36,7 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 | 3. CRDs, migration, operator | `ClusterExternalTracker`, `ExternalTracker`, `TicketTracker` CRD, migrations 00057 and 00069 (`ticket_tracker`), TLS by default, own-namespace Service only (D152) | — |
 | 4. APIs and webhooks | `GET /api/v1/trackers`, `/trackers/events`, `POST /trackers/test`, `GET /api/v1/tickets`, `POST /api/v1/tickets/{id}/retry`; inbound webhooks handed to the container | — |
 | 5. `/ticketing` page | three tabs (containers, bindings, queue), live through the stream (migration 00063), Retry button on failed outbox rows | — |
-| 6. Containers and removal | `examples/external-tracker/` | **Not started.** `JiraTracker` and `GitHubTracker` are still in the core (`internal/connectors/trackers.go`); no Jira or GitHub container, no Helm chart for them, no parity tests, so the built-in code cannot be removed yet |
+| 6. Containers and removal | `examples/external-tracker/`, `examples/jira-tracker/`, `examples/github-tracker/` with Dockerfiles, K8s manifests, and `bufconn` parity tests; `JiraTracker` and `GitHubTracker` removed from core | — |
 
 ## 4. Dependency-Track parity (docs/54)
 
