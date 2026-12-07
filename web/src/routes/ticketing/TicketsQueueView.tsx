@@ -94,7 +94,7 @@ export function TicketsQueueView() {
                       {row.status === 'failed' && (
                         <Button
                           variant="ghost"
-                          size="sm"
+                          loading={retryingId === row.finding_id}
                           disabled={retryingId !== null}
                           onClick={() => void retry(row.finding_id)}
                         >
