@@ -84,8 +84,11 @@ func TestCatalogueKindsAreKnown(t *testing.T) {
 			t.Errorf("%s has kind %q", e.Type, e.Kind)
 		}
 	}
-	if got := domain.ConnectorKindOf(domain.ConnectorTypeJira); got != domain.ConnectorKindTracker {
-		t.Errorf("jira: %q", got)
+	if got := domain.ConnectorKindOf(domain.ConnectorTypeExternalTracker); got != domain.ConnectorKindTracker {
+		t.Errorf("externalTracker: %q", got)
+	}
+	if got := domain.ConnectorKindOf(domain.ConnectorTypeJira); got != "" {
+		t.Errorf("jira was removed in Slice 6 and has no kind, got %q", got)
 	}
 	if got := domain.ConnectorKindOf(domain.ConnectorTypeSlack); got != domain.ConnectorKindNotifier {
 		t.Errorf("slack: %q", got)

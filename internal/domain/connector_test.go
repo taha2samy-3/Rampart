@@ -14,7 +14,7 @@ func TestConnector_Validate(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name: "valid jira connector with https",
+			name: "removed builtin jira connector rejected",
 			conn: domain.Connector{
 				ID:       uuid.New(),
 				TenantID: uuid.New(),
@@ -33,7 +33,7 @@ func TestConnector_Validate(t *testing.T) {
 					},
 				},
 			},
-			wantErr: false,
+			wantErr: true,
 		},
 		{
 			name: "jira connector with ssrf loopback url rejected",
