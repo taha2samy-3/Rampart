@@ -56,7 +56,7 @@ describe('component policies and snapshots (W5, W8)', () => {
 
   it('Overview shows an honest empty state when no snapshot exists', async () => {
     mockFetch({ loggedIn: true, role: 'admin' });
-    renderApp('/');
+    renderApp('/overview');
     expect(await screen.findByText('No daily snapshot recorded yet.')).toBeInTheDocument();
   });
 });
