@@ -434,21 +434,19 @@ func TestConnectorReconciler(t *testing.T) {
 		t.Fatalf("ReconcileTenant failed: %v", err)
 	}
 
-	// 1. Reconcile Jira connector with secret
-	mockSecrets.Secrets["acme-ns/jira-secret:apiToken"] = []byte("secret-token-123")
+	// 1. Reconcile Slack connector with secret
+	mockSecrets.Secrets["acme-ns/slack-secret:token"] = []byte("secret-token-123")
 
 	cr := &operator.ConnectorCR{
-		Metadata: operator.Metadata{Name: "jira-sec", Namespace: "acme-ns", Generation: 1},
+		Metadata: operator.Metadata{Name: "slack-sec", Namespace: "acme-ns", Generation: 1},
 		Spec: domain.ConnectorSpec{
-			Type: domain.ConnectorTypeJira,
-			Jira: &domain.JiraConnectorConfig{
-				URL: "https://acme.atlassian.net",
-				CredentialsSecretRef: domain.SecretKeyRef{
-					Name: "jira-secret",
-					Key:  "apiToken",
+			Type: domain.ConnectorTypeSlack,
+			Slack: &domain.SlackConnectorConfig{
+				TokenSecretRef: domain.SecretKeyRef{
+					Name: "slack-secret",
+					Key:  "token",
 				},
-				DefaultProject: "SEC",
-				IssueType:      "Bug",
+				DefaultChannel: "#security",
 			},
 		},
 	}
@@ -465,7 +463,7 @@ func TestConnectorReconciler(t *testing.T) {
 	}
 
 	// Verify secret was synced to SecretStore
-	storageKey := tStatus.TenantID + ":connector:jira-sec:apiToken"
+	storageKey := tStatus.TenantID + ":connector:slack-sec:token"
 	if string(secStore.secrets[storageKey]) != "secret-token-123" {
 		t.Errorf("expected secret synced to storageKey %s, got %s", storageKey, secStore.secrets[storageKey])
 	}
@@ -490,11 +488,9 @@ func TestConnectorReconciler(t *testing.T) {
 	crUnsafe := &operator.ConnectorCR{
 		Metadata: operator.Metadata{Name: "ssrf-conn", Namespace: "acme-ns", Generation: 1},
 		Spec: domain.ConnectorSpec{
-			Type: domain.ConnectorTypeJira,
-			Jira: &domain.JiraConnectorConfig{
-				URL:                  "https://127.0.0.1:8080",
-				CredentialsSecretRef: domain.SecretKeyRef{Name: "jira-secret", Key: "apiToken"},
-				DefaultProject:       "SEC",
+			Type: domain.ConnectorTypeWebhook,
+			Webhook: &domain.WebhookConnectorConfig{
+				URL: "https://127.0.0.1:8080/hook",
 			},
 		},
 	}
@@ -521,7 +517,7 @@ func TestConnectorReconciler(t *testing.T) {
 		t.Fatalf("finalize failed: %v", err)
 	}
 	tenantID, _ := uuid.Parse(tStatus.TenantID)
-	deleted, err := store.GetConnector(ctx, tenantID, "jira-sec")
+	deleted, err := store.GetConnector(ctx, tenantID, "slack-sec")
 	if err != nil || deleted != nil {
 		t.Errorf("expected connector to be deleted from store, got %+v", deleted)
 	}

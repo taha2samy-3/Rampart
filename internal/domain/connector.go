@@ -333,10 +333,12 @@ func (c *Connector) ValidateWithAllowlist(allowlist *PlatformSSRFAllowlist) erro
 		}
 	}
 
-	// Reject unimplemented types per user requirement
+	// Reject unimplemented or retired built-in types
 	switch c.Type {
 	case ConnectorTypeGitLab, ConnectorTypeAzureBoards, ConnectorTypeServiceNow:
 		return fmt.Errorf("%w: connector type %q is not supported in Phase 3 (planned for future phases)", ErrConnectorNotSupported, c.Type)
+	case ConnectorTypeJira, ConnectorTypeGitHub:
+		return fmt.Errorf("%w: built-in %q tracker was removed in Slice 6; migrate to ExternalTracker + TicketTracker", ErrConnectorNotSupported, c.Type)
 	}
 
 	if c.Spec.Routing != nil && c.Spec.Routing.MinSeverity != "" {
@@ -350,32 +352,8 @@ func (c *Connector) ValidateWithAllowlist(allowlist *PlatformSSRFAllowlist) erro
 	}
 
 	switch c.Type {
-	case ConnectorTypeJira:
-		if c.Spec.Jira == nil {
-			return fmt.Errorf("%w: jira config is required for jira connector", ErrConnectorInvalid)
-		}
-		if err := ValidateConnectorURLWithAllowlist(c.Spec.Jira.URL, allowlist); err != nil {
-			return fmt.Errorf("%w: invalid jira url: %w", ErrConnectorInvalid, err)
-		}
-		if strings.TrimSpace(c.Spec.Jira.CredentialsSecretRef.Name) == "" {
-			return fmt.Errorf("%w: jira credentialsSecretRef is required", ErrConnectorInvalid)
-		}
-		if strings.TrimSpace(c.Spec.Jira.DefaultProject) == "" {
-			return fmt.Errorf("%w: jira defaultProject is required (Rampart does not guess a project)", ErrConnectorInvalid)
-		}
-		if (c.Spec.Jira.TwoWaySync || c.Direction() == DirectionBidirectional) && strings.TrimSpace(c.Spec.Jira.WebhookSecretRef.Name) == "" {
-			return fmt.Errorf("%w: jira webhookSecretRef is required when twoWaySync is on: an unsigned webhook is never accepted", ErrConnectorInvalid)
-		}
-	case ConnectorTypeGitHub:
-		if c.Spec.GitHub == nil {
-			return fmt.Errorf("%w: github config is required for github connector", ErrConnectorInvalid)
-		}
-		if strings.TrimSpace(c.Spec.GitHub.Owner) == "" || strings.TrimSpace(c.Spec.GitHub.Repo) == "" {
-			return fmt.Errorf("%w: github owner and repo are required", ErrConnectorInvalid)
-		}
-		if (c.Spec.GitHub.TwoWaySync || c.Direction() == DirectionBidirectional) && strings.TrimSpace(c.Spec.GitHub.WebhookSecretRef.Name) == "" {
-			return fmt.Errorf("%w: github webhookSecretRef is required when twoWaySync is on: an unsigned webhook is never accepted", ErrConnectorInvalid)
-		}
+	case ConnectorTypeJira, ConnectorTypeGitHub:
+		return fmt.Errorf("%w: built-in %s tracker was removed in Slice 6; use ExternalTracker + TicketTracker", ErrConnectorNotSupported, c.Type)
 	case ConnectorTypeSlack:
 		if c.Spec.Slack == nil {
 			return fmt.Errorf("%w: slack config is required for slack connector", ErrConnectorInvalid)

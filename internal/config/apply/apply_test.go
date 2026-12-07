@@ -345,22 +345,20 @@ func TestApply_Connector(t *testing.T) {
 	}
 	tn, _ := store.GetTenantBySlug(ctx, "acme")
 
-	// 1. Apply Jira connector
-	jiraYAML := []byte(`{
+	// 1. Apply ExternalTracker connector
+	extYAML := []byte(`{
 		"apiVersion": "rampart.aspm.dev/v1alpha1",
 		"kind": "Connector",
 		"metadata": {"name": "jira-sec", "namespace": "acme-ns"},
 		"spec": {
-			"type": "jira",
-			"jira": {
-				"url": "https://acme.atlassian.net",
-				"credentialsSecretRef": {"name": "jira-creds", "key": "token"},
-				"defaultProject": "SEC",
-				"issueType": "Bug"
+			"type": "externalTracker",
+			"externalTracker": {
+				"trackerRef": {"scope": "cluster", "name": "jira-tracker"},
+				"defaultProject": "SEC"
 			}
 		}
 	}`)
-	msg, err := applier.ApplyDocument(ctx, jiraYAML)
+	msg, err := applier.ApplyDocument(ctx, extYAML)
 	if err != nil {
 		t.Fatalf("unexpected error applying connector: %v", err)
 	}
@@ -372,10 +370,9 @@ func TestApply_Connector(t *testing.T) {
 	if err != nil || conn == nil {
 		t.Fatalf("expected connector in store, got err: %v, conn: %v", err, conn)
 	}
-	if conn.Type != domain.ConnectorTypeJira || conn.Spec.Jira.DefaultProject != "SEC" {
+	if conn.Type != domain.ConnectorTypeExternalTracker || conn.Spec.ExternalTracker.DefaultProject != "SEC" {
 		t.Errorf("unexpected connector in store: %+v", conn)
 	}
-	// Without twoWaySync Jira never calls back, so there is no inbound URL (D78); the id is stable.
 	if conn.Status.WebhookURL != "" || conn.ID == uuid.Nil {
 		t.Errorf("unexpected webhook URL %q or missing id %s", conn.Status.WebhookURL, conn.ID)
 	}

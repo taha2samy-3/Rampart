@@ -84,11 +84,8 @@ func (c *DefaultChecker) check(ctx context.Context, conn domain.Connector, secre
 		return c.checkEmail(ctx, conn, secret)
 	case domain.ConnectorTypeWebhook:
 		return c.checkWebhook(ctx, conn, secret)
-	case domain.ConnectorTypeJira:
-		_, err := c.checkJiraDetailed(ctx, conn, secret) // calls Jira; checkJira alone only checks the address
-		return err
-	case domain.ConnectorTypeGitHub:
-		return c.checkGitHub(ctx, conn, secret)
+	case domain.ConnectorTypeJira, domain.ConnectorTypeGitHub:
+		return fmt.Errorf("built-in %s tracker was removed in Slice 6; migrate to ExternalTracker + TicketTracker", conn.Type)
 	case domain.ConnectorTypeExternalTracker:
 		_, err := c.checkExternalTrackerDetailed(ctx, conn, secret)
 		return err
@@ -246,20 +243,6 @@ func (c *DefaultChecker) checkWebhook(ctx context.Context, conn domain.Connector
 	if !allowLoopback {
 		if err := domain.ValidateConnectorURLWithAllowlist(conn.Spec.Webhook.URL, c.allowlist); err != nil {
 			return fmt.Errorf("webhook url blocked by SSRF policy: %w", err)
-		}
-	}
-	return nil
-}
-
-// checkJira validates Jira cloud URL syntax and SSRF policy.
-func (c *DefaultChecker) checkJira(ctx context.Context, conn domain.Connector, secret []byte) error {
-	if conn.Spec.Jira == nil || conn.Spec.Jira.URL == "" {
-		return errors.New("jira url is empty")
-	}
-	allowLoopback := c.allowlist != nil && c.allowlist.AllowLoopback
-	if !allowLoopback {
-		if err := domain.ValidateConnectorURLWithAllowlist(conn.Spec.Jira.URL, c.allowlist); err != nil {
-			return fmt.Errorf("jira url blocked by SSRF policy: %w", err)
 		}
 	}
 	return nil

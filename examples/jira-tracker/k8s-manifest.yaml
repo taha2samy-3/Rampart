@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jira-tracker
+  namespace: security-tools
+  labels:
+    app.kubernetes.io/name: jira-tracker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: jira-tracker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: jira-tracker
+    spec:
+      containers:
+        - name: tracker
+          image: ghcr.io/rampart/trackers/jira:latest
+          ports:
+            - containerPort: 50051
+              name: grpc
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jira-tracker-svc
+  namespace: security-tools
+  labels:
+    app.kubernetes.io/name: jira-tracker
+spec:
+  ports:
+    - port: 50051
+      targetPort: 50051
+      name: grpc
+  selector:
+    app.kubernetes.io/name: jira-tracker
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterExternalTracker
+metadata:
+  name: jira-tracker
+spec:
+  enabled: true
+  protocol: grpc
+  service:
+    name: jira-tracker-svc
+    namespace: security-tools
+    port: 50051
+  tls:
+    insecure: true
