@@ -155,25 +155,32 @@ func TestAdvisory_RecordNeverFetchesLive_RefreshHonoursStoredMode(t *testing.T) 
 	syncer.SetAdvisoryClient(client)
 	live := enrich.NewLiveAdvisory(syncer, nil, "", nil)
 
-	for _, mode := range []domain.AdvisoryMode{domain.AdvisoryModeStored, domain.AdvisoryModeHybrid, domain.AdvisoryModeLive} {
-		syncer.SetAdvisoryMode(mode)
+	for _, mirror := range []*domain.FeedMirrorSpec{nil, {Egress: "allow"}, {Egress: "deny"}} {
+		live.SetMirror(func(context.Context) (*domain.FeedMirrorSpec, error) { return mirror, nil })
 		rec, err := live.Record(context.Background(), "GHSA-live-1234")
 		if err != nil || rec != nil {
-			t.Fatalf("%s: Record must read the database only: rec=%+v err=%v", mode, rec, err)
+			t.Fatalf("%+v: Record must read the database only: rec=%+v err=%v", mirror, rec, err)
 		}
 	}
 	if n := calls.Load(); n != 0 {
 		t.Fatalf("Record called upstream %d times", n)
 	}
 
-	syncer.SetAdvisoryMode(domain.AdvisoryModeStored)
+	live.SetMirror(func(context.Context) (*domain.FeedMirrorSpec, error) {
+		return &domain.FeedMirrorSpec{Egress: "deny"}, nil
+	})
 	if _, err := live.Refresh(context.Background(), "GHSA-live-1234"); !errors.Is(err, enrich.ErrLiveFetchOff) {
-		t.Fatalf("stored mode: err = %v, want ErrLiveFetchOff", err)
+		t.Fatalf("egress deny: err = %v, want ErrLiveFetchOff", err)
 	}
-	syncer.SetAdvisoryMode(domain.AdvisoryModeHybrid)
+	if n := calls.Load(); n != 0 {
+		t.Fatalf("egress deny called upstream %d times", n)
+	}
+	live.SetMirror(func(context.Context) (*domain.FeedMirrorSpec, error) {
+		return &domain.FeedMirrorSpec{Egress: "allow"}, nil
+	})
 	rec, err := live.Refresh(context.Background(), "GHSA-live-1234")
 	if err != nil || rec == nil || rec.Description != "Live fetched markdown advisory" {
-		t.Fatalf("hybrid refresh: rec=%+v err=%v", rec, err)
+		t.Fatalf("egress allow refresh: rec=%+v err=%v", rec, err)
 	}
 	if live.Persists() {
 		t.Fatalf("no system pool was given: nothing may be stored")

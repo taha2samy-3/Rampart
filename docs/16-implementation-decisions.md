@@ -2921,3 +2921,65 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 **Why.** The owner's call (2026-12-05). A second locale, and a right-to-left layout with it, would be tested and maintained on every screen for users who have not asked for it.
 
 Numbers D161 to D164 are reserved for docs/54 W2, W3, W5 and W8.
+
+## D166: CI tokens never apply VEX statements (docs/52 Q2, 2026-12-07)
+
+**Context.** `internal/ingest/gateway.go` (`vexDecider`) restricts VEX statement evaluation on upload to callers with the `triager` role or higher. A CI token / ingest token has its VEX statements skipped and counted (`stats.vex_skipped`).
+
+**Decision.** Keep the current behaviour: CI tokens never apply VEX statements directly. Turning CI VEX statements into pending approval requests for a triager is deferred until after v1.0.
+
+**Why.** A CI token in a pipeline or pull request can be compromised or forged; it must not be able to suppress or close vulnerabilities on its own.
+
+## D167: Data migrations 00058 and 00059 are tested by upgrading `dev` after a manual backup (docs/52 Q3, 2026-12-07)
+
+**Context.** Migrations `00058_scrub_secret_evidence.sql` and `00059_cluster_parser_ids.sql` are data migrations that lift `FORCE ROW LEVEL SECURITY` inside their transaction to update existing `occurrence`, `ingest_run`, and `ingest_run_scope` rows, and run automatically in Helm's pre-upgrade hook. Automated backups (H13) are not built yet.
+
+**Decision.** Before upgrading production, take a manual database backup, upgrade `dev` first, and measure how long the pre-upgrade hook takes against the size of `occurrence` to verify it fits within the hook timeout.
+
+## D168: Delete `ClusterAdvisorySource` and `AdvisorySweeper`; Refresh respects `ClusterFeed` `egress: deny` (docs/52 Q5, 2026-12-07)
+
+**Context.** `ClusterAdvisorySource` (`deploy/crds/clusteradvisorysource.yaml`) and `AdvisorySweeper` (`internal/enrich/sweeper.go`) were never wired to any operator reconciler or server loop. However, `ClusterAdvisorySource` was the only place holding `mode: stored`, so `LiveAdvisory.Refresh` defaulted to `hybrid` and still tried to reach the internet even when `ClusterFeed` set `egress: deny`. Meanwhile, the Feeds page's "Advisory Sources" tab generated YAML manifests for a resource nothing read (violating AGENTS.md §1).
+
+**Decision.**
+1. Delete `ClusterAdvisorySource` (both CRD copies and `deploy/rampart-crds.yaml`), `internal/domain/advisory_source.go`, `AdvisorySweeper` (`sweeper.go` / `sweeper_test.go`), and `FeedSyncer.AdvisoryMode` / `SetAdvisoryMode`.
+2. Wire `LiveAdvisory` (`internal/targets/runner.go`) to `GetClusterFeedMirror` so `Refresh` checks `ClusterFeed` `egress: deny` before any upstream call and returns `409 Conflict` (`live-fetch-off`).
+3. Remove the "Advisory Sources" tab and its manifest builder from the Feeds page (`web/src/routes/feeds/`).
+
+## D169: Remove the `NO-BUILTIN` badge from the UI (docs/52 Q6, 2026-12-07)
+
+**Context.** The `no-builtin` badge remained in `LoginPage.tsx`, `Logo.tsx`, `en.ts`, and as a `PENDING` exemption in `themeClasses.test.ts`.
+
+**Decision.** Remove the badge, its strings, and the `themeClasses.test.ts` exemption. Architecture details about CRD-driven parsers belong in documentation, not on the sign-in screen.
+
+## D166: CI token VEX statements remain skipped and counted (Q2, 2026-12-07)
+
+**Context.** `docs/52` section 9 Q2 asked whether VEX statements in an upload authenticated with a CI/ingest token should change finding triage or be turned into approval requests.
+
+**Decision.** Keep the current behaviour (`internal/ingest/gateway.go`, `internal/ingest/processor.go`): only callers with `triager` role or higher may decide findings via VEX (`vexDecider`). VEX statements sent with a CI/ingest token are skipped and counted in `stats.vex_skipped`. Turning them into pending approval requests is deferred until after v1.0.
+
+**Why.** A pipeline token or PR-scoped token can be leaked or compromised and must not be able to suppress vulnerabilities.
+
+## D167: Data migrations 00058 and 00059 run via pre-upgrade hook after dev timing and manual backup (Q3, 2026-12-07)
+
+**Context.** `docs/52` section 9 Q3 asked whether to run data migrations `00058_scrub_secret_evidence.sql` and `00059_cluster_parser_ids.sql` on a dev database first. Both lift `FORCE ROW LEVEL SECURITY` inside their transaction and run automatically in Helm's pre-upgrade hook.
+
+**Decision.** Before upgrading production, upgrade dev first to measure how long the pre-upgrade hook takes against the `occurrence` table size and verify it fits within the hook timeout; and take a manual database backup before upgrading production (since automated backups H13 are not yet built).
+
+## D168: Remove unused `ClusterAdvisorySource` and `AdvisorySweeper`, and enforce `ClusterFeed` `egress: deny` on Refresh (Q5, 2026-12-07)
+
+**Context.** `docs/52` section 9 Q5 asked whether to wire or delete `docs/44`'s `AdvisorySweeper` and `ClusterAdvisorySource`. Checking the code showed that nothing reconciled `ClusterAdvisorySource`, so `SetAdvisoryMode` was only called in tests and the mode stayed `hybrid`. As a result, clicking Refresh on a vulnerability page still reached out to the internet even when `ClusterFeed` set `egress: deny`. Meanwhile, the Feeds page had an "Advisory Sources" tab generating YAML for a CRD nothing read.
+
+**Decision.**
+1. Delete `ClusterAdvisorySource` CRD (`deploy/crds/`, `deploy/helm/rampart/crds/`, `deploy/rampart-crds.yaml`), `internal/domain/advisory_source.go`, `internal/enrich/sweeper.go` and `sweeper_test.go`, and `AdvisoryMode`/`SetAdvisoryMode` on `FeedSyncer`.
+2. Wire `LiveAdvisory` (`internal/enrich/advisory_live.go`, `internal/targets/runner.go`) to read `GetClusterFeedMirror` and return `ErrLiveFetchOff` (`409 Conflict`, `live-fetch-off`) whenever `ClusterFeed` sets `egress: deny`, without calling upstream.
+3. Remove the "Advisory Sources" tab and its dead manifest builder from the Feeds page (`web/src/routes/feeds/`).
+
+**Verified.** Go tests (`TestAdvisory_RecordNeverFetchesLive_RefreshHonoursStoredMode`, `TestRefreshVulnerability_RespectsClusterFeedEgressDeny`), `crds-bundle.py --check`, and Vitest (`feeds.test.tsx`).
+
+## D169: Remove the `NO-BUILTIN` badge from the UI (Q6, 2026-12-07)
+
+**Context.** `docs/52` section 9 Q6 asked whether to keep the `NO-BUILTIN` badge in the UI.
+
+**Decision.** Remove the badge and its copy completely (`web/src/routes/login/LoginPage.tsx`, `web/src/components/Logo.tsx`, `web/src/lib/i18n/en.ts`), along with the `PENDING` exemption in `web/src/styles/themeClasses.test.ts`.
+
+**Verified.** `themeClasses.test.ts` (no `PENDING` exemptions left) and `web/src/app/app.test.tsx` (login screen renders no `no-builtin` badge).

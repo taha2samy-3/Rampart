@@ -61,14 +61,6 @@ export function LoginPage({ tenant: tenantParam, search }: { tenant?: string; se
             <ScoreBar breakdown={SAMPLE} score={950} size="full" />
           </div>
           <p className="mt-2 text-13 text-ink-2">{t('login.legend')}</p>
-          <div className="mt-6 flex items-start gap-2.5 rounded-ctl border border-rule bg-surface px-3 py-2 text-12">
-            <span
-              className="mt-0.5 shrink-0 rounded border border-accent/30 bg-accent/10 px-1.5 py-0.5 font-mono text-10 font-semibold uppercase tracking-wider text-accent"
-            >
-              {t('login.noBuiltinBadge')}
-            </span>
-            <span className="leading-snug text-ink-2">{t('login.noBuiltinDesc')}</span>
-          </div>
         </div>
         <span />
       </aside>

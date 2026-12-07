@@ -14,9 +14,7 @@ const COLORS = new Set([...theme.matchAll(/--color-([a-z0-9-]+):/g)].map((m) => 
 const SIZES = new Set([...theme.matchAll(/--text-(\d+):/g)].map((m) => m[1]!));
 // Keywords Tailwind accepts in a colour position that are not palette colours.
 const KEYWORDS = new Set(['transparent', 'current', 'inherit']);
-// Left as they are on purpose: the NO-BUILTIN badge waits for the owner's decision (docs/51 Q6). Remove these
-// entries when it is decided.
-const PENDING = new Set(['src/components/Logo.tsx: text-10', 'src/routes/login/LoginPage.tsx: text-10']);
+const PENDING = new Set<string>();
 
 // What may follow a colour prefix and is not a colour.
 const NOT_COLOR: Record<string, RegExp> = {

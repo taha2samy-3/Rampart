@@ -25,6 +25,7 @@ describe('bootstrap sequence', () => {
     mockFetch({ loggedIn: false });
     const { history, container } = renderApp('/findings?q=risk:high');
     expect(await screen.findByRole('heading', { name: 'Sign in to Rampart' })).toBeInTheDocument();
+    expect(screen.queryByText(/no-builtin/i)).toBeNull();
     expect(history.location.pathname).toBe('/login');
     expect(history.location.search).toContain('return_to=');
     expect(await axe(container)).toHaveNoViolations();

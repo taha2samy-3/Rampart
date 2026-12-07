@@ -49,8 +49,6 @@ export const en = {
     },
     positioning: 'Every finding from every scanner in one queue, with the reason for each score.',
     legend: 'Scanner severity, threat intelligence, exposure and context. Controls that lower risk are outlined.',
-    noBuiltinBadge: 'no-builtin',
-    noBuiltinDesc: 'Zero compiled-in parsers — all scanners, SBOM readers, and policies load dynamically via Kubernetes CRDs.',
     sessionEnded: 'Your session ended. Sign in again.',
     password: {
       or: 'Or sign in as the local administrator',
@@ -197,9 +195,6 @@ export const en = {
   feeds: {
     title: 'Feeds',
     subtitle: 'Where Rampart learns what is known about a vulnerability: lists of exploited ones, exploit predictions, advisories and CVE records. A ClusterFeed resource sets them; this page shows what each one did.',
-    tabsLabel: 'Feeds and Advisories',
-    tabThreatFeeds: 'Threat Feeds',
-    tabAdvisories: 'Advisory Sources',
     loadFailed: 'The feeds could not be loaded',
     tableLabel: 'Feeds',
     syncAll: 'Sync all',

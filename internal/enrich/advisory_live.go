@@ -224,23 +224,6 @@ func (c *AdvisoryClient) fetchNVDLive(ctx context.Context, cveID string, apiKey 
 	return out, nil
 }
 
-// AdvisoryMode returns the active retrieval mode (hybrid, live, or stored).
-func (s *FeedSyncer) AdvisoryMode() domain.AdvisoryMode {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.advisoryMode == "" {
-		return domain.AdvisoryModeHybrid
-	}
-	return s.advisoryMode
-}
-
-// SetAdvisoryMode sets the advisory retrieval mode on the syncer.
-func (s *FeedSyncer) SetAdvisoryMode(mode domain.AdvisoryMode) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.advisoryMode = mode
-}
-
 // SetAdvisoryClient configures a custom AdvisoryClient (e.g. for testing with httptest).
 func (s *FeedSyncer) SetAdvisoryClient(client *AdvisoryClient) {
 	s.mu.Lock()
@@ -257,8 +240,8 @@ func (s *FeedSyncer) getAdvisoryClient() *AdvisoryClient {
 	return s.advisoryClient
 }
 
-// ErrLiveFetchOff is returned by a refresh when the advisory mode is stored: this server does not reach the internet.
-var ErrLiveFetchOff = errors.New("the advisory mode is stored: this server does not fetch advisories live")
+// ErrLiveFetchOff is returned by a refresh when ClusterFeed sets egress to deny: this server does not reach the internet.
+var ErrLiveFetchOff = errors.New("live advisory refresh is disabled by ClusterFeed egress: deny")
 
 // RefreshCooldownError is returned when the same vulnerability was fetched live less than the cooldown ago.
 type RefreshCooldownError struct{ RetryAfter time.Duration }
@@ -285,6 +268,7 @@ const liveFetchTimeout = 45 * time.Second
 type LiveAdvisory struct {
 	*FeedSyncer
 	writer    *FeedSyncer
+	mirror    func(context.Context) (*domain.FeedMirrorSpec, error)
 	nvdAPIKey string
 	cooldown  time.Duration
 	now       func() time.Time
@@ -313,6 +297,13 @@ func NewLiveAdvisory(reader *FeedSyncer, writePool *pgxpool.Pool, nvdAPIKey stri
 	return l
 }
 
+// SetMirror configures how Refresh checks the active ClusterFeed egress rule (egress: deny).
+func (l *LiveAdvisory) SetMirror(fn func(context.Context) (*domain.FeedMirrorSpec, error)) {
+	l.mu.Lock()
+	l.mirror = fn
+	l.mu.Unlock()
+}
+
 // SetCooldown changes the cooldown (tests).
 func (l *LiveAdvisory) SetCooldown(d time.Duration) { l.mu.Lock(); l.cooldown = d; l.mu.Unlock() }
 
@@ -330,8 +321,17 @@ func (l *LiveAdvisory) Refresh(ctx context.Context, id string) (*VulnerabilityRe
 	if key == "" {
 		return nil, nil
 	}
-	if l.AdvisoryMode() == domain.AdvisoryModeStored {
-		return nil, ErrLiveFetchOff
+	l.mu.Lock()
+	mirror := l.mirror
+	l.mu.Unlock()
+	if mirror != nil {
+		m, err := mirror(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("checking ClusterFeed egress: %w", err)
+		}
+		if m != nil && m.Egress == "deny" {
+			return nil, ErrLiveFetchOff
+		}
 	}
 	l.mu.Lock()
 	now := l.now()
