@@ -95,4 +95,3 @@ func (c *DefaultChecker) checkExternalTrackerDetailed(ctx context.Context, conn 
 	tr.SetConnectorName(conn.Name)
 	return tr.CheckDetailed(ctx)
 }
-
