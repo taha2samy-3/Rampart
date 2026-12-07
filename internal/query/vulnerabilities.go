@@ -105,7 +105,7 @@ func (a *API) handleRefreshVulnerability(w http.ResponseWriter, r *http.Request)
 		problem(w, http.StatusTooManyRequests, "refresh-cooldown", fmt.Sprintf("This vulnerability was refreshed less than %d minutes ago. Try again in %d seconds.", int(enrich.DefaultRefreshCooldown/time.Minute), secs))
 		return
 	case errors.Is(err, enrich.ErrLiveFetchOff):
-		problem(w, http.StatusConflict, "live-fetch-off", "This server does not fetch advisories live (advisory mode stored): the record is what the feeds hold")
+		problem(w, http.StatusConflict, "live-fetch-off", "This server does not fetch advisories live (ClusterFeed egress is deny): the record is what the feeds hold")
 		return
 	case err != nil:
 		reqID := telemetry.RequestID(r.Context())

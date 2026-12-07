@@ -384,7 +384,13 @@ func (r *Runner) Run(ctx context.Context) error {
 				r.logger.Warn("feeds.nvdApiKeyFile could not be read; the vulnerability refresh calls NVD at the keyless rate", "err", kerr)
 			}
 		}
-		queryAPI.SetIntelSource(enrich.NewLiveAdvisory(enrich.NewFeedSyncer(pgStore.Pool()), livePool, liveNVDKey, r.logger))
+		live := enrich.NewLiveAdvisory(enrich.NewFeedSyncer(pgStore.Pool()), livePool, liveNVDKey, r.logger)
+		if sysStore != nil {
+			live.SetMirror(sysStore.GetClusterFeedMirror)
+		} else {
+			live.SetMirror(pgStore.GetClusterFeedMirror)
+		}
+		queryAPI.SetIntelSource(live)
 	}
 	// Findings whose SLA has run out are marked every 15 minutes (docs/06 section 4).
 	{

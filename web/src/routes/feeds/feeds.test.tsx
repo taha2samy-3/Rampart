@@ -209,4 +209,11 @@ describe('Sync', () => {
     expect(await screen.findByText(/None has synced yet\./)).toBeInTheDocument();
     expect(screen.queryByText('Healthy')).toBeNull();
   });
+
+  it('does not render an Advisory Sources tab (D168)', async () => {
+    withFeeds(() => [feed({})]);
+    renderApp('/feeds');
+    await screen.findByRole('table', { name: 'Feeds' });
+    expect(screen.queryByRole('tab', { name: /Advisory Sources/i })).toBeNull();
+  });
 });

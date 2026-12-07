@@ -53,7 +53,6 @@ type FeedSyncer struct {
 	starts  map[string]time.Time // when each feed's step began in this round (begin)
 	began   int                  // how many feeds this round began (begin)
 
-	advisoryMode   domain.AdvisoryMode
 	advisoryClient *AdvisoryClient
 }
 
@@ -61,7 +60,6 @@ type FeedSyncer struct {
 func NewFeedSyncer(pool *pgxpool.Pool) *FeedSyncer {
 	return &FeedSyncer{
 		pool:           pool,
-		advisoryMode:   domain.AdvisoryModeHybrid,
 		advisoryClient: NewAdvisoryClient(),
 	}
 }
