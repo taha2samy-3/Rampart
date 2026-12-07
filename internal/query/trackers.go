@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -422,4 +423,32 @@ func (a *API) handleListTickets(w http.ResponseWriter, r *http.Request) {
 		"outbox":     outbox,
 		"configured": true,
 	})
+}
+
+// handleRetryTicket handles POST /api/v1/tickets/{id}/retry (Admin): puts a failed ticket outbox entry back to reserved.
+func (a *API) handleRetryTicket(w http.ResponseWriter, r *http.Request) {
+	tenantID, _, ok := a.requireRole(w, r, auth.RoleAdmin)
+	if !ok {
+		return
+	}
+	rt, ok := a.store.(domain.TicketRetrier)
+	if !ok {
+		problem(w, http.StatusNotImplemented, "unsupported", "Retrying tickets needs PostgreSQL")
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		problem(w, http.StatusBadRequest, "validation", "Not a finding id")
+		return
+	}
+	done, err := rt.RetryFailedTicket(r.Context(), tenantID, id)
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "The ticket could not be sent back to the queue")
+		return
+	}
+	if !done {
+		problem(w, http.StatusConflict, "conflict", "There is no failed ticket for this finding")
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }

@@ -243,3 +243,8 @@ type TicketQueueReader interface {
 	ListTickets(ctx context.Context, tenantID uuid.UUID, limit int) ([]TicketSummary, error)
 	ListTicketOutbox(ctx context.Context, tenantID uuid.UUID, limit int) ([]TicketOutboxItem, error)
 }
+
+// TicketRetrier puts a failed finding-ticket outbox entry back to reserved so the next sweep retries it.
+type TicketRetrier interface {
+	RetryFailedTicket(ctx context.Context, tenantID, findingID uuid.UUID) (bool, error)
+}

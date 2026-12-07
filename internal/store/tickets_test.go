@@ -543,3 +543,58 @@ func TestCloseTicketsForFinding_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("expected ticket state to be 'closed', got %+v", tickets)
 	}
 }
+
+func TestRetryFailedTicket_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	appStore, sys := setupStores(t, ctx)
+
+	tnA := &domain.Tenant{ID: uuid.New(), Slug: "retry-a-" + uuid.NewString()[:8], DisplayName: "Tenant A", CreatedAt: time.Now().UTC()}
+	tnB := &domain.Tenant{ID: uuid.New(), Slug: "retry-b-" + uuid.NewString()[:8], DisplayName: "Tenant B", CreatedAt: time.Now().UTC()}
+	if err := sys.CreateTenant(ctx, tnA); err != nil {
+		t.Fatal(err)
+	}
+	if err := sys.CreateTenant(ctx, tnB); err != nil {
+		t.Fatal(err)
+	}
+	seedFindings(t, ctx, appStore, tnA.ID, 0)
+	app, _ := appStore.LookupApplication(ctx, tnA.ID, "shop")
+	asset, _ := appStore.LookupAsset(ctx, tnA.ID, domain.AssetRepository, "github.com/acme/shop")
+	now := time.Now().UTC()
+	f := &domain.Finding{
+		ID: domain.NewID(), TenantID: tnA.ID, FindingKey: "fk-retry", DedupScope: "shop:main",
+		AssetID: asset.ID, ApplicationID: app.ID, Track: "main", RuleScannerFamily: "semgrep",
+		RuleID: "r", Title: "Retry me", Category: domain.CategorySAST, Severity: domain.SeverityCritical,
+		ToolSeverity: "critical", State: domain.StateOpen, FirstSeen: now, LastSeen: now, OccurrenceCount: 1,
+		Version: 1, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := appStore.UpsertFindings(ctx, tnA.ID, []*domain.Finding{f}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := appStore.ReserveAction(ctx, tnA.ID, domain.PolicyTicketOnCriticalID, f.ID, domain.ActionCreateTicket); err != nil || !ok {
+		t.Fatalf("reserve: %v %v", ok, err)
+	}
+	if err := appStore.RetryTicket(ctx, tnA.ID, f.ID, "502 bad gateway", now.Add(time.Hour), true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Another tenant cannot retry tenantA's failed ticket.
+	if ok, err := appStore.RetryFailedTicket(ctx, tnB.ID, f.ID); err != nil || ok {
+		t.Fatalf("cross-tenant retry: ok=%v err=%v", ok, err)
+	}
+	// TenantA retries the failed ticket: resets to reserved with attempts=0.
+	if ok, err := appStore.RetryFailedTicket(ctx, tnA.ID, f.ID); err != nil || !ok {
+		t.Fatalf("RetryFailedTicket: ok=%v err=%v", ok, err)
+	}
+	// Calling again when reserved returns false.
+	if ok, err := appStore.RetryFailedTicket(ctx, tnA.ID, f.ID); err != nil || ok {
+		t.Fatalf("second RetryFailedTicket: ok=%v err=%v", ok, err)
+	}
+	outbox, err := appStore.ListTicketOutbox(ctx, tnA.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(outbox) != 1 || outbox[0].FindingID != f.ID || outbox[0].Status != "reserved" || outbox[0].Attempts != 0 || outbox[0].LastError != "" {
+		t.Fatalf("unexpected outbox after retry: %+v", outbox)
+	}
+}

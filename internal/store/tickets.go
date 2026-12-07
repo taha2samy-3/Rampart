@@ -370,3 +370,17 @@ func (s *PostgresStore) ListTicketOutbox(ctx context.Context, tenantID uuid.UUID
 	})
 	return out, err
 }
+
+// RetryFailedTicket puts a failed ticket creation job back into reserved status so the next sweep tries again.
+func (s *PostgresStore) RetryFailedTicket(ctx context.Context, tenantID, findingID uuid.UUID) (bool, error) {
+	var n int64
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE action_ledger
+			SET status = 'reserved', attempts = 0, last_error = NULL, next_attempt_at = NOW(), updated_at = NOW()
+			WHERE tenant_id = $1 AND finding_id = $2 AND action = $3 AND status = 'failed'`,
+			tenantID, findingID, ticketAction)
+		n = tag.RowsAffected()
+		return err
+	})
+	return n == 1, err
+}

@@ -87,4 +87,37 @@ describe('ticketing route and containerized trackers', () => {
     expect(within(opened).getByText('jira-container-binding')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('allows an admin to retry a failed outbox item and hides Retry from viewers', async () => {
+    const outbox = [
+      { finding_id: 'f-fail', finding_title: 'SSRF in webhook', severity: 'critical', status: 'failed', attempts: 5, next_attempt_at: '2026-11-20T10:05:00Z', last_error: '502 bad gateway', updated_at: '2026-11-20T10:00:00Z' },
+      { finding_id: 'f-res', finding_title: 'Open redirect', severity: 'high', status: 'reserved', attempts: 1, next_attempt_at: '2026-11-20T10:05:00Z', updated_at: '2026-11-20T10:00:00Z' },
+    ];
+    const calls = mockFetch({ loggedIn: true, role: 'admin', ticketOutbox: outbox });
+    const { container } = renderApp('/ticketing?tab=queue');
+
+    const table = await screen.findByRole('table', { name: 'Ticket outbox table' });
+    const retryButtons = within(table).getAllByRole('button', { name: 'Retry' });
+    expect(retryButtons).toHaveLength(1);
+
+    await userEvent.click(retryButtons[0]!);
+    expect(calls.some((c) => c.method === 'POST' && c.url === '/api/v1/tickets/f-fail/retry')).toBe(true);
+    expect(await within(table).findByText('0')).toBeInTheDocument();
+    expect(within(table).queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('does not offer Retry to a viewer', async () => {
+    mockFetch({
+      loggedIn: true,
+      role: 'viewer',
+      ticketOutbox: [
+        { finding_id: 'f-fail', finding_title: 'SSRF in webhook', severity: 'critical', status: 'failed', attempts: 5, next_attempt_at: '2026-11-20T10:05:00Z', last_error: '502 bad gateway', updated_at: '2026-11-20T10:00:00Z' },
+      ],
+    });
+    renderApp('/ticketing?tab=queue');
+    const table = await screen.findByRole('table', { name: 'Ticket outbox table' });
+    expect(within(table).getByText('failed')).toBeInTheDocument();
+    expect(within(table).queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
 });

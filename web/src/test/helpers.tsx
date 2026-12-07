@@ -109,6 +109,8 @@ export interface Scenario {
   analyzerTest?: AnalyzerTestResult | 403 | 500;
   /** What POST /api/v1/analyzers/analyze answers: this many queued (default 3), 409 when analysis is switched off, or 500. */
   analyzerAnalyze?: number | 409 | 500;
+  /** Outbox items returned by GET /api/v1/tickets (default: one reserved item). */
+  ticketOutbox?: Array<{ finding_id: string; finding_title?: string; severity?: string; status: string; attempts: number; next_attempt_at: string; last_error?: string; updated_at: string }>;
 }
 
 export const analyzerKey = (a: Pick<AnalyzerItem, 'kind' | 'scope' | 'namespace' | 'name'>) => [a.kind, a.scope, a.namespace ?? '', a.name].join('/');
@@ -461,11 +463,24 @@ export function mockFetch(sc: Scenario): Calls {
       });
     }
     if (path === '/api/v1/tickets') {
+      const outbox = sc.ticketOutbox ?? [{ finding_id: 'f-1', finding_title: 'SQL Injection in /checkout', severity: 'critical', status: 'reserved', attempts: 1, next_attempt_at: '2026-11-20T10:05:00Z', updated_at: '2026-11-20T10:00:00Z' }];
       return json({
         configured: true,
         tickets: [{ id: 't-1', connector: 'jira-container-binding', external_ref: 'SEC-104', url: 'https://jira.example.com/browse/SEC-104', state: 'open', finding_count: 1, created_at: '2026-11-20T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' }],
-        outbox: [{ finding_id: 'f-1', finding_title: 'SQL Injection in /checkout', severity: 'critical', status: 'reserved', attempts: 1, next_attempt_at: '2026-11-20T10:05:00Z', updated_at: '2026-11-20T10:00:00Z' }],
+        outbox,
       });
+    }
+    const retryMatch = path.match(/^\/api\/v1\/tickets\/([^/]+)\/retry$/);
+    if (retryMatch && init?.method === 'POST') {
+      const id = decodeURIComponent(retryMatch[1]!);
+      const item = sc.ticketOutbox?.find((o) => o.finding_id === id && o.status === 'failed');
+      if (!item) {
+        return json({ title: 'Conflict', detail: 'There is no failed ticket for this finding', status: 409 }, 409);
+      }
+      item.status = 'reserved';
+      item.attempts = 0;
+      delete item.last_error;
+      return new Response(null, { status: 202 });
     }
     if (path.startsWith('/api/v1/feeds/sync')) {
       const feedParam = new URL(path, 'http://localhost').searchParams.get('feed') || 'all';

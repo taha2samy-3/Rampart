@@ -34,8 +34,8 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 | 1. Contract and gRPC client | `pkg/api/tracker/v1/tracker.proto`, `internal/tracker/client` | — |
 | 2. Core adapter | `GrpcTracker` (`internal/connectors/grpc_tracker.go`), fatal error mapping, one cached connection per tracker (D152) | — |
 | 3. CRDs, migration, operator | `ClusterExternalTracker`, `ExternalTracker`, migration 00057, TLS by default, own-namespace Service only (D152) | **`TicketTracker` CRD and `ticket_tracker` table not built.** Today a tenant binds a container through a `Connector` of type `externalTracker`, so the per-binding policy of docs/49 (`onCritical`, `minBand`, `projects`, `maxPerHour`, `twoWaySync`) has no home of its own |
-| 4. APIs and webhooks | `GET /api/v1/trackers`, `/trackers/events`, `POST /trackers/test`, `GET /api/v1/tickets`; inbound webhooks handed to the container | **No retry for a failed ticket.** The only retry route is `POST /api/v1/attestation-tickets/{id}/retry`; finding and group tickets have none |
-| 5. `/ticketing` page | three tabs (containers, bindings, queue), live through the stream (migration 00063) | the queue's **Retry** action (needs slice 4's route) |
+| 4. APIs and webhooks | `GET /api/v1/trackers`, `/trackers/events`, `POST /trackers/test`, `GET /api/v1/tickets`, `POST /api/v1/tickets/{id}/retry`; inbound webhooks handed to the container | — |
+| 5. `/ticketing` page | three tabs (containers, bindings, queue), live through the stream (migration 00063), Retry button on failed outbox rows | — |
 | 6. Containers and removal | `examples/external-tracker/` | **Not started.** `JiraTracker` and `GitHubTracker` are still in the core (`internal/connectors/trackers.go`); no Jira or GitHub container, no Helm chart for them, no parity tests, so the built-in code cannot be removed yet |
 
 ## 4. Dependency-Track parity (docs/54)
