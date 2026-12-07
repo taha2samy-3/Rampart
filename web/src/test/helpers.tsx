@@ -111,6 +111,8 @@ export interface Scenario {
   analyzerAnalyze?: number | 409 | 500;
   /** Outbox items returned by GET /api/v1/tickets (default: one reserved item). */
   ticketOutbox?: Array<{ finding_id: string; finding_title?: string; severity?: string; status: string; attempts: number; next_attempt_at: string; last_error?: string; updated_at: string }>;
+  /** TicketTracker bindings returned by GET /api/v1/ticket-trackers. */
+  ticketTrackers?: Array<{ id: string; namespace?: string; name: string; enabled: boolean; spec: { trackerRef: { scope?: string; namespace?: string; name: string }; defaultProject?: string; ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number } }; status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }> } }>;
 }
 
 export const analyzerKey = (a: Pick<AnalyzerItem, 'kind' | 'scope' | 'namespace' | 'name'>) => [a.kind, a.scope, a.namespace ?? '', a.name].join('/');
@@ -460,6 +462,12 @@ export function mockFetch(sc: Scenario): Calls {
         provider: 'jira', display_name: 'Jira Container', version: '1.0.0',
         capabilities: ['create_issue', 'two_way_webhook'],
         declared_secrets: [{ name: 'token', holds: 'API token', required: true }],
+      });
+    }
+    if (path === '/api/v1/ticket-trackers') {
+      return json({
+        configured: true,
+        items: sc.ticketTrackers ?? [],
       });
     }
     if (path === '/api/v1/tickets') {

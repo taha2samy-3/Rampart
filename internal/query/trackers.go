@@ -452,3 +452,31 @@ func (a *API) handleRetryTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusAccepted)
 }
+
+// handleListTicketTrackers handles GET /api/v1/ticket-trackers: returns TicketTracker bindings for the caller's tenant.
+func (a *API) handleListTicketTrackers(w http.ResponseWriter, r *http.Request) {
+	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	if !ok {
+		return
+	}
+	ts, ok := a.store.(domain.TicketTrackerStore)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"items":      []domain.TicketTracker{},
+			"configured": false,
+		})
+		return
+	}
+	items, err := ts.ListTicketTrackers(r.Context(), tenantID)
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "Could not list ticket trackers")
+		return
+	}
+	if items == nil {
+		items = []domain.TicketTracker{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":      items,
+		"configured": true,
+	})
+}

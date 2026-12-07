@@ -9,6 +9,28 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+function renderAppWithTicketTrackers() {
+  mockFetch({
+    loggedIn: true,
+    role: 'admin',
+    ticketTrackers: [
+      {
+        id: 'tt-1',
+        namespace: 'acme-ns',
+        name: 'jira-crd-binding',
+        enabled: true,
+        spec: {
+          trackerRef: { scope: 'cluster', name: 'jira-container' },
+          defaultProject: 'SEC',
+          ticketing: { onCritical: true, minBand: 'high', maxPerHour: 20 },
+        },
+        status: { conditions: [{ type: 'Ready', status: 'True', reason: 'Reconciled', message: 'bound to cluster/jira-container' }] },
+      },
+    ],
+  });
+  return renderApp('/ticketing?tab=bindings');
+}
+
 describe('ticketing route and containerized trackers', () => {
   it('renders a standalone Ticketing link in the main sidebar navigation', async () => {
     mockFetch({ loggedIn: true, role: 'admin' });
@@ -65,6 +87,16 @@ describe('ticketing route and containerized trackers', () => {
     const table = await screen.findByRole('table', { name: 'Tracker bindings table' });
     expect(within(table).getByText('boards-sec')).toBeInTheDocument();
     expect(within(table).queryByText('jira-like-notifier')).toBeNull();
+  });
+
+  it('lists TicketTracker CRD bindings alongside connector bindings', async () => {
+    const { container } = renderAppWithTicketTrackers();
+    const table = await screen.findByRole('table', { name: 'Tracker bindings table' });
+    expect(within(table).getByText('jira-crd-binding')).toBeInTheDocument();
+    expect(within(table).getByText('cluster/jira-container · SEC')).toBeInTheDocument();
+    expect(within(table).getByText('TicketTracker')).toBeInTheDocument();
+    expect(within(table).getByText('Ready')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('no longer claims live updates for the ticket queue', async () => {

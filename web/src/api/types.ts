@@ -1145,3 +1145,19 @@ export interface TicketQueueResponse {
   outbox: TicketOutboxItem[];
   configured: boolean;
 }
+
+export interface TicketTrackerItem {
+  id: string;
+  namespace?: string;
+  name: string;
+  enabled: boolean;
+  spec: {
+    trackerRef: { scope?: string; namespace?: string; name: string };
+    defaultProject?: string;
+    ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number };
+    twoWaySync?: { enabled?: boolean; webhookUrl?: string };
+  };
+  status?: {
+    conditions?: Array<{ type: string; status: string; reason?: string; message?: string }>;
+  };
+}

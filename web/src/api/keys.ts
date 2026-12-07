@@ -105,5 +105,6 @@ export const qk = {
   tickets: {
     all: () => ['tickets'] as const,
     list: () => ['tickets', 'list'] as const,
+    trackers: () => ['tickets', 'trackers'] as const,
   },
 };

@@ -20,9 +20,10 @@ import (
 
 type queryStoreWithTrackers struct {
 	*ingest.MemoryStore
-	trackers *apply.MemoryConfigStore
-	tickets  []domain.TicketSummary
-	outbox   []domain.TicketOutboxItem
+	trackers       *apply.MemoryConfigStore
+	tickets        []domain.TicketSummary
+	outbox         []domain.TicketOutboxItem
+	ticketTrackers []domain.TicketTracker
 }
 
 func (s *queryStoreWithTrackers) ListTrackers(ctx context.Context, tenantID uuid.UUID) ([]domain.StoredTrackerObject, error) {
@@ -47,6 +48,22 @@ func (s *queryStoreWithTrackers) ListTickets(_ context.Context, _ uuid.UUID, _ i
 
 func (s *queryStoreWithTrackers) ListTicketOutbox(_ context.Context, _ uuid.UUID, _ int) ([]domain.TicketOutboxItem, error) {
 	return s.outbox, nil
+}
+
+func (s *queryStoreWithTrackers) SaveTicketTracker(_ context.Context, _ domain.TicketTracker) error {
+	return nil
+}
+
+func (s *queryStoreWithTrackers) DeleteTicketTracker(_ context.Context, _ uuid.UUID, _, _ string) error {
+	return nil
+}
+
+func (s *queryStoreWithTrackers) ListTicketTrackers(_ context.Context, _ uuid.UUID) ([]domain.TicketTracker, error) {
+	return s.ticketTrackers, nil
+}
+
+func (s *queryStoreWithTrackers) GetTicketTracker(_ context.Context, _ uuid.UUID, _, _ string) (*domain.TicketTracker, error) {
+	return nil, nil
 }
 
 func (s *queryStoreWithTrackers) RetryFailedTicket(_ context.Context, _ uuid.UUID, findingID uuid.UUID) (bool, error) {
@@ -173,5 +190,15 @@ func TestTrackersAPI_ListTestEventsAndTickets(t *testing.T) {
 	}
 	if code, _ := rig.call(adminTok, http.MethodPost, "/api/v1/tickets/"+failedID.String()+"/retry", "{}"); code != http.StatusConflict {
 		t.Fatalf("retry already-reserved ticket: expected 409, got %d", code)
+	}
+
+	// 7. TicketTrackers endpoint lists tenant TicketTracker bindings
+	wrapped.ticketTrackers = []domain.TicketTracker{{
+		ID: domain.NewID(), TenantID: tenantID, Namespace: "acme-ns", Name: "jira-tt", Enabled: true,
+		Spec: domain.TicketTrackerSpec{TrackerRef: domain.ExternalTrackerRef{Scope: "cluster", Name: "jira-container"}},
+	}}
+	code, ttBody := rig.call(viewerTok, http.MethodGet, "/api/v1/ticket-trackers", "")
+	if code != http.StatusOK || ttBody["configured"] != true || len(ttBody["items"].([]any)) != 1 {
+		t.Fatalf("GET /api/v1/ticket-trackers failed: code=%d body=%v", code, ttBody)
 	}
 }

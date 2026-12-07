@@ -28,6 +28,7 @@ type Operator struct {
 	clusterSBOMAn  *PolicyReconciler
 	extTrackers    *PolicyReconciler
 	clusterExtTr   *PolicyReconciler
+	ticketTrackers *TicketTrackerReconciler
 	licenseGroups  *PolicyReconciler
 	clusterLicGr   *PolicyReconciler
 }
@@ -60,6 +61,7 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		clusterSBOMAn:  NewClusterSBOMAnalyzerReconciler(store),
 		extTrackers:    NewExternalTrackerReconciler(store),
 		clusterExtTr:   NewClusterExternalTrackerReconciler(store),
+		ticketTrackers: NewTicketTrackerReconciler(store, secrets, secretStore),
 		licenseGroups:  NewLicenseGroupReconciler(store),
 		clusterLicGr:   NewClusterLicenseGroupReconciler(store),
 	}
@@ -234,4 +236,15 @@ func (op *Operator) FinalizeClusterLicenseGroup(ctx context.Context, cr *PolicyC
 func (op *Operator) ReconcileClusterExternalTracker(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
 	op.logger.Debug("reconciling cluster external tracker", "name", cr.Metadata.Name)
 	return op.clusterExtTr.Reconcile(ctx, cr)
+}
+
+// ReconcileTicketTracker installs a TicketTracker CR (tenant-scoped).
+func (op *Operator) ReconcileTicketTracker(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	op.logger.Debug("reconciling ticket tracker", "name", cr.Metadata.Name)
+	return op.ticketTrackers.Reconcile(ctx, cr)
+}
+
+// FinalizeTicketTracker removes a TicketTracker CR.
+func (op *Operator) FinalizeTicketTracker(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.ticketTrackers.Finalize(ctx, cr)
 }

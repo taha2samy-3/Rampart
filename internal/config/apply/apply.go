@@ -330,6 +330,35 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("%s.rampart.aspm.dev/%s configured", lk, header.Metadata.Name), nil
 
+	case "tickettracker":
+		namespace := defaultNamespace(header.Metadata.Namespace)
+		tenant, err := a.store.GetTenantByNamespace(ctx, namespace)
+		if err != nil || tenant == nil {
+			return "", fmt.Errorf("apply: no tenant owns namespace %q (TenantNotFound)", namespace)
+		}
+		spec, err := domain.ParseTicketTrackerSpec(header.Spec, namespace)
+		if err != nil {
+			return "", fmt.Errorf("apply: tickettracker %q: %w", header.Metadata.Name, err)
+		}
+		ts, ok := a.store.(domain.TicketTrackerStore)
+		if !ok {
+			return "", fmt.Errorf("apply: store does not support TicketTracker")
+		}
+		enabled := true
+		if spec.Enabled != nil {
+			enabled = *spec.Enabled
+		}
+		if err := ts.SaveTicketTracker(ctx, domain.TicketTracker{
+			TenantID:  tenant.ID,
+			Namespace: namespace,
+			Name:      header.Metadata.Name,
+			Enabled:   enabled,
+			Spec:      spec,
+		}); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("tickettracker.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
+
 	case "clusterriskpolicy", "clusterslapolicy", "clusterfeedmirror", "clusterfeed", "clustercomplianceframework", "clusterparser", "clustersbomparser", "clusterexternalanalyzer", "clustersbomanalyzer", "clusterexternaltracker", "clusterlicensegroup":
 		kind, parse := "risk", func(b []byte) error { _, err := risk.ParseRiskPolicySpec(b); return err }
 		if lk == "clustercomplianceframework" { // D102: a framework every tenant sees
@@ -827,24 +856,26 @@ type MemoryConfigStore struct {
 	connectors         map[string]domain.Connector
 	trustRules         map[uuid.UUID][]domain.TrustRuleRecord
 	trackerEvents      map[string][]domain.TrackerEvent
+	ticketTrackers     map[string]domain.TicketTracker
 }
 
 // NewMemoryConfigStore creates a new in-memory config store.
 func NewMemoryConfigStore() *MemoryConfigStore {
 	return &MemoryConfigStore{
-		tenants:       make(map[string]domain.Tenant),
-		applications:  make(map[string]domain.Application),
-		scanSources:   make(map[string]uuid.UUID),
-		namespaces:    make(map[string]uuid.UUID),
-		policies:      make(map[string]PolicyObject),
-		idps:          make(map[string]domain.IdentityProvider),
-		connectors:    make(map[string]domain.Connector),
-		trustRules:    make(map[uuid.UUID][]domain.TrustRuleRecord),
-		trackerEvents: make(map[string][]domain.TrackerEvent),
-		orphaned:      make(map[string]bool),
-		disabled:      make(map[string]bool),
-		withData:      make(map[uuid.UUID]bool),
-		purged:        make(map[uuid.UUID]bool),
+		tenants:        make(map[string]domain.Tenant),
+		applications:   make(map[string]domain.Application),
+		scanSources:    make(map[string]uuid.UUID),
+		namespaces:     make(map[string]uuid.UUID),
+		policies:       make(map[string]PolicyObject),
+		idps:           make(map[string]domain.IdentityProvider),
+		connectors:     make(map[string]domain.Connector),
+		trustRules:     make(map[uuid.UUID][]domain.TrustRuleRecord),
+		trackerEvents:  make(map[string][]domain.TrackerEvent),
+		ticketTrackers: make(map[string]domain.TicketTracker),
+		orphaned:       make(map[string]bool),
+		disabled:       make(map[string]bool),
+		withData:       make(map[uuid.UUID]bool),
+		purged:         make(map[uuid.UUID]bool),
 	}
 }
 
@@ -1445,6 +1476,46 @@ func (m *MemoryConfigStore) GetTenantByNamespace(ctx context.Context, namespace 
 			cp := t
 			return &cp, nil
 		}
+	}
+	return nil, nil
+}
+
+func (m *MemoryConfigStore) SaveTicketTracker(_ context.Context, tt domain.TicketTracker) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if tt.ID == uuid.Nil {
+		tt.ID = domain.NewID()
+	}
+	m.ticketTrackers[tt.TenantID.String()+":"+tt.Namespace+":"+tt.Name] = tt
+	return nil
+}
+
+func (m *MemoryConfigStore) DeleteTicketTracker(_ context.Context, tenantID uuid.UUID, namespace, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.ticketTrackers, tenantID.String()+":"+namespace+":"+name)
+	return nil
+}
+
+func (m *MemoryConfigStore) ListTicketTrackers(_ context.Context, tenantID uuid.UUID) ([]domain.TicketTracker, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	prefix := tenantID.String() + ":"
+	var out []domain.TicketTracker
+	for k, tt := range m.ticketTrackers {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, tt)
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryConfigStore) GetTicketTracker(_ context.Context, tenantID uuid.UUID, namespace, name string) (*domain.TicketTracker, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if tt, ok := m.ticketTrackers[tenantID.String()+":"+namespace+":"+name]; ok {
+		cp := tt
+		return &cp, nil
 	}
 	return nil, nil
 }

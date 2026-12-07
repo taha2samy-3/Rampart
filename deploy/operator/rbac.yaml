@@ -40,6 +40,7 @@ rules:
       - clusterexternalanalyzers
       - externaltrackers
       - clusterexternaltrackers
+      - tickettrackers
       - licensegroups
       - clusterlicensegroups
       - connectors/status
@@ -54,6 +55,7 @@ rules:
       - clusterexternalanalyzers/status
       - externaltrackers/status
       - clusterexternaltrackers/status
+      - tickettrackers/status
       - licensegroups/status
       - clusterlicensegroups/status
       - complianceframeworks
@@ -80,6 +82,7 @@ rules:
       - clusterexternalanalyzers/finalizers
       - externaltrackers/finalizers
       - clusterexternaltrackers/finalizers
+      - tickettrackers/finalizers
       - licensegroups/finalizers
       - clusterlicensegroups/finalizers
       - complianceframeworks/finalizers
