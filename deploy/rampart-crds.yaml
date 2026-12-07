@@ -3598,6 +3598,20 @@ spec:
                   type: string
                   enum: [Retain, Purge]
                   default: Retain
+                internalPackages:
+                  description: >-
+                    Package URL patterns of this tenant's own packages, without a version (docs/54 W7, D160). A
+                    component whose purl matches one is internal: it is never sent outside the cluster, to an
+                    external analyzer such as Sonatype OSS Index. * stands for any run of characters after the type,
+                    for example pkg:maven/com.acme/* or pkg:npm/@acme/*. The type is written out, and a pattern names
+                    at least a namespace or a name.
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: string
+                    minLength: 6
+                    maxLength: 512
+                    pattern: '^pkg:[a-z][a-z0-9.+-]*/[^?#\s]+$'
               required:
                 - displayName
             status:

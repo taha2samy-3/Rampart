@@ -36,8 +36,9 @@ import {
 import { toBand } from '@/lib/band';
 import { FindingDetailModal, type FindingDetailTarget } from './ChangesSection';
 import { ApplicationSBOMHistorySection, PackageSeen } from './ApplicationSBOMHistorySection';
+import { ComponentIdentity, hasIdentity, type ComponentIdentityFields } from './ComponentIdentity';
 
-export interface AppPackage extends LicensedPackage {
+export interface AppPackage extends LicensedPackage, ComponentIdentityFields {
   asset_id?: string;
   asset_name?: string;
   application_name?: string;
@@ -365,12 +366,29 @@ function PackageRowGroup({
   onToggleExpand: () => void;
   onSelectFinding: (f: FindingDetailTarget) => void;
 }) {
+  const [identityOpen, setIdentityOpen] = useState(false);
+  const showIdentity = hasIdentity(pkg);
+  const identityId = `pkg-identity-${pkgKey}`;
   return (
     <>
       <Tr className="h-11">
         <Td className="font-medium text-ink">
           <div className="flex flex-col">
-            <span className="font-mono text-12">{pkg.name}</span>
+            <span className="flex items-center gap-2">
+              <span className="font-mono text-12">{pkg.name}</span>
+              {pkg.internal && <span className="text-12 font-normal text-ink-2">Internal</span>}
+              {showIdentity && (
+                <button
+                  type="button"
+                  onClick={() => setIdentityOpen((v) => !v)}
+                  aria-expanded={identityOpen}
+                  aria-controls={identityId}
+                  className="text-12 font-normal text-accent hover:underline"
+                >
+                  {identityOpen ? `Hide identity of ${pkg.name}` : `Identity of ${pkg.name}`}
+                </button>
+              )}
+            </span>
             <span className="max-w-xs truncate text-12 text-ink-2" title={pkg.purl}>
               {pkg.purl}
             </span>
@@ -428,6 +446,14 @@ function PackageRowGroup({
           )}
         </Td>
       </Tr>
+
+      {identityOpen && showIdentity && (
+        <Tr className="border-b border-rule">
+          <Td colSpan={manyAssets ? 6 : 5} className="px-4 py-3">
+            <ComponentIdentity pkg={pkg} id={identityId} />
+          </Td>
+        </Tr>
+      )}
 
       {isExpanded && (
         <Tr id={`pkg-cves-${pkgKey}`} className="border-b border-rule bg-chrome/40">

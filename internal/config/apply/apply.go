@@ -44,6 +44,10 @@ type ResourceHeader struct {
 type ConfigStore interface {
 	SaveTenant(ctx context.Context, tenant domain.Tenant) error
 	GetTenantBySlug(ctx context.Context, slug string) (*domain.Tenant, error)
+	// SaveTenantInternalPackages replaces the internal package patterns of a tenant (Tenant.spec.internalPackages,
+	// docs/54 W7). It is apart from SaveTenant so that a path that saves a tenant without the list (the default tenant at
+	// start) cannot clear it.
+	SaveTenantInternalPackages(ctx context.Context, tenantID uuid.UUID, patterns []string) error
 	// ClaimNamespace binds a namespace to a tenant (D20). It fails with ErrNamespaceOwned when
 	// another tenant already owns it.
 	ClaimNamespace(ctx context.Context, tenantID uuid.UUID, namespace string) error
@@ -170,10 +174,14 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 	switch lk {
 	case "tenant":
 		var spec struct {
-			DisplayName string   `json:"displayName"`
-			Namespaces  []string `json:"namespaces"`
+			DisplayName      string   `json:"displayName"`
+			Namespaces       []string `json:"namespaces"`
+			InternalPackages []string `json:"internalPackages"`
 		}
 		_ = json.Unmarshal(header.Spec, &spec)
+		if err := domain.ValidateInternalPackages(spec.InternalPackages); err != nil {
+			return "", fmt.Errorf("apply: tenant %q: %w", header.Metadata.Name, err)
+		}
 		displayName := spec.DisplayName
 		if displayName == "" {
 			displayName = header.Metadata.Name
@@ -194,6 +202,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			CreatedAt:    time.Now().UTC(),
 		}
 		if err := a.store.SaveTenant(ctx, t); err != nil {
+			return "", err
+		}
+		if err := a.store.SaveTenantInternalPackages(ctx, t.ID, spec.InternalPackages); err != nil {
 			return "", err
 		}
 		for _, ns := range spec.Namespaces {
@@ -1219,8 +1230,25 @@ func (m *MemoryConfigStore) ListTrackerEvents(_ context.Context, tenantID uuid.U
 func (m *MemoryConfigStore) SaveTenant(ctx context.Context, tenant domain.Tenant) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if prev, ok := m.tenants[tenant.Slug]; ok {
+		tenant.InternalPackages = prev.InternalPackages // written by SaveTenantInternalPackages only, as in PostgreSQL
+	}
 	m.tenants[tenant.Slug] = tenant
 	return nil
+}
+
+// SaveTenantInternalPackages implements ConfigStore.
+func (m *MemoryConfigStore) SaveTenantInternalPackages(ctx context.Context, tenantID uuid.UUID, patterns []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for slug, t := range m.tenants {
+		if t.ID == tenantID {
+			t.InternalPackages = append([]string(nil), patterns...)
+			m.tenants[slug] = t
+			return nil
+		}
+	}
+	return fmt.Errorf("apply: no tenant %s", tenantID)
 }
 
 func (m *MemoryConfigStore) GetTenantBySlug(ctx context.Context, slug string) (*domain.Tenant, error) {

@@ -2,11 +2,14 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"rampart/internal/domain"
 )
 
 // InventoryAsset is a scanned target with the open findings it has, for the inventory page.
@@ -47,6 +50,17 @@ type InventoryComponent struct {
 	Asset                 string    `json:"asset_name"`
 	Application           string    `json:"application_name,omitempty"`
 	Vulnerabilities       int       `json:"vulnerabilities"` // open findings of this package on this asset
+
+	// Identity as the SBOM states it (docs/54 W7, D160); omitted when it states nothing.
+	CPE           string               `json:"cpe,omitempty"`
+	Supplier      string               `json:"supplier,omitempty"`
+	Authors       []string             `json:"authors,omitempty"`
+	Publisher     string               `json:"publisher,omitempty"`
+	Copyright     string               `json:"copyright,omitempty"`
+	ComponentType string               `json:"component_type,omitempty"`
+	ExternalRefs  []domain.ExternalRef `json:"external_refs,omitempty"`
+	// Internal is computed on read from the tenant's internalPackages; the handler sets it.
+	Internal bool `json:"internal"`
 }
 
 // PackageRisk is the open findings one package has on an asset, by severity band (info counts as low). Version is
@@ -169,7 +183,8 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 			WITH latest AS (
 				SELECT DISTINCT ON (asset_id, track) id, asset_id, track FROM sbom WHERE tenant_id = $1 ORDER BY asset_id, track, created_at DESC
 			), comp AS (
-				SELECT c.name, c.version, c.purl, c.purl_base, c.licenses, c.direct, l.asset_id, l.track
+				SELECT c.name, c.version, c.purl, c.purl_base, c.licenses, c.direct, l.asset_id, l.track,
+				       c.cpe, c.supplier, c.authors, c.publisher, c.copyright, c.component_type, c.external_refs
 				FROM latest l JOIN sbom_component c ON c.sbom_id = l.id AND c.tenant_id = $1
 				WHERE $2 = '%%' OR c.name ILIKE $2 OR c.purl ILIKE $2 OR c.version ILIKE $2
 			)`
@@ -184,7 +199,9 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 				GROUP BY 1, 2, 3
 			)
 			SELECT comp.name, comp.version, comp.purl, comp.licenses, comp.direct, comp.asset_id, comp.track,
-			       COALESCE(NULLIF(a.display_name, ''), a.key), COALESCE(app.name, ''), COALESCE(vc.n, 0)
+			       COALESCE(NULLIF(a.display_name, ''), a.key), COALESCE(app.name, ''), COALESCE(vc.n, 0),
+			       COALESCE(comp.cpe, ''), COALESCE(comp.supplier, ''), comp.authors, COALESCE(comp.publisher, ''),
+			       COALESCE(comp.copyright, ''), COALESCE(comp.component_type, ''), comp.external_refs
 			FROM comp
 			JOIN asset a ON a.id = comp.asset_id AND a.tenant_id = $1
 			LEFT JOIN application app ON app.id = a.application_id AND app.tenant_id = $1
@@ -198,8 +215,13 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 		for rows.Next() {
 			var c InventoryComponent
 			var licenses []string
-			if err := rows.Scan(&c.Name, &c.Version, &c.Purl, &licenses, &c.Direct, &c.AssetID, &c.Track, &c.Asset, &c.Application, &c.Vulnerabilities); err != nil {
+			var refsJSON []byte
+			if err := rows.Scan(&c.Name, &c.Version, &c.Purl, &licenses, &c.Direct, &c.AssetID, &c.Track, &c.Asset, &c.Application, &c.Vulnerabilities,
+				&c.CPE, &c.Supplier, &c.Authors, &c.Publisher, &c.Copyright, &c.ComponentType, &refsJSON); err != nil {
 				return err
+			}
+			if len(refsJSON) > 0 {
+				_ = json.Unmarshal(refsJSON, &c.ExternalRefs)
 			}
 			c.License = strings.Join(licenses, ", ")
 			c.Licenses = licenses

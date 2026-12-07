@@ -109,6 +109,17 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, cr *TenantCR) (*Tenant
 
 	status.ObservedGeneration = cr.Metadata.Generation
 	status.TenantID = tenant.ID.String()
+
+	// docs/54 W7, D160: the internal packages. A list that does not validate is not stored, so the one in force stays (an
+	// internal package must not leave the cluster because a new pattern was mistyped), and Ready says why.
+	if err := domain.ValidateInternalPackages(cr.Spec.InternalPackages); err != nil {
+		status.SetCondition("Ready", "False", "InvalidInternalPackages", err.Error()+"; the previous list stays in force")
+		return status, nil
+	}
+	if err := r.store.SaveTenantInternalPackages(ctx, tenant.ID, cr.Spec.InternalPackages); err != nil {
+		status.SetCondition("Ready", "False", "StorageError", err.Error())
+		return status, err
+	}
 	status.SetCondition("Ready", "True", "Reconciled", "Tenant configuration reconciled successfully")
 	return status, nil
 }

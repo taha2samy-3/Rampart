@@ -2034,6 +2034,17 @@ func (m *MemoryStore) GetTenant(ctx context.Context, tenantID uuid.UUID) (*domai
 	return nil, errors.New("store: tenant not found")
 }
 
+// TenantInternalPackages returns the internal package patterns of a tenant (docs/54 W7). A tenant the in-memory store
+// does not hold lists none.
+func (m *MemoryStore) TenantInternalPackages(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if t, ok := m.tenants[tenantID]; ok {
+		return append([]string(nil), t.InternalPackages...), nil
+	}
+	return nil, nil
+}
+
 // InTenantTx runs fn directly: the in-memory store has no transactions, only locks per call.
 func (m *MemoryStore) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(Store) error) error {
 	return fn(m)

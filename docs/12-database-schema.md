@@ -66,6 +66,7 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | Contract: `asset_version` (never read or written) is dropped (65); the SBOMs of a track replace it. No index was added for component history: it reads the existing keys and `idx_sbom_comp_tenant_purl` | D159 |
 > | `sbom_component.license_expression` (valid SPDX expression or null) and `license_ids` (SPDX ids named), beside the raw `licenses` (66) | D158 |
 > | Kind `license_group` in `cluster_policy` and `policy_object` (67) | D158 |
+> | `sbom_component.cpe`, `supplier`, `authors` (text[]), `publisher`, `copyright`, `component_type`, `external_refs` (JSONB), all nullable; `tenant.internal_packages` (text[], default empty), written by the system role (68) | D160 |
 >
 > From schema version 6 on, each decision in 16 names its migration; `internal/store/migrations` is the DDL.
 

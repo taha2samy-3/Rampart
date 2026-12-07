@@ -42,24 +42,18 @@ func (s *PostgresStore) GetSBOMByID(ctx context.Context, tenantID, sbomID uuid.U
 			_ = json.Unmarshal(depsJSON, &sbom.Dependencies)
 		}
 		rows, err := tx.Query(ctx, `
-			SELECT ref, purl, purl_base, name, version, licenses, coalesce(scope, ''), direct, hashes
+			SELECT `+componentCols+`
 			  FROM sbom_component WHERE tenant_id = $1 AND sbom_id = $2`, tenantID, sbomID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var (
-				c          domain.SBOMComponent
-				hashesJSON []byte
-			)
-			c.TenantID, c.SBOMID = tenantID, sbomID
-			if err := rows.Scan(&c.Ref, &c.Purl, &c.PurlBase, &c.Name, &c.Version, &c.Licenses, &c.Scope, &c.Direct, &hashesJSON); err != nil {
+			c, err := scanComponent(rows)
+			if err != nil {
 				return err
 			}
-			if len(hashesJSON) > 0 {
-				_ = json.Unmarshal(hashesJSON, &c.Hashes)
-			}
+			c.TenantID, c.SBOMID = tenantID, sbomID
 			components = append(components, c)
 		}
 		return rows.Err()
