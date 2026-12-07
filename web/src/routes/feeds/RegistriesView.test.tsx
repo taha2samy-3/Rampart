@@ -1,30 +1,62 @@
-import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import { renderApp, mockFetch } from '@/test/helpers';
-import { RegistriesView } from './RegistriesView';
+import { mockFetch, renderApp } from '@/test/helpers';
 
-describe('RegistriesView', () => {
-  it('renders empty state when no package registries are configured and passes axe', async () => {
-    mockFetch();
-    const { container } = renderApp(<RegistriesView />);
-    await screen.findByText('No package registry is configured.');
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe('the Package registries tab (W2)', () => {
+  it('says honestly that no registry is configured', async () => {
+    mockFetch({ loggedIn: true, role: 'admin' });
+    const { container } = renderApp('/feeds');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Package registries' }));
+    expect(await screen.findByText('No package registry is configured.')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('renders configured registries', async () => {
+  it('lists the configured registries', async () => {
     mockFetch({
+      loggedIn: true,
+      role: 'admin',
       registries: [
-        {
-          origin: 'cluster',
-          name: 'npm-public',
-          spec: { enabled: true, ecosystem: 'npm', url: 'https://registry.npmjs.org', cacheValidity: '24h' },
-        },
+        { origin: 'cluster', name: 'npm-public', spec: { enabled: true, ecosystem: 'npm', url: 'https://registry.npmjs.org', cacheValidity: '24h' } },
       ],
     });
-    const { container } = renderApp(<RegistriesView />);
-    await screen.findByText('npm-public');
-    await screen.findByText('https://registry.npmjs.org');
+    const { container } = renderApp('/feeds');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Package registries' }));
+    expect(await screen.findByText('npm-public')).toBeInTheDocument();
+    expect(screen.getByText('https://registry.npmjs.org')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('component policies and snapshots (W5, W8)', () => {
+  it('Policies shows an honest empty state when no component policy exists', async () => {
+    mockFetch({ loggedIn: true, role: 'admin' });
+    renderApp('/policies');
+    expect(await screen.findByText('No component policy is configured.')).toBeInTheDocument();
+  });
+
+  it('Policies lists a configured component policy', async () => {
+    mockFetch({
+      loggedIn: true,
+      role: 'admin',
+      componentPolicies: [
+        { origin: 'cluster', name: 'no-internal-leak', spec: { mode: 'enforce', rules: [{ id: 'r1', when: 'component.internal' }] } },
+      ],
+    });
+    renderApp('/policies');
+    expect(await screen.findByText('no-internal-leak')).toBeInTheDocument();
+    expect(screen.getByText('enforce')).toBeInTheDocument();
+  });
+
+  it('Overview shows an honest empty state when no snapshot exists', async () => {
+    mockFetch({ loggedIn: true, role: 'admin' });
+    renderApp('/');
+    expect(await screen.findByText('No daily snapshot recorded yet.')).toBeInTheDocument();
   });
 });

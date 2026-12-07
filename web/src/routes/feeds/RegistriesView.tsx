@@ -19,7 +19,7 @@ export function RegistriesView() {
   }
   const items = q.data?.items ?? [];
   if (items.length === 0) {
-    return <EmptyState className="mt-6" title={t('feeds.registriesEmpty')} body={t('feeds.registriesSubtitle')} />;
+    return <EmptyState className="mt-6" title={t('feeds.registriesEmpty')}>{t('feeds.registriesSubtitle')}</EmptyState>;
   }
   return (
     <div className="mt-4">
