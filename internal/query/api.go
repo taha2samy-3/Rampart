@@ -258,6 +258,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/trackers/events", a.handleTrackerEvents)
 	routes.HandleFunc("POST /api/v1/trackers/test", a.handleTestTracker)
 	routes.HandleFunc("GET /api/v1/tickets", a.handleListTickets)
+	routes.HandleFunc("POST /api/v1/tickets/{id}/retry", a.handleRetryTicket)
 
 	// Connectors are resources (D82): listed, described and validated here, never created.
 	routes.HandleFunc("GET /api/v1/connectors", a.handleListConnectors)

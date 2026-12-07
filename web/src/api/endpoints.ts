@@ -345,6 +345,9 @@ export async function listTickets(signal?: AbortSignal): Promise<TicketQueueResp
   };
 }
 
+export const retryTicket = (findingId: string) =>
+  post<void>(`/api/v1/tickets/${encodeURIComponent(findingId)}/retry`, {});
+
 /** Connectors as resources (D82), each with the catalogue's kind (docs/50). No fallback list: what is shown exists. */
 export const listConnectors = (signal?: AbortSignal) =>
   get<{ items?: ConnectorSummary[] | null }>('/api/v1/connectors', { signal }).then((r) => r.items ?? []);

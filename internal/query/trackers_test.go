@@ -49,6 +49,18 @@ func (s *queryStoreWithTrackers) ListTicketOutbox(_ context.Context, _ uuid.UUID
 	return s.outbox, nil
 }
 
+func (s *queryStoreWithTrackers) RetryFailedTicket(_ context.Context, _ uuid.UUID, findingID uuid.UUID) (bool, error) {
+	for i := range s.outbox {
+		if s.outbox[i].FindingID == findingID && s.outbox[i].Status == "failed" {
+			s.outbox[i].Status = "reserved"
+			s.outbox[i].Attempts = 0
+			s.outbox[i].LastError = ""
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func TestTrackersAPI_ListTestEventsAndTickets(t *testing.T) {
 	ctx := context.Background()
 	mem := ingest.NewMemoryStore()
@@ -143,5 +155,23 @@ func TestTrackersAPI_ListTestEventsAndTickets(t *testing.T) {
 	}
 	if len(qBody["tickets"].([]any)) != 1 || len(qBody["outbox"].([]any)) != 1 {
 		t.Fatalf("unexpected tickets/outbox counts: %v", qBody)
+	}
+
+	// 6. Retry failed ticket: viewer forbidden, bad id 400, non-failed 409, failed 202
+	failedID := domain.NewID()
+	wrapped.outbox = append(wrapped.outbox, domain.TicketOutboxItem{
+		FindingID: failedID, FindingTitle: "Failed ticket", Status: "failed", Attempts: 5, LastError: "502",
+	})
+	if code, _ := rig.call(viewerTok, http.MethodPost, "/api/v1/tickets/"+failedID.String()+"/retry", "{}"); code != http.StatusForbidden {
+		t.Fatalf("viewer retry: expected 403, got %d", code)
+	}
+	if code, _ := rig.call(adminTok, http.MethodPost, "/api/v1/tickets/not-a-uuid/retry", "{}"); code != http.StatusBadRequest {
+		t.Fatalf("bad id retry: expected 400, got %d", code)
+	}
+	if code, _ := rig.call(adminTok, http.MethodPost, "/api/v1/tickets/"+failedID.String()+"/retry", "{}"); code != http.StatusAccepted {
+		t.Fatalf("admin retry failed ticket: expected 202, got %d", code)
+	}
+	if code, _ := rig.call(adminTok, http.MethodPost, "/api/v1/tickets/"+failedID.String()+"/retry", "{}"); code != http.StatusConflict {
+		t.Fatalf("retry already-reserved ticket: expected 409, got %d", code)
 	}
 }

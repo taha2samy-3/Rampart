@@ -1,15 +1,36 @@
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { listTickets, qk, toProblem } from '@/api';
-import { EmptyState, ProblemMessage, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
+import { listTickets, qk, retryTicket, toProblem } from '@/api';
+import { useAccess } from '@/app/useAccess';
+import { Button, EmptyState, ProblemMessage, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { absoluteDateTime } from '@/lib/format';
 
 export function TicketsQueueView() {
   const { t } = useTranslation();
+  const { can } = useAccess();
+  const mayManage = can(undefined, 'admin');
+  const qc = useQueryClient();
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const q = useQuery({
     queryKey: qk.tickets.list(),
     queryFn: ({ signal }) => listTickets(signal),
   });
+
+  const retry = async (findingId: string) => {
+    setRetryingId(findingId);
+    setRetryError(null);
+    try {
+      await retryTicket(findingId);
+      await qc.invalidateQueries({ queryKey: qk.tickets.list() });
+    } catch (e) {
+      const p = toProblem(e);
+      setRetryError(p.detail ?? p.title ?? t('ticketing.retryFailed'));
+    } finally {
+      setRetryingId(null);
+    }
+  };
 
   if (q.isPending) {
     return (
@@ -37,6 +58,9 @@ export function TicketsQueueView() {
         <div className="mb-2">
           <h2 id="tq-outbox-heading" className="text-14 font-semibold text-ink">Outbox Queue</h2>
         </div>
+        {retryError && (
+          <p role="alert" className="mb-2 text-13 text-critical">{retryError}</p>
+        )}
         {data.outbox.length === 0 ? (
           <EmptyState title="Outbox is clear">No pending or failed ticket creations in the queue.</EmptyState>
         ) : (
@@ -49,6 +73,7 @@ export function TicketsQueueView() {
                 <Th className="text-right">Attempts</Th>
                 <Th>Last error</Th>
                 <Th>Updated</Th>
+                {mayManage && <Th>{t('ticketing.colActions')}</Th>}
               </Tr>
             </THead>
             <TBody>
@@ -64,6 +89,20 @@ export function TicketsQueueView() {
                     {row.last_error || '—'}
                   </Td>
                   <Td className="font-mono text-12 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
+                  {mayManage && (
+                    <Td>
+                      {row.status === 'failed' && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={retryingId !== null}
+                          onClick={() => void retry(row.finding_id)}
+                        >
+                          {retryingId === row.finding_id ? t('ticketing.retrying') : t('ticketing.retry')}
+                        </Button>
+                      )}
+                    </Td>
+                  )}
                 </Tr>
               ))}
             </TBody>
