@@ -1,0 +1,19 @@
+{
+  "id": "owasp-asvs-4.0.3",
+  "name": "OWASP Application Security Verification Standard (ASVS)",
+  "version": "4.0.3",
+  "source": "https://owasp.org/www-project-application-security-verification-standard/",
+  "kind": "cwe",
+  "note": "Controls are matched by CWE across application findings (G3).",
+  "controls": [
+    {"id": "V2", "name": "Authentication Verification", "cwes": [287, 306, 307, 521, 798]},
+    {"id": "V3", "name": "Session Management Verification", "cwes": [384, 613, 614, 1004]},
+    {"id": "V4", "name": "Access Control Verification", "cwes": [22, 284, 285, 639, 862, 863]},
+    {"id": "V5", "name": "Validation, Sanitization and Encoding", "cwes": [20, 74, 78, 79, 89, 94, 502, 611]},
+    {"id": "V6", "name": "Stored Cryptography Verification", "cwes": [295, 319, 326, 327, 328, 330]},
+    {"id": "V7", "name": "Error Handling and Logging Verification", "cwes": [117, 209, 532, 778]},
+    {"id": "V9", "name": "Communication Verification", "cwes": [295, 319, 523]},
+    {"id": "V12", "name": "Files and Resources Verification", "cwes": [22, 434, 611, 918]},
+    {"id": "V14", "name": "Configuration and Dependency Verification", "cwes": [16, 1104, 1395]}
+  ]
+}

@@ -1211,3 +1211,21 @@ export interface TenantSnapshotItem {
   components_outdated: number;
   created_at: string;
 }
+
+export interface TenantCoverageRow {
+  application_id: string;
+  slug: string;
+  name: string;
+  team?: string;
+  on_call?: string;
+  labels?: Record<string, string>;
+  covered_categories: string[];
+  missing_categories: string[];
+  last_scan_at?: string;
+}
+
+export interface TenantCoverageResponse {
+  window_days: number;
+  required: string[];
+  items: TenantCoverageRow[];
+}

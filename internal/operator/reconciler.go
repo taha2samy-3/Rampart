@@ -518,6 +518,12 @@ func NewComponentPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
 		parse: func(b []byte) error { _, err := domain.ParseComponentPolicySpec(b); return err }}
 }
 
+// NewReportIngestReconciler reconciles namespaced ReportIngest resources (docs/01 A3).
+func NewReportIngestReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: domain.ReportIngestKind, label: "ReportIngest",
+		parse: func(b []byte) error { _, err := domain.ParseReportIngestSpec(b); return err }}
+}
+
 func (r *PolicyReconciler) validate(namespace, name string, spec []byte) error {
 	if r.checkNS != nil {
 		return r.checkNS(namespace, name, spec)

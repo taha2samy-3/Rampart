@@ -697,6 +697,14 @@
           "200": { "description": "Snapshot list" }
         }
       }
+    },
+    "/api/v1/coverage": {
+      "get": {
+        "summary": "Tenant-wide scan coverage gaps by application",
+        "responses": {
+          "200": { "description": "Tenant coverage summary" }
+        }
+      }
     }
   },
   "components": {

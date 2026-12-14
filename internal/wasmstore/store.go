@@ -9,6 +9,7 @@
 package wasmstore
 
 import (
+	"crypto"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -35,6 +36,8 @@ type Store struct {
 	Dir string
 	// Digests maps a module name to the SHA-256 (hex) of its file. A non-empty table makes the store strict.
 	Digests map[string]string
+	// PublicKey optionally verifies a detached .sig file alongside each WASM module (A18, RAMPART_WASM_PUBKEY).
+	PublicKey crypto.PublicKey
 }
 
 // Strict reports whether a digest table is in force.
@@ -53,6 +56,13 @@ func FromEnv() (*Store, error) {
 		if s.Dir == "" {
 			return nil, fmt.Errorf("wasmstore: RAMPART_WASM_DIGESTS is set but RAMPART_WASM_DIR is not")
 		}
+	}
+	if pubPath := os.Getenv("RAMPART_WASM_PUBKEY"); pubPath != "" {
+		pub, err := ReadPublicKeyPEM(pubPath)
+		if err != nil {
+			return nil, err
+		}
+		s.PublicKey = pub
 	}
 	return s, nil
 }
@@ -144,6 +154,15 @@ func (s *Store) loadOne(name string) ([]byte, error) {
 	if s != nil && s.Dir != "" {
 		for _, cand := range []string{filepath.Join(s.Dir, name+".wasm"), filepath.Join(s.Dir, name, "parser.wasm")} {
 			if data, err := os.ReadFile(cand); err == nil && len(data) > 0 {
+				if s.PublicKey != nil {
+					sigBytes, sigErr := os.ReadFile(cand + ".sig")
+					if sigErr != nil {
+						return nil, fmt.Errorf("%w: %s missing signature file %s.sig", ErrSignature, name, cand)
+					}
+					if err := VerifySignature(s.PublicKey, data, sigBytes); err != nil {
+						return nil, fmt.Errorf("%s: %w", name, err)
+					}
+				}
 				return s.check(name, data)
 			}
 		}

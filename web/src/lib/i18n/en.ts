@@ -994,6 +994,9 @@ export const en = {
     snapshotsEmpty: 'No daily snapshot recorded yet.',
     snapshotScore: 'Score',
     snapshotOutdated: 'Outdated',
+    coverageTitle: 'Scan coverage gaps (last 30 days)',
+    coverageEmpty: 'Every application has recent SAST, SCA, secret, and container scans.',
+    coverageMissing: 'Missing: {{cats}}',
   },
   proofs: {
     title: 'Proof',

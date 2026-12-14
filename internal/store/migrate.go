@@ -17,7 +17,7 @@ import (
 const RiverSchema = "river"
 
 // CurrentExpectedSchemaVersion defines the baseline schema version expected by this binary.
-const CurrentExpectedSchemaVersion int64 = 70
+const CurrentExpectedSchemaVersion int64 = 71
 
 // MigrateUp executes Goose migrations, River migrations, and initial range partitions (normative D4).
 func MigrateUp(ctx context.Context, directURL string) error {
@@ -62,6 +62,8 @@ func MigrateUp(ctx context.Context, directURL string) error {
 	}
 
 	for _, stmt := range []string{
+		// CNPG 1.31+ revokes PUBLIC CONNECT on newly initialized databases; grant explicitly to runtime roles.
+		`DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO rampart_app, rampart_system, rampart_ro', current_database()); EXCEPTION WHEN undefined_object THEN NULL; END $$`,
 		`GRANT USAGE ON SCHEMA river TO rampart_app, rampart_system`,
 		`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA river TO rampart_app, rampart_system`,
 		`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA river TO rampart_app, rampart_system`,
@@ -86,23 +88,29 @@ func MigrateWait(ctx context.Context, dbURL string, minVersion int64, timeout ti
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
 
+	var lastErr error
+	var lastVer int64
 	for {
 		db, err := sql.Open("pgx", dbURL)
-		if err == nil {
+		if err != nil {
+			lastErr = err
+		} else {
 			_ = goose.SetDialect("postgres")
 			ver, errVer := goose.GetDBVersion(db)
 			_ = db.Close()
 			if errVer == nil && ver >= minVersion {
 				return nil
 			}
+			lastVer = ver
+			lastErr = errVer
 		}
 
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("store: wait cancelled (lastVer=%d, lastErr=%v): %w", lastVer, lastErr, ctx.Err())
 		case <-ticker.C:
 			if time.Now().After(deadline) {
-				return fmt.Errorf("store: timed out waiting for schema version >= %d", minVersion)
+				return fmt.Errorf("store: timed out waiting for schema version >= %d (lastVer=%d, lastErr=%v)", minVersion, lastVer, lastErr)
 			}
 		}
 	}

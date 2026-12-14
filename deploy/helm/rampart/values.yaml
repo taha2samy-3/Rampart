@@ -66,11 +66,28 @@ database:
     podMonitor: false
     storage:
       size: 20Gi
+    # H13: Continuous WAL archiving and scheduled base backups via CloudNativePG barmanObjectStore.
+    backup:
+      enabled: false
+      destinationPath: ""       # e.g. s3://rampart-backups/prod
+      endpointURL: ""           # optional S3-compatible endpoint (MinIO, SeaweedFS, R2)
+      retentionPolicy: "30d"
+      walCompression: gzip
+      schedule: "0 0 2 * * *"   # daily 02:00 UTC (6-field robfig/cron used by CNPG)
+      s3Credentials:
+        existingSecret: ""
+        accessKeyIdKey: ACCESS_KEY_ID
+        secretAccessKeyKey: ACCESS_SECRET_KEY
+    # H13: Point-in-Time Recovery (PITR) bootstrap from an existing backup archive.
+    recovery:
+      enabled: false
+      sourceClusterName: ""     # name of the backed-up CNPG cluster in destinationPath
+      targetTime: ""            # optional RFC3339 timestamp for PITR; empty = latest WAL
   # With cnpg.enabled=false, a Secret with the keys url (rampart_app, pooled), directUrl
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 70
+  minSchemaVersion: 71
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)

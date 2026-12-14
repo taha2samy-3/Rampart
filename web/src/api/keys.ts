@@ -116,4 +116,7 @@ export const qk = {
   snapshots: {
     list: (appId?: string) => ['snapshots', 'list', appId ?? 'tenant'] as const,
   },
+  coverage: {
+    list: (days = 30) => ['coverage', 'list', days] as const,
+  },
 };

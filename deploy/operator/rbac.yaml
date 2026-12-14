@@ -47,6 +47,7 @@ rules:
       - clusterpackageregistries
       - componentpolicies
       - clustercomponentpolicies
+      - reportingests
       - connectors/status
       - integrationpackages/status
       - parsers/status
@@ -66,6 +67,7 @@ rules:
       - clusterpackageregistries/status
       - componentpolicies/status
       - clustercomponentpolicies/status
+      - reportingests/status
       - complianceframeworks
       - complianceframeworks/status
       - clustercomplianceframeworks
@@ -97,6 +99,7 @@ rules:
       - clusterpackageregistries/finalizers
       - componentpolicies/finalizers
       - clustercomponentpolicies/finalizers
+      - reportingests/finalizers
       - complianceframeworks/finalizers
       - clustercomplianceframeworks/finalizers
     verbs:

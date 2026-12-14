@@ -44,6 +44,14 @@ spec:
                   type: array
                   items:
                     type: string
+                team:
+                  type: string
+                onCall:
+                  type: string
+                labels:
+                  type: object
+                  additionalProperties:
+                    type: string
                 dataClassification:
                   type: array
                   items:
@@ -57,10 +65,10 @@ spec:
                     enum: [waf, apiGateway, mtls, privateNetwork]
                 type:
                   type: string
-                  enum: [repo]
+                  enum: [repo, machine]
                   description: >-
                     What kind of thing the application is. repo is one branch of one repository and needs repository and branch.
-                    machine is designed and not built yet, so it is refused. Left out, the application is repository-wide, as before.
+                    machine represents a host/server target. Left out, the application is repository-wide, as before.
                 repository:
                   type: string
                   maxLength: 2048
