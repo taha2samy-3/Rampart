@@ -145,6 +145,14 @@ spec:
                   type: array
                   items:
                     type: string
+                team:
+                  type: string
+                onCall:
+                  type: string
+                labels:
+                  type: object
+                  additionalProperties:
+                    type: string
                 dataClassification:
                   type: array
                   items:
@@ -158,10 +166,10 @@ spec:
                     enum: [waf, apiGateway, mtls, privateNetwork]
                 type:
                   type: string
-                  enum: [repo]
+                  enum: [repo, machine]
                   description: >-
                     What kind of thing the application is. repo is one branch of one repository and needs repository and branch.
-                    machine is designed and not built yet, so it is refused. Left out, the application is repository-wide, as before.
+                    machine represents a host/server target. Left out, the application is repository-wide, as before.
                 repository:
                   type: string
                   maxLength: 2048
@@ -3008,6 +3016,55 @@ spec:
                     required:
                       - type
                       - status
+      subresources:
+        status: {}
+---
+# deploy/crds/reportingest.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: reportingests.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: ReportIngest
+    listKind: ReportIngestList
+    plural: reportingests
+    singular: reportingest
+    shortNames:
+      - ringest
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: App, type: string, jsonPath: .spec.applicationSlug}
+        - {name: Parser, type: string, jsonPath: .spec.parser}
+        - {name: ObjectKey, type: string, jsonPath: .spec.objectKey}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [applicationSlug, parser, objectKey]
+              properties:
+                applicationSlug: {type: string}
+                parser: {type: string}
+                objectKey: {type: string}
+                bucket: {type: string}
+                branch: {type: string}
+                commitSha: {type: string}
+                track: {type: string}
+                ephemeral: {type: boolean, default: false}
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
       subresources:
         status: {}
 ---

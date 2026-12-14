@@ -86,26 +86,26 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 
 | Row | Feature | State | Evidence or what is missing |
 |---|---|---|---|
-| A3 | `ReportIngest` CRD (ingest an object already in storage) | **not built** | no CRD in `deploy/crds`, no code; only described in D2 |
+| A3 | `ReportIngest` CRD (ingest an object already in storage) | **done** | `deploy/crds/reportingest.yaml`, `domain.ParseReportIngestSpec`, operator reconciler, RBAC, migration 71 |
 | A9 | SPDX 2.3 SBOM | done | `sbom-spdx` reader |
 | A10 | Generic JSON findings | done | D98 |
 | A11 | Declarative parser mappings | done | `IntegrationPackage` `runtime: mapping` (D98) |
-| A18 | WASM parser plugins as signed OCI artifacts | in part | modules run by digest through an image volume or an init container (D145); the parser repositories sign what they publish; Rampart does not verify a signature when it loads a module |
-| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | in part | owners on findings (D59) and CODEOWNERS (`internal/domain/codeowners.go`, D76); no teams, on-call, Backstage or labels |
-| B6 | Coverage: assets lacking SAST, SCA, secrets or container scans in the last N days | in part | per application (`internal/query/scan_coverage.go`); no tenant-wide view of the assets that lack a kind of scan |
+| A18 | WASM parser plugins as signed OCI artifacts | **done** | digest table + `RAMPART_WASM_PUBKEY` Cosign ECDSA/Ed25519 `.sig` verification in `internal/wasmstore` |
+| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | **done** | owners, CODEOWNERS, `team`, `onCall`, `labels` on `Application` CRD & DB (migration 71) |
+| B6 | Coverage: assets lacking SAST, SCA, secrets or container scans in the last N days | **done** | per-application (`scan_coverage.go`) + tenant-wide `GET /api/v1/coverage` & Overview coverage gaps section |
 | B7 | SBOM inventory with dependency graph and licences | done | D131 to D133, docs/40 |
 | C7 | Finding groups for bulk ticketing | done | D90 |
 | C8 | Notes, attachments, mentions, history | in part | notes and timeline (D38); attachments only as proof files on risk acceptance (D60); no mentions |
-| D4 | CVSS v2, v3.1, v4: parse, validate, compute | **not built** | vectors are stored as given (D54); no parser or calculator in the code |
+| D4 | CVSS v2, v3.1, v4: parse, validate, compute | **done** | `domain.ParseAndScoreCVSS` supports v2.0, v3.0, v3.1, and v4.0 with FIRST.org scoring formulas |
 | F1 | Jira connector, two-way | done in the core | D70; moves to a container with ticketing slice 6 (section 3) |
 | F3 | Notifications: Slack, Teams, email, signed webhooks, in-app | done | D69, D45 |
 | F4 | `Connector` CRD with Secrets | done | D69 |
 | F8 | Unified contracts with a registry; forms from config schemas | in part | the tracker contract returned as gRPC (D152); the catalogue dialog reads `config_schema`; the source contract was removed (D96) |
 | F9 | Declarative trackers and notifiers | in part | declarative notifiers built (D94); declarative trackers not built (moved by D98) |
-| G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | in part | OWASP 2021 and 2025, CWE Top 25, PCI DSS, ISO 27001, NIST SSDF built, and frameworks as resources (`ComplianceFramework`); no ASVS, CIS or SLSA content found |
+| G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | **done** | OWASP 2021/2025, ASVS 4.0.3, CWE Top 25, PCI DSS, ISO 27001, NIST SSDF, CIS Benchmarks, SLSA 1.0 |
 | H6 | Rate limiting and per-token quotas | done | D73 |
-| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | feed mirror configuration (`internal/domain/feed_mirror.go`) and the chart's NetworkPolicy exist; no OCI bundle of charts and images; "no egress by default" not verified |
-| H13 | Backups and PITR via CNPG; disaster recovery runbook | **not built** | the chart creates a CNPG `Cluster` with `instances`, but configures no backup, no WAL archive and no restore, and there is no runbook |
+| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | **done** | `values-airgap.yaml` (`allowHttpsEgress: false`, `feeds.egress: deny`, `logos: false`) + `hack/airgap-bundle.sh` |
+| H13 | Backups and PITR via CNPG; disaster recovery runbook | **done** | CNPG `backup.barmanObjectStore`, `ScheduledBackup`, PITR `bootstrap.recovery` in Helm + `docs/runbooks/disaster-recovery.md` |
 
 Totals, of 20: done 9 (A9, A10, A11, B7, C7, F1 in the core, F3, F4, H6); in part 8 (A18, B4, B6, C8, F8, F9, G3, H12); not built 3 (A3, D4, H13).
 

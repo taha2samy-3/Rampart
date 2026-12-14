@@ -59,4 +59,25 @@ describe('component policies and snapshots (W5, W8)', () => {
     renderApp('/overview');
     expect(await screen.findByText('No daily snapshot recorded yet.')).toBeInTheDocument();
   });
+
+  it('Overview renders tenant scan coverage gaps with team and missing categories (B4/B6)', async () => {
+    mockFetch({
+      loggedIn: true,
+      role: 'admin',
+      coverage: [
+        {
+          application_id: 'app-1',
+          slug: 'payments',
+          name: 'Payments API',
+          team: 'platform-sec',
+          covered_categories: ['sast', 'sca'],
+          missing_categories: ['container', 'secret'],
+        },
+      ],
+    });
+    renderApp('/overview');
+    expect(await screen.findByText('Payments API')).toBeInTheDocument();
+    expect(screen.getByText('platform-sec')).toBeInTheDocument();
+    expect(screen.getByText('Missing: container, secret')).toBeInTheDocument();
+  });
 });

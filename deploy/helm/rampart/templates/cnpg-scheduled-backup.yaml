@@ -1,0 +1,13 @@
+{{- if and .Values.database.cnpg.enabled .Values.database.cnpg.backup.enabled -}}
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ include "rampart.cnpgName" . }}-daily
+  labels:
+    {{- include "rampart.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.database.cnpg.backup.schedule | quote }}
+  backupOwnerReference: self
+  cluster:
+    name: {{ include "rampart.cnpgName" . }}
+{{- end }}

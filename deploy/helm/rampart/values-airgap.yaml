@@ -1,0 +1,16 @@
+# Air-gapped Rampart installation profile (docs/01 H12).
+# Enforces zero internet egress by default, disables external logo fetches,
+# and configures feeds to deny upstream egress unless mirrored internally.
+
+networkPolicy:
+  enabled: true
+  allowHttpsEgress: false
+  # Add internal mirror / IdP / private registry CIDRs or podSelectors here:
+  egressExtra: []
+
+feeds:
+  egress: deny
+
+policies:
+  compliance:
+    logos: false

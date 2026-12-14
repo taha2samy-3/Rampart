@@ -13,12 +13,15 @@ import (
 // ApplicationSpec is the spec of an Application resource (docs/04), shared by the operator and `rampart apply`
 // so both turn the same YAML into the same row (D3, D55).
 type ApplicationSpec struct {
-	DisplayName          string   `json:"displayName"`
-	BusinessCriticality  string   `json:"businessCriticality,omitempty"`
-	InternetFacing       bool     `json:"internetFacing,omitempty"`
-	Owners               []string `json:"owners,omitempty"`
-	DataClassification   []string `json:"dataClassification,omitempty"`
-	CompensatingControls []string `json:"compensatingControls,omitempty"`
+	DisplayName          string            `json:"displayName"`
+	BusinessCriticality  string            `json:"businessCriticality,omitempty"`
+	InternetFacing       bool              `json:"internetFacing,omitempty"`
+	Owners               []string          `json:"owners,omitempty"`
+	Team                 string            `json:"team,omitempty"`
+	OnCall               string            `json:"onCall,omitempty"`
+	Labels               map[string]string `json:"labels,omitempty"`
+	DataClassification   []string          `json:"dataClassification,omitempty"`
+	CompensatingControls []string          `json:"compensatingControls,omitempty"`
 	// ComplianceScope names the compliance scopes the application is in (for example pci, sox): a framework with
 	// appliesTo.complianceScope reads only the applications that list it (docs/16 D102).
 	ComplianceScope []string  `json:"complianceScope,omitempty"`

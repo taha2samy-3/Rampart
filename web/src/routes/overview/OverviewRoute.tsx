@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { getOverview, getTrend, listSnapshots, qk, toProblem } from '@/api';
-import type { Overview, TenantSnapshotItem, TrendPoint } from '@/api/types';
+import { getOverview, getTrend, listSnapshots, listTenantCoverage, qk, toProblem } from '@/api';
+import type { Overview, TenantCoverageRow, TenantSnapshotItem, TrendPoint } from '@/api/types';
 import { BandShape, EmptyState, ProblemMessage, Skeleton } from '@/components';
 import { openText } from '@/lib/apps';
 import { toBand } from '@/lib/band';
@@ -23,6 +23,7 @@ export function OverviewRoute() {
   const ov = useQuery({ queryKey: qk.overview(), queryFn: ({ signal }) => getOverview(signal) }); // refreshed by the `findings` and `ingests` stream events
   const trend = useQuery({ queryKey: qk.trend('open', 30), queryFn: ({ signal }) => getTrend('open', 30, signal) });
   const snapshots = useQuery({ queryKey: qk.snapshots.list(), queryFn: ({ signal }) => listSnapshots(undefined, 14, signal) });
+  const coverage = useQuery({ queryKey: qk.coverage.list(30), queryFn: ({ signal }) => listTenantCoverage(30, signal) });
 
   if (ov.isPending) {
     return (
@@ -35,10 +36,10 @@ export function OverviewRoute() {
   if (ov.isError) {
     return <div className="p-6"><ProblemMessage problem={toProblem(ov.error)} title={t('overview.loadFailed')} onRetry={() => void ov.refetch()} /></div>;
   }
-  return <Body ov={ov.data} trend={trend.data ?? []} snapshots={snapshots.data?.items ?? []} />;
+  return <Body ov={ov.data} trend={trend.data ?? []} snapshots={snapshots.data?.items ?? []} coverage={coverage.data?.items ?? []} />;
 }
 
-function Body({ ov, trend, snapshots }: { ov: Overview; trend: TrendPoint[]; snapshots: TenantSnapshotItem[] }) {
+function Body({ ov, trend, snapshots, coverage }: { ov: Overview; trend: TrendPoint[]; snapshots: TenantSnapshotItem[]; coverage: TenantCoverageRow[] }) {
   const { t } = useTranslation();
   const open = openText(ov.open, t);
   const [now] = useState(() => Date.now()); // the clock the page was opened at
@@ -148,6 +149,25 @@ function Body({ ov, trend, snapshots }: { ov: Overview; trend: TrendPoint[]; sna
                   <span className="text-ink-2">C:{s.critical} H:{s.high} M:{s.medium} L:{s.low}</span>
                   <span className="text-12 text-ink-2">{t('overview.snapshotOutdated')}: {s.components_outdated}/{s.components_total}</span>
                   <span className="font-semibold tnum">{t('overview.snapshotScore')}: {s.posture_score}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="mt-6" aria-labelledby="ov-coverage">
+          <h2 id="ov-coverage" className="mb-1 text-14 font-semibold">{t('overview.coverageTitle')}</h2>
+          {coverage.filter((c) => c.missing_categories.length > 0).length === 0 ? (
+            <p className="m-0 text-13 text-ink-2">{t('overview.coverageEmpty')}</p>
+          ) : (
+            <ul className="m-0 list-none border-t border-rule p-0 text-13">
+              {coverage.filter((c) => c.missing_categories.length > 0).slice(0, 10).map((c) => (
+                <li key={c.application_id} className="flex items-center justify-between gap-3 border-b border-rule py-1.5">
+                  <div className="min-w-0 flex-1 truncate">
+                    <Link to="/applications/$id" params={{ id: c.application_id }} className="font-medium text-ink no-underline hover:underline">{c.name}</Link>
+                    {c.team && <span className="ms-2 text-12 text-ink-2">{c.team}</span>}
+                  </div>
+                  <span className="font-mono text-12 text-ink-2">{t('overview.coverageMissing', { cats: c.missing_categories.join(', ') })}</span>
                 </li>
               ))}
             </ul>

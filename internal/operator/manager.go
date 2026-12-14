@@ -71,6 +71,7 @@ var (
 	gvkClusterPackageRegistry = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterPackageRegistry"}
 	gvkComponentPolicy        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ComponentPolicy"}
 	gvkClusterComponentPolicy = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterComponentPolicy"}
+	gvkReportIngest           = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ReportIngest"}
 )
 
 // ManagerConfig configures the operator process (D1, D3, D6 operator.*).
@@ -201,6 +202,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	clusterPackageRegistries := policyCR(gvkClusterPackageRegistry, NewClusterPackageRegistryReconciler(cfg.Store))
 	componentPolicies := policyCR(gvkComponentPolicy, NewComponentPolicyReconciler(cfg.Store))
 	clusterComponentPolicies := policyCR(gvkClusterComponentPolicy, NewClusterComponentPolicyReconciler(cfg.Store))
+	reportIngests := policyCR(gvkReportIngest, NewReportIngestReconciler(cfg.Store))
 	pkgR := NewIntegrationPackageReconciler(cfg.Store)
 	packages := &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvkIntegrationPackage, reconcile: pkgR.Reconcile, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: pkgR.Finalize}
 	parsers := &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvkParser, reconcile: pkgR.Reconcile, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: pkgR.Finalize}
@@ -234,7 +236,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"complianceframework": {gvkComplianceFramework, frameworks}, "parser": {gvkParser, parsers},
 		"externalanalyzer": {gvkExternalAnalyzer, externalAnalyzers}, "sbomanalyzer": {gvkSBOMAnalyzer, sbomAnalyzers},
 		"externaltracker": {gvkExternalTracker, externalTrackers}, "tickettracker": {gvkTicketTracker, ticketTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups},
-		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}} {
+		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "reportingest": {gvkReportIngest, reportIngests}} {
 		gvk := c.gvk
 		if err := ctrl.NewControllerManagedBy(mgr).Named(name).For(newObj(gvk), gen).
 			Watches(newObj(gvkTenant), handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {

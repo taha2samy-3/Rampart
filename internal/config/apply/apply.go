@@ -286,7 +286,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("parser.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
 
-	case "licensegroup", "packageregistry", "componentpolicy": // D158, D161, D163
+	case "licensegroup", "packageregistry", "componentpolicy", "reportingest": // D158, D161, D163, A3
 		namespace := defaultNamespace(header.Metadata.Namespace)
 		tenant, err := a.store.GetTenantByNamespace(ctx, namespace)
 		if err != nil || tenant == nil {
@@ -299,6 +299,8 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParsePackageRegistrySpec(b); return err }
 		case "componentpolicy":
 			kind, parse = domain.ComponentPolicyKind, func(b []byte) error { _, err := domain.ParseComponentPolicySpec(b); return err }
+		case "reportingest":
+			kind, parse = domain.ReportIngestKind, func(b []byte) error { _, err := domain.ParseReportIngestSpec(b); return err }
 		default:
 			kind, parse = domain.LicenseGroupKind, func(b []byte) error { _, err := domain.ParseLicenseGroupSpec(b); return err }
 		}

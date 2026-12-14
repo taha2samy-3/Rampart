@@ -9,9 +9,18 @@ spec:
   instances: {{ .Values.database.cnpg.instances }}
   imageName: {{ .Values.database.cnpg.image }}
   bootstrap:
+    {{- if .Values.database.cnpg.recovery.enabled }}
+    recovery:
+      source: backup-source
+      {{- if .Values.database.cnpg.recovery.targetTime }}
+      recoveryTarget:
+        targetTime: {{ .Values.database.cnpg.recovery.targetTime | quote }}
+      {{- end }}
+    {{- else }}
     initdb:
       database: rampart
       owner: rampart_owner
+    {{- end }}
   # D4: the runtime roles are created by the platform with Secret-backed passwords.
   # The migration only guarantees they exist; it never sets a password.
   managed:
@@ -33,4 +42,39 @@ spec:
     size: {{ .Values.database.cnpg.storage.size }}
   monitoring:
     enablePodMonitor: {{ .Values.database.cnpg.podMonitor }}
+  {{- if .Values.database.cnpg.backup.enabled }}
+  backup:
+    retentionPolicy: {{ .Values.database.cnpg.backup.retentionPolicy | quote }}
+    barmanObjectStore:
+      destinationPath: {{ required "database.cnpg.backup.destinationPath is required when backup.enabled=true" .Values.database.cnpg.backup.destinationPath | quote }}
+      {{- if .Values.database.cnpg.backup.endpointURL }}
+      endpointURL: {{ .Values.database.cnpg.backup.endpointURL | quote }}
+      {{- end }}
+      wal:
+        compression: {{ .Values.database.cnpg.backup.walCompression }}
+      s3Credentials:
+        accessKeyId:
+          name: {{ required "database.cnpg.backup.s3Credentials.existingSecret is required when backup.enabled=true" .Values.database.cnpg.backup.s3Credentials.existingSecret | quote }}
+          key: {{ .Values.database.cnpg.backup.s3Credentials.accessKeyIdKey | quote }}
+        secretAccessKey:
+          name: {{ .Values.database.cnpg.backup.s3Credentials.existingSecret | quote }}
+          key: {{ .Values.database.cnpg.backup.s3Credentials.secretAccessKeyKey | quote }}
+  {{- end }}
+  {{- if .Values.database.cnpg.recovery.enabled }}
+  externalClusters:
+    - name: backup-source
+      barmanObjectStore:
+        serverName: {{ required "database.cnpg.recovery.sourceClusterName is required when recovery.enabled=true" .Values.database.cnpg.recovery.sourceClusterName | quote }}
+        destinationPath: {{ required "database.cnpg.backup.destinationPath is required when recovery.enabled=true" .Values.database.cnpg.backup.destinationPath | quote }}
+        {{- if .Values.database.cnpg.backup.endpointURL }}
+        endpointURL: {{ .Values.database.cnpg.backup.endpointURL | quote }}
+        {{- end }}
+        s3Credentials:
+          accessKeyId:
+            name: {{ required "database.cnpg.backup.s3Credentials.existingSecret is required when recovery.enabled=true" .Values.database.cnpg.backup.s3Credentials.existingSecret | quote }}
+            key: {{ .Values.database.cnpg.backup.s3Credentials.accessKeyIdKey | quote }}
+          secretAccessKey:
+            name: {{ .Values.database.cnpg.backup.s3Credentials.existingSecret | quote }}
+            key: {{ .Values.database.cnpg.backup.s3Credentials.secretAccessKeyKey | quote }}
+  {{- end }}
 {{- end }}
