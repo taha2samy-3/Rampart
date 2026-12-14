@@ -62,6 +62,8 @@ func MigrateUp(ctx context.Context, directURL string) error {
 	}
 
 	for _, stmt := range []string{
+		// CNPG 1.31+ revokes PUBLIC CONNECT on newly initialized databases; grant explicitly to runtime roles.
+		`DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO rampart_app, rampart_system, rampart_ro', current_database()); EXCEPTION WHEN undefined_object THEN NULL; END $$`,
 		`GRANT USAGE ON SCHEMA river TO rampart_app, rampart_system`,
 		`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA river TO rampart_app, rampart_system`,
 		`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA river TO rampart_app, rampart_system`,
