@@ -36,6 +36,9 @@ dump() {
     echo "--- previous logs $r"
     kubectl -n "$NS" logs "$r" --all-containers --previous --tail=80 2>&1 || true
   done
+  echo "--- logs rampart app pod"
+  kubectl -n "$NS" logs -l "app.kubernetes.io/name=rampart,app.kubernetes.io/instance=$REL,app.kubernetes.io/component!=migrate" --all-containers --tail=80 2>&1 || true
+  kubectl -n "$NS" logs -l "app.kubernetes.io/name=rampart,app.kubernetes.io/instance=$REL,app.kubernetes.io/component!=migrate" --all-containers --previous --tail=80 2>&1 || true
   kubectl -n "$NS" get events --sort-by=.lastTimestamp 2>&1 | tail -40 || true
 }
 trap 'dump' ERR

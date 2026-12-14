@@ -86,23 +86,29 @@ func MigrateWait(ctx context.Context, dbURL string, minVersion int64, timeout ti
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
 
+	var lastErr error
+	var lastVer int64
 	for {
 		db, err := sql.Open("pgx", dbURL)
-		if err == nil {
+		if err != nil {
+			lastErr = err
+		} else {
 			_ = goose.SetDialect("postgres")
 			ver, errVer := goose.GetDBVersion(db)
 			_ = db.Close()
 			if errVer == nil && ver >= minVersion {
 				return nil
 			}
+			lastVer = ver
+			lastErr = errVer
 		}
 
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("store: wait cancelled (lastVer=%d, lastErr=%v): %w", lastVer, lastErr, ctx.Err())
 		case <-ticker.C:
 			if time.Now().After(deadline) {
-				return fmt.Errorf("store: timed out waiting for schema version >= %d", minVersion)
+				return fmt.Errorf("store: timed out waiting for schema version >= %d (lastVer=%d, lastErr=%v)", minVersion, lastVer, lastErr)
 			}
 		}
 	}
