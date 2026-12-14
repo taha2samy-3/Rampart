@@ -2,6 +2,13 @@
 # election yet, so keep this at 1 until the targets are split (doc 15).
 replicaCount: 1
 
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+  maxUnavailable: null
+
+topologySpreadConstraints: []
+
 image:
   repository: ghcr.io/rampart-aspm/rampart
   pullPolicy: IfNotPresent
@@ -64,6 +71,7 @@ database:
     instances: 3
     image: ghcr.io/cloudnative-pg/postgresql:16.4
     podMonitor: false
+    podAntiAffinityType: ""   # set to "preferred" or "required" for HA multi-node scheduling
     storage:
       size: 20Gi
     # H13: Continuous WAL archiving and scheduled base backups via CloudNativePG barmanObjectStore.

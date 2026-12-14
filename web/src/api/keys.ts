@@ -119,4 +119,7 @@ export const qk = {
   coverage: {
     list: (days = 30) => ['coverage', 'list', days] as const,
   },
+  identityProviders: {
+    list: () => ['identity-providers', 'list'] as const,
+  },
 };

@@ -1,0 +1,33 @@
+# High Availability (HA) Rampart profile (Phase 4 — simple-scalable mode).
+# Runs 3 Rampart replicas behind a PodDisruptionBudget with pod anti-affinity,
+# and a 3-instance CloudNativePG cluster with preferred pod anti-affinity.
+
+replicaCount: 3
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
+
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: rampart
+          topologyKey: kubernetes.io/hostname
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: rampart
+
+database:
+  cnpg:
+    enabled: true
+    instances: 3
+    podAntiAffinityType: preferred

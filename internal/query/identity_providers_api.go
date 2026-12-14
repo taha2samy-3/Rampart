@@ -1,0 +1,75 @@
+package query
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/google/uuid"
+
+	"rampart/internal/auth"
+	"rampart/internal/domain"
+)
+
+// IdentityProviderReader lists tenant and cluster identity providers (Phase 4).
+type IdentityProviderReader interface {
+	ListIdentityProviders(ctx context.Context, tenantID *uuid.UUID) ([]domain.IdentityProvider, error)
+}
+
+// IdentityProviderSummary is the secret-free view returned by GET /api/v1/identity-providers.
+type IdentityProviderSummary struct {
+	ID             uuid.UUID `json:"id"`
+	Scope          string    `json:"scope"` // "cluster" or "tenant"
+	Name           string    `json:"name"`
+	DisplayName    string    `json:"display_name,omitempty"`
+	Type           string    `json:"type"` // "oidc" or "saml"
+	Enabled        bool      `json:"enabled"`
+	Issuer         string    `json:"issuer,omitempty"`
+	EntityID       string    `json:"entity_id,omitempty"`
+	MetadataURL    string    `json:"metadata_url,omitempty"`
+	EmailDomains   []string  `json:"email_domains,omitempty"`
+	SAMLMetadataEP string    `json:"saml_metadata_endpoint,omitempty"`
+}
+
+// handleListIdentityProviders handles GET /api/v1/identity-providers (Phase 4).
+func (a *API) handleListIdentityProviders(w http.ResponseWriter, r *http.Request) {
+	tenantID, _, ok := a.requireRole(w, r, auth.RoleAdmin)
+	if !ok {
+		return
+	}
+	ir, ok := a.store.(IdentityProviderReader)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"items": []IdentityProviderSummary{}, "configured": false})
+		return
+	}
+	list, err := ir.ListIdentityProviders(r.Context(), &tenantID)
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "Could not list identity providers")
+		return
+	}
+	out := make([]IdentityProviderSummary, 0, len(list))
+	for _, p := range list {
+		scope := "cluster"
+		if p.TenantID != nil {
+			scope = "tenant"
+		}
+		item := IdentityProviderSummary{
+			ID:           p.ID,
+			Scope:        scope,
+			Name:         p.Name,
+			DisplayName:  p.DisplayName,
+			Type:         string(p.Type),
+			Enabled:      p.Enabled,
+			EmailDomains: p.Login.EmailDomains,
+		}
+		if p.OIDC != nil {
+			item.Issuer = p.OIDC.Issuer
+		}
+		if p.SAML != nil {
+			item.EntityID = p.SAML.EntityID
+			item.MetadataURL = p.SAML.MetadataURL
+			item.SAMLMetadataEP = "/auth/saml/" + p.Name + "/metadata"
+		}
+		out = append(out, item)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "configured": true})
+}

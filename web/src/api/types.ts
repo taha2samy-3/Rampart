@@ -1229,3 +1229,17 @@ export interface TenantCoverageResponse {
   required: string[];
   items: TenantCoverageRow[];
 }
+
+export interface IdentityProviderSummary {
+  id: string;
+  scope: 'cluster' | 'tenant';
+  name: string;
+  display_name?: string;
+  type: 'oidc' | 'saml';
+  enabled: boolean;
+  issuer?: string;
+  entity_id?: string;
+  metadata_url?: string;
+  email_domains?: string[];
+  saml_metadata_endpoint?: string;
+}
