@@ -229,14 +229,17 @@ func (h *Handlers) samlMetadata(w http.ResponseWriter, r *http.Request) {
 	if idp == "" {
 		idp = "default"
 	}
-	base := strings.TrimRight(h.publicURL, "/")
-	if base == "" {
-		scheme := "https"
-		if r.TLS == nil {
-			scheme = "http"
-		}
-		base = scheme + "://" + r.Host
+	scheme := "https"
+	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
+		scheme = proto
+	} else if r.TLS == nil {
+		scheme = "http"
 	}
+	host := r.Host
+	if host == "" {
+		host = "localhost"
+	}
+	base := scheme + "://" + host
 	entityID := base + "/auth/saml/" + url.PathEscape(idp) + "/metadata"
 	acsURL := base + "/auth/saml/" + url.PathEscape(idp) + "/acs"
 	doc, err := BuildSAMLSPMetadata(entityID, acsURL)

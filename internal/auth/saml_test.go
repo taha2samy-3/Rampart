@@ -70,12 +70,13 @@ func TestParseSAMLResponse(t *testing.T) {
 }
 
 func TestSAMLMetadataHandler(t *testing.T) {
-	h := &Handlers{publicURL: "https://rampart.example"}
+	h := &Handlers{}
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 
+	req := httptest.NewRequest(http.MethodGet, "https://rampart.example/auth/saml/okta/metadata", nil)
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/saml/okta/metadata", nil))
+	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
