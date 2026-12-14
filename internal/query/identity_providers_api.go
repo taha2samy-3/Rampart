@@ -58,15 +58,15 @@ func (a *API) handleListIdentityProviders(w http.ResponseWriter, r *http.Request
 			Name:         p.Name,
 			DisplayName:  p.DisplayName,
 			Type:         string(p.Type),
-			Enabled:      p.Enabled,
-			EmailDomains: p.Login.EmailDomains,
+			Enabled:      true,
+			EmailDomains: p.Spec.Login.EmailDomains,
 		}
-		if p.OIDC != nil {
-			item.Issuer = p.OIDC.Issuer
+		if p.Spec.OIDC != nil {
+			item.Issuer = p.Spec.OIDC.Issuer
 		}
-		if p.SAML != nil {
-			item.EntityID = p.SAML.EntityID
-			item.MetadataURL = p.SAML.MetadataURL
+		if p.Spec.SAML != nil {
+			item.EntityID = p.Spec.SAML.EntityID
+			item.MetadataURL = p.Spec.SAML.MetadataURL
 			item.SAMLMetadataEP = "/auth/saml/" + p.Name + "/metadata"
 		}
 		out = append(out, item)

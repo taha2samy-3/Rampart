@@ -36,8 +36,10 @@ func TestListIdentityProvidersEndpoint(t *testing.T) {
 				Name:        "okta-saml",
 				DisplayName: "Okta SAML",
 				Type:        domain.IdPSAML,
-				Enabled:     true,
-				SAML:        &domain.IdPSAMLConfig{EntityID: "https://okta.example/app", MetadataURL: "https://okta.example/metadata"},
+				Spec: domain.IdentityProviderSpec{
+					Type: domain.IdPSAML,
+					SAML: &domain.IdPSAMLConfig{EntityID: "https://okta.example/app", MetadataURL: "https://okta.example/metadata"},
+				},
 			},
 		},
 	}
