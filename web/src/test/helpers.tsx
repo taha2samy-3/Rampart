@@ -117,6 +117,7 @@ export interface Scenario {
   componentPolicies?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; mode?: 'enforce' | 'audit'; description?: string; rules?: Array<{ id: string; message?: string; when: string; severity?: string }> }; error?: string }>;
   snapshots?: Array<{ id: string; snapshot_date: string; critical: number; high: number; medium: number; low: number; info: number; posture_score: number; components_total: number; components_outdated: number; created_at: string }>;
   coverage?: Array<{ application_id: string; slug: string; name: string; team?: string; on_call?: string; covered_categories: string[]; missing_categories: string[] }>;
+  identityProviders?: Array<{ id: string; scope: 'cluster' | 'tenant'; name: string; display_name?: string; type: 'oidc' | 'saml'; enabled: boolean; issuer?: string; entity_id?: string; metadata_url?: string; email_domains?: string[]; saml_metadata_endpoint?: string }>;
 }
 
 export const analyzerKey = (a: Pick<AnalyzerItem, 'kind' | 'scope' | 'namespace' | 'name'>) => [a.kind, a.scope, a.namespace ?? '', a.name].join('/');
@@ -489,6 +490,9 @@ export function mockFetch(sc: Scenario): Calls {
     }
     if (path === '/api/v1/coverage') {
       return json({ window_days: 30, required: ['sast', 'sca', 'secret', 'container'], items: sc.coverage ?? [] });
+    }
+    if (path === '/api/v1/identity-providers') {
+      return json({ configured: true, items: sc.identityProviders ?? [] });
     }
     const retryMatch = path.match(/^\/api\/v1\/tickets\/([^/]+)\/retry$/);
     if (retryMatch && init?.method === 'POST') {

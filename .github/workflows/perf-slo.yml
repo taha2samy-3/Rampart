@@ -1,0 +1,45 @@
+name: Query SLO (5M Findings)
+
+on:
+  workflow_dispatch:
+    inputs:
+      findings_count:
+        description: "Number of findings to seed for Query SLO validation"
+        required: true
+        default: "5000000"
+      p95_limit_ms:
+        description: "Maximum allowed p95 latency in milliseconds"
+        required: true
+        default: "250"
+
+jobs:
+  query-slo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: rampart_owner
+          POSTGRES_PASSWORD: perfpassword
+          POSTGRES_DB: rampart
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Apply schema migrations
+        env:
+          RAMPART_DATABASE_MIGRATE_URL: postgres://rampart_owner:perfpassword@localhost:5432/rampart?sslmode=disable
+        run: go run ./cmd/rampart migrate up
+      - name: Run Query SLO benchmark
+        env:
+          DATABASE_URL: postgres://rampart_owner:perfpassword@localhost:5432/rampart?sslmode=disable
+        run: go run hack/perf/query_slo.go --findings="${{ inputs.findings_count }}" --p95-ms="${{ inputs.p95_limit_ms }}"

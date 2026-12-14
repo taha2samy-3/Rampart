@@ -152,6 +152,7 @@ func (h *Handlers) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/ui-config", h.uiConfig)
 	mux.HandleFunc("GET /auth/login", h.login)
 	mux.HandleFunc("GET /auth/oidc/{idp}/callback", h.callback)
+	mux.HandleFunc("GET /auth/saml/{idp}/metadata", h.samlMetadata)
 	mux.HandleFunc("POST /auth/local/login", h.localLogin)
 	mux.HandleFunc("GET /auth/session", h.session)
 	mux.HandleFunc("POST /auth/logout", h.logout)

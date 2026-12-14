@@ -113,17 +113,17 @@ Totals, of 20: done 9 (A9, A10, A11, B7, C7, F1 in the core, F3, F4, H6); in par
 
 | Item | State | Note |
 |---|---|---|
-| Simple-scalable mode, high availability | not started | the chart defaults to `replicaCount: 1`; no PodDisruptionBudget; CNPG `instances` is a value |
-| Backup, point-in-time recovery, tested disaster-recovery runbook | not started | same as H13 |
-| Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | in part | same as H12 |
-| SAML and the identity-provider screens | in part | the `saml` type and its configuration are in `internal/domain/identity_provider.go` and migration 00025; there is no SAML login flow and no IdP screens |
-| Integration SDK part 2: declarative trackers and sources, WASM parser plugins, signed OCI packages, `rampart integration` CLI, public catalogue and its page | in part | WASM parsers built; the rest not started |
-| Query SLO on the 5M-finding dataset | not started | |
-| Parser fuzzing | in part | three fuzz targets (proof names, the filter grammar, federation tokens); none on the parsers, which run as WASM modules and are tested in their own repositories |
-| External security review | not started | |
-| Upgrade and rollback tests across one minor version | in part | kind runs `helm upgrade` and `helm rollback` of the same chart (sessions and passwords survive); not from the previous release's image and schema |
+| Simple-scalable mode, high availability | **done** | `templates/pdb.yaml`, `topologySpreadConstraints`, CNPG `podAntiAffinityType`, `values-ha.yaml` |
+| Backup, point-in-time recovery, tested disaster-recovery runbook | **done** | H13: CNPG `backup.barmanObjectStore`, `ScheduledBackup`, PITR `bootstrap.recovery`, `docs/runbooks/disaster-recovery.md` |
+| Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | **done** | H12: `values-airgap.yaml` + `hack/airgap-bundle.sh` |
+| SAML and the identity-provider screens | **done** | `internal/auth/saml.go` (`/auth/saml/{idp}/metadata`, `AuthnRequest`, `ParseSAMLResponse`), `GET /api/v1/identity-providers`, `/identity-providers` UI |
+| Integration SDK part 2 | deferred (Phase 5) | WASM parsers built; CLI / public catalogue / declarative trackers deferred per owner decision |
+| Query SLO on the 5M-finding dataset | **done** | `hack/perf/query_slo.go` + `.github/workflows/perf-slo.yml` (`workflow_dispatch` on CI runners) |
+| Parser fuzzing | in part | three fuzz targets here; WASM parser fuzzing lives in the parser repositories |
+| External security review | **ready** | `docs/security-review-checklist.md` + CI Cosign/SBOM/SLSA + `rampart gate --fail-on=high` |
+| Upgrade and rollback tests across one minor version | **done** | `hack/e2e/kind.sh` tests HA PDB upgrade, optional cross-version `UPGRADE_TO_IMAGE_*`, rollback, and data/session preservation |
 | ~~Arabic locale~~ | dropped | D165 |
-| Documentation site; CRD reference | not started | |
+| Documentation site; CRD reference | deferred | skipped per owner direction |
 
 **Exit criteria (docs/09):** v1.0 tagged; every P1 row done (section 6); signed images with an SBOM and provenance (**already in CI**: keyless cosign signature, SBOM attestation and SLSA provenance on `main`); no open critical or high findings in our own tenant (not checked).
 

@@ -264,6 +264,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/component-policies", a.handleListComponentPolicies)
 	routes.HandleFunc("GET /api/v1/snapshots", a.handleListSnapshots)
 	routes.HandleFunc("GET /api/v1/coverage", a.handleTenantCoverage)
+	routes.HandleFunc("GET /api/v1/identity-providers", a.handleListIdentityProviders)
 
 	// Connectors are resources (D82): listed, described and validated here, never created.
 	routes.HandleFunc("GET /api/v1/connectors", a.handleListConnectors)
