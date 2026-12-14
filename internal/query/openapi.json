@@ -705,6 +705,14 @@
           "200": { "description": "Tenant coverage summary" }
         }
       }
+    },
+    "/api/v1/identity-providers": {
+      "get": {
+        "summary": "List configured OIDC and SAML identity providers",
+        "responses": {
+          "200": { "description": "Identity provider list" }
+        }
+      }
     }
   },
   "components": {

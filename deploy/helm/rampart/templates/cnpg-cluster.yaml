@@ -40,6 +40,10 @@ spec:
         ensure: present
   storage:
     size: {{ .Values.database.cnpg.storage.size }}
+  {{- if .Values.database.cnpg.podAntiAffinityType }}
+  affinity:
+    podAntiAffinityType: {{ .Values.database.cnpg.podAntiAffinityType }}
+  {{- end }}
   monitoring:
     enablePodMonitor: {{ .Values.database.cnpg.podMonitor }}
   {{- if .Values.database.cnpg.backup.enabled }}

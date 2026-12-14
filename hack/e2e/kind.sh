@@ -233,8 +233,13 @@ assert_eq "$(pg "select count(*) from information_schema.tables where table_sche
 before_session="$(kubectl -n "$NS" get secret "$REL-session" -o jsonpath='{.data.session\.key}')"
 before_dbapp="$(kubectl -n "$NS" get secret "$REL-db-app" -o jsonpath='{.data.password}')"
 
-log "helm upgrade (pre-upgrade migration hook, rolling update)"
-helm upgrade "$REL" "$CHART" "${helm_args[@]}" --set resources.requests.cpu=400m --wait --wait-for-jobs --timeout 10m
+log "helm upgrade (pre-upgrade migration hook, rolling update, optional cross-version)"
+upgrade_args=("${helm_args[@]}" --set resources.requests.cpu=400m --set podDisruptionBudget.enabled=true --set podDisruptionBudget.minAvailable=1)
+if [ -n "${UPGRADE_TO_IMAGE_REPO:-}" ] && [ -n "${UPGRADE_TO_IMAGE_TAG:-}" ]; then
+  upgrade_args+=(--set "image.repository=$UPGRADE_TO_IMAGE_REPO" --set "image.tag=$UPGRADE_TO_IMAGE_TAG")
+fi
+helm upgrade "$REL" "$CHART" "${upgrade_args[@]}" --wait --wait-for-jobs --timeout 10m
+kubectl -n "$NS" get pdb "$REL" >/dev/null || fail "PodDisruptionBudget missing after HA upgrade"
 assert_eq "$(helm -n "$NS" status "$REL" -o json | python3 -c 'import sys,json;print(json.load(sys.stdin)["info"]["status"])')" "deployed" "release status"
 assert_eq "$(kubectl -n "$NS" get secret "$REL-session" -o jsonpath='{.data.session\.key}')" "$before_session" "the session key survives an upgrade (sessions stay valid)"
 assert_eq "$(kubectl -n "$NS" get secret "$REL-db-app" -o jsonpath='{.data.password}')" "$before_dbapp" "the database password survives an upgrade"
@@ -245,6 +250,7 @@ log "helm rollback (no database restore needed, doc 15)"
 helm rollback "$REL" 1 --namespace "$NS" --wait --timeout 10m
 kubectl -n "$NS" rollout status "deploy/$REL" --timeout=120s
 kubectl -n "$TEAM_NS" wait --for=condition=Ready application/checkout --timeout=60s
+assert_eq "$(pg "select count(*) from application where slug='checkout'")" "1" "application data intact after rollback"
 
 log "No restarts, no crash loops"
 restarts="$(kubectl -n "$NS" get pods -o jsonpath='{range .items[*]}{.status.containerStatuses[*].restartCount}{" "}{end}')"

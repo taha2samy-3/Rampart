@@ -35,6 +35,7 @@ const VulnerabilitiesRoute = lazy(() => import('@/routes/vulnerabilities/Vulnera
 const VulnerabilityDetailRoute = lazy(() => import('@/routes/vulnerabilities/VulnerabilityDetailRoute').then((m) => ({ default: m.VulnerabilityDetailRoute })));
 const FindingDetailRoute = lazy(() => import('@/routes/findings/FindingDetailRoute').then((m) => ({ default: m.FindingDetailRoute })));
 const WorkflowRoute = lazy(() => import('@/routes/workflow/WorkflowRoute').then((m) => ({ default: m.WorkflowRoute })));
+const IdentityProvidersRoute = lazy(() => import('@/routes/identity-providers/IdentityProvidersRoute').then((m) => ({ default: m.IdentityProvidersRoute })));
 
 const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
 
@@ -211,6 +212,7 @@ const ticketingRoute = createRoute({
   },
 });
 const notifiersRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifiers', component: NotifiersRoute });
+const identityProvidersRoute = createRoute({ getParentRoute: () => appRoute, path: '/identity-providers', component: IdentityProvidersRoute });
 // /integrations was retired (docs/50): its notifiers moved to /notifiers, its parser packages to /parsers and its
 // tokens text to /administration. Old links and bookmarks land on /notifiers; kept for two releases.
 const integrationsRedirect = createRoute({
@@ -263,6 +265,7 @@ const routeTree = rootRoute.addChildren([
     feedsRoute,
     ticketingRoute,
     notifiersRoute,
+    identityProvidersRoute,
     integrationsRedirect,
     inventoryRoute,
     vulnerabilitiesRoute,
