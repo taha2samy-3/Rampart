@@ -4,7 +4,7 @@ Use this checklist for the pre-v1.0 external security review and final release s
 
 ## 1. Authentication & Session Security
 - [ ] OIDC PKCE + state + nonce verified on `/auth/oidc/{idp}/callback`.
-- [ ] SAML 2.0 Response validation enforces `StatusCode == Success`, `NotBefore`/`NotOnOrAfter` clock bounds, and `AudienceRestriction` (`internal/auth/saml.go`).
+- [ ] SAML 2.0 Response **XML signature is verified against the IdP certificate** (not built: docs/56 C1), and validation enforces `StatusCode == Success`, `NotBefore`/`NotOnOrAfter` clock bounds, and `AudienceRestriction` (`internal/auth/saml.go`).
 - [ ] Break-glass local admin login enforces JSON-only `Content-Type`, Argon2id password hashing, and rate limiting/lockout.
 - [ ] Session cookies carry `HttpOnly`, `Secure`, `SameSite=Lax`, and CSRF token enforcement on mutating endpoints.
 
