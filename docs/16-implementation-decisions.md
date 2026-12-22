@@ -3327,3 +3327,57 @@ The tenant column follows docs/54 §3, which required row-level security.
   - It is to be rewritten against GitHub's documented rules before it is wired.
 - **Backstage.** None.
 
+## D177: a ReportIngest becomes the run a presigned upload would make; the server starts it and the operator reports it (A3) (2026-12-22)
+
+**Context.** The `ReportIngest` reconciler validated the spec and stored it. Nothing read the object, ran a parser or made a run (docs/56 B1).
+
+**Decision.**
+- **Who does what.** The server starts the run, because it holds the gateway, the object store and the job queue. A loop runs every 30 seconds, as the system role, on one replica (advisory lock). It reads every tenant's `ReportIngest` rows that are in force. For each one without a run for its current spec, it calls `Gateway.StartReportIngest`.
+- **One run per spec.** The report becomes an upload that is complete from the start, then the same run the presigned `complete` makes, through the same code (`startRunTx`): the same claim (D173), asset, track and parse job, in one transaction.
+  - The upload's idempotency key is the resource plus a hash of its parsed spec. Re-applying the same resource starts nothing; a changed spec starts one new run. Concurrent replicas meet on the key.
+  - The object is read once to take its SHA-256, or to check the one `spec.sha256` gives. The worker checks it again before parsing (D9).
+- **Tenant boundary (D20).** The object must lie under `tenants/<tenant id>/` in Rampart's raw bucket.
+  - The operator refuses any other key with `Ready=False`, reason `ObjectOutsideTenant`.
+  - The server checks again before reading, and refuses a `bucket` other than the raw bucket.
+- **Nothing is created for what cannot run (fail fast, AGENTS.md §1).** In these cases no upload, asset or run is made:
+  - an unknown parser;
+  - a parser whose WASM module is not installed;
+  - a missing object;
+  - an object larger than `ingest.maxReportBytes`;
+  - a wrong SHA-256;
+  - an application that does not exist.
+
+  The server records the reason in `report_ingest_state` (migration 00075, per tenant, RLS). A missing object, a missing application or a missing module are tried again each round. The others wait for a new spec.
+- **Status.** The operator writes `Ready` from that state and the run:
+  - `Unknown`, reason `Pending` or `Running`: the resource is looked at again every 30 seconds;
+  - `True`, reason `Completed` or `CompletedWithErrors`, with the counts;
+  - `False`, with the reason why it cannot start, or `Failed` with the run's error.
+
+  Deleting the resource removes the state row. The run and its findings stay, as for every upload.
+- **Spec.**
+  - `track` is refused: the track comes from the branch and the application, as for every upload (D10, D173).
+  - `ephemeral: true` is the upload option `noClose`: the run adds and updates findings and closes none.
+  - `repository`, `refType`, `imageRef` and `sha256` are added, so a ReportIngest names what an upload names.
+
+**Why.** docs/04 describes a declarative request for a report already in storage, and D20 bounds it to the tenant's prefix. Going through the presigned path's own code means a report gets the same claim, track and closing rules whichever way it came. A separate path would drift from it. The state table exists because the operator cannot otherwise know why the server did not start a run. Status throttling (D21) is kept: status is written only when it changes.
+
+**Built.**
+- `internal/domain/report_ingest.go`.
+- `internal/ingest/report_ingest.go`: `StartReportIngest`, the round and the loop.
+- `startRunTx`, extracted from `handleCompleteUpload`.
+- `internal/operator/reconciler.go`: the tenant check, the status and the cleanup.
+- `internal/store/report_ingest_state.go` and migration 00075.
+- The CRD (both copies and the bundle).
+
+**Tests.**
+- `internal/ingest/report_ingest_test.go`: no object, then a run with findings after it appears; no second run for the same spec; one new run for a changed spec; every refusal with its reason; another tenant's object never read. A mutation that removes the prefix check makes it fail.
+- `internal/operator/report_ingest_test.go`: pending, refused, running, completed, failed, a state for an older spec ignored, `ObjectOutsideTenant`, cleanup.
+- `internal/store/report_ingest_state_test.go`: RLS, replace, delete. It runs in CI.
+
+**Not built.**
+- `ttlSecondsAfterFinished` and garbage collection of finished resources (docs/04).
+- A `findingsURL` in status (docs/13).
+- Per-resource closing options beyond `ephemeral`.
+
+**Not verified.** No run in a cluster: the loop and the operator's 30-second requeue together were tested as separate parts.
+

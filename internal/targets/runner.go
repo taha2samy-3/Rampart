@@ -325,6 +325,17 @@ func (r *Runner) Run(ctx context.Context) error {
 		gw.SetObjectStore(objects)
 	}
 	gw.UseProcessor(processor)
+	gw.SetRawBucket(r.cfg.ObjectStorage.BucketRaw)
+	// ReportIngest (A3, D177): the reports a resource names in the raw bucket become runs, every 30 seconds, one
+	// replica at a time. It reads every tenant's resources, so it needs the system role, and it reads objects.
+	switch {
+	case sysStore != nil && objects != nil:
+		go ingest.RunReportIngestLoop(ctx, gw, sysStore, sysStore.Pool(), 30*time.Second, r.logger)
+	case sysStore == nil:
+		r.logger.Warn("report ingest: ReportIngest needs the system database role (database.systemUrl); no run is started from one")
+	default:
+		r.logger.Warn("report ingest: ReportIngest needs object storage; no run is started from one")
+	}
 
 	queryAPI := query.NewAPIWithAuth(storeBackend, feeds, authn)
 	queryAPI.SetSSRFAllowlist(allowlist) // the connector dry-run validation applies the same scoped allowlist (D77, D82)

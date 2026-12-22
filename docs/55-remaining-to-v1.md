@@ -14,7 +14,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W5 and W8 are skeletons (nothing calls them); W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are modelled (D173) | 4 |
 | Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (66 of 101 routes undocumented); UI pass | 5 |
-| P1 features (v1.0 exit) | of 20: 10 done, 9 in part, 1 not working (A3) | 6 |
+| P1 features (v1.0 exit) | of 20: 11 done, 9 in part, 0 not working | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), without SLO or encryption | 7 |
 
 ## 2. Open pull requests
@@ -87,7 +87,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 
 | Row | Feature | State | Evidence or what is missing |
 |---|---|---|---|
-| A3 | `ReportIngest` CRD (ingest an object already in storage) | **not working** | the CRD and reconciler validate and store the spec; nothing reads the object or runs a parser (docs/56 B1) |
+| A3 | `ReportIngest` CRD (ingest an object already in storage) | done (D177) | the server makes the run a presigned upload would, once per spec, within the tenant's prefix; the status follows the run. **Left:** TTL clean-up of finished resources, a cluster run |
 | A9 | SPDX 2.3 SBOM | done | `sbom-spdx` reader |
 | A10 | Generic JSON findings | done | D98 |
 | A11 | Declarative parser mappings | done | `IntegrationPackage` `runtime: mapping` (D98) |
@@ -108,7 +108,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | `values-airgap.yaml` and `hack/airgap-bundle.sh`; the image list is grepped from values files and omits parser modules; not run (docs/56 B7) |
 | H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | CNPG templates and the runbook exist; the runbook was never run (docs/56 B6) |
 
-Totals, of 20 (corrected 2026-12-22, after D176): done 10 (A9, A10, A11, B7, C7, D4, F1, F3, F4, H6); in part 9 (A18, B4, B6, C8, F8, F9, G3, H12, H13); not working 1 (A3).
+Totals, of 20 (corrected 2026-12-22, after D177): done 11 (A3, A9, A10, A11, B7, C7, D4, F1, F3, F4, H6); in part 9 (A18, B4, B6, C8, F8, F9, G3, H12, H13); not working 0.
 
 ## 7. Phase 4 itself (docs/09)
 

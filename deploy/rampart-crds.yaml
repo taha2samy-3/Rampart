@@ -3126,14 +3126,34 @@ spec:
               type: object
               required: [applicationSlug, parser, objectKey]
               properties:
-                applicationSlug: {type: string}
-                parser: {type: string}
-                objectKey: {type: string}
-                bucket: {type: string}
+                applicationSlug: {type: string, minLength: 1}
+                parser:
+                  type: string
+                  minLength: 1
+                  description: The parser that reads the report (sarif, trivy, cyclonedx, a parser package...).
+                objectKey:
+                  type: string
+                  minLength: 1
+                  description: The object in Rampart's raw bucket, under tenants/<tenant id>/ (D20).
+                bucket:
+                  type: string
+                  description: When set, the raw bucket's name; another bucket is refused.
+                sha256:
+                  type: string
+                  pattern: '^[0-9a-fA-F]{64}$'
+                  description: When set, the object's SHA-256 must be this, or no run is started.
+                repository: {type: string}
                 branch: {type: string}
+                refType: {type: string, enum: ["", branch, tag]}
                 commitSha: {type: string}
-                track: {type: string}
-                ephemeral: {type: boolean, default: false}
+                imageRef: {type: string}
+                track:
+                  type: string
+                  description: Refused when set; the track comes from branch and the application (D10, D173).
+                ephemeral:
+                  type: boolean
+                  default: false
+                  description: The run adds and updates findings and closes none.
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true
