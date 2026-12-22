@@ -39,7 +39,7 @@ func TestReleaseMatch_MostSpecificWins(t *testing.T) {
 	exact := domain.ReleaseMatch([]string{"v2.0.0"}, "v2.0.0")
 	longer := domain.ReleaseMatch([]string{"v2.*"}, "v2.0.0")
 	shorter := domain.ReleaseMatch([]string{"v*"}, "v2.0.0")
-	if !(exact > longer && longer > shorter && shorter > 0) {
+	if exact <= longer || longer <= shorter || shorter <= 0 {
 		t.Fatalf("exact %d > longer prefix %d > shorter prefix %d > 0", exact, longer, shorter)
 	}
 	if domain.ReleaseMatch([]string{"v2.0.0"}, "v2.0.0-rc1") != 0 {
