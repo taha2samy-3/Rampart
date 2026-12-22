@@ -404,12 +404,16 @@ func TestFeeds_OSVAffectedRangesAliasesAndIncrementalRounds(t *testing.T) {
 		t.Errorf("the row lists %v: the other CVE of the record should be there", aliases)
 	}
 
-	// 3. severity: only a vector, never a score
+	// 3. severity: OSV gives a vector and no score; the score is FIRST's for that vector (D174), so a vulnerability
+	// NVD has not scored yet is not graded info.
 	var vector *string
 	var score *float64
 	_ = pool.QueryRow(ctx, `SELECT cvss_best_vector, cvss_best_score FROM vulnerability WHERE id = $1`, cveA).Scan(&vector, &score)
-	if vector == nil || !strings.HasPrefix(*vector, "CVSS:3.1/") || score != nil {
-		t.Errorf("vector %v score %v", vector, score)
+	if vector == nil || !strings.HasPrefix(*vector, "CVSS:3.1/") || score == nil {
+		t.Fatalf("vector %v score %v", vector, score)
+	}
+	if want, err := domain.ParseAndScoreCVSS(*vector); err != nil || want.Score != *score {
+		t.Errorf("score %v for %s, want FIRST's %+v (err %v)", *score, *vector, want, err)
 	}
 
 	// 4. a withdrawn advisory keeps its rows, marked
