@@ -1,6 +1,7 @@
 package operator
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -410,6 +411,9 @@ type PolicyReconciler struct {
 	checkNS func(namespace, name string, spec []byte) error
 	// shape, when set, is the form the spec is stored in (a ClusterSBOMParser is kept as the whole resource, with its kind).
 	shape func(name string, spec []byte) []byte
+	// syncSecrets, when set, copies the Secrets a valid namespaced spec names into the tenant's encrypted secret
+	// material before the spec is stored. A Secret that cannot be read makes the spec not in force, with the reason.
+	syncSecrets func(ctx context.Context, tenantID uuid.UUID, namespace, name string, spec []byte) error
 }
 
 // NewComplianceFrameworkReconciler reconciles namespaced ComplianceFramework resources (D102).
@@ -497,13 +501,69 @@ func NewLicenseGroupReconciler(store apply.ConfigStore) *PolicyReconciler {
 // NewClusterPackageRegistryReconciler reconciles ClusterPackageRegistry resources (docs/54 W2, D161).
 func NewClusterPackageRegistryReconciler(store apply.ConfigStore) *PolicyReconciler {
 	return &PolicyReconciler{store: store, kind: domain.PackageRegistryKind, cluster: true, label: "ClusterPackageRegistry",
-		parse: func(b []byte) error { _, err := domain.ParsePackageRegistrySpec(b); return err }}
+		parse: func(b []byte) error { _, err := domain.ParseClusterPackageRegistrySpec(b); return err }}
 }
 
 // NewPackageRegistryReconciler reconciles namespaced PackageRegistry resources.
-func NewPackageRegistryReconciler(store apply.ConfigStore) *PolicyReconciler {
-	return &PolicyReconciler{store: store, kind: domain.PackageRegistryKind, label: "PackageRegistry",
+// The Secret its credentialsSecretRef names is read from the registry's own namespace and kept encrypted (D175).
+func NewPackageRegistryReconciler(store apply.ConfigStore, secrets SecretProvider, secretStore SecretMaterialStore) *PolicyReconciler {
+	r := &PolicyReconciler{store: store, kind: domain.PackageRegistryKind, label: "PackageRegistry",
 		parse: func(b []byte) error { _, err := domain.ParsePackageRegistrySpec(b); return err }}
+	r.syncSecrets = func(ctx context.Context, tenantID uuid.UUID, namespace, name string, raw []byte) error {
+		spec, err := domain.ParsePackageRegistrySpec(raw)
+		if err != nil || !spec.HasCredentials() {
+			return err
+		}
+		if secrets == nil || secretStore == nil {
+			return fmt.Errorf("credentialsSecretRef cannot be read: the operator runs without secret storage")
+		}
+		creds, err := readRegistryCredentials(ctx, secrets, namespace, spec.CredentialsSecretRef)
+		if err != nil {
+			return err
+		}
+		// Every slot is written, the unused ones empty, so a registry moved from a password to a token does not keep
+		// sending the old password.
+		for _, slot := range domain.PackageRegistryCredentialSlots {
+			if err := secretStore.SaveSecretMaterial(ctx, tenantID, domain.PackageRegistrySecretStorageKey(namespace, name, slot), creds[slot]); err != nil {
+				return fmt.Errorf("storing credential %s: %w", slot, err)
+			}
+		}
+		return nil
+	}
+	return r
+}
+
+// readRegistryCredentials reads a registry's Secret: with key set, that key is a token; otherwise username and
+// password (Basic) or token (Bearer). Values are trimmed of the newline a `kubectl create secret --from-file` leaves.
+func readRegistryCredentials(ctx context.Context, secrets SecretProvider, namespace string, ref domain.SecretKeyRef) (map[string][]byte, error) {
+	get := func(key string) ([]byte, error) {
+		b, err := secrets.GetSecret(ctx, namespace, ref.Name, key)
+		return bytes.TrimSpace(b), err
+	}
+	out := map[string][]byte{"username": nil, "password": nil, "token": nil}
+	if ref.Key != "" {
+		tok, err := get(ref.Key)
+		if err != nil || len(tok) == 0 {
+			return nil, fmt.Errorf("secret %s/%s has no value under key %q", namespace, ref.Name, ref.Key)
+		}
+		out["token"] = tok
+		return out, nil
+	}
+	user, uerr := get("username")
+	if uerr == nil && len(user) > 0 {
+		pass, perr := get("password")
+		if perr != nil || len(pass) == 0 {
+			return nil, fmt.Errorf("secret %s/%s has username but no password", namespace, ref.Name)
+		}
+		out["username"], out["password"] = user, pass
+		return out, nil
+	}
+	tok, terr := get("token")
+	if terr != nil || len(tok) == 0 {
+		return nil, fmt.Errorf("secret %s/%s has neither username and password nor token", namespace, ref.Name)
+	}
+	out["token"] = tok
+	return out, nil
 }
 
 // NewClusterComponentPolicyReconciler reconciles ClusterComponentPolicy resources (docs/54 W5, D163).
@@ -619,6 +679,11 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 						}
 					}
 				}
+			}
+		}
+		if obj.Error == "" && r.syncSecrets != nil {
+			if serr := r.syncSecrets(ctx, tenant.ID, cr.Metadata.Namespace, cr.Metadata.Name, spec); serr != nil {
+				obj.Error = serr.Error()
 			}
 		}
 		err = r.store.SaveTenantPolicy(ctx, tenant.ID, r.kind, obj)

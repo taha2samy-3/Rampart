@@ -49,3 +49,35 @@ func TestSafeClientScopedAllowlist(t *testing.T) {
 		t.Errorf("in scope: the guard refused an allowed address: %v", err)
 	}
 }
+
+// D175: the plain client handed to the package-registry resolver keeps the same scoped guard, so a tenant's
+// PackageRegistry url cannot reach the metadata service or a private address it was not granted.
+func TestSafeClientHTTPClientForRegistries(t *testing.T) {
+	tenantA, tenantB := uuid.New(), uuid.New()
+	_, private, _ := net.ParseCIDR("10.255.255.0/24")
+	client := connectors.NewSafeClientWithConfig(connectors.SafeClientConfig{Allowlist: &domain.PlatformSSRFAllowlist{
+		AllowedCIDRs:      []*net.IPNet{private},
+		AllowInternalHTTP: true,
+		Tenants:           []string{tenantA.String()},
+		ConnectorTypes:    []string{string(domain.ConnectorTypePackageRegistry)},
+	}})
+	get := func(hc *http.Client, url string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		resp, err := hc.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	if err := get(client.HTTPClient(tenantA, domain.ConnectorTypePackageRegistry), "http://169.254.169.254/latest/meta-data/"); !errors.Is(err, connectors.ErrSSRFDialBlocked) {
+		t.Errorf("metadata address: expected the SSRF guard, got %v", err)
+	}
+	if err := get(client.HTTPClient(tenantB, domain.ConnectorTypePackageRegistry), "https://10.255.255.1:8443/"); !errors.Is(err, connectors.ErrSSRFDialBlocked) {
+		t.Errorf("other tenant: expected the SSRF guard, got %v", err)
+	}
+	if err := get(client.HTTPClient(tenantA, domain.ConnectorTypePackageRegistry), "https://10.255.255.1:8443/"); errors.Is(err, connectors.ErrSSRFDialBlocked) {
+		t.Errorf("in scope: the guard refused an allowed address: %v", err)
+	}
+}

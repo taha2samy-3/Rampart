@@ -25,18 +25,6 @@ func TestParityStores_MetadataSnapshotsAndRepoBranch_OnPostgreSQL(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	// W2/W3: PackageMetadata written by system, read by app
-	now := time.Now().UTC()
-	if err := sys.UpsertPackageMetadata(ctx, domain.PackageMetadata{
-		Ecosystem: "npm", PackageName: "lodash", LatestVersion: "4.17.21", FetchedAt: now, SourceRegistry: "https://registry.npmjs.org",
-	}); err != nil {
-		t.Fatalf("UpsertPackageMetadata: %v", err)
-	}
-	pm, err := appStore.GetPackageMetadata(ctx, "npm", "lodash")
-	if err != nil || pm == nil || pm.LatestVersion != "4.17.21" {
-		t.Fatalf("GetPackageMetadata: %+v err=%v", pm, err)
-	}
-
 	// W8: TenantSnapshot with RLS isolation
 	if err := appStore.SaveSnapshot(ctx, store.TenantSnapshot{
 		TenantID: tnA.ID, SnapshotDate: "2026-12-07", Critical: 2, High: 5, PostureScore: 720, ComponentsTotal: 40, ComponentsOutdated: 6,

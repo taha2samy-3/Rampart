@@ -225,6 +225,8 @@ spec:
 
 ## 8. W7: component identity (field on `Tenant`), and W8: snapshots (no CRD)
 
+**W2, W3.** Status: built for the latest version and the distance (D175), migration 00074. Not built: `package_version_metadata` (age), Check now, integrity, and the 6 other ecosystems.
+
 **W7.** Status: built (D160), migration 00068 (written as 00069, renumbered to the merge order); the readers in `sbom-parsers` emit the fields (Rampart-Aspm/sbom-parsers#1, merged 2026-12-05 as b7e10dd, pinned in `.github/parser-modules.env`). Not built yet: the W2 half (no registry is called today) and `component.internal` in CEL (W5).
 
 - `sbom_component` gains `cpe`, `supplier`, `authors`, `publisher`, `copyright`, `component_type` (the CycloneDX `type`: library, application, container, operating-system, firmware, ...) and `external_refs` JSONB (VCS, website, advisories).

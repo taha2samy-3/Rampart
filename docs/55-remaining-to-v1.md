@@ -12,7 +12,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 |---|---|---|
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
-| Dependency-Track parity | W2, W3, W5, W8 are skeletons (nothing calls them); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are not modelled (docs/56 §5) | 4 |
+| Dependency-Track parity | W5 and W8 are skeletons (nothing calls them); W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are modelled (D173) | 4 |
 | Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (66 of 101 routes undocumented); UI pass | 5 |
 | P1 features (v1.0 exit) | of 20: 10 done, 8 in part, 2 not working (A3, B4) | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), without SLO or encryption | 7 |
@@ -43,8 +43,8 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 | Workstream | State |
 |---|---|
 | W1 version comparison per ecosystem | in part: the comparators are built and the default is `ecosystem`; `corpus_test.go` has 16 hand-written cases, which is not E1 (real SBOMs against Grype, Trivy and osv-scanner), and no shadow release ran (docs/56 P5) |
-| W2 package metadata (`ClusterPackageRegistry`, `PackageRegistry`) | **not working** (D161): CRDs, table and list exist; no registry client, nothing writes `package_metadata`, and the table has no tenant or row-level security (docs/56 P1, R6) |
-| W3 outdated packages (latest version, distance, age) | **not working** (D162): `OutdatedDistance` has no caller and compares as semver only (docs/56 P2) |
+| W2 package metadata (`ClusterPackageRegistry`, `PackageRegistry`) | done for the latest version (D175): 7 ecosystems asked in-process, private registries with Secrets, internal packages kept off public registries, per-tenant `package_latest` with RLS. **Left:** the installed version's date, Check now, integrity hashes, 6 more ecosystems, a run against a real private registry |
+| W3 outdated packages (latest version, distance, age) | in part (D175): latest version and distance in the inventory API and UI, compared per ecosystem. **Left:** age (needs the installed version's date) |
 | W4 component history and SBOM retention | merged (#3). **Left:** a load test on a large tenant |
 | W5 component policy (`ComponentPolicy`, `ClusterComponentPolicy`) | **not working** (D163): CRDs, compile check and list exist; nothing evaluates a policy, so no finding is made (docs/56 P3) |
 | W6 licence groups | done, except the `spdxLicenses` feed: a field nothing reads, so no OSI or FSF flags (docs/56 P6) |

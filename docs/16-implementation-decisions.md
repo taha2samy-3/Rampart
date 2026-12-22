@@ -3218,3 +3218,84 @@ In all three, a release is kept apart from the moving line, and one release is t
 **Built.** `internal/enrich/sync.go`, `internal/enrich/advisory_live.go`, test `internal/enrich/osv_score_test.go` (10.0, 9.8, and FIRST's 9.3 for a v4 vector; no score for no vector or a refused one).
 
 **Not verified.** The SQL `CASE` in the sync runs in CI only (PostgreSQL). The rating boundaries above are from the specifications as already used in `cvss.go` and were not re-read for this entry.
+
+## D175: package registries are asked in-process, internal packages only of internal registries, the first answer wins (2026-12-22)
+
+**Context.** W2 and W3 (docs/54) were skeletons (D161, D162; docs/56 P1, P2, R6). The two registry CRDs existed, but no client was built and nothing wrote `package_metadata`. That table had no tenant, so the first private registry built on it would have shown one tenant's package names to every tenant. `credentialsSecretRef` was accepted and never read. `OutdatedDistance` compared as semver only and nothing called it.
+
+**Decision.**
+- **In-process.** A `PackageRegistry` or `ClusterPackageRegistry` is configuration, not a service. The server asks the registries itself (`internal/registry`), as Dependency-Track's `RepositoryMetaAnalyzerTask` runs inside its API server. A sweep (`internal/registry/sweep`, every 10 minutes, one replica by advisory lock, system role) asks about the packages of each tenant's current SBOMs (the newest of every asset and track) that were never asked about or whose answer has expired. It asks at most 200 per tenant per round.
+- **Clients.** There are 7, each following Dependency-Track's endpoint for that ecosystem:
+  - npm: `/-/package/<name>/dist-tags`;
+  - PyPI: `/pypi/<name>/json`;
+  - Maven: `maven-metadata.xml`, `<release>` then `<latest>`, with the POM's `Last-Modified` as the date;
+  - Go: `/@latest`;
+  - Cargo: `/api/v1/crates/<name>`, `max_stable_version` first;
+  - NuGet: the flat container's `index.json`, the highest stable version; a v3 service index is followed to `PackageBaseAddress/3.0.0`;
+  - RubyGems: `/api/v1/versions/<name>/latest.json`.
+
+  The CRD lists exactly these 7 ecosystems. Each of the other 6 in Dependency-Track (Composer, CPAN, GitHub, Hackage, Hex, Nixpkgs) is added with its client, never before.
+- **Who is asked.**
+  - An internal registry names the packages it owns (`internal: true`, `packages`, exact or with a trailing `*`). A package it names is asked of the internal registries that name it, and of no other registry.
+  - Any other package is asked of the non-internal registries only, which is Dependency-Track's rule.
+  - A package the tenant lists in `Tenant.spec.internalPackages` (D160) is asked of internal registries only, whatever the registries' lists say. When that list cannot be read, nothing is asked.
+  - A tenant that declares no registry for an ecosystem is asked about nothing in it. No package name leaves the cluster unless a registry was declared (docs/54 Q4).
+- **The first answer wins.** Registries are asked in `resolutionOrder`, lowest first, then by name, and the first that has the package answers. Dependency-Track asks every registry and keeps the last answer (its own FIXME in `RepositoryMetaAnalyzerTask`), so its order means the opposite of what it says.
+- **Credentials.**
+  - Only a namespaced `PackageRegistry` may name a Secret. The operator reads it from the registry's own namespace and stores it encrypted, one slot each for `username`, `password` and `token`. Every slot is written, the unused ones empty, so a registry moved from a password to a token stops sending the password.
+  - With `key` set, that key is a token (Bearer). Otherwise the Secret has `username` and `password` (Basic), or `token`.
+  - Credentials are sent only over `https`, are never part of `url`, and are never sent across a redirect to another host.
+  - A `ClusterPackageRegistry` that names a Secret is refused: a cluster resource has no namespace to read it from, the rule `analyzer_spec.go` and `tracker_spec.go` already apply.
+  - `rampart apply` refuses credentials too, because it cannot read Secrets.
+  - A registry whose Secret is not synced yet is left out, not asked without its credentials.
+- **SSRF.** Every call goes through the connectors' guarded client, scoped to the tenant and to the new scope `packageRegistry`. A tenant's `url` cannot reach the metadata service or a private address. An in-cluster registry (Nexus, Artifactory) is opened to one tenant with `connectors.ssrfAllowlist` (`connectorTypes: [packageRegistry]`), as for connectors (D77). The response limit is 16 MiB, not the connectors' 2 MiB, because PyPI's JSON for a package with many releases is several megabytes.
+- **Storage.** Answers are stored in `package_latest`: per tenant, with row-level security, keyed by the purl without its version (migration 00074). The table `package_metadata` (global, no caller in any release) is dropped.
+  - A failed attempt keeps the last good answer, records the reason, and is retried after an hour.
+  - A package no declared registry has is asked again when the cache expires (`cacheValidity`, default 24h).
+- **Outdated (W3).** The inventory reads the latest version with each component. `outdated` is:
+  - `current` when the installed version is the latest or newer (a pre-release ahead of the latest stable);
+  - `major`, `minor` or `patch` when both versions are plain numbers;
+  - `behind` otherwise;
+  - empty when the versions cannot be compared.
+
+  The comparison is the ecosystem's own (osv-scalibr's `semantic`, the same as W1: PEP 440, Maven, NuGet, RubyGems, SemVer), not text order. `domain.OutdatedDistance` is removed.
+
+**Why.** The owner asked for Dependency-Track's package tracking, including private registries with Secrets, and for the registry to be a CRD and not a separate container. Dependency-Track's source was read for every endpoint, for the internal-repository rule and for the order. Where it is wrong, we do otherwise and say so above:
+- Maven: its `release != null` check never fires, and `lastUpdated` is not a release date.
+- npm: it can return "" as the version.
+- Cargo: it takes `newest_version` over `max_stable_version`.
+- Order: it keeps the last answer instead of the first.
+
+The tenant column follows docs/54 §3, which required row-level security.
+
+**Built.**
+- `internal/registry` (clients, resolution, `Outdated`, purl reading) and `internal/registry/sweep`.
+- `internal/domain/package_registry.go`: the new fields, `ParseClusterPackageRegistrySpec`, `ParseAppliedPackageRegistrySpec`.
+- The operator's secret sync (`NewPackageRegistryReconciler`).
+- `SafeClient.HTTPClient` and the `packageRegistry` scope.
+- Migration 00074 and `internal/store/package_latest.go`.
+- The inventory join.
+- A "Latest" column in Inventory that says "Not checked" or "Not found" rather than guessing.
+- The CRDs (both copies and the bundle).
+
+**Tests.**
+- `internal/registry/registry_test.go`: real answers saved from each public registry on 2026-12-22; credentials Basic, Bearer and none; no credential across a redirect; an internal package never reaching a public registry; resolution order.
+- `outdated_test.go`.
+- `sweep/sweep_test.go`: two TLS registries; the internal registry gets Basic and the public one gets nothing; an `@acme/*` name and a tenant-internal name never reach the public one; failed, not found and expiry; an unreadable internal list asks nothing.
+- `internal/operator/package_registry_test.go`: Secret slots, trimmed newline, refusals, nothing secret in the status.
+- `internal/connectors/ssrf_scope_test.go`: metadata address, other tenant, in scope.
+- `internal/store/package_latest_test.go`: current SBOM only, expiry, last good answer kept, RLS, the inventory join.
+- `inventory.test.tsx`.
+- Mutation checks: dropping the internal rule, or the tenant's internal list, makes the sweep test fail.
+
+**Not built.**
+- The installed version's publish date, so a component's age (docs/54 `package_version_metadata`).
+- A "Check now" action.
+- Hash comparison (integrity).
+- The 6 other ecosystems.
+- A per-registry status on the resource (the inventory shows the last error per package instead).
+
+**Not verified.**
+- No run against a real private registry (Nexus, Artifactory, GitHub Packages) or in a cluster.
+- The PostgreSQL test runs in CI only.
+- Public registries change their answers: the saved fixtures show the format as of 2026-12-22.
