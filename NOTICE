@@ -14,6 +14,45 @@ the following external sources when enabled via ClusterFeed:
 - Exploit-DB — GPL-2.0 / Offensive Security
 - Metasploit Framework Modules — BSD-3-Clause
 - VulnCheck KEV — VulnCheck Community / Commercial Terms
-- GitHub Security Advisories (GHSA) — CC-BY 4.0 (GitHub Advisory Database)
-- Japan Vulnerability Notes (MyJVN) — IPA / JPCERT/CC
-- SPDX License List — CC0 1.0 (Linux Foundation / SPDX)
+- GitHub Security Advisories (GHSA) — CC-BY 4.0 (GitHub Advisory Database) — declared in ClusterFeed, no reader yet (docs/56)
+- Japan Vulnerability Notes (MyJVN) — IPA / JPCERT/CC — declared in ClusterFeed, no reader yet (docs/56)
+- SPDX License List — CC0 1.0 (Linux Foundation / SPDX) — declared in ClusterFeed, no reader yet (docs/56)
+
+
+Third-party material embedded in Rampart
+========================================
+
+- CVSS v4.0 scoring tables and algorithm (internal/domain/cvss4.go,
+  internal/domain/cvss4_tables.go, internal/domain/testdata/cvss4_*), ported
+  from FIRSTdotorg/cvss-v4-calculator at commit
+  c5b0d409ae9f57c44264c6ce5f27d89298e1d32a, under the BSD-2-Clause licence:
+
+    Copyright (c) 2023 FIRST.ORG, Inc., Red Hat, and contributors
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice, this
+       list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright notice,
+       this list of conditions and the following disclaimer in the documentation
+       and/or other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+    AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+    FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+    DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+    CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+    OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+- OWASP Application Security Verification Standard 4.0.3 chapter names and
+  CWE mappings (internal/compliance/data/owasp-asvs-4.0.3.json), from
+  github.com/OWASP/ASVS at tag v4.0.3, under CC BY-SA 3.0
+  (https://creativecommons.org/licenses/by-sa/3.0/; LICENSE.md at that tag). The OWASP
+  Foundation. The file is derived (one control per chapter) by
+  hack/compliance/asvs.py.
