@@ -65,11 +65,16 @@ type Application struct {
 	// Attributes holds arbitrary dynamic enterprise metadata for custom risk scoring policies.
 	Attributes map[string]any `json:"attributes,omitempty"`
 	// ManagedBy says who owns the row: "crd" (an Application resource is the truth), "ui" or "none" (made by ingest).
-	ManagedBy string    `json:"managed_by,omitempty"`
-	Owners    []string  `json:"owners,omitempty"`
-	Tags      []string  `json:"tags,omitempty"`
-	Version   int       `json:"version"`
-	CreatedAt time.Time `json:"created_at"`
+	ManagedBy string   `json:"managed_by,omitempty"`
+	Owners    []string `json:"owners,omitempty"`
+	// Team, OnCall and Labels are the ownership an Application resource states (docs/16 B4, D176): who owns it, who
+	// is paged, and free key/value labels. The coverage view reads them.
+	Team      string            `json:"team,omitempty"`
+	OnCall    string            `json:"on_call,omitempty"`
+	Labels    map[string]string `json:"labels,omitempty"`
+	Tags      []string          `json:"tags,omitempty"`
+	Version   int               `json:"version"`
+	CreatedAt time.Time         `json:"created_at"`
 }
 
 // Validate checks Application domain invariants.

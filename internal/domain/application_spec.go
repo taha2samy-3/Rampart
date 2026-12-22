@@ -78,6 +78,44 @@ func (s ApplicationSpec) validateIdentity() (typ, repository, branch, environmen
 	return typ, repository, branch, environment, nil
 }
 
+// Limits on the ownership fields; the CRD says the same.
+const (
+	maxTeam       = 128
+	maxOnCall     = 256
+	maxLabels     = 32
+	maxLabelValue = 256
+)
+
+// labelKeyRe is a label key: a Kubernetes-style name with an optional prefix ("tier", "acme.com/cost-center").
+var labelKeyRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$`)
+
+// validateOwnership checks team, onCall and labels and returns them trimmed (B4, D176).
+func (s ApplicationSpec) validateOwnership() (team, onCall string, labels map[string]string, err error) {
+	team, onCall = strings.TrimSpace(s.Team), strings.TrimSpace(s.OnCall)
+	if len(team) > maxTeam || strings.ContainsAny(team, "\n\r") {
+		return "", "", nil, fmt.Errorf("team is one line of at most %d characters", maxTeam)
+	}
+	if len(onCall) > maxOnCall || strings.ContainsAny(onCall, "\n\r") {
+		return "", "", nil, fmt.Errorf("onCall is one line of at most %d characters", maxOnCall)
+	}
+	if len(s.Labels) > maxLabels {
+		return "", "", nil, fmt.Errorf("labels: at most %d, got %d", maxLabels, len(s.Labels))
+	}
+	for k, v := range s.Labels {
+		if !labelKeyRe.MatchString(k) {
+			return "", "", nil, fmt.Errorf("labels key %q is not a label name (letters, digits, - _ ., an optional prefix/)", k)
+		}
+		if len(v) > maxLabelValue || strings.ContainsAny(v, "\n\r") {
+			return "", "", nil, fmt.Errorf("labels[%s] is one line of at most %d characters", k, maxLabelValue)
+		}
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		labels[k] = strings.TrimSpace(v)
+	}
+	return team, onCall, labels, nil
+}
+
 // Selectors attach assets to an application automatically (docs/04, D10 resolution step (b), D56). A pattern is
 // an exact key or a prefix ending in "*". Workloads need a connected cluster (the collector, after v1.0, D21).
 type Selectors struct {
@@ -194,6 +232,10 @@ func (s ApplicationSpec) ToApplication(id, tenantID uuid.UUID, slug string) (App
 			releaseTags = append(releaseTags, strings.TrimSpace(t))
 		}
 	}
+	team, onCall, labels, err := s.validateOwnership()
+	if err != nil {
+		return Application{}, err
+	}
 	lifecycle := s.Lifecycle
 	if lifecycle == "" {
 		lifecycle = "production"
@@ -217,7 +259,7 @@ func (s ApplicationSpec) ToApplication(id, tenantID uuid.UUID, slug string) (App
 		ID: id, TenantID: tenantID, Slug: slug, Name: name, BusinessCriticality: crit, InternetFacing: s.InternetFacing,
 		Owners: s.Owners, DataClassification: classes, CompensatingControls: controls, Lifecycle: lifecycle,
 		ComplianceScope: scopes, HierarchyPath: hierarchyPath, Type: typ, Repository: repository, Branch: branch, Environment: environment,
-		ReleaseTags: releaseTags, Attributes: s.Attributes,
+		ReleaseTags: releaseTags, Attributes: s.Attributes, Team: team, OnCall: onCall, Labels: labels,
 		Selectors: Selectors{Repositories: s.Selectors.Repositories, Images: s.Selectors.Images},
 	}, nil
 }

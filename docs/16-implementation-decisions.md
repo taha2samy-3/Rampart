@@ -3299,3 +3299,31 @@ The tenant column follows docs/54 §3, which required row-level security.
 - No run against a real private registry (Nexus, Artifactory, GitHub Packages) or in a cluster.
 - The PostgreSQL test runs in CI only.
 - Public registries change their answers: the saved fixtures show the format as of 2026-12-22.
+
+## D176: an application's team, on-call and labels are stored from its resource (B4) (2026-12-22)
+
+**Context.** `ApplicationSpec` had `team`, `onCall` and `labels`, and migration 71 added the columns. `domain.Application` had no such fields, and no store code wrote them, so they were always empty. The coverage view (B6) read them as empty (docs/56 B2, B8).
+
+**Decision.**
+- `domain.Application` carries `Team`, `OnCall` and `Labels`. `ToApplication` validates them and trims them:
+  - team: one line, at most 128 characters;
+  - on-call: one line, at most 256 characters;
+  - labels: at most 32. A key is a label name with an optional DNS prefix, as in Kubernetes. A value is one line of at most 256 characters.
+- `SaveApplication` writes them, and every application read returns them.
+- A resource that drops a field clears it. A changed resource replaces the labels; it does not merge them, because the resource is the truth for a `crd`-managed row (D55).
+- The CRD states the same limits.
+
+**Why.** These are the ownership fields docs/04 describes, and the coverage view already shows them. Limits keep one resource from filling a row. The key rule follows Kubernetes label names, which the people writing these resources already know.
+
+**Built.** `internal/domain/application_spec.go`, `entities.go`, `internal/store/postgres.go`, and the Application CRD (both copies and the bundle).
+
+**Tests.**
+- `TestApplicationSpec_Ownership`: trimming and the refusals.
+- `internal/store/application_ownership_test.go`: read by id and by slug, the coverage view, a dropped field cleared, labels replaced. It runs in CI.
+
+**Not built (rest of B4).**
+- **CODEOWNERS.** `domain.ParseCodeowners` exists, nothing calls it, and nothing brings a repository's CODEOWNERS file to the server.
+  - Its matcher also differs from GitHub's rules. `docs/*` matches nested files, where GitHub matches only direct children. A pattern without a slash is not matched at any depth. `**` is not handled.
+  - It is to be rewritten against GitHub's documented rules before it is wired.
+- **Backstage.** None.
+
