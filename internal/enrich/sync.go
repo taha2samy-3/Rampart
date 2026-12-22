@@ -448,15 +448,21 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 			cvssJSON = []byte("[]")
 		}
 		var vector *string
+		var score *float64
 		if bestVector != "" {
 			vector = &bestVector
+			// OSV gives a vector and no score; FIRST's method computes it (D4, D174), so a vulnerability NVD has not
+			// scored yet is not graded info by the matcher. A vector the calculator refuses leaves the score empty.
+			if r, err := domain.ParseAndScoreCVSS(bestVector); err == nil {
+				score = &r.Score
+			}
 		}
 
 		batch.Queue(`
 				INSERT INTO vulnerability (
 					id, aliases, summary, description, published, modified, affected, "references", cvss, cvss_best_vector,
-					source_payloads, updated_at
-				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, NOW())
+					source_payloads, cvss_best_score, updated_at
+				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, NOW())
 				ON CONFLICT (id) DO UPDATE SET
 					-- several advisories (GHSA, PYSEC, GO...) name the same CVE: the row lists all their ids
 					aliases = ARRAY(SELECT DISTINCT a FROM unnest(vulnerability.aliases || EXCLUDED.aliases) AS a ORDER BY a),
@@ -470,10 +476,14 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 					cvss = CASE WHEN jsonb_array_length(vulnerability.cvss) = 0 THEN EXCLUDED.cvss ELSE vulnerability.cvss END,
 					cvss_best_vector = CASE WHEN vulnerability.cvss_best_score IS NULL AND vulnerability.cvss_best_vector IS NULL
 					                        THEN EXCLUDED.cvss_best_vector ELSE vulnerability.cvss_best_vector END,
+					-- the score of OSV's vector, only where no source gave a score, and only for the vector kept
+					cvss_best_score = CASE WHEN vulnerability.cvss_best_score IS NULL
+					                         AND (vulnerability.cvss_best_vector IS NULL OR vulnerability.cvss_best_vector = EXCLUDED.cvss_best_vector)
+					                       THEN EXCLUDED.cvss_best_score ELSE vulnerability.cvss_best_score END,
 					source_payloads = CASE WHEN EXCLUDED.source_payloads IS NULL THEN vulnerability.source_payloads
 					                       ELSE COALESCE(vulnerability.source_payloads, '{}'::jsonb) || EXCLUDED.source_payloads END,
 					updated_at = NOW()
-			`, id, aliases, rec.Summary, rec.Details, pubTime, modTime, affected, references, string(cvssJSON), vector, payload)
+			`, id, aliases, rec.Summary, rec.Details, pubTime, modTime, affected, references, string(cvssJSON), vector, payload, score)
 
 		for _, alias := range registerable {
 			batch.Queue(`

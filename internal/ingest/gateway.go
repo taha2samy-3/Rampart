@@ -91,6 +91,11 @@ type DirectReportResponse struct {
 	Application        string   `json:"application,omitempty"`
 	ApplicationCreated bool     `json:"applicationCreated,omitempty"` // the application did not exist and this upload made it
 	Warnings           []string `json:"warnings,omitempty"`
+	// Track is the track the run was merged on: a branch, an environment, or "release" (D173). Ephemeral says the run
+	// gave a gate result only and changed no inventory: a pull request, another branch, or a release older than the
+	// latest (D10, D173).
+	Track     string `json:"track,omitempty"`
+	Ephemeral bool   `json:"ephemeral,omitempty"`
 }
 
 // Gateway provides HTTP handlers for ingestion (docs/11).
@@ -273,6 +278,10 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 	var req CreateUploadRequest
 	if err := json.Unmarshal(rawBody, &req); err != nil {
 		problemJSON(w, http.StatusBadRequest, "validation", "Invalid JSON request", "")
+		return
+	}
+	if !domain.ValidRefType(req.Context.RefType) {
+		problemJSON(w, http.StatusBadRequest, "validation", "context.ref_type must be branch or tag", "")
 		return
 	}
 	// D80: a federated token states the repository, branch and commit; the request may not state others.
@@ -490,12 +499,7 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		assetType := DetermineAssetType(cat, upload.Context)
-		asset, err := ResolveAsset(r.Context(), st, tenantID, assetType, DeriveAssetKey(assetType, upload.Context))
-		if err != nil {
-			return err
-		}
-
-		var appID uuid.UUID
+		runID = domain.NewID()
 		var scanSrc *domain.ScanSource
 		if upload.ScanSourceID != uuid.Nil {
 			var serr error
@@ -504,7 +508,27 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 				return serr // fail closed (docs/51 step 2.6): the transaction and the upload fail
 			}
 		}
-		if scanSrc != nil && scanSrc.ApplicationID != domain.NilID {
+		var claim *RefClaim // AB2, D173: the repository and ref are named by an application
+		if scanSrc == nil || scanSrc.ApplicationID == domain.NilID {
+			if claim, err = claimUpload(r.Context(), st, tenantID, assetType, upload.Context); err != nil {
+				return err
+			}
+		}
+		var asset *domain.Asset
+		var appID uuid.UUID
+		track := ResolveTrack(upload.Context)
+		if claim != nil {
+			if asset, err = applyClaim(r.Context(), st, tenantID, assetType, claim, upload.Context, runID); err != nil {
+				return err
+			}
+			appID, track = claim.App.ID, claim.Track
+		} else if asset, err = ResolveAsset(r.Context(), st, tenantID, assetType, DeriveAssetKey(assetType, upload.Context)); err != nil {
+			return err
+		}
+
+		switch {
+		case claim != nil: // asset and application are the claim's
+		case scanSrc != nil && scanSrc.ApplicationID != domain.NilID:
 			boundApp, _ := st.GetApplication(r.Context(), tenantID, scanSrc.ApplicationID)
 			if upload.Context.Application != "" && strings.ToLower(upload.Context.Application) != "unassigned" && boundApp != nil {
 				if !strings.EqualFold(upload.Context.Application, boundApp.Slug) && upload.Context.Application != scanSrc.ApplicationID.String() {
@@ -516,17 +540,16 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 				_, _ = sel.MoveAssetToApplication(r.Context(), tenantID, asset.ID, appID)
 			}
 			asset.ApplicationID = &appID
-		} else {
+		default:
 			var appErr error
 			appID, _, appErr = ResolveApplicationWith(r.Context(), st, tenantID, asset, upload.Context.Application, false)
 			if appErr != nil {
 				return appErr
 			}
 		}
-		runID = domain.NewID()
 		run := &domain.IngestRun{
 			ID: runID, TenantID: tenantID, UploadID: &upload.ID, ScanSourceID: upload.ScanSourceID, ApplicationID: appID,
-			AssetID: asset.ID, Track: ResolveTrack(upload.Context), ScannerFamily: upload.FormatHint, Format: upload.FormatHint,
+			AssetID: asset.ID, Track: track, ScannerFamily: upload.FormatHint, Format: upload.FormatHint,
 			Context: upload.Context, ScanFinished: scanFinishedOf(upload.Context), Status: domain.RunQueued, CreatedAt: time.Now().UTC(),
 		}
 		if err := st.CreateIngestRun(r.Context(), run); err != nil {
@@ -647,6 +670,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		Application: declaredApp,
 		Repository:  firstNonEmpty(get("repository"), get("repo")),
 		Branch:      firstNonEmpty(get("branch"), get("track")),
+		RefType:     firstNonEmpty(get("refType"), get("ref_type")),
 		Commit:      get("commit"),
 		ImageRef:    get("imageRef"),
 		ImageDigest: get("imageDigest"),
@@ -655,6 +679,10 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		Version:     get("version"),
 		BuildID:     get("buildId"),
 		PipelineURL: get("pipelineUrl"),
+	}
+	if !domain.ValidRefType(uploadCtx.RefType) {
+		problemJSON(w, http.StatusBadRequest, "validation", "refType must be branch or tag", "")
+		return
 	}
 	scanFinished := parseScanFinished(get("scanFinished"))
 	uploadCtx.ScanFinished = scanFinished
@@ -794,6 +822,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		asset      *domain.Asset
 		appID      uuid.UUID
 		appCreated bool
+		claim      *RefClaim // the upload's repository and ref are named by an application (AB2, D173)
 		scanApp    *domain.Application
 		refuse     func() // writes the refusal after the rollback
 		failTitle  = "Failed to resolve asset"
@@ -801,6 +830,16 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 	createChoice := strings.ToLower(strings.TrimSpace(get("createApplication")))
 	txErr := g.store.InTenantTx(r.Context(), tenantID, func(st Store) error {
 		var err error
+		if scanSrc == nil || scanSrc.ApplicationID == domain.NilID {
+			if claim, err = claimUpload(r.Context(), st, tenantID, assetType, uploadCtx); err != nil {
+				return err
+			}
+			if claim != nil {
+				asset, err = applyClaim(r.Context(), st, tenantID, assetType, claim, uploadCtx, runID)
+				appID = claim.App.ID
+				return err
+			}
+		}
 		asset, err = ResolveAsset(r.Context(), st, tenantID, assetType, assetKey)
 		if err != nil {
 			return err
@@ -922,7 +961,12 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 	if appCreated && createChoice == "" {
 		warnings = append(warnings, fmt.Sprintf("application %q did not exist and was created; send createApplication=false to refuse that, or createApplication=true to say it is meant", strings.ToLower(declaredApp)))
 	}
-	if scanApp != nil {
+	if claim != nil {
+		filedUnder = claim.App.Slug
+		if want := strings.ToLower(declaredApp); want != "" && want != "unassigned" && want != claim.App.Slug {
+			warnings = append(warnings, fmt.Sprintf("application %q was not used: repository %s at %s is named by application %q (D173)", want, uploadCtx.Repository, uploadCtx.Branch, claim.App.Slug))
+		}
+	} else if scanApp != nil {
 		filedUnder = scanApp.Slug
 	} else if app, err := g.store.GetApplication(r.Context(), tenantID, appID); err == nil && app != nil {
 		filedUnder = app.Slug
@@ -931,17 +975,10 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		}
 	}
 
-	if track == "" {
+	if claim != nil {
+		track = claim.Track // the application's branch, or the release track (D173)
+	} else if track == "" {
 		track = ResolveTrack(uploadCtx)
-	}
-
-	// D10 / D140: ephemeral is decided by the ref (PRs, feature branches).
-	// When an application is bound and has a branch configured, that branch is the production baseline (D140).
-	isEphemeral := false
-	if scanApp != nil && strings.TrimSpace(scanApp.Branch) != "" {
-		isEphemeral = strings.TrimSpace(uploadCtx.Branch) != strings.TrimSpace(scanApp.Branch)
-	} else {
-		isEphemeral = IsEphemeralFor(r.Context(), g.store, tenantID, sourceID, uploadCtx.Branch)
 	}
 
 	// D2: the run exists (and is visible) before any finding is touched.
@@ -950,6 +987,8 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		ScannerFamily: firstNonEmpty(scannerOverride, scannerFamily), Format: scannerFamily, Context: uploadCtx,
 		ScanFinished: scanFinished, Status: domain.RunMerging, CreatedAt: time.Now().UTC(),
 	}
+	// D10, D140, D173: one rule for both upload paths (pull requests, other branches, older releases).
+	isEphemeral := RunIsEphemeral(r.Context(), g.store, run)
 	if err := g.store.CreateIngestRun(r.Context(), run); err != nil {
 		http.Error(w, `{"type":"https://rampart.aspm.dev/problems/internal","title":"Failed to create ingest run"}`, http.StatusInternalServerError)
 		return
@@ -995,7 +1034,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		IngestRunID: runID.String(), Status: string(res.Status), Staged: res.Stats.Parsed, Created: res.Stats.Created,
 		Updated: res.Stats.Updated, Untouched: res.Stats.Untouched, Reactivated: res.Stats.Reactivated,
 		Closed: res.Stats.Closed, ComponentCount: res.Components, Parser: parserName(selectedParser), Detected: formatHint == "",
-		Application: filedUnder, ApplicationCreated: appCreated, Warnings: warnings,
+		Application: filedUnder, ApplicationCreated: appCreated, Warnings: warnings, Track: track, Ephemeral: isEphemeral,
 	})
 }
 

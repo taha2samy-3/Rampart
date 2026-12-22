@@ -211,6 +211,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/applications/{id}/components", a.handleApplicationComponents)
 	routes.HandleFunc("GET /api/v1/applications/{id}/sboms", a.handleApplicationSBOMs)              // the SBOMs of a track (D159)
 	routes.HandleFunc("GET /api/v1/applications/{id}/sboms/diff", a.handleApplicationSBOMDiff)      // two SBOMs compared (D159)
+	routes.HandleFunc("GET /api/v1/applications/{id}/releases", a.handleApplicationReleases)        // its releases, the latest first (D173)
 	routes.HandleFunc("GET /api/v1/applications/{id}/components/history", a.handleComponentHistory) // one package over time (D159)
 	routes.HandleFunc("GET /api/v1/license-groups", a.handleListLicenseGroups)                      // D158
 	routes.HandleFunc("PATCH /api/v1/applications/{id}", a.handleUpdateApplicationContext)          // what the score knows about it (D136)

@@ -3154,3 +3154,67 @@ The tests checked parsing and listing, so CI stayed green. Two of these hold inv
 **Not built.** Single Logout (`/slo`), encrypted assertions and signed AuthnRequests (`spKeyPairRef`), and IdP-initiated sign-in.
 
 **Not verified.** No sign-in with a real IdP (Okta, Entra ID, Keycloak); the tests use a test IdP and the same signing library. The OWASP cheat sheet was cited from its known content and not re-read for this entry. The library's checks were read in its source (`service_provider.go`, `validateAssertion`); they were not audited further.
+
+## D173: an application of type repo claims its branch and its releases; every release goes on one track, `release` (2026-12-22)
+
+**Context.** The owner asked that an application be bound to a release or a tag, not only to a branch, as other ASPMs do. docs/56 found five faults in what was there:
+- R1: a `type: repo` application did not claim uploads by branch (AB2 not built).
+- R2: a tag build was ephemeral by default.
+- R3: an upload could not say that its ref is a tag.
+- R4: the track put the environment before the ref.
+- R5: a tracked tag would become a track of its own and stay current forever.
+
+**How others model it.**
+- Dependency-Track: one Project per name and version, with `isLatest`.
+- DefectDojo: an Engagement with `version`, `branch_tag` and `commit_hash`.
+- Snyk: a free-text target reference.
+
+In all three, a release is kept apart from the moving line, and one release is the latest (docs/56 §5.1).
+
+**Decision.**
+1. **The claim (AB2).** An upload of repository R on branch B belongs to the application with `type: repo`, `repository: R` and `branch: B`. Its asset is `R@B` (docs/36 §16.3), so two branches are two assets, and its track is B.
+   - Repositories are compared without their scheme, so `github.com/acme/shop` written in a resource matches an upload stating `https://github.com/acme/shop` or `git@github.com:acme/shop.git`.
+   - The asset key is taken from the application, so every form of the address names one asset.
+   - The claim comes before selectors. A ScanSource bound to an application keeps precedence, as before.
+2. **Releases.** `spec.releases.tags` lists tag names, or patterns with one trailing `*` (at most 20; a bare `*` is refused). An upload of a matching tag belongs to that application:
+   - it goes on its asset, on the one track `release`;
+   - it is recorded in `application_release` (migration 73), with its commit and run;
+   - when two applications match, the most specific pattern wins (an exact name over the longest prefix), and then the smaller slug.
+3. **The ref says its kind.** `UploadContext.ref_type` (`branch` or `tag`; the form field is `refType`) is added. A full ref (`refs/tags/v1.2`) says its own kind, so a federated upload does not depend on the client.
+   - The CI-token binding compares kind and name, so a run on branch `v1.2` cannot report as tag `v1.2`.
+   - Any other `ref_type` is refused with 400.
+4. **One ephemeral rule** (`RunIsEphemeral`) for the direct path, the presigned path and the runs API, which used to decide differently:
+   - an older release than the latest is ephemeral, so scanning it again does not undo a newer release;
+   - on an application with a branch, only that branch is not ephemeral;
+   - an unclaimed tag is judged by `refs/tags/<name>`, so a tag called `main` is not the branch `main`;
+   - otherwise the tracked refs decide, as before.
+5. The upload response gains `track` and `ephemeral`, so a pipeline sees that its run changed nothing.
+6. `GET /api/v1/applications/{id}/releases` lists the releases, latest first, each with its SBOM id for `sboms/diff` ("1.2 against 1.3"). It also returns the patterns, so an empty list is not mistaken for "no releases made".
+
+**Why one release track, not one track per tag.** The inventory and the posture read the newest SBOM of each asset and track (`inventory.go`), and closing works per track. With one track per tag, every release would stay in the inventory, and its findings would never close (R5). With one track, a release replaces the previous one exactly as a commit replaces the previous one on a branch, and the older releases stay in the SBOM history. This is Dependency-Track's `isLatest` without a project per version.
+
+**Not changed.** `ResolveTrack` for unclaimed uploads still puts the environment first (R4). Changing it would split the tracks of existing data. Claimed uploads use the branch, or `release`.
+
+**Removed.** `LookupApplicationByRepoBranch` (#11): it had no caller, compared without normalizing, and took `LIMIT 1` with no order.
+
+**Built.**
+- `internal/domain/release.go`, `internal/ingest/claim.go`, `internal/store/application_release.go`, migration 73, the CRD field (both copies and the bundle), and `internal/query/releases.go`.
+- Tests: `internal/domain/release_test.go`, and `internal/ingest/release_flow_test.go`, which goes through the gateway on both paths: the claim, two assets, pull requests, a release replacing the previous one and closing what it fixed, an older release changing nothing, the most specific pattern, unclaimed tags, refusals, and the federated tag binding.
+
+**Not built.** A releases view in the UI (AB5). Image applications that claim by tag. The runs API recomputes ephemeral from the current releases, so a run that was the latest release when it ran shows as ephemeral after a newer one.
+
+**Not verified.** The PostgreSQL queries (`ListApplicationReleases` with its LATERAL join, the latest-release query) run in CI only. The flow tests ran on the in-memory store.
+
+## D174: a vulnerability with only a CVSS vector is scored with FIRST's method (2026-12-22)
+
+**Context.** The matcher takes a finding's severity from `vulnerability.cvss_best_score` when the advisory names no severity word (`matcher.go:141`). OSV records give a vector and no score, and the comment in `osv_affected.go` said there was no calculator. A vulnerability NVD has not scored yet (GHSA-only, or still in NVD's backlog) therefore had score 0, and was graded **info** whatever its vector, so a CVSS 10 took 10 base points instead of 600. This was the missing caller of D4 (D171).
+
+**Decision.** The OSV sync and the live OSV lookup compute the score of the vector they keep with `domain.ParseAndScoreCVSS` (FIRST's method; v4.0 checked against FIRST's calculator on every base vector, D171).
+- The score is stored only where no source gave one, and only for the vector kept. A score from NVD always wins, and a score and a vector from two sources never mix.
+- A vector the calculator refuses leaves the score empty, as before.
+
+**Why.** The FIRST v3.1 and v4.0 specifications define the qualitative ratings from the base score (Critical 9.0-10.0, High 7.0-8.9, Medium 4.0-6.9, Low 0.1-3.9), which is what the matcher applies. Without a score, the rating cannot be made.
+
+**Built.** `internal/enrich/sync.go`, `internal/enrich/advisory_live.go`, test `internal/enrich/osv_score_test.go` (10.0, 9.8, and FIRST's 9.3 for a v4 vector; no score for no vector or a refused one).
+
+**Not verified.** The SQL `CASE` in the sync runs in CI only (PostgreSQL). The rating boundaries above are from the specifications as already used in `cvss.go` and were not re-read for this entry.

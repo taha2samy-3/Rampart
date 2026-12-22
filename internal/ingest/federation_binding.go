@@ -119,8 +119,9 @@ func BindUploadContext(scopes []string, ctx *domain.UploadContext) error {
 			bound := branchOfRef(strings.TrimPrefix(sc, bindRefPrefix))
 			if ctx.Branch == "" {
 				ctx.Branch = bound
-			} else if branchOfRef(ctx.Branch) != bound {
-				return fmt.Errorf("%w: branch %q, the token is for %q", ErrContextMismatch, ctx.Branch, bound)
+			} else if domain.ParseRef(ctx.Branch, ctx.RefType) != domain.ParseRef(bound, "") {
+				// Kind and name both: a run on branch v1.2 may not report as tag v1.2, the release (D173).
+				return fmt.Errorf("%w: ref %q (%s), the token is for %q", ErrContextMismatch, ctx.Branch, refTypeOr(ctx.RefType), bound)
 			}
 		case strings.HasPrefix(sc, bindShaPrefix):
 			bound := strings.TrimPrefix(sc, bindShaPrefix)
@@ -136,6 +137,13 @@ func BindUploadContext(scopes []string, ctx *domain.UploadContext) error {
 		}
 	}
 	return nil
+}
+
+func refTypeOr(t string) string {
+	if strings.TrimSpace(t) == "" {
+		return "branch"
+	}
+	return t
 }
 
 // branchOfRef turns refs/heads/main into main; pull-request and tag refs are kept whole, so they stay ephemeral

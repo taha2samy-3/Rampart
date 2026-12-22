@@ -78,6 +78,18 @@ spec:
                   maxLength: 255
                   pattern: '^[^\s*]+$'
                   description: 'The branch of a repo application: one branch, no pattern, because an application is one branch. Needs type repo.'
+                releases:
+                  type: object
+                  description: 'The tags of the repository that are releases of this application (D173). Needs type repo. Every release is merged on one track, release: the latest one is what the inventory shows, the older ones stay in the SBOM history and in GET /api/v1/applications/{id}/releases.'
+                  properties:
+                    tags:
+                      type: array
+                      maxItems: 20
+                      description: 'Tag names, or patterns with one trailing * (v* is every tag starting with v). Without refs/tags/.'
+                      items:
+                        type: string
+                        maxLength: 255
+                        pattern: '^[^\s*]+\*?$'
                 environment:
                   type: string
                   enum: [production, staging, test, development]

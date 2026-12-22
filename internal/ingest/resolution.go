@@ -176,14 +176,9 @@ func resolveApplication(ctx context.Context, st Store, tenantID uuid.UUID, asset
 		if asset == nil {
 			return appID, nil
 		}
-		if hasSelectors {
-			if _, err := sel.MoveAssetToApplication(ctx, tenantID, asset.ID, appID); err != nil {
-				return domain.NilID, err
-			}
-		} else if asset.ApplicationID == nil || *asset.ApplicationID == domain.NilID {
-			_ = st.CreateAsset(ctx, asset)
+		if err := bindAsset(ctx, st, tenantID, asset, appID); err != nil {
+			return domain.NilID, err
 		}
-		asset.ApplicationID = &appID
 		return appID, nil
 	}
 
@@ -235,6 +230,20 @@ func resolveApplication(ctx context.Context, st Store, tenantID uuid.UUID, asset
 		*created = true
 	}
 	return bind(newApp.ID)
+}
+
+// bindAsset attaches an asset to an application: in PostgreSQL with its findings, in one transaction (D36).
+func bindAsset(ctx context.Context, st Store, tenantID uuid.UUID, asset *domain.Asset, appID uuid.UUID) error {
+	if sel, ok := st.(selectorStore); ok {
+		if _, err := sel.MoveAssetToApplication(ctx, tenantID, asset.ID, appID); err != nil {
+			return err
+		}
+	} else if asset.ApplicationID == nil || *asset.ApplicationID == domain.NilID {
+		asset.ApplicationID = &appID // a store without selectors keeps what CreateAsset is given
+		_ = st.CreateAsset(ctx, asset)
+	}
+	asset.ApplicationID = &appID
+	return nil
 }
 
 // ResolveTrack derives the track name from context per D10 line 135:

@@ -656,6 +656,7 @@ type MemoryStore struct {
 	findingEvents         map[string][]*domain.FindingEvent
 	assets                map[string]*domain.Asset
 	applications          map[string]*domain.Application
+	releases              map[string]*domain.ApplicationRelease // tenant:app:tag (D173); made on first use
 	ingestRuns            map[string]*domain.IngestRun
 	ingestRunScopes       map[string]*domain.IngestRunScope
 	ingestRunResults      map[string][]*domain.IngestRunResult
