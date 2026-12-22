@@ -3414,3 +3414,24 @@ Sessions, OIDC and SAML state, the SAML replay record and the analysis cooldown 
 - Load across replicas.
 - A failover while an ingest run or a sweep is in progress. The locks are session locks, so a dead replica's lock goes with its connection, but no test kills a replica in the middle of a sweep.
 
+
+## D179: CI upgrades from the last release tag to the commit and rolls back (C3) (2026-12-22)
+
+**Context.** `hack/e2e/kind.sh` upgraded only to the same build; `UPGRADE_TO_IMAGE_*` was never set in CI, so no upgrade from a released version ran (docs/56 C3). Tags `v0.3.x` exist.
+
+**Decision.** A CI job `upgrade` runs `hack/e2e/upgrade-from-tag.sh` on a kind cluster:
+1. check out the last `v*` tag reachable from the commit (`git describe --tags --abbrev=0 --match 'v*'`) in a worktree, and build its image and this commit's image with ko;
+2. install the tag's chart and image, create a Tenant and an Application;
+3. apply this commit's CRD bundle server-side (Helm does not upgrade `crds/`), then `helm upgrade` to this commit's chart and image;
+4. require: the schema version equals `CurrentExpectedSchemaVersion`, the Application keeps its id, the session key is kept, a new Application using a new field (`team`) becomes Ready;
+5. `helm rollback` to revision 1; require the old image to run, the schema not to go back (migrations are expand-only, D124), and the old operator to still reconcile a change (`businessCriticality`) into the database;
+6. require no container restarts in a crash loop.
+
+Publishing on `main` now also waits for this job.
+
+**Why the last tag and not a fixed one.** The test should follow the release a user would upgrade from. A tag that does not build any more fails the job, which is what we want to know before a release.
+
+**Not verified.**
+- More than one release back (v0.2 → now): only the last tag is tested.
+- An upgrade with large data or while an ingest run is in progress.
+- The tag's CRDs are replaced by the commit's before the upgrade; a rollback keeps the newer CRDs, so an old operator meeting a field it does not know is covered only for `team`.

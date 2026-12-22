@@ -314,6 +314,56 @@ jobs:
         if: always()
         run: shellcheck -S warning hack/e2e/kind.sh hack/test-modules.sh deploy/compose/init.sh
 
+  upgrade:
+    # Upgrade and rollback across releases (docs/56 C3, D179): the last release tag, built from its own source and
+    # installed with its own chart, then this commit's CRDs, chart and image, then a rollback to the release.
+    name: Upgrade from the last release on kind
+    needs: [test-unit, test-store, test-operator, helm, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KIND_CLUSTER_NAME: rampart-upgrade
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+      - uses: azure/setup-helm@v4
+      - uses: ko-build/setup-ko@v0.8
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: rampart-upgrade
+      - name: Check out the last release tag beside this commit
+        id: old
+        run: |
+          tag="$(git describe --tags --abbrev=0 --match 'v*' HEAD)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          git worktree add "$RUNNER_TEMP/old" "$tag"
+          mkdir -p "$RUNNER_TEMP/old/web/dist" && cp -r web/dist/. "$RUNNER_TEMP/old/web/dist/"
+          echo "upgrading from $tag"
+      - name: Build both images into the kind node
+        run: |
+          (cd "$RUNNER_TEMP/old" && KO_DOCKER_REPO=ko.local ko build --bare --tags old ./cmd/rampart)
+          KO_DOCKER_REPO=ko.local ko build --bare --tags new ./cmd/rampart
+          kind load docker-image ko.local:old ko.local:new --name rampart-upgrade
+      - name: Install the release, upgrade to this commit, roll back
+        env:
+          OLD_CHART: ${{ runner.temp }}/old/deploy/helm/rampart
+          OLD_IMAGE_REPO: ko.local
+          OLD_IMAGE_TAG: old
+          IMAGE_REPO: ko.local
+          IMAGE_TAG: new
+        run: hack/e2e/upgrade-from-tag.sh
+      - name: ShellCheck the upgrade script
+        if: always()
+        run: shellcheck -S warning hack/e2e/upgrade-from-tag.sh
+
   compose:
     # The quick start from a clean checkout: init.sh, build the image (UI included), start Dex, PostgreSQL
     # and the object store, then sign in both ways. This also proves the Dockerfiles build.
@@ -399,7 +449,7 @@ jobs:
     # attestation (docs/15). SLSA provenance is produced by the next job.
     name: Publish & Sign
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build, helm, e2e]
+    needs: [build, helm, e2e, upgrade]
     runs-on: ubuntu-latest
     permissions:
       contents: read

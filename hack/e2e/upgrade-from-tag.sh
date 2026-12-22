@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Upgrade and rollback across releases (docs/09 Phase 4, docs/56 C3, D179), on a throwaway kind cluster. It runs in CI.
+#
+# 1. Install the chart and image of the last release tag (OLD_CHART, OLD_IMAGE_*), and give it data.
+# 2. Apply this commit's CRDs (Helm does not upgrade crds/), then helm upgrade to this commit's chart and image:
+#    the migration hook runs, the data is still there, the resources are still Ready.
+# 3. helm rollback to the release: the old binary runs on the newer schema (expand-only migrations, D124) and still
+#    reconciles.
+#
+# It refuses to run unless the current kubectl context is a local kind cluster.
+set -euo pipefail
+
+: "${OLD_CHART:?path to the chart of the release}" "${OLD_IMAGE_REPO:?}" "${OLD_IMAGE_TAG:?}" "${IMAGE_REPO:?}" "${IMAGE_TAG:?}"
+NS=rampart-system
+REL=rampart
+TEAM_NS=upgrade-team
+CHART=deploy/helm/rampart
+
+# --- safety guard -------------------------------------------------------------------------------
+ctx="$(kubectl config current-context)"
+server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+case "$ctx" in kind-*) ;; *) echo "refusing to run on context '$ctx': this test only runs on a kind cluster" >&2; exit 2 ;; esac
+case "$server" in https://127.0.0.1:*|https://localhost:*|https://\[::1\]:*) ;; *) echo "refusing to run against '$server': not a local API server" >&2; exit 2 ;; esac
+
+log() { printf '\n=== %s\n' "$*"; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+assert_eq() { [ "$1" = "$2" ] || fail "$3: got '$1', want '$2'"; }
+
+dump() {
+  echo; echo "##### diagnostics #####"
+  kubectl get all,jobs -A 2>&1 | tail -60 || true
+  kubectl -n "$NS" describe pods 2>&1 | tail -120 || true
+  kubectl -n "$NS" logs -l "app.kubernetes.io/instance=$REL" --all-containers --tail=120 2>&1 || true
+  kubectl -n "$NS" get events --sort-by=.lastTimestamp 2>&1 | tail -40 || true
+}
+trap 'dump' ERR
+
+pg() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
+
+common=(--namespace "$NS" --set image.pullPolicy=Never
+  --set database.cnpg.instances=1 --set database.cnpg.storage.size=1Gi --set seaweedfs.persistence.size=1Gi)
+
+log "Install the CloudNativePG operator"
+helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
+helm upgrade --install cnpg cnpg/cloudnative-pg --namespace cnpg-system --create-namespace --wait --timeout 5m
+
+log "Install the release ($OLD_IMAGE_TAG) from its own chart"
+helm dependency update "$OLD_CHART" >/dev/null
+helm install "$REL" "$OLD_CHART" "${common[@]}" --set "image.repository=$OLD_IMAGE_REPO" --set "image.tag=$OLD_IMAGE_TAG" \
+  --create-namespace --wait --wait-for-jobs --timeout 10m
+old_version="$(pg "select max(version_id) from goose_db_version where is_applied")"
+echo "schema version of the release: $old_version"
+
+log "Data made by the release"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: Tenant
+metadata: {name: upgrade}
+spec: {displayName: "Upgrade", namespaces: ["$TEAM_NS"]}
+YAML
+kubectl wait --for=condition=Ready tenant/upgrade --timeout=180s
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: Application
+metadata: {name: payments, namespace: $TEAM_NS}
+spec: {displayName: "Payments", businessCriticality: high}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready application/payments --timeout=180s
+app_id="$(pg "select id from application where slug='payments'")"
+[ -n "$app_id" ] || fail "the release did not store the application"
+before_session="$(kubectl -n "$NS" get secret "$REL-session" -o jsonpath='{.data.session\.key}')"
+
+log "Upgrade: this commit's CRDs, then its chart and image"
+kubectl apply --server-side --force-conflicts -f deploy/rampart-crds.yaml
+helm dependency update "$CHART" >/dev/null
+helm upgrade "$REL" "$CHART" "${common[@]}" --set "image.repository=$IMAGE_REPO" --set "image.tag=$IMAGE_TAG" \
+  --wait --wait-for-jobs --timeout 10m
+kubectl -n "$NS" rollout status "deploy/$REL" --timeout=300s
+want_version="$(grep -oE 'CurrentExpectedSchemaVersion int64 = [0-9]+' internal/store/migrate.go | grep -oE '[0-9]+$')"
+assert_eq "$(pg "select max(version_id) from goose_db_version where is_applied")" "$want_version" "schema version after the upgrade"
+assert_eq "$(pg "select id from application where slug='payments'")" "$app_id" "the application keeps its id"
+assert_eq "$(kubectl -n "$NS" get secret "$REL-session" -o jsonpath='{.data.session\.key}')" "$before_session" "sessions stay valid across the upgrade"
+kubectl wait --for=condition=Ready tenant/upgrade --timeout=120s
+kubectl -n "$TEAM_NS" wait --for=condition=Ready application/payments --timeout=120s
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: Application
+metadata: {name: made-after-upgrade, namespace: $TEAM_NS}
+spec: {displayName: "Made after the upgrade", team: "platform"}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready application/made-after-upgrade --timeout=120s
+
+log "Rollback to the release: the old binary on the newer schema"
+helm rollback "$REL" 1 --namespace "$NS" --wait --timeout 10m
+kubectl -n "$NS" rollout status "deploy/$REL" --timeout=300s
+assert_eq "$(kubectl -n "$NS" get deploy "$REL" -o jsonpath='{.spec.template.spec.containers[0].image}')" "$OLD_IMAGE_REPO:$OLD_IMAGE_TAG" "image after the rollback"
+assert_eq "$(pg "select max(version_id) from goose_db_version where is_applied")" "$want_version" "the schema is not rolled back (expand-only, D124)"
+kubectl -n "$TEAM_NS" patch application payments --type merge -p '{"spec":{"businessCriticality":"critical"}}'
+wait_crit() { [ "$(pg "select business_criticality from application where slug='payments'")" = "critical" ]; }
+for _ in $(seq 1 120); do wait_crit && break; sleep 1; done
+wait_crit || fail "the release's operator did not reconcile after the rollback"
+assert_eq "$(pg "select count(*) from application where slug in ('payments','made-after-upgrade')")" "2" "data kept through the rollback"
+
+log "No crash loops"
+restarts="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$REL" -o jsonpath='{range .items[*]}{.status.containerStatuses[*].restartCount}{" "}{end}')"
+for n in $restarts; do [ "$n" -le 1 ] || fail "a container restarted $n times: $restarts"; done
+
+trap - ERR
+log "OK: $OLD_IMAGE_TAG (schema $old_version) -> this commit (schema $want_version) -> rollback"

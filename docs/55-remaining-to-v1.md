@@ -122,7 +122,7 @@ Totals, of 20 (corrected 2026-12-22, after D177): done 11 (A3, A9, A10, A11, B7,
 | Query SLO on the 5M-finding dataset | **not run** | `perf-slo.yml` has never run; the script times its own three queries as the superuser, not the API's as `rampart_app` (docs/56 C2) |
 | Parser fuzzing | in part | three fuzz targets here; WASM parser fuzzing lives in the parser repositories |
 | External security review | in part | the checklist exists, every box unchecked; the SAML lines now match D172 |
-| Upgrade and rollback tests across one minor version | in part | `kind.sh` upgrades to the same build; CI never sets `UPGRADE_TO_IMAGE_*`, so no upgrade from a `v0.3.x` tag runs (docs/56 C3) |
+| Upgrade and rollback tests across one minor version | done (D179) | CI job `upgrade` installs the last `v*` tag, upgrades to the commit, checks data and schema, rolls back and checks the old operator still reconciles |
 | ~~Arabic locale~~ | dropped | D165 |
 | Documentation site; CRD reference | deferred | skipped per owner direction |
 
