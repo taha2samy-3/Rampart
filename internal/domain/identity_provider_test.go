@@ -64,6 +64,29 @@ func TestIdentityProviderValidation(t *testing.T) {
 			},
 			wantErr: domain.ErrMissingClientID,
 		},
+		{
+			name: "valid SAML",
+			idp: domain.IdentityProvider{Name: "corp", Type: domain.IdPSAML, Spec: domain.IdentityProviderSpec{
+				Type: domain.IdPSAML, SAML: &domain.IdPSAMLConfig{MetadataURL: "https://idp.example/metadata"}}},
+		},
+		{
+			name: "SAML without metadata",
+			idp: domain.IdentityProvider{Name: "corp", Type: domain.IdPSAML, Spec: domain.IdentityProviderSpec{
+				Type: domain.IdPSAML, SAML: &domain.IdPSAMLConfig{EntityID: "https://idp.example"}}},
+			wantErr: domain.ErrSAMLMetadata,
+		},
+		{
+			name: "SAML with both metadata sources",
+			idp: domain.IdentityProvider{Name: "corp", Type: domain.IdPSAML, Spec: domain.IdentityProviderSpec{
+				Type: domain.IdPSAML, SAML: &domain.IdPSAMLConfig{MetadataURL: "https://idp.example/metadata", MetadataXML: "<x/>"}}},
+			wantErr: domain.ErrSAMLMetadata,
+		},
+		{
+			name: "SAML IdP-initiated is not built",
+			idp: domain.IdentityProvider{Name: "corp", Type: domain.IdPSAML, Spec: domain.IdentityProviderSpec{
+				Type: domain.IdPSAML, SAML: &domain.IdPSAMLConfig{MetadataURL: "https://idp.example/metadata", AllowIdPInitiated: true}}},
+			wantErr: domain.ErrSAMLIdPInitiated,
+		},
 	}
 
 	for _, tt := range tests {

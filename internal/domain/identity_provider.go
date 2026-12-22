@@ -14,6 +14,10 @@ var (
 	ErrMissingClientID   = errors.New("identity provider: oidc.clientId is required")
 	ErrTenantNotAllowed  = errors.New("identity provider: tenant not permitted by cluster allowlist")
 	ErrDomainNotApproved = errors.New("identity provider: email domain claim is not approved")
+	ErrSAMLMetadata      = errors.New("identity provider: saml needs exactly one of metadataURL and metadataXML")
+	// ErrSAMLIdPInitiated: IdP-initiated sign-in is designed (docs/14 section 5) but not built; accepting the field and
+	// ignoring it would hide that (D172).
+	ErrSAMLIdPInitiated = errors.New("identity provider: saml.allowIdPInitiated is designed but not built: only SP-initiated sign-in is accepted")
 )
 
 type IdPType string
@@ -146,6 +150,15 @@ func (idp *IdentityProvider) Validate() error {
 		}
 		if strings.TrimSpace(idp.Spec.OIDC.ClientID) == "" {
 			return ErrMissingClientID
+		}
+	}
+	if t == string(IdPSAML) {
+		c := idp.Spec.SAML
+		if c == nil || (strings.TrimSpace(c.MetadataURL) == "") == (strings.TrimSpace(c.MetadataXML) == "") {
+			return ErrSAMLMetadata
+		}
+		if c.AllowIdPInitiated {
+			return ErrSAMLIdPInitiated
 		}
 	}
 	return nil

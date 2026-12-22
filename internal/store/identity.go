@@ -141,3 +141,16 @@ func (s *PostgresStore) IsTenantMemberEmail(ctx context.Context, tenantID uuid.U
 	})
 	return ok, err
 }
+
+// ConsumeSAMLAssertion records a SAML assertion as used until expiresAt (docs/14 section 5, D172). It returns false
+// when the key is already recorded and not expired: a replay. Expired records are removed on the way.
+func (s *PostgresStore) ConsumeSAMLAssertion(ctx context.Context, key string, expiresAt time.Time) (bool, error) {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM saml_assertion_seen WHERE expires_at < now()`); err != nil {
+		return false, err
+	}
+	tag, err := s.pool.Exec(ctx, `INSERT INTO saml_assertion_seen (key, expires_at) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, key, expiresAt)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}

@@ -3120,3 +3120,37 @@ The tests checked parsing and listing, so CI stayed green. Two of these hold inv
 - ASVS chapter names are OWASP's short names ("Authentication", not "Authentication Verification Requirements"), as the JSON gives them.
 - The ASVS licence was read in the repository at the tag, not on the OWASP site.
 - ASVS 5.0 (OWASP, 2025) is the current version and is what docs/07 plans; 4.0.3 is kept because it is the version PR #12 shipped and its CWE mapping is published per requirement. Moving to 5.0 is a separate change.
+
+## D172: SAML 2.0 sign-in is built on crewjam/saml, SP-initiated only, with a signed assertion required (2026-12-22)
+
+**Context.** docs/56 C1 found that `ParseSAMLResponse` never verified the XML signature and that no ACS handler existed, although the metadata advertised one. Anyone could have forged a response once the handler was wired. docs/14 §5 already chose `crewjam/saml` and set the requirements: signed assertions, audience, 60 s skew, `InResponseTo`, a replay cache, SHA-256 or stronger.
+
+**Decision.**
+- The hand-written parser is removed. `crewjam/saml` v0.6.3 verifies the signature against the certificates in the IdP's metadata, and checks Destination, Recipient, audience, time conditions and `InResponseTo`.
+- On top of the library, Rampart:
+  - requires a signed `<Assertion>`; a signed `<Response>` around an unsigned assertion is refused;
+  - refuses SHA-1 signatures (`RejectSHA1Signatures`);
+  - refuses IdP-initiated responses (`AllowIDPInitiated: false`), plus a sealed state cookie that must match RelayState and the AuthnRequest id;
+  - refuses the artifact binding (`SAMLart`), because the library would resolve it by calling out;
+  - records every accepted assertion id in `saml_assertion_seen` (migration 72), keyed by IdP, until the assertion expires. This works across replicas, where an in-memory cache would not.
+- Every address (entity id, ACS, metadata) comes from `server.publicUrl`; the request's Host header is never used. Without `publicUrl`, SAML answers 503.
+- Validation now refuses a SAML IdP without exactly one of `metadataURL` and `metadataXML`. It also refuses `allowIdPInitiated: true`, which is designed but not built, instead of ignoring it. The CRDs say so too.
+- After the assertion is checked, the flow joins the OIDC path at the same function (`finishLogin`): domain approval, provisioning, role mapping, session.
+
+**Why.**
+- A signed assertion, not only a signed response, is what SAML 2.0 Web Browser SSO requires of the IdP when the response travels through the browser (saml-profiles-2.0-os §4.1.3.5, lines 499-500: "The <Assertion> element(s) in the <Response> MUST be signed, if the HTTP POST binding is used"; read in the OASIS PDF on 2026-12-22).
+- The OWASP SAML Security Cheat Sheet names these checks: validate the signature, validate the recipient, prevent replay, and do not trust an IdP-initiated flow by default.
+- The library is used instead of our own code because XML signature wrapping attacks are a known failure of hand-written verification.
+- Keying the replay record by IdP avoids clashes between two IdPs that issue the same id.
+
+**Built.**
+- `internal/auth/saml.go`, `ConsumeSAMLAssertion` in the store, migration 72, `PublicURL` and `SAMLReplay` wired in the runner.
+- Tests in `internal/auth/saml_flow_test.go`, using a test IdP that signs with its own key. They cover:
+  - sign-in succeeds, and a replayed assertion is refused;
+  - a response signed on both levels succeeds;
+  - refused: nothing signed, only the response signed, a key not in the metadata, the NameID changed after signing, another audience, an expired assertion, another request's `InResponseTo`, a SHA-1 signature, no state cookie, another RelayState, and `SAMLart`;
+  - the metadata uses `publicUrl` even under a forged Host header.
+
+**Not built.** Single Logout (`/slo`), encrypted assertions and signed AuthnRequests (`spKeyPairRef`), and IdP-initiated sign-in.
+
+**Not verified.** No sign-in with a real IdP (Okta, Entra ID, Keycloak); the tests use a test IdP and the same signing library. The OWASP cheat sheet was cited from its known content and not re-read for this entry. The library's checks were read in its source (`service_provider.go`, `validateAssertion`); they were not audited further.

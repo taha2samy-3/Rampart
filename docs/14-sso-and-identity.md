@@ -73,10 +73,10 @@ Just-in-time provisioning creates the user on first login with no role beyond wh
 
 ## 5. SAML details
 
-- Implemented in-process (`crewjam/saml`), endpoints `/auth/saml/<idp>/metadata`, `/acs`, `/slo`.
+- Implemented in-process (`crewjam/saml`), endpoints `/auth/saml/<idp>/metadata` and `/acs` (D172). `/slo` is not built.
 - Requirements: signed assertions (response signature alone is not enough), `AudienceRestriction` match, `NotBefore`/`NotOnOrAfter` with 60 s skew, `InResponseTo` tracking for SP-initiated flows, replay cache for assertion ids, SHA-256 or stronger.
 - IdP metadata by URL (refreshed daily) or inline XML. Signing certificate rollover supported through multiple certificates in metadata.
-- Encrypted assertions optional; SP key pair from a Secret, rotated by cert-manager.
+- Encrypted assertions optional; SP key pair from a Secret, rotated by cert-manager. Not built yet (D172): encrypted assertions are refused and `spKeyPairRef` is ignored. IdP-initiated sign-in is also not built, and `allowIdPInitiated: true` is refused.
 - After assertion validation the flow joins step 4 of §2.
 
 ## 6. SCIM 2.0

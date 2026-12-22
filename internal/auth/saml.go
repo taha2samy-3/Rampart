@@ -1,253 +1,404 @@
 package auth
 
 import (
-	"bytes"
-	"compress/flate"
-	"encoding/base64"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/crewjam/saml"
+	"github.com/google/uuid"
+
+	"rampart/internal/domain"
 )
 
-// SAMLAssertionResult holds the verified identity extracted from a SAML 2.0 Response (Phase 4).
-type SAMLAssertionResult struct {
-	NameID string
-	Email  string
-	Name   string
-	Groups []string
-	Issuer string
+// SAML 2.0 service provider (docs/14 section 5, D172), built on github.com/crewjam/saml, which verifies the XML
+// signature against the certificates in the IdP's metadata and checks the destination, audience, time conditions,
+// InResponseTo and the replay cache. On top of it Rampart requires a signed Assertion (a signed Response alone is not
+// enough), refuses SHA-1, IdP-initiated sign-in and the artifact binding, and takes every address from
+// server.publicUrl, never from the request's Host header. Encrypted assertions are refused, because no SP key is
+// configured (spKeyPairRef is not built).
+
+func init() {
+	// docs/14 section 5: NotBefore/NotOnOrAfter with 60 s of skew (the library's default is 180 s).
+	saml.MaxClockSkew = 60 * time.Second
 }
 
-// BuildSAMLSPMetadata generates a SAML 2.0 Service Provider EntityDescriptor XML document.
-func BuildSAMLSPMetadata(entityID, acsURL string) ([]byte, error) {
-	entityID = strings.TrimSpace(entityID)
-	acsURL = strings.TrimSpace(acsURL)
-	if entityID == "" || acsURL == "" {
-		return nil, errors.New("saml: entityID and acsURL are required")
+// SAMLReplayStore records accepted assertion ids so that each is accepted once, across every server replica.
+type SAMLReplayStore interface {
+	// ConsumeSAMLAssertion records key until expiresAt and returns false when it was already recorded.
+	ConsumeSAMLAssertion(ctx context.Context, key string, expiresAt time.Time) (bool, error)
+}
+
+// samlReplayCache adapts a SAMLReplayStore to the library's cache, keyed by identity provider.
+type samlReplayCache struct {
+	store SAMLReplayStore
+	idp   string
+}
+
+func (c samlReplayCache) Consume(id string, expiresAt time.Time) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ok, err := c.store.ConsumeSAMLAssertion(ctx, c.idp+"|"+id, expiresAt)
+	if err != nil {
+		return err
 	}
-	type acs struct {
-		XMLName  xml.Name `xml:"md:AssertionConsumerService"`
-		Binding  string   `xml:"Binding,attr"`
-		Location string   `xml:"Location,attr"`
-		Index    int      `xml:"index,attr"`
+	if !ok {
+		return saml.ErrAssertionReplayed
 	}
-	type spSSO struct {
-		XMLName                    xml.Name `xml:"md:SPSSODescriptor"`
-		AuthnRequestsSigned        bool     `xml:"AuthnRequestsSigned,attr"`
-		WantAssertionsSigned       bool     `xml:"WantAssertionsSigned,attr"`
-		ProtocolSupportEnumeration string   `xml:"protocolSupportEnumeration,attr"`
-		ACS                        acs
+	return nil
+}
+
+// samlMetadataTTL is how long IdP metadata fetched by URL is kept before it is fetched again (docs/14: daily).
+const samlMetadataTTL = 24 * time.Hour
+
+type samlMetadataEntry struct {
+	key     string // what it was built from: the metadata URL or a hash of the inline XML
+	md      *saml.EntityDescriptor
+	fetched time.Time
+}
+
+var (
+	samlMetadataMu    sync.Mutex
+	samlMetadataCache = map[string]samlMetadataEntry{}
+)
+
+func idpCacheKey(idpObj *domain.IdentityProvider) string {
+	if idpObj.TenantID != nil {
+		return idpObj.TenantID.String() + "/" + idpObj.Name
 	}
-	type entityDescriptor struct {
-		XMLName  xml.Name `xml:"md:EntityDescriptor"`
-		XmlnsMD  string   `xml:"xmlns:md,attr"`
-		EntityID string   `xml:"entityID,attr"`
-		SP       spSSO
+	return idpObj.Name
+}
+
+// samlIdPMetadata returns the IdP's metadata: the inline XML, or the document at metadataURL, cached for a day.
+func (h *Handlers) samlIdPMetadata(ctx context.Context, idpObj *domain.IdentityProvider) (*saml.EntityDescriptor, error) {
+	cfg := idpObj.Spec.SAML
+	cacheID := idpCacheKey(idpObj)
+	var key string
+	switch {
+	case strings.TrimSpace(cfg.MetadataXML) != "":
+		sum := sha256.Sum256([]byte(cfg.MetadataXML))
+		key = "xml:" + hex.EncodeToString(sum[:])
+	case strings.TrimSpace(cfg.MetadataURL) != "":
+		key = "url:" + strings.TrimSpace(cfg.MetadataURL)
+	default:
+		return nil, errors.New("saml: metadataURL or metadataXML is required")
 	}
-	doc := entityDescriptor{
-		XmlnsMD:  "urn:oasis:names:tc:SAML:2.0:metadata",
-		EntityID: entityID,
-		SP: spSSO{
-			AuthnRequestsSigned:        false,
-			WantAssertionsSigned:       true,
-			ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
-			ACS: acs{
-				Binding:  "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
-				Location: acsURL,
-				Index:    0,
-			},
-		},
+	samlMetadataMu.Lock()
+	e, ok := samlMetadataCache[cacheID]
+	samlMetadataMu.Unlock()
+	if ok && e.key == key && (strings.HasPrefix(key, "xml:") || time.Since(e.fetched) < samlMetadataTTL) {
+		return e.md, nil
 	}
-	out, err := xml.MarshalIndent(doc, "", "  ")
+	var raw []byte
+	if strings.HasPrefix(key, "xml:") {
+		raw = []byte(cfg.MetadataXML)
+	} else {
+		client := h.MetadataClient
+		if client == nil {
+			client = &http.Client{Timeout: 10 * time.Second}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSpace(cfg.MetadataURL), nil)
+		if err != nil {
+			return nil, fmt.Errorf("saml: metadataURL: %w", err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("saml: fetching metadata: %w", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("saml: fetching metadata: HTTP %d", resp.StatusCode)
+		}
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		if err != nil {
+			return nil, fmt.Errorf("saml: reading metadata: %w", err)
+		}
+	}
+	md, err := parseIdPMetadata(raw)
 	if err != nil {
 		return nil, err
 	}
-	return append([]byte(xml.Header), out...), nil
+	samlMetadataMu.Lock()
+	samlMetadataCache[cacheID] = samlMetadataEntry{key: key, md: md, fetched: time.Now()}
+	samlMetadataMu.Unlock()
+	return md, nil
 }
 
-// BuildSAMLAuthnRequestURL builds an HTTP-Redirect binding SAML 2.0 AuthnRequest URL (DEFLATE + Base64).
-func BuildSAMLAuthnRequestURL(ssoURL, entityID, acsURL, relayState string, now time.Time) (string, error) {
-	u, err := url.Parse(strings.TrimSpace(ssoURL))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return "", fmt.Errorf("saml: invalid ssoURL %q", ssoURL)
+// parseIdPMetadata reads an EntityDescriptor, or the first EntityDescriptor with an IDPSSODescriptor inside an
+// EntitiesDescriptor.
+func parseIdPMetadata(raw []byte) (*saml.EntityDescriptor, error) {
+	var ed saml.EntityDescriptor
+	if err := xml.Unmarshal(raw, &ed); err == nil && ed.EntityID != "" {
+		if len(ed.IDPSSODescriptors) == 0 {
+			return nil, errors.New("saml: metadata has no IDPSSODescriptor")
+		}
+		return &ed, nil
 	}
-	if strings.TrimSpace(entityID) == "" || strings.TrimSpace(acsURL) == "" {
-		return "", errors.New("saml: entityID and acsURL are required")
+	var eds saml.EntitiesDescriptor
+	if err := xml.Unmarshal(raw, &eds); err != nil {
+		return nil, fmt.Errorf("saml: metadata is not an EntityDescriptor or EntitiesDescriptor: %w", err)
 	}
-	reqID := fmt.Sprintf("id-%d", now.UTC().UnixNano())
-	authnXML := fmt.Sprintf(
-		`<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="%s" Version="2.0" IssueInstant="%s" ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" AssertionConsumerServiceURL="%s"><saml:Issuer>%s</saml:Issuer></samlp:AuthnRequest>`,
-		reqID, now.UTC().Format(time.RFC3339), acsURL, entityID,
-	)
-	var compressed bytes.Buffer
-	fw, err := flate.NewWriter(&compressed, flate.DefaultCompression)
-	if err != nil {
-		return "", err
+	for i := range eds.EntityDescriptors {
+		if len(eds.EntityDescriptors[i].IDPSSODescriptors) > 0 {
+			return &eds.EntityDescriptors[i], nil
+		}
 	}
-	if _, err := fw.Write([]byte(authnXML)); err != nil {
-		return "", err
-	}
-	if err := fw.Close(); err != nil {
-		return "", err
-	}
-	q := u.Query()
-	q.Set("SAMLRequest", base64.StdEncoding.EncodeToString(compressed.Bytes()))
-	if relayState != "" {
-		q.Set("RelayState", relayState)
-	}
-	u.RawQuery = q.Encode()
-	return u.String(), nil
+	return nil, errors.New("saml: metadata has no IDPSSODescriptor")
 }
 
-// ParseSAMLResponse decodes and validates a Base64-encoded SAML 2.0 Response XML payload.
-func ParseSAMLResponse(encodedResponse, expectedAudience string, now time.Time) (*SAMLAssertionResult, error) {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encodedResponse))
-	if err != nil {
-		return nil, fmt.Errorf("saml: invalid base64 response: %w", err)
+// samlAddresses are the service provider's addresses for one identity provider, all under server.publicUrl.
+func (h *Handlers) samlAddresses(idpName string) (metadataURL, acsURL url.URL, err error) {
+	base, err := url.Parse(strings.TrimRight(strings.TrimSpace(h.PublicURL), "/"))
+	if err != nil || base.Scheme == "" || base.Host == "" {
+		return url.URL{}, url.URL{}, errors.New("saml: server.publicUrl must be set to an absolute URL")
 	}
-	type statusCode struct {
-		Value string `xml:"Value,attr"`
-	}
-	type status struct {
-		Code statusCode `xml:"StatusCode"`
-	}
-	type audienceRestriction struct {
-		Audiences []string `xml:"Audience"`
-	}
-	type conditions struct {
-		NotBefore    string                `xml:"NotBefore,attr"`
-		NotOnOrAfter string                `xml:"NotOnOrAfter,attr"`
-		Restrictions []audienceRestriction `xml:"AudienceRestriction"`
-	}
-	type attr struct {
-		Name   string   `xml:"Name,attr"`
-		Values []string `xml:"AttributeValue"`
-	}
-	type attrStmt struct {
-		Attributes []attr `xml:"Attribute"`
-	}
-	type subject struct {
-		NameID string `xml:"NameID"`
-	}
-	type assertion struct {
-		Issuer     string     `xml:"Issuer"`
-		Subject    subject    `xml:"Subject"`
-		Conditions conditions `xml:"Conditions"`
-		AttrStmts  []attrStmt `xml:"AttributeStatement"`
-	}
-	type response struct {
-		Status     status      `xml:"Status"`
-		Assertions []assertion `xml:"Assertion"`
-	}
+	metadataURL, acsURL = *base, *base
+	metadataURL.Path = path.Join(base.Path, "/auth/saml", idpName, "metadata")
+	acsURL.Path = path.Join(base.Path, "/auth/saml", idpName, "acs")
+	return metadataURL, acsURL, nil
+}
 
-	var resp response
-	if err := xml.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("saml: malformed XML response: %w", err)
+// samlServiceProvider builds the library's service provider for one identity provider.
+func (h *Handlers) samlServiceProvider(ctx context.Context, idpObj *domain.IdentityProvider) (*saml.ServiceProvider, error) {
+	cfg := idpObj.Spec.SAML
+	if cfg == nil {
+		return nil, errors.New("saml: the identity provider has no saml configuration")
 	}
-	if resp.Status.Code.Value != "urn:oasis:names:tc:SAML:2.0:status:Success" {
-		return nil, fmt.Errorf("saml: response status is not Success (%q)", resp.Status.Code.Value)
+	if h.SAMLReplay == nil {
+		return nil, errors.New("saml: no replay cache, so assertions cannot be accepted")
 	}
-	if len(resp.Assertions) == 0 {
-		return nil, errors.New("saml: response contains no Assertion")
+	metadataURL, acsURL, err := h.samlAddresses(idpObj.Name)
+	if err != nil {
+		return nil, err
 	}
-	a := resp.Assertions[0]
-	const skew = 2 * time.Minute
-	if a.Conditions.NotBefore != "" {
-		nb, err := time.Parse(time.RFC3339, a.Conditions.NotBefore)
-		if err != nil {
-			return nil, fmt.Errorf("saml: invalid NotBefore %q", a.Conditions.NotBefore)
+	md, err := h.samlIdPMetadata(ctx, idpObj)
+	if err != nil {
+		return nil, err
+	}
+	entityID := strings.TrimSpace(cfg.EntityID)
+	if entityID == "" {
+		entityID = metadataURL.String()
+	}
+	sp := &saml.ServiceProvider{
+		EntityID:             entityID,
+		MetadataURL:          metadataURL,
+		AcsURL:               acsURL,
+		IDPMetadata:          md,
+		AllowIDPInitiated:    false,
+		RejectSHA1Signatures: true,
+		ReplayCache:          samlReplayCache{store: h.SAMLReplay, idp: idpCacheKey(idpObj)},
+	}
+	if f := strings.TrimSpace(cfg.NameIDFormat); f != "" {
+		sp.AuthnNameIDFormat = saml.NameIDFormat(f)
+	}
+	return sp, nil
+}
+
+// samlLogin starts an SP-initiated sign-in: an AuthnRequest by HTTP-Redirect, the response expected by HTTP-POST.
+func (h *Handlers) samlLogin(w http.ResponseWriter, r *http.Request, idpObj *domain.IdentityProvider, idp, tenant string) {
+	if h.Sessions == nil {
+		problem(w, r, http.StatusNotFound, "not-found", "Unknown sign-in method", "")
+		return
+	}
+	sp, err := h.samlServiceProvider(r.Context(), idpObj)
+	if err != nil {
+		h.Logger.Error("saml login", "idp", idp, "err", err)
+		problem(w, r, http.StatusBadGateway, "upstream-unavailable", "The identity provider cannot be used",
+			"Check the identity provider's SAML metadata and server.publicUrl.")
+		return
+	}
+	ssoURL := sp.GetSSOBindingLocation(saml.HTTPRedirectBinding)
+	if ssoURL == "" {
+		problem(w, r, http.StatusBadGateway, "upstream-unavailable", "The identity provider has no HTTP-Redirect sign-in endpoint", "")
+		return
+	}
+	authReq, err := sp.MakeAuthenticationRequest(ssoURL, saml.HTTPRedirectBinding, saml.HTTPPostBinding)
+	if err != nil {
+		h.Logger.Error("saml authn request", "idp", idp, "err", err)
+		problem(w, r, http.StatusInternalServerError, "internal", "Cannot start sign-in", "")
+		return
+	}
+	relay, err := randomToken()
+	if err != nil {
+		problem(w, r, http.StatusInternalServerError, "internal", "Cannot start sign-in", "")
+		return
+	}
+	redirect, err := authReq.Redirect(relay, sp)
+	if err != nil {
+		problem(w, r, http.StatusInternalServerError, "internal", "Cannot start sign-in", "")
+		return
+	}
+	st := loginState{
+		State: relay, Tenant: tenant, ReturnTo: SafeReturnTo(r.URL.Query().Get("return_to")),
+		Expires: h.Sessions.now().Add(10 * time.Minute), IdP: idp, RequestID: authReq.ID,
+	}
+	if err := h.Sessions.setSAMLLoginState(w, st); err != nil {
+		problem(w, r, http.StatusInternalServerError, "internal", "Cannot start sign-in", "")
+		return
+	}
+	http.Redirect(w, r, redirect.String(), http.StatusFound)
+}
+
+// samlACS serves POST /auth/saml/{idp}/acs: the IdP's Response, by HTTP-POST.
+func (h *Handlers) samlACS(w http.ResponseWriter, r *http.Request) {
+	if h.Sessions == nil || h.IdPs == nil {
+		http.NotFound(w, r)
+		return
+	}
+	idp := r.PathValue("idp")
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := r.ParseForm(); err != nil {
+		loginErrorFor(w, r, "saml", "invalid_response")
+		return
+	}
+	st, err := h.Sessions.takeSAMLLoginState(w, r)
+	if err != nil || st.IdP != idp || st.RequestID == "" || r.PostForm.Get("RelayState") != st.State {
+		// No SP-initiated sign-in in progress: IdP-initiated sign-in is not accepted (docs/14: off by default, D172).
+		loginErrorFor(w, r, "saml", "invalid_state")
+		return
+	}
+	if r.PostForm.Get("SAMLart") != "" || r.PostForm.Get("SAMLResponse") == "" {
+		loginErrorFor(w, r, "saml", "invalid_response") // only the HTTP-POST binding is offered
+		return
+	}
+	var tenantID *uuid.UUID
+	if h.Tenants != nil {
+		if t, err := h.Tenants.GetTenantBySlug(r.Context(), st.Tenant); err == nil && t != nil {
+			tenantID = &t.ID
 		}
-		if now.Add(skew).Before(nb) {
-			return nil, errors.New("saml: assertion is not yet valid (NotBefore)")
-		}
 	}
-	if a.Conditions.NotOnOrAfter != "" {
-		noa, err := time.Parse(time.RFC3339, a.Conditions.NotOnOrAfter)
-		if err != nil {
-			return nil, fmt.Errorf("saml: invalid NotOnOrAfter %q", a.Conditions.NotOnOrAfter)
-		}
-		if !now.Add(-skew).Before(noa) {
-			return nil, errors.New("saml: assertion has expired (NotOnOrAfter)")
-		}
+	idpObj, err := h.IdPs.GetIdentityProvider(r.Context(), tenantID, idp)
+	if err != nil || idpObj == nil || idpObj.Type != domain.IdPSAML {
+		loginErrorFor(w, r, "saml", "idp_not_found")
+		return
 	}
-	if expectedAudience != "" {
-		matched := false
-		for _, r := range a.Conditions.Restrictions {
-			for _, aud := range r.Audiences {
-				if strings.TrimSpace(aud) == expectedAudience {
-					matched = true
-					break
-				}
+	if idpObj.TenantID == nil && st.Tenant != "" && !idpObj.IsTenantAllowed(st.Tenant) {
+		loginErrorFor(w, r, "saml", "no_access")
+		return
+	}
+	sp, err := h.samlServiceProvider(r.Context(), idpObj)
+	if err != nil {
+		h.Logger.Error("saml acs", "idp", idp, "err", err)
+		loginErrorFor(w, r, "saml", "idp_error")
+		return
+	}
+	assertion, err := sp.ParseResponse(r, []string{st.RequestID})
+	if err != nil {
+		var ire *saml.InvalidResponseError
+		if errors.As(err, &ire) && ire.PrivateErr != nil {
+			err = ire.PrivateErr
+		}
+		h.Logger.Warn("saml response refused", "idp", idp, "err", err)
+		loginErrorFor(w, r, "saml", "invalid_response")
+		return
+	}
+	if assertion.Signature == nil {
+		h.Logger.Warn("saml response refused", "idp", idp, "err", "the assertion is not signed (docs/14 section 5)")
+		loginErrorFor(w, r, "saml", "invalid_response")
+		return
+	}
+	claims, err := samlClaims(assertion, idpObj.Spec.SAML.Attributes, sp.IDPMetadata.EntityID)
+	if err != nil {
+		h.Logger.Warn("saml response refused", "idp", idp, "err", err)
+		loginErrorFor(w, r, "saml", "invalid_response")
+		return
+	}
+	h.finishLogin(w, r, "saml", idpObj, claims, st.Tenant, st.ReturnTo)
+}
+
+// samlClaims maps a verified assertion to Rampart's identity (docs/14 section 3). The subject is the NameID, under
+// the IdP's entity id as issuer; email, name and groups come from the configured attribute names, or from the common
+// ones when none is configured.
+func samlClaims(a *saml.Assertion, attrs domain.OIDCClaimsConfig, issuer string) (Claims, error) {
+	c := Claims{Issuer: issuer}
+	if a.Subject != nil && a.Subject.NameID != nil {
+		c.Subject = strings.TrimSpace(a.Subject.NameID.Value)
+	}
+	if c.Subject == "" {
+		return Claims{}, errors.New("saml: the assertion has no NameID")
+	}
+	match := func(name, friendly, configured string, defaults ...string) bool {
+		if configured != "" {
+			return strings.EqualFold(name, configured) || strings.EqualFold(friendly, configured)
+		}
+		for _, d := range defaults {
+			if strings.EqualFold(name, d) || strings.EqualFold(friendly, d) {
+				return true
 			}
 		}
-		if !matched {
-			return nil, fmt.Errorf("saml: audience mismatch (expected %q)", expectedAudience)
-		}
+		return false
 	}
-
-	res := &SAMLAssertionResult{
-		NameID: strings.TrimSpace(a.Subject.NameID),
-		Issuer: strings.TrimSpace(a.Issuer),
-	}
-	for _, stmt := range a.AttrStmts {
-		for _, at := range stmt.Attributes {
-			lower := strings.ToLower(strings.TrimSpace(at.Name))
+	for _, st := range a.AttributeStatements {
+		for _, at := range st.Attributes {
+			var vals []string
+			for _, v := range at.Values {
+				if s := strings.TrimSpace(v.Value); s != "" {
+					vals = append(vals, s)
+				}
+			}
+			if len(vals) == 0 {
+				continue
+			}
 			switch {
-			case lower == "email" || lower == "mail" || strings.HasSuffix(lower, "/emailaddress"):
-				if len(at.Values) > 0 && res.Email == "" {
-					res.Email = strings.TrimSpace(at.Values[0])
+			case match(at.Name, at.FriendlyName, attrs.Email, "email", "mail",
+				"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress", "urn:oid:0.9.2342.19200300.100.1.3"):
+				if c.Email == "" {
+					c.Email = vals[0]
 				}
-			case lower == "name" || lower == "displayname" || strings.HasSuffix(lower, "/name"):
-				if len(at.Values) > 0 && res.Name == "" {
-					res.Name = strings.TrimSpace(at.Values[0])
+			case match(at.Name, at.FriendlyName, attrs.Name, "displayName", "name",
+				"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name", "urn:oid:2.16.840.1.113730.3.1.241"):
+				if c.Name == "" {
+					c.Name = vals[0]
 				}
-			case lower == "groups" || lower == "group" || lower == "memberof" || strings.HasSuffix(lower, "/groups"):
-				for _, v := range at.Values {
-					if tv := strings.TrimSpace(v); tv != "" {
-						res.Groups = append(res.Groups, tv)
-					}
-				}
+			case match(at.Name, at.FriendlyName, attrs.Groups, "groups", "memberOf",
+				"http://schemas.microsoft.com/ws/2008/06/identity/claims/groups"):
+				c.Groups = append(c.Groups, vals...)
 			}
 		}
 	}
-	if res.Email == "" && strings.Contains(res.NameID, "@") {
-		res.Email = res.NameID
+	if c.Email == "" && strings.Contains(c.Subject, "@") {
+		c.Email = c.Subject
 	}
-	if res.Email == "" && res.NameID == "" {
-		return nil, errors.New("saml: assertion missing both NameID and email attribute")
-	}
-	return res, nil
+	return c, nil
 }
 
-// samlMetadata serves GET /auth/saml/{idp}/metadata with the SP EntityDescriptor XML.
+// samlMetadata serves GET /auth/saml/{idp}/metadata: the service provider's metadata for that identity provider.
 func (h *Handlers) samlMetadata(w http.ResponseWriter, r *http.Request) {
 	idp := strings.TrimSpace(r.PathValue("idp"))
-	if idp == "" {
-		idp = "default"
-	}
-	scheme := "https"
-	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
-		scheme = proto
-	} else if r.TLS == nil {
-		scheme = "http"
-	}
-	host := r.Host
-	if host == "" {
-		host = "localhost"
-	}
-	base := scheme + "://" + host
-	entityID := base + "/auth/saml/" + url.PathEscape(idp) + "/metadata"
-	acsURL := base + "/auth/saml/" + url.PathEscape(idp) + "/acs"
-	doc, err := BuildSAMLSPMetadata(entityID, acsURL)
+	metadataURL, acsURL, err := h.samlAddresses(idp)
 	if err != nil {
-		problem(w, r, http.StatusInternalServerError, "saml-metadata-error", "SAML metadata error", err.Error())
+		problem(w, r, http.StatusServiceUnavailable, "not-configured", "SAML is not configured", err.Error())
+		return
+	}
+	entityID := metadataURL.String()
+	if h.IdPs != nil {
+		var tenantID *uuid.UUID
+		if tenant := r.URL.Query().Get("tenant"); h.Tenants != nil && tenant != "" {
+			if t, err := h.Tenants.GetTenantBySlug(r.Context(), tenant); err == nil && t != nil {
+				tenantID = &t.ID
+			}
+		}
+		if idpObj, err := h.IdPs.GetIdentityProvider(r.Context(), tenantID, idp); err == nil && idpObj != nil &&
+			idpObj.Spec.SAML != nil && strings.TrimSpace(idpObj.Spec.SAML.EntityID) != "" {
+			entityID = strings.TrimSpace(idpObj.Spec.SAML.EntityID)
+		}
+	}
+	sp := saml.ServiceProvider{EntityID: entityID, MetadataURL: metadataURL, AcsURL: acsURL}
+	doc, err := xml.MarshalIndent(sp.Metadata(), "", "  ")
+	if err != nil {
+		problem(w, r, http.StatusInternalServerError, "internal", "SAML metadata error", "")
 		return
 	}
 	w.Header().Set("Content-Type", "application/samlmetadata+xml")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(doc)
+	_, _ = w.Write(append([]byte(xml.Header), doc...))
 }
