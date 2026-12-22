@@ -98,8 +98,10 @@ spec:
                           type: string
                     allowIdPInitiated:
                       type: boolean
+                      description: "Designed, not built (D172): true is refused; only SP-initiated sign-in is accepted."
                     spKeyPairRef:
                       type: object
+                      description: "Designed, not built (D172): encrypted assertions and signed AuthnRequests are not supported yet; the field is ignored."
                       properties:
                         name:
                           type: string

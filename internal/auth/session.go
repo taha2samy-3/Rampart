@@ -183,6 +183,8 @@ type loginState struct {
 	ReturnTo string    `json:"r"`
 	Expires  time.Time `json:"e"`
 	IdP      string    `json:"idp,omitempty"`
+	// RequestID is the ID of the SAML AuthnRequest sent, which the Response must answer (InResponseTo, docs/14 §5).
+	RequestID string `json:"rid,omitempty"`
 }
 
 func (m *SessionManager) sealer() (cipher.AEAD, error) {
@@ -198,6 +200,35 @@ func (m *SessionManager) sealer() (cipher.AEAD, error) {
 }
 
 func (m *SessionManager) setLoginState(w http.ResponseWriter, st loginState) error {
+	return m.setStateCookie(w, m.loginCookieName(), "/", http.SameSiteLaxMode, st)
+}
+
+// takeLoginState reads, opens and clears the login-state cookie. It is single use.
+func (m *SessionManager) takeLoginState(w http.ResponseWriter, r *http.Request) (loginState, error) {
+	return m.takeStateCookie(w, r, m.loginCookieName(), "/", http.SameSiteLaxMode)
+}
+
+// samlStateSameSite is the SameSite mode of the SAML login state. The IdP returns the browser with a cross-site
+// POST to the ACS, which does not carry a Lax cookie; None does, but browsers accept it only on a Secure cookie, so
+// over plain http (development, where IdP and Rampart are usually the same site) it stays Lax (D172).
+func (m *SessionManager) samlStateSameSite() http.SameSite {
+	if m.cfg.Secure {
+		return http.SameSiteNoneMode
+	}
+	return http.SameSiteLaxMode
+}
+
+// setSAMLLoginState stores the SAML login state, readable only by /auth/saml/ paths.
+func (m *SessionManager) setSAMLLoginState(w http.ResponseWriter, st loginState) error {
+	return m.setStateCookie(w, m.loginCookieName()+"_saml", "/auth/saml/", m.samlStateSameSite(), st)
+}
+
+// takeSAMLLoginState reads, opens and clears the SAML login state. It is single use.
+func (m *SessionManager) takeSAMLLoginState(w http.ResponseWriter, r *http.Request) (loginState, error) {
+	return m.takeStateCookie(w, r, m.loginCookieName()+"_saml", "/auth/saml/", m.samlStateSameSite())
+}
+
+func (m *SessionManager) setStateCookie(w http.ResponseWriter, name, path string, sameSite http.SameSite, st loginState) error {
 	g, err := m.sealer()
 	if err != nil {
 		return err
@@ -209,17 +240,16 @@ func (m *SessionManager) setLoginState(w http.ResponseWriter, st loginState) err
 	}
 	sealed := g.Seal(nonce, nonce, plain, nil)
 	http.SetCookie(w, &http.Cookie{
-		Name: m.loginCookieName(), Value: base64.RawURLEncoding.EncodeToString(sealed), Path: "/",
-		MaxAge: 600, HttpOnly: true, Secure: m.cfg.Secure, SameSite: http.SameSiteLaxMode,
+		Name: name, Value: base64.RawURLEncoding.EncodeToString(sealed), Path: path,
+		MaxAge: 600, HttpOnly: true, Secure: m.cfg.Secure, SameSite: sameSite,
 	})
 	return nil
 }
 
-// takeLoginState reads, opens and clears the login-state cookie. It is single use.
-func (m *SessionManager) takeLoginState(w http.ResponseWriter, r *http.Request) (loginState, error) {
+func (m *SessionManager) takeStateCookie(w http.ResponseWriter, r *http.Request, name, path string, sameSite http.SameSite) (loginState, error) {
 	var st loginState
-	c, err := r.Cookie(m.loginCookieName())
-	http.SetCookie(w, &http.Cookie{Name: m.loginCookieName(), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: m.cfg.Secure, SameSite: http.SameSiteLaxMode})
+	c, err := r.Cookie(name)
+	http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: path, MaxAge: -1, HttpOnly: true, Secure: m.cfg.Secure, SameSite: sameSite})
 	if err != nil {
 		return st, ErrUnauthorized
 	}

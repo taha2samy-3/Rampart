@@ -56,6 +56,14 @@ type HandlerDeps struct {
 
 	DeviceAuth *DeviceAuthManager
 
+	// PublicURL is server.publicUrl. SAML builds its entity id, metadata and ACS addresses from it, never from the
+	// request's Host header (D172).
+	PublicURL string
+	// SAMLReplay records accepted SAML assertion ids (docs/14 section 5); without it SAML sign-in is refused.
+	SAMLReplay SAMLReplayStore
+	// MetadataClient fetches SAML IdP metadata by URL; nil uses a client with a 10 s timeout.
+	MetadataClient *http.Client
+
 	Product string
 	Version string
 	Logger  *slog.Logger
@@ -153,6 +161,7 @@ func (h *Handlers) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/login", h.login)
 	mux.HandleFunc("GET /auth/oidc/{idp}/callback", h.callback)
 	mux.HandleFunc("GET /auth/saml/{idp}/metadata", h.samlMetadata)
+	mux.HandleFunc("POST /auth/saml/{idp}/acs", h.samlACS)
 	mux.HandleFunc("POST /auth/local/login", h.localLogin)
 	mux.HandleFunc("GET /auth/session", h.session)
 	mux.HandleFunc("POST /auth/logout", h.logout)
@@ -275,6 +284,10 @@ func (h *Handlers) login(w http.ResponseWriter, r *http.Request) {
 			problem(w, r, http.StatusForbidden, "forbidden", "Tenant not permitted to use this identity provider", "")
 			return
 		}
+		if idpObj.Type == domain.IdPSAML {
+			h.samlLogin(w, r, idpObj, idp, tenant)
+			return
+		}
 		if idpObj.Type != "oidc" && idpObj.Type != "" {
 			problem(w, r, http.StatusNotImplemented, "not-implemented", "Identity provider type not supported", "")
 			return
@@ -326,7 +339,12 @@ func (h *Handlers) login(w http.ResponseWriter, r *http.Request) {
 
 // loginError sends the browser back to the SPA login screen with a short code it can explain.
 func loginError(w http.ResponseWriter, r *http.Request, code string) {
-	telemetry.RecordLogin(r.Context(), "oidc", "failure")
+	loginErrorFor(w, r, "oidc", code)
+}
+
+// loginErrorFor is loginError for a given sign-in method, which the login metric records.
+func loginErrorFor(w http.ResponseWriter, r *http.Request, method, code string) {
+	telemetry.RecordLogin(r.Context(), method, "failure")
 	http.Redirect(w, r, "/login?error="+url.QueryEscape(code), http.StatusFound)
 }
 
@@ -398,50 +416,7 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// D27: domain claim verification
-	if idpObj != nil && len(idpObj.Status.Domains) > 0 {
-		if !idpObj.IsDomainApproved(claims.Email) {
-			h.Logger.Warn("oidc login domain claim not approved", "email", claims.Email, "idp", idpObj.Name)
-			loginError(w, r, "domain_unverified")
-			return
-		}
-	}
-
-	tenant, err := h.Tenants.GetTenantBySlug(r.Context(), st.Tenant)
-	if err != nil || tenant == nil {
-		loginError(w, r, "tenant_not_found")
-		return
-	}
-	userID, err := h.Identity.UpsertUser(r.Context(), User{Issuer: claims.Issuer, Subject: claims.Subject, Email: claims.Email, Name: claims.Name})
-	if err != nil {
-		h.Logger.Error("upsert user", "err", err)
-		loginError(w, r, "internal")
-		return
-	}
-	existing, _, err := h.Identity.GetMemberRole(r.Context(), tenant.ID, userID)
-	if err != nil {
-		loginError(w, r, "internal")
-		return
-	}
-	role := h.Policy.Resolve(claims.Email, claims.Subject, claims.Groups, existing)
-	if role == "" {
-		loginError(w, r, "no_access")
-		return
-	}
-	if err := h.Identity.UpsertMember(r.Context(), tenant.ID, userID, role); err != nil {
-		h.Logger.Error("upsert member", "err", err)
-		loginError(w, r, "internal")
-		return
-	}
-	value, rec, err := h.Sessions.Create(r.Context(), tenant.ID, userID)
-	if err != nil {
-		h.Logger.Error("create session", "err", err)
-		loginError(w, r, "internal")
-		return
-	}
-	h.Sessions.SetCookie(w, value, rec.ExpiresAt)
-	telemetry.RecordLogin(r.Context(), "oidc", "success")
-	http.Redirect(w, r, SafeReturnTo(st.ReturnTo), http.StatusFound)
+	h.finishLogin(w, r, "oidc", idpObj, *claims, st.Tenant, st.ReturnTo)
 }
 
 func (h *Handlers) principal(w http.ResponseWriter, r *http.Request) (*ContextUser, bool) {
@@ -969,4 +944,53 @@ func (h *Handlers) deviceToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, res)
+}
+
+// finishLogin is the part of a sign-in that follows a verified identity, the same for OIDC and SAML (doc 14 section 2
+// step 4): the domain claim, the tenant, the person, their role and the session.
+func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method string, idpObj *domain.IdentityProvider, claims Claims, tenantSlug, returnTo string) {
+	// D27: domain claim verification
+	if idpObj != nil && len(idpObj.Status.Domains) > 0 {
+		if !idpObj.IsDomainApproved(claims.Email) {
+			h.Logger.Warn("login domain claim not approved", "email", claims.Email, "idp", idpObj.Name)
+			loginErrorFor(w, r, method, "domain_unverified")
+			return
+		}
+	}
+
+	tenant, err := h.Tenants.GetTenantBySlug(r.Context(), tenantSlug)
+	if err != nil || tenant == nil {
+		loginErrorFor(w, r, method, "tenant_not_found")
+		return
+	}
+	userID, err := h.Identity.UpsertUser(r.Context(), User{Issuer: claims.Issuer, Subject: claims.Subject, Email: claims.Email, Name: claims.Name})
+	if err != nil {
+		h.Logger.Error("upsert user", "err", err)
+		loginErrorFor(w, r, method, "internal")
+		return
+	}
+	existing, _, err := h.Identity.GetMemberRole(r.Context(), tenant.ID, userID)
+	if err != nil {
+		loginErrorFor(w, r, method, "internal")
+		return
+	}
+	role := h.Policy.Resolve(claims.Email, claims.Subject, claims.Groups, existing)
+	if role == "" {
+		loginErrorFor(w, r, method, "no_access")
+		return
+	}
+	if err := h.Identity.UpsertMember(r.Context(), tenant.ID, userID, role); err != nil {
+		h.Logger.Error("upsert member", "err", err)
+		loginErrorFor(w, r, method, "internal")
+		return
+	}
+	value, rec, err := h.Sessions.Create(r.Context(), tenant.ID, userID)
+	if err != nil {
+		h.Logger.Error("create session", "err", err)
+		loginErrorFor(w, r, method, "internal")
+		return
+	}
+	h.Sessions.SetCookie(w, value, rec.ExpiresAt)
+	telemetry.RecordLogin(r.Context(), method, "success")
+	http.Redirect(w, r, SafeReturnTo(returnTo), http.StatusFound)
 }

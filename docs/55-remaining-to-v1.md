@@ -15,7 +15,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Dependency-Track parity | W2, W3, W5, W8 are skeletons (nothing calls them); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are not modelled (docs/56 §5) | 4 |
 | Before Phase 4 | AB2 (not working), AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (66 of 101 routes undocumented); UI pass | 5 |
 | P1 features (v1.0 exit) | of 20: 9 done, 9 in part, 2 not working (A3, B4) | 6 |
-| Phase 4 itself | none of the 8 non-deferred items is done in full; SAML is not working and unsafe as written (docs/56 C1) | 7 |
+| Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), without SLO or encryption | 7 |
 
 ## 2. Open pull requests
 
@@ -117,11 +117,11 @@ Totals, of 20 (corrected 2026-12-22, after D171): done 9 (A9, A10, A11, B7, C7, 
 | Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml` (3 replicas); `values.yaml` still says keep 1 replica, and 3 replicas were never run (docs/56 C4) |
 | Backup, point-in-time recovery, tested disaster-recovery runbook | in part | not tested (H13) |
 | Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | in part | H12 |
-| SAML and the identity-provider screens | **not working** | no signature verification in `ParseSAMLResponse`, and no ACS handler although the metadata advertises one (docs/56 C1); the IdP list screen exists |
+| SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); not built: Single Logout, encrypted assertions, IdP-initiated sign-in; not tried with a real IdP |
 | Integration SDK part 2 | deferred (Phase 5) | WASM parsers built; CLI / public catalogue / declarative trackers deferred per owner decision |
 | Query SLO on the 5M-finding dataset | **not run** | `perf-slo.yml` has never run; the script times its own three queries as the superuser, not the API's as `rampart_app` (docs/56 C2) |
 | Parser fuzzing | in part | three fuzz targets here; WASM parser fuzzing lives in the parser repositories |
-| External security review | in part | the checklist exists, every box unchecked, and it omits the SAML signature (docs/56 C5) |
+| External security review | in part | the checklist exists, every box unchecked; the SAML lines now match D172 |
 | Upgrade and rollback tests across one minor version | in part | `kind.sh` upgrades to the same build; CI never sets `UPGRADE_TO_IMAGE_*`, so no upgrade from a `v0.3.x` tag runs (docs/56 C3) |
 | ~~Arabic locale~~ | dropped | D165 |
 | Documentation site; CRD reference | deferred | skipped per owner direction |
@@ -140,7 +140,6 @@ Replaced on 2026-12-22 by [docs/56 §8](56-audit-2026-12-22.md): correct the doc
 - docs/35 says AB2 is not started, and PR #11's title says done; the code agrees with docs/35.
 - `deploy/helm/rampart/values.yaml` says to keep one replica (no leader election), while `values-ha.yaml` runs three.
 - The comments at `internal/domain/application_spec.go:32` and `internal/domain/entities.go:55` say `machine` is refused; the code accepts it.
-- `docs/security-review-checklist.md` lists the SAML checks without signature verification.
 
 ## 10. Not verified here
 
