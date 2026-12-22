@@ -1,45 +1,68 @@
-name: Query SLO (5M Findings)
+name: Query SLO
 
+# The finding list API on a large database (docs/09 Phase 4, docs/56 C2, D180): internal/store/query_slo_perf_test.go.
+# Nightly and on demand: 5M findings. On a pull request that touches the query path: 200k, so the harness keeps
+# running and a plan that falls off an index shows early.
 on:
+  schedule:
+    - cron: "17 2 * * *"
   workflow_dispatch:
     inputs:
-      findings_count:
-        description: "Number of findings to seed for Query SLO validation"
+      findings:
+        description: "Findings to seed in the measured tenant"
         required: true
         default: "5000000"
-      p95_limit_ms:
-        description: "Maximum allowed p95 latency in milliseconds"
+      p95_ms:
+        description: "p95 budget per query, in milliseconds"
         required: true
         default: "250"
+  pull_request:
+    paths:
+      - internal/query/**
+      - internal/store/postgres.go
+      - internal/store/migrations/**
+      - internal/store/query_slo_perf_test.go
+      - .github/workflows/perf-slo.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-slo-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   query-slo:
+    name: Query SLO
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     services:
       postgres:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: rampart_owner
-          POSTGRES_PASSWORD: perfpassword
+          POSTGRES_PASSWORD: rampart_password
           POSTGRES_DB: rampart
         ports:
-          - 5432:5432
+          - 5433:5432
         options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+          --health-cmd "pg_isready -U rampart_owner -d rampart"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      # The owner URL seeds; the API runs as rampart_app with row-level security on (setupStores).
+      RAMPART_TEST_POSTGRES_URL: postgres://rampart_owner:rampart_password@127.0.0.1:5433/rampart?sslmode=disable
+      RAMPART_PERF_FINDINGS: ${{ github.event_name == 'pull_request' && '200000' || inputs.findings || '5000000' }}
+      RAMPART_PERF_P95_MS: ${{ inputs.p95_ms || '250' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Apply schema migrations
-        env:
-          RAMPART_DATABASE_MIGRATE_URL: postgres://rampart_owner:perfpassword@localhost:5432/rampart?sslmode=disable
-        run: go run ./cmd/rampart migrate up
-      - name: Run Query SLO benchmark
-        env:
-          DATABASE_URL: postgres://rampart_owner:perfpassword@localhost:5432/rampart?sslmode=disable
-        run: go run hack/perf/query_slo.go --findings="${{ inputs.findings_count }}" --p95-ms="${{ inputs.p95_limit_ms }}"
+      - uses: ./.github/actions/parser-modules
+      - name: Query SLO
+        shell: bash -o pipefail {0}
+        run: go test -tags perf -run '^TestQuerySLO$' -count=1 -timeout 70m -v ./internal/store/ 2>&1 | tee slo.txt
+      - name: Summary
+        if: always()
+        run: |
+          { echo '### Query SLO'; echo; echo '```'; grep -E 'SLO |seeded|over the p95' slo.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
