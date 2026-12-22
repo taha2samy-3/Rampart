@@ -84,6 +84,6 @@ func TestApplicationEnvironment_ReachesTheStoredScore_OnPostgreSQL(t *testing.T)
 		t.Fatal("the database accepted an application type it does not know")
 	}
 	if _, err := h.pool.Exec(ctx, `UPDATE application SET type = 'machine' WHERE id = $1`, f.ApplicationID); err != nil {
-		t.Fatalf("the database refused type=machine: %v", err)
+		t.Fatalf("the database refused type=machine (migration 70 allows it; the domain refuses it, D171): %v", err)
 	}
 }

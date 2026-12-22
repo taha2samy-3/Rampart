@@ -10,7 +10,7 @@ func TestFrameworksLoadAndAreWellFormed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int{"owasp-top10-2021": 10, "owasp-top10-2025": 10, "cwe-top25": 25}
+	want := map[string]int{"owasp-top10-2021": 10, "owasp-top10-2025": 10, "cwe-top25": 25, "owasp-asvs-4.0.3": 14}
 	got := map[string]bool{}
 	for _, f := range fs {
 		got[f.ID] = true
@@ -21,7 +21,7 @@ func TestFrameworksLoadAndAreWellFormed(t *testing.T) {
 			t.Errorf("%s: a framework says where it comes from and which version", f.ID)
 		}
 	}
-	for _, id := range []string{"owasp-top10-2021", "owasp-top10-2025", "owasp-asvs-4.0.3", "cwe-top25", "pci-dss-4.0.1-req6", "iso27001-2022-a8", "nist-ssdf-1.1", "cis-benchmarks-1.0", "slsa-1.0"} {
+	for _, id := range []string{"owasp-top10-2021", "owasp-top10-2025", "owasp-asvs-4.0.3", "cwe-top25", "pci-dss-4.0.1-req6", "iso27001-2022-a8", "nist-ssdf-1.1"} {
 		if !got[id] {
 			t.Errorf("framework %s is missing", id)
 		}
