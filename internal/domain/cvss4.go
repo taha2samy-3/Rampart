@@ -112,7 +112,7 @@ func cvss4MacroVector(sel map[string]string) string {
 	default:
 		eq1 = 2
 	}
-	if !(m("AC") == "L" && m("AT") == "N") {
+	if m("AC") != "L" || m("AT") != "N" {
 		eq2 = 1
 	}
 	switch {
@@ -139,7 +139,7 @@ func cvss4MacroVector(sel map[string]string) string {
 	case "U":
 		eq5 = 2
 	}
-	if !((m("CR") == "H" && m("VC") == "H") || (m("IR") == "H" && m("VI") == "H") || (m("AR") == "H" && m("VA") == "H")) {
+	if (m("CR") != "H" || m("VC") != "H") && (m("IR") != "H" || m("VI") != "H") && (m("AR") != "H" || m("VA") != "H") {
 		eq6 = 1
 	}
 	return fmt.Sprintf("%d%d%d%d%d%d", eq1, eq2, eq3, eq4, eq5, eq6)
