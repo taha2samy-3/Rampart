@@ -3381,3 +3381,36 @@ The tenant column follows docs/54 §3, which required row-level security.
 
 **Not verified.** No run in a cluster: the loop and the operator's 30-second requeue together were tested as separate parts.
 
+## D178: more than one replica is supported, and the kind e2e runs three (C4) (2026-12-22)
+
+**Context.** `values.yaml` told people to keep one replica: "there is no leader election yet". `values-ha.yaml` ran three. The operator has had leader election since D1's split, and no test ran more than one replica (docs/56 C4).
+
+**Checked in the code.** Every background loop the server starts (`internal/targets/runner.go`) takes a PostgreSQL advisory lock before it works, so only one replica runs it at a time:
+- the SLA and acceptance sweeps (`scoring`, `workflow`);
+- retention;
+- the feed scheduler (`enrich/fetch.go`);
+- analysis (`analysis/sweeper.go`);
+- tickets (`connectors/tickets.go`);
+- compliance snapshots;
+- package registries (D175);
+- ReportIngest (D177).
+
+Two do not, by design:
+- the live hub polls `live_event` for its own streams in every replica;
+- River's own leader runs its periodic jobs.
+
+Sessions, OIDC and SAML state, the SAML replay record and the analysis cooldown live in PostgreSQL or in signed cookies, not in a replica's memory. The operator uses controller-runtime leader election on a Lease in the release namespace.
+
+**Decision.** The comment in `values.yaml` and docs/37 say that more than one replica is supported. The kind e2e (`hack/e2e/kind.sh`) gains a step:
+1. upgrade to three replicas;
+2. require three ready;
+3. find the operator Lease's holder and delete that pod;
+4. require another replica to take the Lease within 120 s;
+5. apply an Application and require `Ready=True`, so a resource is still reconciled after the failover;
+6. require three ready again.
+
+**Not verified.**
+- Several nodes and zones: kind has one node, so anti-affinity and the zone spread are not exercised.
+- Load across replicas.
+- A failover while an ingest run or a sweep is in progress. The locks are session locks, so a dead replica's lock goes with its connection, but no test kills a replica in the middle of a sweep.
+

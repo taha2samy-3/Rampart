@@ -45,7 +45,7 @@ create the Secret and the chart reads it.
 
 | Key | Default | What it does |
 |---|---|---|
-| `replicaCount` | `1` | Pods of the Deployment. Keep it at 1: `-target=all` also runs the operator and the scheduler in every replica and there is no leader election yet (doc 15). The schema refuses less than 1. |
+| `replicaCount` | `1` | Pods of the Deployment. More than one is supported (D178): the operator runs under leader election, and every periodic loop takes a PostgreSQL advisory lock or a claim. `values-ha.yaml` sets 3. The schema refuses less than 1. |
 | `image.repository` | `ghcr.io/rampart-aspm/rampart` | The image of the server, of the migrate Job and of the maintenance CronJob. |
 | `image.tag` | `v0.1.1` | The tag. Empty means the chart's `appVersion`. |
 | `image.pullPolicy` | `IfNotPresent` | Pull policy of the same three. |

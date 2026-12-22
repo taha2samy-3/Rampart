@@ -138,7 +138,7 @@ Replaced on 2026-12-22 by [docs/56 §8](56-audit-2026-12-22.md): correct the doc
 - docs/09 Phase 4 listed the Arabic locale; removed (D165).
 - `web/README.md` says `/api/v1/openapi.json` does not exist yet; it does.
 - docs/35 says AB2 is not started, and PR #11's title says done; the code agrees with docs/35.
-- `deploy/helm/rampart/values.yaml` says to keep one replica (no leader election), while `values-ha.yaml` runs three.
+- ~~`deploy/helm/rampart/values.yaml` says to keep one replica (no leader election), while `values-ha.yaml` runs three.~~ Corrected by D178; the kind e2e runs three replicas.
 - The comments at `internal/domain/application_spec.go:32` and `internal/domain/entities.go:55` say `machine` is refused; the code accepts it.
 
 ## 10. Not verified here

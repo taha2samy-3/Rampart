@@ -1,5 +1,7 @@
-# -target=all also runs the operator and the scheduler in every replica and there is no leader
-# election yet, so keep this at 1 until the targets are split (doc 15).
+# More than one replica is supported (C4, D178): the operator runs under leader election (one replica reconciles,
+# another takes over within seconds), and every periodic loop (SLA, expiry, retention, feeds, analysis, tickets,
+# package registries, ReportIngest, compliance snapshots) takes a PostgreSQL advisory lock or a claim, so it runs once.
+# values-ha.yaml sets 3 with a PodDisruptionBudget and anti-affinity; the kind e2e runs 3 and kills the leader.
 replicaCount: 1
 
 podDisruptionBudget:

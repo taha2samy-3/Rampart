@@ -246,6 +246,34 @@ assert_eq "$(kubectl -n "$NS" get secret "$REL-db-app" -o jsonpath='{.data.passw
 kubectl wait --for=condition=Ready tenant/e2e --timeout=60s
 kubectl -n "$TEAM_NS" wait --for=condition=Ready application/checkout --timeout=60s
 
+log "Three replicas (C4): every replica serves, one operator leads, and leadership moves when its pod goes"
+helm upgrade "$REL" "$CHART" "${upgrade_args[@]}" --set replicaCount=3 --wait --wait-for-jobs --timeout 10m
+kubectl -n "$NS" rollout status "deploy/$REL" --timeout=300s
+assert_eq "$(kubectl -n "$NS" get deploy "$REL" -o jsonpath='{.status.readyReplicas}')" "3" "ready replicas"
+lease="$(kubectl -n "$NS" get lease -o name | grep 'rampart-operator' | head -1)"
+[ -n "$lease" ] || fail "no operator Lease: leader election is off"
+holder="$(kubectl -n "$NS" get "$lease" -o jsonpath='{.spec.holderIdentity}')"
+[ -n "$holder" ] || fail "the operator Lease has no holder"
+leader_pod="${holder%%_*}"
+kubectl -n "$NS" get pod "$leader_pod" >/dev/null || fail "the Lease holder '$holder' is not a pod of this release"
+kubectl -n "$NS" delete pod "$leader_pod" --wait=false
+new_holder() { h="$(kubectl -n "$NS" get "$lease" -o jsonpath='{.spec.holderIdentity}')"; [ -n "$h" ] && [ "${h%%_*}" != "$leader_pod" ]; }
+wait_until 120 "another replica takes the operator Lease" new_holder
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: Application
+metadata: {name: after-failover, namespace: $TEAM_NS}
+spec: {displayName: "After failover"}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready application/after-failover --timeout=120s
+kubectl -n "$NS" rollout status "deploy/$REL" --timeout=300s
+assert_eq "$(kubectl -n "$NS" get deploy "$REL" -o jsonpath='{.status.readyReplicas}')" "3" "ready replicas after the failover"
+# A port-forward holds one pod, which may be the one deleted: start it again on the Service.
+kill "$pf" 2>/dev/null || true
+kubectl -n "$NS" port-forward "svc/$REL" 18080:8080 19090:9090 >/tmp/pf.log 2>&1 &
+pf=$!; trap 'kill $pf 2>/dev/null || true; dump' ERR
+wait_until 30 "port-forward after the failover" curl -fsS http://127.0.0.1:19090/readyz
+
 log "helm rollback (no database restore needed, doc 15)"
 helm rollback "$REL" 1 --namespace "$NS" --wait --timeout 10m
 kubectl -n "$NS" rollout status "deploy/$REL" --timeout=120s
