@@ -233,7 +233,7 @@ type SSRFAllowlistConfig struct {
 var scopeableConnectorTypes = map[string]bool{
 	string(domain.ConnectorTypeJira): true, string(domain.ConnectorTypeGitHub): true,
 	string(domain.ConnectorTypeExternalTracker): true, string(domain.ConnectorTypePackageRegistry): true,
-	string(domain.ConnectorTypeSlack):           true, string(domain.ConnectorTypeTeams): true,
+	string(domain.ConnectorTypeSlack): true, string(domain.ConnectorTypeTeams): true,
 	string(domain.ConnectorTypeEmail): true, string(domain.ConnectorTypeWebhook): true,
 }
 
