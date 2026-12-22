@@ -2912,6 +2912,80 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 - SPDX 3 readers emit none of the keys.
 - Syft's CPEs may be Syft's own guesses, stored as the document states them.
 - The migration was written as 00069 while 00065 to 00068 were reserved for other workstreams. W7 merged after W4 (00065) and W6 (00066, 00067), so it was renumbered 00068 to follow the merge order; schema version 68.
+
+## D161: Package registries are declared as `ClusterPackageRegistry` and `PackageRegistry`; nothing fetches yet (docs/54 W2, 2026-12-07, state corrected 2026-12-22)
+
+**Context.** docs/53 §2: Dependency-Track records each package's latest version, its publication date and when it was last checked (`RepositoryMetaComponent`, 13 meta analyzers). Rampart records none of it. docs/54 §3 planned a CRD per registry, a cache, a queue and one client per ecosystem.
+
+**Decision.** Which registries Rampart may call is declared as a resource, as feeds are: `ClusterPackageRegistry` for the cluster and `PackageRegistry` in a tenant's namespace (`kind = 'package_registry'` in `cluster_policy` and `policy_object`). The answers are cached in `package_metadata`.
+
+**Why.** It is an administrator's decision. It has to be declarable in Git, mirrorable in an air gap, and able to carry credentials for a private registry (docs/54 §3).
+
+**Built (PR #11).**
+- Both CRDs, their reconcilers, and `domain.ParsePackageRegistrySpec`, for 7 ecosystems.
+- Migration 70: `package_metadata`.
+- `GET /api/v1/registries` and the Feeds → Package registries tab.
+
+**Not built** (docs/56 P1, R6):
+- No registry client exists, and `UpsertPackageMetadata` has no caller, so the cache is always empty and no latest version is shown.
+- `package_metadata` has no `tenant_id` and no row-level security. It must have both before any client for a tenant's private registry is written, or that registry's packages would be shown to every tenant.
+- Also missing:
+  - `package_version_metadata`;
+  - the `metadata` queue and its single-flight claim;
+  - Check now;
+  - the SSRF guard and `egress: deny`;
+  - the filter that keeps internal packages away from public registries (D160).
+
+## D162: Outdated, version distance and age are computed on read from W1 and W2; not wired yet (docs/54 W3, 2026-12-07, state corrected 2026-12-22)
+
+**Context.** docs/53 §2: Dependency-Track flags an outdated component and has version-distance and component-age policies.
+
+**Decision.** `outdated`, the distance in majors, minors and patches, and the age are computed on read from the installed version and `package_metadata`. They are not stored.
+
+**Why.** Stored values would go stale every time a registry publishes. Read-time values cannot drift.
+
+**Built (PR #11).** `domain.OutdatedDistance` (`internal/domain/package_registry.go`).
+
+**Not built** (docs/56 P2):
+- It has no caller, so no API or screen shows outdated.
+- It compares as semver only. It must use W1's per-ecosystem schemes, because Debian epochs, Maven qualifiers and PEP 440 versions come out wrong in semver.
+- Age needs the installed version's publication date, which is not stored (D161).
+
+## D163: Component policies are `ClusterComponentPolicy` and `ComponentPolicy`, and a violation is a finding; nothing evaluates them yet (docs/54 W5, 2026-12-07, state corrected 2026-12-22)
+
+**Context.** docs/53 §5: Dependency-Track's policies read components (15 subjects), and the licence and operational violations that the old integration imported were lost with D129.
+
+**Decision.** A component policy is a resource with CEL over `component`. A match is a finding with category `license` or `supplychain` and scanner family `policy:<name>`, so it reuses triage, SLA, VEX, tickets and the gate (docs/54 §6). `mode: audit` makes the finding `info`. `mode: enforce` uses the configured severity.
+
+**Why.** A second kind of object, "violation", would need its own triage, notifications and gate. Findings already have all three.
+
+**Built (PR #11).**
+- Both CRDs, their reconcilers, and `domain.ParseComponentPolicySpec` (it compiles the condition and refuses a non-boolean one).
+- `domain.EvaluateComponentPolicy`.
+- `GET /api/v1/component-policies` and the Policies page.
+
+**Not built** (docs/56 P3):
+- `EvaluateComponentPolicy` has no caller, so no finding is ever made and the D129 regression stands.
+- The spec has one `condition`. docs/54 §6 has `rules`, each with `category`, `severity` and `title`, plus `appliesTo`.
+- `component` is declared as `map(string, dyn)`, so a misspelt field compiles. It should be a declared type.
+- Inputs not passed: `purlBase`, `licenses`, `licenseGroups`, `direct`, `scope`, `hashes`, `supplier`, `cpe`, `latestVersion`, `distance`.
+- No trigger fires on SBOM store, policy change or metadata change.
+
+## D164: Daily component and posture counts are kept in `tenant_snapshot`; nothing writes them yet (docs/54 W8, 2026-12-07, state corrected 2026-12-22)
+
+**Context.** docs/53 §3: Dependency-Track keeps metrics snapshots over time. Component counts cannot be rebuilt once retention (D159) removes old SBOMs, while finding trends can be rebuilt from `finding_event`.
+
+**Decision.** Counts per tenant, and per application, per day are kept in `tenant_snapshot`, under row-level security.
+
+**Why.** It is the only record of component counts that outlives SBOM retention.
+
+**Built (PR #11).** Migration 70 (`tenant_snapshot`), `ListSnapshots`, `GET /api/v1/snapshots`, and the Overview section.
+
+**Not built** (docs/56 P4):
+- `SaveSnapshot` has no caller, so the table and the Overview section are always empty.
+- Not applied yet: DT's rule of writing only when a count changed (docs/54 §8).
+- Missing: the direct, vulnerable and per-licence-group counts, and the per-application trend endpoint.
+
 ## D165: The UI stays in English; the Arabic locale is dropped from Phase 4 (2026-12-05)
 
 **Context.** docs/09 listed an Arabic locale in Phase 4. The UI has one locale (`web/src/lib/i18n/en.ts`); the strings go through the i18n layer, so a locale could be added.
@@ -2920,80 +2994,79 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 
 **Why.** The owner's call (2026-12-05). A second locale, and a right-to-left layout with it, would be tested and maintained on every screen for users who have not asked for it.
 
-## D161: Package metadata & registries via `ClusterPackageRegistry` and `PackageRegistry` (docs/54 W2, 2026-12-07)
-
-**Decision.** Upstream and private package registries are configured declaratively via `ClusterPackageRegistry` and `PackageRegistry` CRDs, stored in `policy_object` / `cluster_policy` (`kind = 'package_registry'`), cached globally in `package_metadata`, and surfaced via `GET /api/v1/registries` and the Feeds → Package registries tab.
-
-## D162: Outdated package detection via `OutdatedDistance` (docs/54 W3, 2026-12-07)
-
-**Decision.** Outdated package status (`major`, `minor`, `patch`, `current`, `unknown`) is computed deterministically in `domain.OutdatedDistance` from component version vs. cached `package_metadata.latest_version`.
-
-## D163: Component policies via `ClusterComponentPolicy` and `ComponentPolicy` (docs/54 W5, 2026-12-07)
-
-**Decision.** Non-vulnerability component governance rules use `ClusterComponentPolicy` and `ComponentPolicy` CRDs with CEL expressions (`component.internal`, `component.outdated`, `component.license`, `component.purl`, etc.) and `mode: enforce | audit`, surfaced via `GET /api/v1/component-policies` and the Policies page.
-
-## D164: Historical posture snapshots via `tenant_snapshot` (docs/54 W8, 2026-12-07)
-
-**Decision.** Daily tenant and application posture/component summaries are stored in RLS-protected `tenant_snapshot` and surfaced via `GET /api/v1/snapshots` and the Overview page.
-
 ## D166: CI tokens never apply VEX statements (docs/52 Q2, 2026-12-07)
 
-**Context.** `internal/ingest/gateway.go` (`vexDecider`) restricts VEX statement evaluation on upload to callers with the `triager` role or higher. A CI token / ingest token has its VEX statements skipped and counted (`stats.vex_skipped`).
+**Context.** docs/52 §9 Q2 asked whether VEX statements in an upload authenticated with a CI or ingest token should change triage, or become approval requests. `internal/ingest/gateway.go` (`vexDecider`) already lets only callers with the `triager` role or higher decide findings through VEX.
 
-**Decision.** Keep the current behaviour: CI tokens never apply VEX statements directly. Turning CI VEX statements into pending approval requests for a triager is deferred until after v1.0.
+**Decision.** Keep the current behaviour. A CI or ingest token's VEX statements are skipped and counted in `stats.vex_skipped`. Turning them into approval requests for a triager is deferred until after v1.0.
 
-**Why.** A CI token in a pipeline or pull request can be compromised or forged; it must not be able to suppress or close vulnerabilities on its own.
+**Why.** A pipeline or pull-request token can be leaked or forged. It must not be able to suppress or close vulnerabilities on its own.
 
-## D167: Data migrations 00058 and 00059 are tested by upgrading `dev` after a manual backup (docs/52 Q3, 2026-12-07)
+## D167: Data migrations 00058 and 00059 are timed on `dev` first, after a manual backup (docs/52 Q3, 2026-12-07)
 
-**Context.** Migrations `00058_scrub_secret_evidence.sql` and `00059_cluster_parser_ids.sql` are data migrations that lift `FORCE ROW LEVEL SECURITY` inside their transaction to update existing `occurrence`, `ingest_run`, and `ingest_run_scope` rows, and run automatically in Helm's pre-upgrade hook. Automated backups (H13) are not built yet.
-
-**Decision.** Before upgrading production, take a manual database backup, upgrade `dev` first, and measure how long the pre-upgrade hook takes against the size of `occurrence` to verify it fits within the hook timeout.
-
-## D168: Delete `ClusterAdvisorySource` and `AdvisorySweeper`; Refresh respects `ClusterFeed` `egress: deny` (docs/52 Q5, 2026-12-07)
-
-**Context.** `ClusterAdvisorySource` (`deploy/crds/clusteradvisorysource.yaml`) and `AdvisorySweeper` (`internal/enrich/sweeper.go`) were never wired to any operator reconciler or server loop. However, `ClusterAdvisorySource` was the only place holding `mode: stored`, so `LiveAdvisory.Refresh` defaulted to `hybrid` and still tried to reach the internet even when `ClusterFeed` set `egress: deny`. Meanwhile, the Feeds page's "Advisory Sources" tab generated YAML manifests for a resource nothing read (violating AGENTS.md §1).
+**Context.** `00058_scrub_secret_evidence.sql` and `00059_cluster_parser_ids.sql` are data migrations. Inside their transaction they lift `FORCE ROW LEVEL SECURITY` to update existing `occurrence`, `ingest_run` and `ingest_run_scope` rows, and they run automatically in Helm's pre-upgrade hook.
 
 **Decision.**
-1. Delete `ClusterAdvisorySource` (both CRD copies and `deploy/rampart-crds.yaml`), `internal/domain/advisory_source.go`, `AdvisorySweeper` (`sweeper.go` / `sweeper_test.go`), and `FeedSyncer.AdvisoryMode` / `SetAdvisoryMode`.
-2. Wire `LiveAdvisory` (`internal/targets/runner.go`) to `GetClusterFeedMirror` so `Refresh` checks `ClusterFeed` `egress: deny` before any upstream call and returns `409 Conflict` (`live-fetch-off`).
+- Upgrade `dev` first, and measure how long the pre-upgrade hook takes against the size of `occurrence`, to check that it fits the hook timeout.
+- Take a manual database backup before upgrading production.
+
+**Why.** A hook that times out leaves the release half upgraded. The scheduled backups of H13 had not been tried at the time (docs/56 B6).
+
+## D168: `ClusterAdvisorySource` and `AdvisorySweeper` are deleted; Refresh honours `ClusterFeed` `egress: deny` (docs/52 Q5, 2026-12-07)
+
+**Context.** docs/52 §9 Q5 asked whether to wire or delete docs/44's `AdvisorySweeper` and `ClusterAdvisorySource`.
+- Nothing reconciled `ClusterAdvisorySource`, and `SetAdvisoryMode` was called only in tests, so the mode stayed `hybrid`.
+- As a result, Refresh on a vulnerability page still reached the internet when `ClusterFeed` set `egress: deny`.
+- The Feeds page had an "Advisory Sources" tab that generated YAML for a CRD nothing read (AGENTS.md §1).
+
+**Decision.**
+1. Delete:
+   - the `ClusterAdvisorySource` CRD (`deploy/crds/`, `deploy/helm/rampart/crds/`, `deploy/rampart-crds.yaml`);
+   - `internal/domain/advisory_source.go`;
+   - `internal/enrich/sweeper.go` and `sweeper_test.go`;
+   - `AdvisoryMode` and `SetAdvisoryMode` on `FeedSyncer`.
+2. `LiveAdvisory` (`internal/enrich/advisory_live.go`, `internal/targets/runner.go`) reads `GetClusterFeedMirror`. It returns `ErrLiveFetchOff` (`409 Conflict`, `live-fetch-off`) when `ClusterFeed` sets `egress: deny`, without calling upstream.
 3. Remove the "Advisory Sources" tab and its manifest builder from the Feeds page (`web/src/routes/feeds/`).
 
-## D169: Remove the `NO-BUILTIN` badge from the UI (docs/52 Q6, 2026-12-07)
+**Why.** A resource nothing reads is a setting that silently does nothing, and in this case it let egress through where the administrator had denied it.
 
-**Context.** The `no-builtin` badge remained in `LoginPage.tsx`, `Logo.tsx`, `en.ts`, and as a `PENDING` exemption in `themeClasses.test.ts`.
+**Verified.**
+- Go tests `TestAdvisory_RecordNeverFetchesLive_RefreshHonoursStoredMode` and `TestRefreshVulnerability_RespectsClusterFeedEgressDeny`.
+- `crds-bundle.py --check`.
+- Vitest (`feeds.test.tsx`).
 
-**Decision.** Remove the badge, its strings, and the `themeClasses.test.ts` exemption. Architecture details about CRD-driven parsers belong in documentation, not on the sign-in screen.
+## D169: The `NO-BUILTIN` badge is removed from the UI (docs/52 Q6, 2026-12-07)
 
-## D166: CI token VEX statements remain skipped and counted (Q2, 2026-12-07)
+**Context.** The badge remained in:
+- `web/src/routes/login/LoginPage.tsx`;
+- `web/src/components/Logo.tsx`;
+- `web/src/lib/i18n/en.ts`;
+- a `PENDING` exemption in `web/src/styles/themeClasses.test.ts`.
 
-**Context.** `docs/52` section 9 Q2 asked whether VEX statements in an upload authenticated with a CI/ingest token should change finding triage or be turned into approval requests.
+**Decision.** Remove the badge, its strings and the exemption.
 
-**Decision.** Keep the current behaviour (`internal/ingest/gateway.go`, `internal/ingest/processor.go`): only callers with `triager` role or higher may decide findings via VEX (`vexDecider`). VEX statements sent with a CI/ingest token are skipped and counted in `stats.vex_skipped`. Turning them into pending approval requests is deferred until after v1.0.
+**Why.** Architecture details about how parsers are installed belong in the documentation, not on the sign-in screen.
 
-**Why.** A pipeline token or PR-scoped token can be leaked or compromised and must not be able to suppress vulnerabilities.
+**Verified.** `themeClasses.test.ts` has no `PENDING` exemption left, and `web/src/app/app.test.tsx` checks that the sign-in screen renders no badge.
 
-## D167: Data migrations 00058 and 00059 run via pre-upgrade hook after dev timing and manual backup (Q3, 2026-12-07)
+## D170: A row is "done" only when its code runs end to end and a test runs that path (2026-12-22)
 
-**Context.** `docs/52` section 9 Q3 asked whether to run data migrations `00058_scrub_secret_evidence.sql` and `00059_cluster_parser_ids.sql` on a dev database first. Both lift `FORCE ROW LEVEL SECURITY` inside their transaction and run automatically in Helm's pre-upgrade hook.
+**Context.** The audit of 2026-12-22 ([docs/56](56-audit-2026-12-22.md)) found 26 items marked done in docs/55 that do not work, or work only in part. Most followed one pattern: a CRD, a table, a parse function and a list endpoint were added, while the part that does the work was not:
+- the registry fetcher (D161);
+- the policy evaluator (D163);
+- the snapshot writer (D164);
+- the `ReportIngest` ingester;
+- the SAML login handler.
 
-**Decision.** Before upgrading production, upgrade dev first to measure how long the pre-upgrade hook takes against the `occurrence` table size and verify it fits within the hook timeout; and take a manual database backup before upgrading production (since automated backups H13 are not yet built).
-
-## D168: Remove unused `ClusterAdvisorySource` and `AdvisorySweeper`, and enforce `ClusterFeed` `egress: deny` on Refresh (Q5, 2026-12-07)
-
-**Context.** `docs/52` section 9 Q5 asked whether to wire or delete `docs/44`'s `AdvisorySweeper` and `ClusterAdvisorySource`. Checking the code showed that nothing reconciled `ClusterAdvisorySource`, so `SetAdvisoryMode` was only called in tests and the mode stayed `hybrid`. As a result, clicking Refresh on a vulnerability page still reached out to the internet even when `ClusterFeed` set `egress: deny`. Meanwhile, the Feeds page had an "Advisory Sources" tab generating YAML for a CRD nothing read.
+The tests checked parsing and listing, so CI stayed green. Two of these hold invented values: the CVSS v4 score, and the CIS and SLSA controls.
 
 **Decision.**
-1. Delete `ClusterAdvisorySource` CRD (`deploy/crds/`, `deploy/helm/rampart/crds/`, `deploy/rampart-crds.yaml`), `internal/domain/advisory_source.go`, `internal/enrich/sweeper.go` and `sweeper_test.go`, and `AdvisoryMode`/`SetAdvisoryMode` on `FeedSyncer`.
-2. Wire `LiveAdvisory` (`internal/enrich/advisory_live.go`, `internal/targets/runner.go`) to read `GetClusterFeedMirror` and return `ErrLiveFetchOff` (`409 Conflict`, `live-fetch-off`) whenever `ClusterFeed` sets `egress: deny`, without calling upstream.
-3. Remove the "Advisory Sources" tab and its dead manifest builder from the Feeds page (`web/src/routes/feeds/`).
+1. A row in docs/55 (or any status table) says **done** only when:
+   - the code path from its trigger to its effect exists;
+   - something in the product calls it;
+   - a test runs that path.
+   Otherwise the row says what exists and what is missing.
+2. A decision in this file records what was built and what was not, with the reason for the decision. A one-line entry is not a decision.
+3. Values shown as a standard (scores, controls, frameworks) come from the publisher's text, and say where they came from. Otherwise they are not shipped (AGENTS.md §1).
 
-**Verified.** Go tests (`TestAdvisory_RecordNeverFetchesLive_RefreshHonoursStoredMode`, `TestRefreshVulnerability_RespectsClusterFeedEgressDeny`), `crds-bundle.py --check`, and Vitest (`feeds.test.tsx`).
-
-## D169: Remove the `NO-BUILTIN` badge from the UI (Q6, 2026-12-07)
-
-**Context.** `docs/52` section 9 Q6 asked whether to keep the `NO-BUILTIN` badge in the UI.
-
-**Decision.** Remove the badge and its copy completely (`web/src/routes/login/LoginPage.tsx`, `web/src/components/Logo.tsx`, `web/src/lib/i18n/en.ts`), along with the `PENDING` exemption in `web/src/styles/themeClasses.test.ts`.
-
-**Verified.** `themeClasses.test.ts` (no `PENDING` exemptions left) and `web/src/app/app.test.tsx` (login screen renders no `no-builtin` badge).
+**Why.** A green CI and a "done" row are what the owner reads to decide a release. Both said v1.0 was close when the Dependency-Track parity, SAML and four P1 rows did not run.

@@ -1,6 +1,6 @@
 # 55. What is left until v1.0 (end of Phase 4)
 
-Status: checked 2026-12-05 against the code on `main` (5cee78c, after #1 and #2 merged; updated to `f7346cd` after #3, #4 and #5 merged), not only against the documents. Each row says what was found in the tree. Where a document said otherwise, the code wins and the document is listed under section 9.
+Status: checked 2026-12-05 against the code on `main` (5cee78c, after #1 and #2 merged; updated to `f7346cd` after #3, #4 and #5 merged), not only against the documents. **Re-checked 2026-12-22 against `3da7585` (after #11, #12 and #14): several rows those PRs marked done do not run. The states below are corrected; the evidence for each is in [docs/56](56-audit-2026-12-22.md), and the rule for "done" is D170.** Each row says what was found in the tree. Where a document said otherwise, the code wins and the document is listed under section 9.
 
 Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the feature list [01](01-features.md) (every P1 row is a v1.0 exit condition), the ticketing plan [49](49-containerized-ticketing-architecture.md), the execution plan [35](35-execution-plan.md), the fix progress [52](52-fix-progress-2026-11-26.md) and the parity plan [54](54-plan-dependency-track-parity.md).
 
@@ -12,10 +12,10 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 |---|---|---|
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
-| Dependency-Track parity | W2, W3, W5, W8; W1's switch to `ecosystem` | 4 |
-| Before Phase 4 | owner decisions Q2, Q3, Q5, Q6 answered (D166–D169); AB2, AB5, AB6; feeds D7 to D9; matcher corpus E1; generated API client; UI pass | 5 |
-| P1 features (v1.0 exit) | of 20: 3 not built, 8 in part, 9 done | 6 |
-| Phase 4 itself | HA, backup and PITR, air-gapped bundle, SAML, SDK part 2, performance, fuzzing, security review, cross-version upgrade, docs site and CRD reference | 7 |
+| Dependency-Track parity | W2, W3, W5, W8 are skeletons (nothing calls them); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are not modelled (docs/56 §5) | 4 |
+| Before Phase 4 | AB2 (not working), AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (66 of 101 routes undocumented); UI pass | 5 |
+| P1 features (v1.0 exit) | of 20: 9 done, 7 in part, 4 not working or wrong (A3, B4, D4, G3) | 6 |
+| Phase 4 itself | none of the 8 non-deferred items is done in full; SAML is not working and unsafe as written (docs/56 C1) | 7 |
 
 ## 2. Open pull requests
 
@@ -42,15 +42,16 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 
 | Workstream | State |
 |---|---|
-| W1 version comparison per ecosystem | **done** (switched default to `ecosystem` with E1 corpus in `corpus_test.go`) |
-| W2 package metadata (`ClusterPackageRegistry`, `PackageRegistry`) | **done** (D161: CRDs, `package_metadata`, `GET /api/v1/registries`, Feeds → Package registries tab) |
-| W3 outdated packages (latest version, distance, age) | **done** (D162: `OutdatedDistance`, `package_metadata` cache) |
+| W1 version comparison per ecosystem | in part: the comparators are built and the default is `ecosystem`; `corpus_test.go` has 16 hand-written cases, which is not E1 (real SBOMs against Grype, Trivy and osv-scanner), and no shadow release ran (docs/56 P5) |
+| W2 package metadata (`ClusterPackageRegistry`, `PackageRegistry`) | **not working** (D161): CRDs, table and list exist; no registry client, nothing writes `package_metadata`, and the table has no tenant or row-level security (docs/56 P1, R6) |
+| W3 outdated packages (latest version, distance, age) | **not working** (D162): `OutdatedDistance` has no caller and compares as semver only (docs/56 P2) |
 | W4 component history and SBOM retention | merged (#3). **Left:** a load test on a large tenant |
-| W5 component policy (`ComponentPolicy`, `ClusterComponentPolicy`) | **done** (D163: CRDs, CEL evaluator with `component.internal`, `GET /api/v1/component-policies`, Policies UI) |
-| W6 licence groups | **done** (CRDs + `spdxLicenses` on `ClusterFeed` + `docs/examples/license-groups.yaml`) |
-| W7 component identity and internal packages | **done** (`component.internal` wired in W5 CEL evaluator) |
-| W8 snapshots and trends | **done** (D164: `tenant_snapshot` table, `GET /api/v1/snapshots`, Overview UI) |
+| W5 component policy (`ComponentPolicy`, `ClusterComponentPolicy`) | **not working** (D163): CRDs, compile check and list exist; nothing evaluates a policy, so no finding is made (docs/56 P3) |
+| W6 licence groups | done, except the `spdxLicenses` feed: a field nothing reads, so no OSI or FSF flags (docs/56 P6) |
+| W7 component identity and internal packages | done (D160); `component.internal` in CEL waits for W5 to be evaluated |
+| W8 snapshots and trends | **not working** (D164): nothing writes `tenant_snapshot`, so the Overview section is always empty (docs/56 P4) |
 | W9 | see docs/54 |
+| Releases and tags (new, 2026-12-22) | not modelled: a tag build is ephemeral by default, and the upload cannot say it is a tag. Proposal in docs/56 §5.1, waiting for the owner |
 
 ## 5. Left before Phase 4
 
@@ -69,59 +70,59 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 
 | Item | State | Source |
 |---|---|---|
-| AB2: resolution by repository and branch | not started | docs/35 |
+| AB2: resolution by repository and branch | **not working**: `LookupApplicationByRepoBranch` (#11) has no caller; resolution reads only repository selectors (docs/56 A1, R1) | docs/35 |
 | AB5: UI for repository and branch on applications | not started (needs AB2) | docs/35 |
-| AB6: `type: machine` (host source, parser, asset resolution, page) | not started | docs/35 |
-| D7: new feed sources (GHSA REST if kept, JVN, VulnCheck) | open | docs/35 |
-| D8: NOTICE file and per-feed licence attribution | open | docs/35 |
-| D9: source precedence for description, CVSS, CWE | open | docs/35 |
+| AB6: `type: machine` (host source, parser, asset resolution, page) | not started, but **`machine` is accepted** by the CRD and the domain since #11, against D140 item 2 (docs/56 A2) | docs/35 |
+| D7: new feed sources (GHSA REST if kept, JVN, VulnCheck) | open: `ghsa` and `jvn` are fields on `ClusterFeed` that nothing reads (docs/56 P7) | docs/35 |
+| D8: NOTICE file and per-feed licence attribution | done (#11: `NOTICE`, feed attribution in `internal/query/feeds.go`) | docs/35 |
+| D9: source precedence for description, CVSS, CWE | open: `EffectiveSourcePrecedence` has no caller (docs/56 P8) | docs/35 |
 | E1: matcher corpus (15 to 20 real SBOMs) compared with Grype, Trivy and osv-scanner | not started; it is also the evidence W1's switch needs | docs/35 |
 | Parser modules: one shared module for the domain types and the fingerprint, with a golden test in each parser repository | open (docs/34 F32) | docs/35 |
 | 1.2: a CI token's VEX as requests a triager approves | deferred post-v1.0 (D166) | docs/51 |
 | 1.5: `ClusterAdvisorySource` and the sweeper | done (D168): deleted, and Refresh honours `ClusterFeed` `egress: deny` | docs/51 |
-| Generated API client (G6) | **in part.** The OpenAPI document is served (`internal/query/openapi.go`, a static file) and `web/src/api/schema.d.ts` was generated from it once, but the UI calls go through hand-written types (`web/src/api/types.ts`), there is no `openapi-fetch` client, and CI neither regenerates the file nor checks that it matches the server | docs/01 G6, docs/13 |
+| Generated API client (G6) | **in part.** 66 of the 101 `/api/v1` routes are missing from `openapi.json`, and `openapi:check` (#11) only compares path names between two hand-written files (docs/56 C6). The OpenAPI document is served (`internal/query/openapi.go`, a static file) and `web/src/api/schema.d.ts` was generated from it once, but the UI calls go through hand-written types (`web/src/api/types.ts`), there is no `openapi-fetch` client, and CI neither regenerates the file nor checks that it matches the server | docs/01 G6, docs/13 |
 | UI pass over the changes of W1 to W7 (shadow report in the analyzer history, ScanSource types, licence groups, history and diff, identity) with screenshots from the Playwright job | not started; after the open PRs | owner |
 
 ## 6. P1 features: every one is a v1.0 exit condition
 
 | Row | Feature | State | Evidence or what is missing |
 |---|---|---|---|
-| A3 | `ReportIngest` CRD (ingest an object already in storage) | **done** | `deploy/crds/reportingest.yaml`, `domain.ParseReportIngestSpec`, operator reconciler, RBAC, migration 71 |
+| A3 | `ReportIngest` CRD (ingest an object already in storage) | **not working** | the CRD and reconciler validate and store the spec; nothing reads the object or runs a parser (docs/56 B1) |
 | A9 | SPDX 2.3 SBOM | done | `sbom-spdx` reader |
 | A10 | Generic JSON findings | done | D98 |
 | A11 | Declarative parser mappings | done | `IntegrationPackage` `runtime: mapping` (D98) |
-| A18 | WASM parser plugins as signed OCI artifacts | **done** | digest table + `RAMPART_WASM_PUBKEY` Cosign ECDSA/Ed25519 `.sig` verification in `internal/wasmstore` |
-| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | **done** | owners, CODEOWNERS, `team`, `onCall`, `labels` on `Application` CRD & DB (migration 71) |
-| B6 | Coverage: assets lacking SAST, SCA, secrets or container scans in the last N days | **done** | per-application (`scan_coverage.go`) + tenant-wide `GET /api/v1/coverage` & Overview coverage gaps section |
+| A18 | WASM parser plugins as signed OCI artifacts | in part | a detached `.sig` checked with `RAMPART_WASM_PUBKEY` (`internal/wasmstore/signature.go`); not OCI signatures, and the chart delivers neither key nor `.sig` (docs/56 B4) |
+| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | **not working** for team, on-call and labels | on the CRD only; `domain.Application` and the store never carry them, so the migration-71 columns stay empty (docs/56 B2). Backstage: none |
+| B6 | Coverage: assets lacking SAST, SCA, secrets or container scans in the last N days | in part | per application and `GET /api/v1/coverage` work; team and on-call columns are empty (B4) |
 | B7 | SBOM inventory with dependency graph and licences | done | D131 to D133, docs/40 |
 | C7 | Finding groups for bulk ticketing | done | D90 |
 | C8 | Notes, attachments, mentions, history | in part | notes and timeline (D38); attachments only as proof files on risk acceptance (D60); no mentions |
-| D4 | CVSS v2, v3.1, v4: parse, validate, compute | **done** | `domain.ParseAndScoreCVSS` supports v2.0, v3.0, v3.1, and v4.0 with FIRST.org scoring formulas |
-| F1 | Jira connector, two-way | done in the core | D70; moves to a container with ticketing slice 6 (section 3) |
+| D4 | CVSS v2, v3.1, v4: parse, validate, compute | **wrong** | `domain.ParseAndScoreCVSS` has no caller, and its v4.0 score uses invented weights, not FIRST's MacroVector method (docs/56 B3, R7) |
+| F1 | Jira connector, two-way | done | D70; a container since ticketing slice 6 (#10, section 3) |
 | F3 | Notifications: Slack, Teams, email, signed webhooks, in-app | done | D69, D45 |
 | F4 | `Connector` CRD with Secrets | done | D69 |
 | F8 | Unified contracts with a registry; forms from config schemas | in part | the tracker contract returned as gRPC (D152); the catalogue dialog reads `config_schema`; the source contract was removed (D96) |
 | F9 | Declarative trackers and notifiers | in part | declarative notifiers built (D94); declarative trackers not built (moved by D98) |
-| G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | **done** | OWASP 2021/2025, ASVS 4.0.3, CWE Top 25, PCI DSS, ISO 27001, NIST SSDF, CIS Benchmarks, SLSA 1.0 |
+| G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | **wrong** for ASVS, CIS, SLSA | ASVS has 9 chapter ids of 14 chapters; the CIS (`CIS-1` to `CIS-4`) and SLSA (`SLSA-SRC`, `SLSA-DEP`) controls are not in the publishers' texts (docs/56 B5) |
 | H6 | Rate limiting and per-token quotas | done | D73 |
-| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | **done** | `values-airgap.yaml` (`allowHttpsEgress: false`, `feeds.egress: deny`, `logos: false`) + `hack/airgap-bundle.sh` |
-| H13 | Backups and PITR via CNPG; disaster recovery runbook | **done** | CNPG `backup.barmanObjectStore`, `ScheduledBackup`, PITR `bootstrap.recovery` in Helm + `docs/runbooks/disaster-recovery.md` |
+| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | `values-airgap.yaml` and `hack/airgap-bundle.sh`; the image list is grepped from values files and omits parser modules; not run (docs/56 B7) |
+| H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | CNPG templates and the runbook exist; the runbook was never run (docs/56 B6) |
 
-Totals, of 20: done 9 (A9, A10, A11, B7, C7, F1 in the core, F3, F4, H6); in part 8 (A18, B4, B6, C8, F8, F9, G3, H12); not built 3 (A3, D4, H13).
+Totals, of 20 (corrected 2026-12-22): done 9 (A9, A10, A11, B7, C7, F1, F3, F4, H6); in part 7 (A18, B6, C8, F8, F9, H12, H13); not working or wrong 4 (A3, B4, D4, G3).
 
 ## 7. Phase 4 itself (docs/09)
 
 | Item | State | Note |
 |---|---|---|
-| Simple-scalable mode, high availability | **done** | `templates/pdb.yaml`, `topologySpreadConstraints`, CNPG `podAntiAffinityType`, `values-ha.yaml` |
-| Backup, point-in-time recovery, tested disaster-recovery runbook | **done** | H13: CNPG `backup.barmanObjectStore`, `ScheduledBackup`, PITR `bootstrap.recovery`, `docs/runbooks/disaster-recovery.md` |
-| Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | **done** | H12: `values-airgap.yaml` + `hack/airgap-bundle.sh` |
-| SAML and the identity-provider screens | **done** | `internal/auth/saml.go` (`/auth/saml/{idp}/metadata`, `AuthnRequest`, `ParseSAMLResponse`), `GET /api/v1/identity-providers`, `/identity-providers` UI |
+| Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml` (3 replicas); `values.yaml` still says keep 1 replica, and 3 replicas were never run (docs/56 C4) |
+| Backup, point-in-time recovery, tested disaster-recovery runbook | in part | not tested (H13) |
+| Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | in part | H12 |
+| SAML and the identity-provider screens | **not working** | no signature verification in `ParseSAMLResponse`, and no ACS handler although the metadata advertises one (docs/56 C1); the IdP list screen exists |
 | Integration SDK part 2 | deferred (Phase 5) | WASM parsers built; CLI / public catalogue / declarative trackers deferred per owner decision |
-| Query SLO on the 5M-finding dataset | **done** | `hack/perf/query_slo.go` + `.github/workflows/perf-slo.yml` (`workflow_dispatch` on CI runners) |
+| Query SLO on the 5M-finding dataset | **not run** | `perf-slo.yml` has never run; the script times its own three queries as the superuser, not the API's as `rampart_app` (docs/56 C2) |
 | Parser fuzzing | in part | three fuzz targets here; WASM parser fuzzing lives in the parser repositories |
-| External security review | **ready** | `docs/security-review-checklist.md` + CI Cosign/SBOM/SLSA + `rampart gate --fail-on=high` |
-| Upgrade and rollback tests across one minor version | **done** | `hack/e2e/kind.sh` tests HA PDB upgrade, optional cross-version `UPGRADE_TO_IMAGE_*`, rollback, and data/session preservation |
+| External security review | in part | the checklist exists, every box unchecked, and it omits the SAML signature (docs/56 C5) |
+| Upgrade and rollback tests across one minor version | in part | `kind.sh` upgrades to the same build; CI never sets `UPGRADE_TO_IMAGE_*`, so no upgrade from a `v0.3.x` tag runs (docs/56 C3) |
 | ~~Arabic locale~~ | dropped | D165 |
 | Documentation site; CRD reference | deferred | skipped per owner direction |
 
@@ -129,19 +130,17 @@ Totals, of 20: done 9 (A9, A10, A11, B7, C7, F1 in the core, F3, F4, H6); in par
 
 ## 8. Proposed order
 
-1. ~~Merge #3, #4 and #5, one at a time.~~ (done)
-2. Finish ticketing: the retry route and button, then the `TicketTracker` CRD, then slice 6 (Jira and GitHub containers with parity tests, then remove the built-in trackers).
-3. G6: generate the client in CI and fail on drift.
-4. The rest of docs/54 (W2, W3, W5, W8) and E1, which W1's switch needs.
-5. The UI pass, with screenshots from the Playwright job.
-6. The P1 rows not built (A3, D4, H13), then the ones in part.
-7. Phase 4: what CI can prove first (upgrade from the previous release, parser fuzzing in the parser repositories, the 5M dataset), then HA and backup, air-gapped, SAML, SDK part 2, the documentation site.
+Replaced on 2026-12-22 by [docs/56 §8](56-audit-2026-12-22.md): correct the documents; close the unsafe items (SAML, `machine`, CVSS v4, invented compliance controls); releases and tags with AB2 after the owner decides; B4 and A3; Dependency-Track W2, W3, W5, W8 and the feed readers; then the Phase 4 evidence (SLO, upgrade from a tag, backup drill, three replicas), G6 and E1.
 
 ## 9. Documents that say otherwise
 
 - docs/09 "Left for the MVP" lists G6 as left without saying that the OpenAPI document and a generated types file exist (section 5.2).
 - docs/09 Phase 4 listed the Arabic locale; removed (D165).
 - `web/README.md` says `/api/v1/openapi.json` does not exist yet; it does.
+- docs/35 says AB2 is not started, and PR #11's title says done; the code agrees with docs/35.
+- `deploy/helm/rampart/values.yaml` says to keep one replica (no leader election), while `values-ha.yaml` runs three.
+- The comments at `internal/domain/application_spec.go:32` and `internal/domain/entities.go:55` say `machine` is refused; the code accepts it.
+- `docs/security-review-checklist.md` lists the SAML checks without signature verification.
 
 ## 10. Not verified here
 
