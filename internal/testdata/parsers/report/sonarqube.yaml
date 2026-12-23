@@ -1,0 +1,32 @@
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterParser
+metadata:
+  name: sonarqube
+spec:
+  category: sast
+  runtime: wasm
+  description: 'SonarQube Server and Cloud: security issues and hotspots, from the pages of the Web API'
+  detect:
+    filenames:
+    - '*sonar*'
+    filenameWeight: 15
+    rules:
+    - allOf:
+      - '"paging"'
+      - '"issues"'
+      weight: 50
+    - allOf:
+      - '"paging"'
+      - '"hotspots"'
+      weight: 50
+    - anyOf:
+      - '"effortTotal"'
+      - '"softwareQuality"'
+      - '"cleanCodeAttribute"'
+      - '"vulnerabilityProbability"'
+      weight: 35
+  source:
+    oci: ghcr.io/rampart-aspm/parsers/sonarqube:v1
+  limits:
+    maxMemoryMB: 256
+    timeoutSeconds: 60

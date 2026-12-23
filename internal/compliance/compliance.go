@@ -169,6 +169,7 @@ var FamilyCategories = map[string][]string{
 	"trivy": {"sca", "container", "iac", "secret"}, "grype": {"sca", "container"},
 	"zap": {"dast"}, "nuclei": {"dast"}, "checkov": {"iac"}, "kics": {"iac"}, "prowler": {"cspm"},
 	"bandit": {"sast"}, "dependency-check": {"sca"}, "snyk": {"sca", "sast", "container"}, "kube-bench": {"compliance", "cspm"},
+	"sonarqube": {"sast"}, "sonarqube-hotspots": {"sast"},
 	"gitlab-sast": {"sast"}, "gitlab-secret-detection": {"secret"}, "gitlab-dependency-scanning": {"sca"},
 	"gitlab-container-scanning": {"sca", "container"}, "gitlab-dast": {"dast"},
 	// SARIF tools the normaliser names (normalize.CanonicalScannerFamily).
