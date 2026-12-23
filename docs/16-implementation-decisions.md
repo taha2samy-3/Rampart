@@ -4292,7 +4292,7 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 **Decision: the resource.**
 - One policy has one `condition`, with `category`, `severity`, `mode` and `title`. docs/54 proposed a list of `rules`. Several policies say the same, and each can be switched off, put in audit or deleted alone.
 - There is no `appliesTo`. The condition reads `app`, the variable the risk policy already has (D62), so there is one way to describe an application and not two.
-- `component` is a declared type: a misspelt field is refused when the policy is applied. `licenseGroup` became the list `licenseGroups`, because a component can be in several. `ageDays` is gone: nothing knows the installed version's date, so it was always 0. No finding depended on either, since nothing was evaluated.
+- `component` is a declared type: a misspelt field is refused when the policy is applied. `licenseGroup` became the list `licenseGroups`, because a component can be in several. `ageDays` was removed: nothing knew the installed version's date, so it was always 0. It is back since D222, which knows it. No finding depended on either, since nothing was evaluated.
 
 **Decision: the evaluation.**
 - A policy is a third kind of analyzer in `internal/analysis`. It has the same queue, claim, retries, record, event and ingest run, and its own scanner family, so a policy closes only its own findings.
