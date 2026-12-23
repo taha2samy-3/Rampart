@@ -3453,3 +3453,25 @@ Publishing on `main` now also waits for this job.
 - No install with the `values-airgap.yaml` NetworkPolicy runs (the kind e2e does not set it).
 - The published repository is `ghcr.io/<owner>/<repo>`. The chart's default is `ghcr.io/rampart-aspm/rampart`, so they agree only when the release runs in that organisation.
 - No release tag has gone through the new path yet.
+
+## D182: every registered route is in openapi.json, and a test keeps it so (G6) (2026-12-23)
+
+**Context.** The server registered 117 `/api/v1` operations; `openapi.json` documented 40 of them. `web/scripts/check-openapi-sync.mjs` compared `openapi.json` with `web/src/api/schema.d.ts`, two files people write. It never looked at the server (docs/56 C6).
+
+**Decision.**
+- `internal/query/openapi_routes_test.go` `TestOpenAPIDocumentsEveryRoute` reads every `HandleFunc("METHOD /api/v1/...")` in `internal/` and `cmd/` (routes live in auth, ingest and query). It fails on a route that is not documented, and on a documented route that no handler registers.
+- `TestOpenAPIOperationsAreWellFormed` checks each operation:
+  - it has a summary and responses;
+  - each `{name}` in its path is declared once as a required path parameter;
+  - no parameter is declared twice;
+  - every `$ref` resolves.
+- `hack/openapi-routes.py` added the 77 missing operations. It reads each handler: the path parameters, the query parameters it reads, whether it decodes a JSON body, and the HTTP statuses it writes. The summary comes from the handler's comment, or from a short table where the comment does not say what the route does. Existing entries are not changed.
+- Each generated operation carries `x-generated`, naming its handler and saying that its response schema is not written yet. Removing that marker is the job of whoever writes the schema.
+- `web/src/api/schema.d.ts` is regenerated with openapi-typescript 7.13.0. Its existing types are unchanged; only formatting a person had compressed by hand differs. `bun run typecheck` passes.
+
+**Why not generate the whole document from Go types.** The handlers write `map[string]any` in many places, and some routes stream (SSE, CSV). A generator from types would document less than it claims. The route test is what keeps the document honest: a missing route now fails CI.
+
+**Not verified / left.**
+- 77 operations have `{"type": "object"}` for their responses and bodies, and query parameters typed `string`. The shapes are in the handlers and not yet in the document.
+- There is still no generated client; the web uses its own fetch wrappers.
+- Query parameters read through a helper rather than `Query().Get` are not picked up.

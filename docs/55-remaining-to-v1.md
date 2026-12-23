@@ -13,7 +13,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W5 and W8 are skeletons (nothing calls them); W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are modelled (D173) | 4 |
-| Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (66 of 101 routes undocumented); UI pass | 5 |
+| Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
 | P1 features (v1.0 exit) | of 20: 11 done, 9 in part, 0 not working | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), without SLO or encryption | 7 |
 
@@ -80,7 +80,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | Parser modules: one shared module for the domain types and the fingerprint, with a golden test in each parser repository | open (docs/34 F32) | docs/35 |
 | 1.2: a CI token's VEX as requests a triager approves | deferred post-v1.0 (D166) | docs/51 |
 | 1.5: `ClusterAdvisorySource` and the sweeper | done (D168): deleted, and Refresh honours `ClusterFeed` `egress: deny` | docs/51 |
-| Generated API client (G6) | **in part.** 66 of the 101 `/api/v1` routes are missing from `openapi.json`, and `openapi:check` (#11) only compares path names between two hand-written files (docs/56 C6). The OpenAPI document is served (`internal/query/openapi.go`, a static file) and `web/src/api/schema.d.ts` was generated from it once, but the UI calls go through hand-written types (`web/src/api/types.ts`), there is no `openapi-fetch` client, and CI neither regenerates the file nor checks that it matches the server | docs/01 G6, docs/13 |
+| Generated API client (G6) | **in part.** Every registered `/api/v1` operation (117) is in `openapi.json`, and a Go test fails on a missing or extra route (D182). 77 operations have generic response schemas, and there is no generated client yet. | docs/01 G6, docs/13 |
 | UI pass over the changes of W1 to W7 (shadow report in the analyzer history, ScanSource types, licence groups, history and diff, identity) with screenshots from the Playwright job | not started; after the open PRs | owner |
 
 ## 6. P1 features: every one is a v1.0 exit condition
