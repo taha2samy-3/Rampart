@@ -1,0 +1,88 @@
+name: Matcher corpus
+
+# The built-in matcher against Grype, Trivy and osv-scanner on 20 real SBOMs (docs/16 D216). Weekly, on demand, and on a pull request
+# that touches the matcher, the OSV feed or the corpus. The scanners and the matcher read the advisories of the day, so a run can
+# change with no change here: the report says what was missed.
+on:
+  schedule:
+    - cron: "43 3 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - internal/analyzer/matcher/**
+      - internal/enrich/osv*.go
+      - internal/enrich/sync.go
+      - internal/store/analysis.go
+      - internal/store/matcher_corpus_test.go
+      - internal/testdata/sbom-corpus/**
+      - hack/corpus/**
+      - .github/workflows/matcher-corpus.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: matcher-corpus-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scanners:
+    name: Other scanners
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: hack/corpus/tools.sh "$RUNNER_TEMP/bin" grype trivy osv-scanner
+      - run: hack/corpus/scan.sh "$RUNNER_TEMP/bin" scans
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scans
+          path: scans
+          retention-days: 7
+
+  compare:
+    name: Matcher corpus
+    needs: scanners
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: rampart_owner
+          POSTGRES_PASSWORD: rampart_password
+          POSTGRES_DB: rampart
+        ports:
+          - 5433:5432
+        options: >-
+          --shm-size=1g
+          --health-cmd "pg_isready -U rampart_owner -d rampart"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      RAMPART_TEST_POSTGRES_URL: postgres://rampart_owner:rampart_password@127.0.0.1:5433/rampart?sslmode=disable
+      RAMPART_CORPUS_SCANS: ${{ github.workspace }}/scans
+      RAMPART_CORPUS_OSV: ${{ github.workspace }}/osv
+      RAMPART_CORPUS_OUT: ${{ github.workspace }}/report
+      # Of what two other scanners agree on and OSV has a record of (docs/30 §8, D216). The first measured value is 99.98%.
+      RAMPART_CORPUS_MIN_RECALL: "0.98"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/parser-modules
+      - uses: actions/download-artifact@v4
+        with:
+          name: scans
+          path: scans
+      - run: hack/corpus/advisories.sh osv
+      - name: Compare
+        run: go test -tags corpus -run '^TestMatcherAgainstOtherScanners$' -count=1 -timeout 40m -v ./internal/store/
+      - name: Summary
+        if: always()
+        run: cat report/report.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report
+          path: report

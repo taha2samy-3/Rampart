@@ -110,7 +110,7 @@ The risk is not the code; it is the data and the edge cases DT has had years to 
 
 1. **A corpus**: 15 to 20 real SBOMs (the owner's demo repository, plus open-source projects in several ecosystems), kept in the repository as test data.
 2. **A differential test**: for each, the native matcher against DT, Grype, Trivy and osv-scanner on the same SBOM. Record, per tool, the set of (component, vulnerability) pairs; list the differences; triage each as a bug in the matcher, a data gap, or a false positive in the other tool.
-3. **A threshold, agreed before starting** (suggested: the native matcher finds at least 98% of the vulnerabilities that at least two of the other tools agree on, in the ecosystems it claims to support, and every difference is explained).
+3. **A threshold, agreed before starting** (suggested: the native matcher finds at least 98% of the vulnerabilities that at least two of the other tools agree on, in the ecosystems it claims to support, and every difference is explained). Measured in D216.
 4. **Shadow mode**: for two releases the native matcher runs beside DT and produces a comparison report but no findings.
 
 ## 8. Phases

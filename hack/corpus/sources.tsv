@@ -1,0 +1,21 @@
+# name	tool	kind	source	release (for the reader)
+nginx-debian12	syft	image	docker.io/library/nginx@sha256:c7a6ad68be85142c7fe1089e48faa1e7c7166a194caa9180ddea66345876b9d2	1.25.3
+nginx-debian12-trivy	trivy	image	docker.io/library/nginx@sha256:c7a6ad68be85142c7fe1089e48faa1e7c7166a194caa9180ddea66345876b9d2	1.25.3
+python-debian12	syft	image	docker.io/library/python@sha256:17d62d681d9ecef20aae6c6605e9cf83b0ba3dc247013e2f43e1b5a045ad4901	3.11.4-slim-bookworm
+redis-debian11	syft	image	docker.io/library/redis@sha256:6a5130174e14177c3777ea34f4989a91bb5a7d7562dd48578cbfa3ad8cd53743	7.0.11-bullseye
+ubuntu-22.04	syft	image	docker.io/library/ubuntu@sha256:dfd64a3b4296d8c9b62aa3309984f8620b98d87e47492599ee20739e8eb54fbf	jammy-20230425
+ubuntu-24.04	syft	image	docker.io/library/ubuntu@sha256:2e863c44b718727c860746568e1d54afd13b2fa71b160f5cd9058fc436217b30	noble-20240605
+postgres-alpine3.18	syft	image	docker.io/library/postgres@sha256:4ca65a9209f164bdb30f715ac2ed9182cc0737d0f0a549031b3c1b0b7e652f3a	15.3-alpine3.18
+node-alpine3.18	syft	image	docker.io/library/node@sha256:9036ddb8252ba7089c2c83eb2b0dcaf74ff1069e8ddf86fe2bd6dc5fecc9492d	18.16.0-alpine3.18
+rocky-9.2	syft	image	docker.io/rockylinux/rockylinux@sha256:984ef1ce766960f62ee3caebf316ff96a5c8190d1095258f670ee5da1afdf47e	9.2
+almalinux-9.2	syft	image	docker.io/library/almalinux@sha256:09fdb3db0975ac4bf4610abd8f159622ab8f460950b56212472625cc47fccd5a	9.2
+ubi-9.2	syft	image	registry.access.redhat.com/ubi9/ubi@sha256:2f168398c538b287fd705519b83cd5b604dc277ef3d9f479c28a2adb4d830a49	9.2
+grafana-go	syft	image	docker.io/grafana/grafana@sha256:39c849cebccccb22c0a5194f07c535669386190e029aa440ad535226974a5809	9.5.2
+jenkins-java	syft	image	docker.io/jenkins/jenkins@sha256:90f7f78a7e114516216b6c0a06e00c597d6490597caec9d7bd7a95ce5c7dada0	2.401.1-lts
+keycloak-java	syft	image	quay.io/keycloak/keycloak@sha256:8ebb3930c41e8a066c4246eaf351ac09cdc984e11b1f607d6ff4ce10d69dc808	21.1.1
+redmine-ruby	syft	image	docker.io/library/redmine@sha256:1c9e2f6e963f1d21049ef5388f1359077c529d69a3422a8fc9fe5b371bc6a4e6	5.0.5
+airflow-python	syft	image	docker.io/apache/airflow@sha256:da45b1630d3ea2c42427d1975e3d562d9700fe1a7ead7af58ec1b8c40dfccf78	2.6.1-python3.10
+aspnet-dotnet	syft	image	mcr.microsoft.com/dotnet/samples@sha256:4682284c8c2f87d426ff2ee27319705af02620e36e486b450ab080d9c83cbad9	aspnetapp-8.0
+ripgrep-rust	syft	repo	BurntSushi/ripgrep@af6b6c543b224d348a8876f0c06245d9ea7929c5	13.0.0
+firefly-php	syft	repo	firefly-iii/firefly-iii@cc83268b2c99fc78ab5a16265608d0e231cd384d	v6.0.11
+strapi-node	syft	repo	strapi/strapi@d9277d616b4478a3839e79e47330a4aaf167a2f1	v4.10.5

@@ -4582,6 +4582,45 @@ Only installations that read a distribution's ecosystem in the OSV feed were aff
 
 **Tests.** `internal/enrich/identify_test.go`, `internal/store/distribution_advisories_test.go` on PostgreSQL, `TestMatcher_OneFindingForAPackageAndAVulnerability`.
 
+## D216: the matcher is compared with Grype, Trivy and osv-scanner on 20 real SBOMs (2026-12-23)
+
+**Context.** docs/30 set a condition before the built-in matcher was trusted: it finds at least 98% of what two other scanners agree on, and every difference is explained. The comparison had never run (docs/56 P5). These three were chosen by the plan, after Dependency-Track was removed from the reference set; results are not compared with Dependency-Track here.
+
+**How.** `matcher-corpus.yml` runs weekly and on a pull request that touches the matcher.
+- 20 SBOMs of public images, kept in `internal/testdata/sbom-corpus`: Debian, Ubuntu, Alpine, Rocky, AlmaLinux and Red Hat, and Go, npm, PyPI, Maven, NuGet, Composer, RubyGems and Cargo applications.
+- Grype, Trivy and osv-scanner read the same SBOMs, at pinned versions, with the advisories of the day.
+- The matcher runs as in production: the shipped SBOM reader, the OSV feed's own code, PostgreSQL.
+- A pair is a package and a CVE. Two scanners that agree make a pair that is expected. A pair that OSV has no record of is counted apart: the matcher cannot find it, whatever its code does.
+
+**Result** (run 51344302938).
+
+| | |
+|---|---|
+| Pairs that two scanners agree on | 4,634 |
+| Found by the matcher | 4,302 (92.8%) |
+| OSV has no record | 331 |
+| Found, of those on record | 4,302 of 4,303 |
+
+The workflow fails under 98% of what is on record.
+
+**What it found, and is fixed.**
+- *Rocky.* Its advisories name the source package in some records and the installed one in others. Both are looked up, and the source is read from the name of the `.src.rpm`.
+- *Epochs.* The file name of a source RPM leaves the epoch out. When its version is the one compared, the epoch of the advisory is left out too.
+- *NuGet.* A name has no case, and the advisories of one package write it in more than one way.
+- *Kernel headers.* They are built from the kernel's source and hold none of its code. They made hundreds of findings on an image without a kernel. They are left out, as Grype does.
+- *Ubuntu.* One notice covers several releases, and says in `cves_map` which of its CVEs concern each. That was not read, so 24.04 was reported for CVEs that the notice gives to 25.10 only. In OSV's archive of the day this was 16,114 of 722,803 pairs of a release and a CVE. Migration 00093 keeps the list with the release's row.
+  - An empty map is not a statement: the notice of Shellshock has one for the very release that it fixes.
+  - What the map leaves out is not lost. In a sample of 1,500 pairs, Ubuntu's own record of the CVE named the package and the release in 501, and the matcher reads that record too.
+
+**What is left.**
+- *Debian 11.* OSV's data starts at Debian 12. An image on Debian 11 shows only what the applications in it have. 305 of the 331 pairs without a record are here.
+- *Rocky.* 26 pairs have no advisory of Rocky in OSV.
+- *One pair is missed, and rightly:* a CVE of curl in Grafana starts at 8.5.0, and the image has 8.0.1. osv-scanner agrees.
+- *An SBOM made by Trivy* gives the source package in a property and not in the package URL. For the same nginx image the matcher finds 202 pairs from Trivy's SBOM and 583 from Syft's. The reader has to learn the property.
+- *Found by the matcher alone:* 43 pairs. OSV's own service, asked about each, confirms 42. The other is a CVE of Airflow whose two records in OSV disagree about the first version. Before the Ubuntu fix there were 122, and the fix removed 79 that were all wrong.
+
+**Tests.** `internal/analyzer/matcher/distro_test.go`, `TestAffectedRowsKeepTheCVEsOfTheirRelease`, `TestDistributionAdvisories_OnPostgreSQL`, `hack/corpus/compare`, and the workflow itself.
+
 ## D218: `cve:` finds the ids first, and an index is checked as the role the server uses (2026-12-23)
 
 **Context.** D197 gave `cve:` an index on `upper(vulnerability_id)`. At 200k findings the search still took 189 ms (p95) to return 10 rows (run 51309133107), so it still grew with the table. The plan, read as `rampart_app`, shows why:

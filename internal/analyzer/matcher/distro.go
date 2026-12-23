@@ -8,6 +8,7 @@ import (
 	"github.com/package-url/packageurl-go"
 
 	"rampart/internal/domain"
+	"rampart/internal/normalize"
 )
 
 // A package of a Linux distribution is not matched by its name and version alone (D214):
@@ -15,7 +16,10 @@ import (
 //   - The same version is affected in one release and not in another, so OSV has an ecosystem for each: Debian:12, Alpine:v3.19,
 //     Ubuntu:22.04:LTS. The release of a component is in the `distro` qualifier of its package URL.
 //   - Debian, Ubuntu and Alpine publish advisories for the source package (openssl), while an SBOM lists what is installed (libssl3).
-//     The source is in the `upstream` qualifier, with its own version when that differs.
+//     The source is in the `upstream` qualifier, with its own version when that differs. Rocky's advisories mostly name the source
+//     too, and the qualifier of an RPM is the file name of its source package.
+//   - A package of kernel headers is built from the kernel's source and holds none of its code, so the kernel's advisories are not
+//     about it (D216).
 //
 // Both qualifiers are written by the tool that made the SBOM. When the release is not there, nothing is guessed: the component is
 // reported as not compared.
@@ -36,7 +40,7 @@ var (
 	debian = &distroFamily{ecosystem: "Debian", namespace: "debian", source: true, release: sameMajor}
 	ubuntu = &distroFamily{ecosystem: "Ubuntu", namespace: "ubuntu", source: true, release: sameUbuntu}
 	alpine = &distroFamily{ecosystem: "Alpine", namespace: "alpine", source: true, release: sameAlpine}
-	rocky  = &distroFamily{ecosystem: "Rocky Linux", namespace: "rocky-linux", release: sameMajor}
+	rocky  = &distroFamily{ecosystem: "Rocky Linux", namespace: "rocky-linux", both: true, release: sameMajor}
 	alma   = &distroFamily{ecosystem: "AlmaLinux", namespace: "almalinux", release: sameMajor}
 	redhat = &distroFamily{ecosystem: "Red Hat", namespace: "redhat", release: sameRedHat}
 )
@@ -70,12 +74,17 @@ type target struct {
 	distro  bool
 	family  *distroFamily
 	release string
+	// noEpoch: the version is a source RPM's, whose file name leaves the epoch out, so the epoch of a bound says nothing about it.
+	noEpoch bool
 }
 
 // targetsOf gives the package URLs, without version, to look the component up by.
 func targetsOf(c domain.SBOMComponent) map[string]target {
 	plain := map[string]target{c.PurlBase: {comp: c, version: c.Version}}
 	p, err := packageurl.FromString(strings.TrimSpace(c.Purl))
+	if err == nil && p.Type == packageurl.TypeNuget {
+		return map[string]target{normalize.AdvisoryPurlBase(c.PurlBase): plain[c.PurlBase]}
+	}
 	if err != nil || (p.Type != "deb" && p.Type != "apk" && p.Type != "rpm") {
 		return plain
 	}
@@ -88,19 +97,77 @@ func targetsOf(c domain.SBOMComponent) map[string]target {
 	base := func(name string) string {
 		return packageurl.NewPackageURL(p.Type, family.namespace, name, "", nil, "").ToString()
 	}
-	source, sourceVersion, _ := strings.Cut(q["upstream"], "@")
+	source, sourceVersion := sourceOf(p.Type, q["upstream"])
 	if source == "" || (!family.source && !family.both) {
 		return map[string]target{base(p.Name): t}
 	}
 	src := t
-	if sourceVersion != "" {
+	switch {
+	case sourceVersion == "":
+	case p.Type != "rpm":
 		src.version = sourceVersion
+	case sourceVersion != withoutEpoch(t.version): // a part with a version of its own, whose epoch is not the source's either
+		src.version, src.noEpoch = sourceVersion, true
 	}
-	out := map[string]target{base(source): src}
+	out := map[string]target{}
+	if !kernelHeaders(p.Type, p.Name, source) {
+		out[base(source)] = src
+	}
 	if family.both && source != p.Name {
 		out[base(p.Name)] = t
 	}
 	return out
+}
+
+// sourceOf reads the `upstream` qualifier: openssl or openssl@3.0.17-1, and for an RPM openssl-3.0.7-20.el9.src.rpm.
+func sourceOf(purlType, upstream string) (name, version string) {
+	if purlType != "rpm" {
+		name, version, _ = strings.Cut(upstream, "@")
+		return name, version
+	}
+	file, ok := strings.CutSuffix(upstream, ".rpm")
+	if !ok {
+		return upstream, ""
+	}
+	nvr := strings.TrimSuffix(strings.TrimSuffix(file, ".src"), ".nosrc")
+	release := strings.LastIndexByte(nvr, '-')
+	if release <= 0 {
+		return "", ""
+	}
+	v := strings.LastIndexByte(nvr[:release], '-')
+	if v <= 0 {
+		return "", ""
+	}
+	return nvr[:v], nvr[v+1:]
+}
+
+// kernelHeaders says whether a package built from the kernel's source holds header files or build scripts only. These are the
+// packages that Grype leaves out too (its --match-upstream-kernel-headers is off by default).
+func kernelHeaders(purlType, name, source string) bool {
+	switch purlType {
+	case "rpm":
+		return name == "kernel-headers" && source == "kernel"
+	case "deb":
+		return strings.HasPrefix(source, "linux") && (name == "linux-libc-dev" || strings.HasPrefix(name, "linux-kbuild-") ||
+			(strings.HasPrefix(name, "linux-") && strings.Contains(name, "-headers-")))
+	}
+	return false
+}
+
+// withoutEpoch removes the epoch of a version that has one.
+func withoutEpoch(version string) string {
+	if epoch, rest, ok := strings.Cut(version, ":"); ok && epoch != "" && strings.Trim(epoch, "0123456789") == "" {
+		return rest
+	}
+	return version
+}
+
+// boundsFor gives the advisory as the target can be compared with it.
+func (t target) boundsFor(a Advisory) Advisory {
+	if t.noEpoch {
+		a.Introduced, a.Fixed, a.LastAffected = withoutEpoch(a.Introduced), withoutEpoch(a.Fixed), withoutEpoch(a.LastAffected)
+	}
+	return a
 }
 
 // withEpoch puts the epoch of the package URL's qualifier before a version that has none.

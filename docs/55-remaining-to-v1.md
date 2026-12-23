@@ -13,7 +13,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W5 is evaluated (D202), without age; W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; releases and tags are modelled (D173) | 4 |
-| Before Phase 4 | matcher corpus E1; UI pass (G6 is done, D209) | 5 |
+| Before Phase 4 | UI pass (E1 is done, D216; G6 is done, D209) | 5 |
 | P1 features (v1.0 exit) | of 20: all done (H13 on 2026-12-23, when its drill passed in CI) | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), with Single Logout and encryption (D199) | 7 |
 
@@ -42,7 +42,7 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 
 | Workstream | State |
 |---|---|
-| W1 version comparison per ecosystem | in part: the comparators are built and the default is `ecosystem`; `corpus_test.go` has 16 hand-written cases, which is not E1 (real SBOMs against Grype, Trivy and osv-scanner), and no shadow release ran (docs/56 P5) |
+| W1 version comparison per ecosystem | in part: the comparators are built and the default is `ecosystem`; real SBOMs are compared with Grype, Trivy and osv-scanner (D216). No shadow release ran |
 | W2 package metadata (`ClusterPackageRegistry`, `PackageRegistry`) | done for the latest version (D175): 7 ecosystems asked in-process, private registries with Secrets, internal packages kept off public registries, per-tenant `package_latest` with RLS. **Left:** the installed version's date, Check now, integrity hashes, 6 more ecosystems, a run against a real private registry |
 | W3 outdated packages (latest version, distance, age) | in part (D175): latest version and distance in the inventory API and UI, compared per ecosystem. **Left:** age (needs the installed version's date) |
 | W4 component history and SBOM retention | merged (#3). **Left:** a load test on a large tenant |
@@ -76,7 +76,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | D7: new feed sources (GHSA REST if kept, JVN, VulnCheck) | closed (D203): GitHub's advisories come through OSV, JVN is not built, VulnCheck KEV exists (D88); the `ghsa` and `jvn` keys are removed | docs/35 |
 | D8: NOTICE file and per-feed licence attribution | done (#11: `NOTICE`, feed attribution in `internal/query/feeds.go`) | docs/35 |
 | D9: source precedence for description, CVSS, CWE | done (D203): each field records its source, and the order decides | docs/35 |
-| E1: matcher corpus (15 to 20 real SBOMs) compared with Grype, Trivy and osv-scanner | not started; it is also the evidence W1's switch needs | docs/35 |
+| E1: matcher corpus (15 to 20 real SBOMs) compared with Grype, Trivy and osv-scanner | done (D216) | docs/35 |
 | Parser modules: one shared module for the domain types and the fingerprint, with a golden test in each parser repository | open (docs/34 F32) | docs/35 |
 | 1.2: a CI token's VEX as requests a triager approves | deferred post-v1.0 (D166) | docs/51 |
 | 1.5: `ClusterAdvisorySource` and the sweeper | done (D168): deleted, and Refresh honours `ClusterFeed` `egress: deny` | docs/51 |
