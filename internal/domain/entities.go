@@ -402,6 +402,8 @@ type FindingEvent struct {
 type UploadOptions struct {
 	MinSeverity Severity `json:"min_severity,omitempty"`
 	NoClose     bool     `json:"no_close,omitempty"`
+	// Scanner is the tool the client named, for a report that does not say it (D226). It comes from the request, not the token.
+	Scanner string `json:"scanner,omitempty"`
 }
 
 type Upload struct {

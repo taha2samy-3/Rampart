@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"rampart/internal/auth"
@@ -49,6 +50,7 @@ type CreateUploadRequest struct {
 	ScanSourceID string               `json:"source"`
 	FormatHint   string               `json:"format,omitempty"`
 	Filename     string               `json:"filename,omitempty"`
+	Scanner      string               `json:"scanner,omitempty"` // the tool, when the report does not say it (D226)
 	SizeBytes    int64                `json:"sizeBytes,omitempty"`
 	Context      domain.UploadContext `json:"context"`
 }
@@ -296,6 +298,11 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Context.VEXDecider = vexDecider(caller) // never the client's value
+	scanner, err := scannerName(req.Scanner)
+	if err != nil {
+		problemJSON(w, http.StatusBadRequest, "validation", "The scanner's name is not valid", err.Error())
+		return
+	}
 	if req.SizeBytes <= 0 {
 		problemJSON(w, http.StatusBadRequest, "validation", "sizeBytes is required", "The size is signed into the upload URL, so declare the exact size of the report.")
 		return
@@ -400,6 +407,7 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 		SizeBytes: req.SizeBytes, FormatHint: req.FormatHint, Context: req.Context, Options: TokenOptions(caller.Scopes),
 		Status: "created", CreatedAt: now,
 	}
+	u.Options.Scanner = scanner
 	if err := g.store.CreateUpload(r.Context(), u); err != nil {
 		if errors.Is(err, store.ErrUploadExists) { // lost a race with the same key
 			if prev, ferr := g.store.FindUploadByKey(r.Context(), tenantID, key); ferr == nil && prev != nil && prev.RequestHash == reqHash {
@@ -537,6 +545,21 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 	respondRun(runID)
 }
 
+// maxScannerName bounds the name a client gives a tool: it becomes part of every finding's key.
+const maxScannerName = 100
+
+// scannerName reads the tool a client named; empty when it named none.
+func scannerName(raw string) (string, error) {
+	name := strings.ToLower(strings.TrimSpace(raw))
+	if len(name) > maxScannerName {
+		return "", fmt.Errorf("scanner is longer than %d characters", maxScannerName)
+	}
+	if strings.ContainsFunc(name, unicode.IsControl) {
+		return "", errors.New("scanner has a control character")
+	}
+	return name, nil
+}
+
 // startRunTx creates the asset, the application link, the run and its parse job for an upload whose object is in
 // storage, inside the caller's transaction (D2, D10). The presigned `complete` and ReportIngest (A3) share it, so a
 // report reaches the same claim, asset and track rules whichever way it came.
@@ -593,7 +616,7 @@ func (g *Gateway) startRunTx(ctx context.Context, st Store, tenantID uuid.UUID, 
 	}
 	run := &domain.IngestRun{
 		ID: runID, TenantID: tenantID, UploadID: &upload.ID, ScanSourceID: upload.ScanSourceID, ApplicationID: appID,
-		AssetID: asset.ID, Track: track, ScannerFamily: upload.FormatHint, Format: upload.FormatHint,
+		AssetID: asset.ID, Track: track, ScannerFamily: firstNonEmpty(upload.Options.Scanner, upload.FormatHint), Format: upload.FormatHint,
 		Context: upload.Context, ScanFinished: scanFinishedOf(upload.Context), Status: domain.RunQueued, CreatedAt: time.Now().UTC(),
 	}
 	if err := st.CreateIngestRun(ctx, run); err != nil {
@@ -687,7 +710,11 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 	}
 
 	declaredApp := strings.TrimSpace(firstNonEmpty(get("app"), get("application")))
-	scannerOverride := strings.ToLower(strings.TrimSpace(get("scanner")))
+	scannerOverride, err := scannerName(get("scanner"))
+	if err != nil {
+		problemJSON(w, http.StatusBadRequest, "validation", "The scanner's name is not valid", err.Error())
+		return
+	}
 	formatHint := strings.TrimSpace(firstNonEmpty(get("format"), get("parser")))
 	// D10: the canonical upload context decides asset, version and track. The file
 	// name is never an asset key.

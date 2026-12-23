@@ -30,7 +30,7 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 
 | Method and path | Purpose |
 |---|---|
-| `POST /uploads` | Create an upload. Body: `{source, format?, filename?, sizeBytes?, context{repository, branch, commit, imageDigest, environment, buildId, pipelineUrl, tags[]}, options{closeOldFindings?, doNotReactivate?, minimumSeverity?}}`. Returns `{uploadId, putUrl, putHeaders, expiresAt}` |
+| `POST /uploads` | Create an upload. Body: `{source, format?, scanner?, filename?, sizeBytes, context{repository, branch, commit, imageDigest, environment, buildId, pipelineUrl, tags[]}}`. `scanner` names the tool when the report does not (D226). What a report may close is the source's `ingestionPolicy`, not the request's (D224). Returns `{uploadId, putUrl, putHeaders, expiresAt}` |
 | `POST /uploads/{id}/complete` | Body `{sha256}`. Enqueues parsing. Returns `{ingestRunId, statusUrl}` |
 | `POST /reports` | One-shot multipart upload for files up to 32 MB. Same fields as above plus `file` |
 | `GET /runs/{id}` | Status and stats of an ingest run |

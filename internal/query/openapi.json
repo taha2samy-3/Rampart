@@ -7330,6 +7330,11 @@
           "sizeBytes": {
             "type": "integer"
           },
+          "scanner": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The tool that wrote the report. Needed only when the report does not name it."
+          },
           "context": {
             "type": "object"
           }

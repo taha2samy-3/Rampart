@@ -12,6 +12,7 @@ import (
 	"io"
 	"iter"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -166,6 +167,7 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 		TenantID: run.TenantID, ScanSourceID: run.ScanSourceID, ScannerFamily: parserID, Track: run.Track, UploadContext: run.Context,
 		RecordError: recs.add,
 	}
+	named := namedScanners(&parseCtx)
 	fams := map[string]*famState{}
 	var order []string
 	var stats domain.IngestStats
@@ -257,9 +259,14 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	if parseErr != nil {
 		return Result{Stats: stats}, &jobs.PermanentError{Code: ErrCodeParse, Err: parseErr}
 	}
-	// A report with no findings has no tool to read: the scope is the named scanner or the parser's name, which is the family
-	// its findings carry (`trivy`, not the id `cluster:trivy`), so a clean rescan closes what that scope reported before
-	// (docs/51 step 2.7: with the id, it closed nothing).
+	// A tool that found nothing is in the report all the same: its scope closes what it reported before (D226).
+	for _, family := range *named {
+		if _, err := getFam(firstNonEmpty(pp.ScannerOverride, family)); err != nil {
+			return Result{}, err
+		}
+	}
+	// No finding, and a parser that does not name the tool: the scope is the named scanner or the parser's name, which is the
+	// family its findings carry (`trivy`, not the id `cluster:trivy`; docs/51 step 2.7: with the id, it closed nothing).
 	if len(order) == 0 {
 		if _, err := getFam(firstNonEmpty(pp.ScannerOverride, parserFamily(parserID))); err != nil {
 			return Result{}, err
@@ -877,7 +884,7 @@ func (p *Processor) processUploadedRun(ctx context.Context, run *domain.IngestRu
 		Run: run, Parser: parser, IsSBOM: isSBOM, ScanFinished: scanFinishedOf(u.Context),
 		IsEphemeral: RunIsEphemeral(ctx, p.store, run), Open: open, // the same rule as the direct path (D173)
 		// D80: the token's tightening options, stored on the upload when it was created (D22).
-		NoClose: u.Options.NoClose, MinSeverity: u.Options.MinSeverity,
+		NoClose: u.Options.NoClose, MinSeverity: u.Options.MinSeverity, ScannerOverride: u.Options.Scanner,
 	})
 	if err != nil {
 		return err
@@ -940,6 +947,7 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 	parserID := pp.Parser.Descriptor().ID
 	recs := &recordErrors{}
 	parseCtx := domain.ParseContext{TenantID: run.TenantID, ScanSourceID: run.ScanSourceID, ScannerFamily: parserID, Track: run.Track, UploadContext: run.Context, RecordError: recs.add}
+	named := namedScanners(&parseCtx)
 
 	var stats domain.IngestStats
 	var results []*domain.IngestRunResult
@@ -1030,8 +1038,13 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 	}
 
 	// Fixed: reported on the baseline track by the scanners of this run, and absent now.
+	for _, family := range *named { // also the tools that found nothing (D226)
+		if family = firstNonEmpty(pp.ScannerOverride, family); seen[family] == nil {
+			seen[family] = map[string]bool{}
+		}
+	}
 	if len(seen) == 0 {
-		seen[firstNonEmpty(pp.ScannerOverride, parserID)] = map[string]bool{}
+		seen[firstNonEmpty(pp.ScannerOverride, parserFamily(parserID))] = map[string]bool{}
 	}
 	for family := range seen { // the tools of this run, so a gate can find it by the scanner it expects
 		if err := p.store.RecordRunScope(ctx, &domain.IngestRunScope{
@@ -1069,6 +1082,17 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 		status = domain.RunCompletedWithErrors
 	}
 	return Result{Status: status, Stats: stats}, nil
+}
+
+// namedScanners asks the parser for the family of each tool whose results the report holds, and gives the list it fills (D226).
+func namedScanners(pc *domain.ParseContext) *[]string {
+	named := &[]string{}
+	pc.Scanner = func(family string) {
+		if family = strings.TrimSpace(family); family != "" && !slices.Contains(*named, family) {
+			*named = append(*named, family)
+		}
+	}
+	return named
 }
 
 // parserFamily is the scanner family a parser's findings carry when the report names none: the parser's name without the
