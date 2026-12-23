@@ -117,7 +117,7 @@ All of it passed when this was written (commands in section 10).
 - **The page against the real server:** it was opened in a browser against the dev mock server, which answers in the real API's shape but is not the real server. Not done against a running Rampart.
 - **Not run end to end:** the Sonatype analyzer image called by a running Rampart in a cluster (no cluster was touched). Each part is tested; the whole is not.
 - **River.** The queue is exercised through a recording fake and through the real database for everything but River itself: the enqueue, the retry backoff and the priority were not run against a live River in a test. The settings used are River's documented ones.
-- **Version comparison** in the matcher is by dotted numbers with a simple pre-release rule. Debian epochs, Maven qualifiers and similar are not implemented, so a match there can be wrong either way.
+- **Linux distributions**: the matcher needs the release (`distro`) and the source package (`upstream`) in the package URL. It knows Debian, Ubuntu, Alpine, Wolfi, Chainguard, Red Hat, Rocky and AlmaLinux. Packages it cannot place are reported as not compared (D214).
 - **Matcher settings read but not used:** `engine`, `rules.minConfidence`, `rules.includePreRelease` and `sources`. The page and the chart say so. `matchDirectOnly` and `schedule` are used.
 - **Severity.** The vulnerability table keeps a CVSS score, not a severity word, so severity comes from the score; an advisory with no score is `unknown`. A row of OSV data with no package URL cannot be found by the matcher.
 - **An external analyzer** cannot use a private CA or a credential on the call (`tls.caSecretRef`, `auth.secretRef` are refused with a reason), and `protocol: http` is refused.

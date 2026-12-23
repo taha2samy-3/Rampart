@@ -144,6 +144,13 @@ func (r *Report) sample(d Disagreement) {
 	}
 }
 
+// notCompared counts an advisory that nothing could be said about, because of what the component does not tell.
+func (r *Report) notCompared(adv Advisory, purl, version string, err error) {
+	r.Compared++
+	r.NotCompared++
+	r.sample(Disagreement{Advisory: adv.ID, Ecosystem: adv.Ecosystem, Purl: purl, Version: version, Error: err.Error()})
+}
+
 // decide applies the mode to one component version and advisory, and counts what it saw.
 func (r *Report) decide(adv Advisory, purl, version string) bool {
 	r.Compared++

@@ -25,12 +25,23 @@ targets=(
   "integrations/declarative FuzzEscapeComponent"
 )
 
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+fuzz() { go test "./internal/$1" -run '^$' -fuzz "^$2\$" -fuzztime "${FUZZTIME:-20s}" 2>&1 | tee "$out"; }
+# go test sometimes reports the end of -fuzztime itself as a failure, "context deadline exceeded" with no input
+# (golang/go#75804). An input that fails is always written out, and is never tried again here.
+only_deadline() { grep -q '^ *context deadline exceeded$' "$out" && ! grep -qE 'Failing input|testdata/fuzz' "$out"; }
+
 ran=0
 for i in "${!targets[@]}"; do
   (( i % shards == shard )) || continue
   read -r pkg name <<<"${targets[$i]}"
   echo "== $pkg $name"
-  go test "./internal/$pkg" -run '^$' -fuzz "^$name\$" -fuzztime "${FUZZTIME:-20s}"
+  if ! fuzz "$pkg" "$name"; then
+    only_deadline || exit 1
+    echo "== again: the time ran out inside a worker, and no input failed"
+    fuzz "$pkg" "$name"
+  fi
   ran=$((ran + 1))
 done
 echo "shard $shard of $shards: $ran of ${#targets[@]} targets"

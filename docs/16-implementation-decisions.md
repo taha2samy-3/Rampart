@@ -4537,3 +4537,47 @@ An OIDC provider cannot claim another issuer, because the keys come from the iss
 - D27 accepts a person named by address alone only when the tenant has exactly one provider with verified addresses. That is not enforced: name the provider in `idp` when there are several.
 
 **Tests.** `internal/domain/access_binding_spec_test.go` (with a fuzz test), `internal/store/binding_resources_test.go` on PostgreSQL, `internal/operator`, `internal/config/apply`, and `access.test.tsx` for the screen.
+
+## D214: a distribution package is matched in its own release, by its source package (2026-12-23)
+
+**What was wrong.** The built-in matcher looked a component up by its package URL without the version and the qualifiers. For the packages of a Linux distribution that is wrong in two ways:
+- OSV has an ecosystem for each release (`Debian:12`, `Alpine:v3.19`), and the same version is affected in one and not in another. A Debian 12 package was held to the ranges of every release. For `openssl 3.0.17-1~deb12u2`, OSV gives 51 advisories in Debian 12 and 96 in Debian 13.
+- The advisories of Debian, Ubuntu and Alpine name the source package (`openssl`). An SBOM lists what is installed (`libssl3`). OSV gives nothing for `libssl3`, and neither did the matcher.
+
+Only installations that read a distribution's ecosystem in the OSV feed were affected. The default is Go, npm, PyPI and Maven.
+
+**Decision.**
+- The release comes from the `distro` qualifier of the component's package URL, by number or code name. An advisory of another release is not considered.
+- Debian, Ubuntu and Alpine packages are looked up by the source in the `upstream` qualifier, and compared with the source's version when it has its own. Red Hat, Rocky and AlmaLinux advisories name the installed package, so those are looked up by name. Wolfi and Chainguard have no releases and are looked up by both names.
+- The `epoch` qualifier is part of the version when the version does not have it.
+- A component without a release, or of a distribution the matcher does not know, is counted as not compared and is never matched by a guess. This holds in all three modes of version comparison.
+- `Ubuntu:Pro` advisories are not used: they list fixes that only subscribers get. For Red Hat, only the main product (`enterprise_linux`) is used, because the others have builds of their own.
+
+**After the update.** With a distribution's ecosystem on, the next analysis closes the findings that came from another release and opens those that the source name finds.
+
+**Not built.**
+- An SBOM whose package URLs do not name the source is looked up by the installed name only. Trivy writes the source as a CycloneDX property, which is not read yet, so for Debian, Ubuntu and Alpine an SBOM made by Syft finds more.
+- SUSE, openSUSE, Mageia, openEuler, Azure Linux and other distributions that OSV has.
+
+**Checked against.** OSV's records for openssl (api.osv.dev), and the code of Syft and Trivy that writes the package URLs, all on 2026-12-23.
+
+**Tests.** `internal/analyzer/matcher/distro_test.go`.
+
+**Also fixed.** The nightly query SLO never measured anything on 5 million findings: a multiplication in its seed left the range of an integer after 271,000 rows. The run on pull requests has 200,000 and passed. After that, the database container had too little shared memory for a parallel vacuum of 5 million rows.
+
+## D215: a distribution's advisory is about the CVE it names (2026-12-23)
+
+**What was wrong.** OSV's records for the distributions have no aliases. They name the vulnerability in `upstream`, which was not read. So a finding on a Debian package was called `DEBIAN-CVE-2025-15467`: it had no KEV entry, no EPSS score and no NVD score, and did not agree with the same CVE reported by another scanner. A Red Hat advisory about ten CVEs was one finding.
+
+**Decision.**
+- A record about one CVE takes the name of that CVE. Its own id becomes an alias.
+- A record about several (RHSA, ALSA, USN) keeps its id and lists the CVEs. The matcher gives one finding for each, with the CVE's own text and score. The advisory's score is used for a CVE that has none.
+- An alias still wins over `upstream`.
+- What a distribution says of the vulnerability itself is a copy. It fills a description or a score that nobody else gave, under the source name `distribution`, and every other source replaces it.
+- The matcher gives one finding for a package and a vulnerability. Two advisories, or the range and the version list of one, used to give two.
+
+**Why not a row for each CVE of an advisory.** A Red Hat kernel advisory can name hundreds of CVEs and dozens of packages. Splitting when the matcher asks keeps the table at one row for a package and an advisory.
+
+**After the update.** The OSV archives are read in full once. With a distribution's ecosystem on, the next analysis replaces the findings named after an advisory with findings named after the CVE. A decision made on the old ones does not carry over.
+
+**Tests.** `internal/enrich/identify_test.go`, `internal/store/distribution_advisories_test.go` on PostgreSQL, `TestMatcher_OneFindingForAPackageAndAVulnerability`.

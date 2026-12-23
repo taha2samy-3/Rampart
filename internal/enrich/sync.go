@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,7 @@ type FeedState = domain.FeedState
 type OSVRecord struct {
 	ID         string          `json:"id"`
 	Aliases    []string        `json:"aliases"`
+	Upstream   []string        `json:"upstream"` // the vulnerabilities a distribution's advisory is about (D215)
 	Summary    string          `json:"summary"`
 	Details    string          `json:"details"`
 	Published  string          `json:"published"`
@@ -441,7 +443,8 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 		// vulnerability (the OSV id, GHSA, PYSEC, RUSTSEC...) become aliases of it, so KEV and EPSS (keyed by CVE) land
 		// on the same row as the advisory. Another CVE of the same record is a different vulnerability: it is listed on
 		// the row, but never made an alias, which would merge the findings of two CVEs.
-		id, aliases, registerable := canonicalVulnID(osvID, rec.Aliases)
+		ids := identify(osvID, rec.Aliases, rec.Upstream)
+		id, aliases, registerable := ids.canonical, ids.all, ids.registerable
 
 		var payload any // full mode keeps the whole record, under the name of its feed
 		if w.full && len(rec.raw) > 0 {
@@ -463,7 +466,10 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 			}
 		}
 
-		batch.Queue(`
+		if ids.distribution {
+			batch.Queue(distributionUpsert, id, aliases, rec.Details, pubTime, modTime, string(cvssJSON), vector, score, payload, sourceDistribution)
+		} else {
+			batch.Queue(`
 				INSERT INTO vulnerability (
 					id, aliases, summary, description, published, modified, affected, "references", cvss, cvss_best_vector,
 					source_payloads, cvss_best_score, updated_at, description_source, cvss_source
@@ -483,6 +489,7 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 					                       ELSE COALESCE(vulnerability.source_payloads, '{}'::jsonb) || EXCLUDED.source_payloads END,
 					updated_at = NOW()
 			`, id, aliases, rec.Summary, rec.Details, pubTime, modTime, affected, references, string(cvssJSON), vector, payload, score, advisorySource(w.source, osvID), textOrder, scoreOrder)
+		}
 
 		for _, alias := range registerable {
 			batch.Queue(`
@@ -533,6 +540,64 @@ func nonNilStrings(in []string) []string {
 		return []string{}
 	}
 	return in
+}
+
+// sourceDistribution is the source of a text or a score that only a distribution's advisory gave. It is in no order of
+// sources, so any of them replaces it.
+const sourceDistribution = "distribution"
+
+// distributionUpsert writes the vulnerability that a distribution's advisory is about. The advisory says which builds of
+// the distribution are affected; what it says of the vulnerability itself is a copy, so it fills what nobody else stated
+// and changes nothing else.
+const distributionUpsert = `
+	INSERT INTO vulnerability (id, aliases, description, published, modified, cvss, cvss_best_vector, cvss_best_score, source_payloads, updated_at,
+		description_source, cvss_source)
+	VALUES ($1, $2, NULLIF($3, ''), $4, $5, $6::jsonb, $7, $8, $9::jsonb, NOW(),
+		CASE WHEN $3 <> '' THEN $10::text END, CASE WHEN $7::text IS NOT NULL THEN $10::text END)
+	ON CONFLICT (id) DO UPDATE SET
+		aliases = ARRAY(SELECT DISTINCT a FROM unnest(vulnerability.aliases || EXCLUDED.aliases) AS a ORDER BY a),
+		description = COALESCE(vulnerability.description, EXCLUDED.description),
+		description_source = CASE WHEN vulnerability.description IS NULL THEN EXCLUDED.description_source ELSE vulnerability.description_source END,
+		published = COALESCE(vulnerability.published, EXCLUDED.published),
+		modified = COALESCE(vulnerability.modified, EXCLUDED.modified),
+		cvss = CASE WHEN vulnerability.cvss_best_vector IS NULL AND vulnerability.cvss_best_score IS NULL THEN EXCLUDED.cvss ELSE vulnerability.cvss END,
+		cvss_source = CASE WHEN vulnerability.cvss_best_vector IS NULL AND vulnerability.cvss_best_score IS NULL THEN EXCLUDED.cvss_source ELSE vulnerability.cvss_source END,
+		cvss_best_vector = CASE WHEN vulnerability.cvss_best_vector IS NULL AND vulnerability.cvss_best_score IS NULL THEN EXCLUDED.cvss_best_vector ELSE vulnerability.cvss_best_vector END,
+		cvss_best_score = CASE WHEN vulnerability.cvss_best_vector IS NULL AND vulnerability.cvss_best_score IS NULL THEN EXCLUDED.cvss_best_score ELSE vulnerability.cvss_best_score END,
+		source_payloads = CASE WHEN EXCLUDED.source_payloads IS NULL THEN vulnerability.source_payloads
+		                       ELSE COALESCE(vulnerability.source_payloads, '{}'::jsonb) || EXCLUDED.source_payloads END,
+		updated_at = NOW()`
+
+// vulnIDs is how an OSV record is named here (canonicalVulnID).
+type vulnIDs struct {
+	canonical         string
+	all, registerable []string
+	// distribution: the record is a distribution's advisory about the one CVE that is the canonical id.
+	distribution bool
+}
+
+// identify names an OSV record. A distribution's advisory has no aliases: it names the vulnerabilities it is about in
+// `upstream` (OSV schema; D215). DEBIAN-CVE-2024-1 is about one CVE and takes its name, so KEV, EPSS and the score of
+// the CVE reach its findings. RHSA-2024:1 may be about several: it keeps its own id and lists them, and the matcher's
+// query gives one advisory for each (FindCandidatesByPurlBase).
+func identify(osvID string, aliases, upstream []string) vulnIDs {
+	isCVE := func(id string) bool { return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(id)), "CVE-") }
+	var about []string
+	if !isCVE(osvID) && !slices.ContainsFunc(aliases, isCVE) {
+		for _, u := range upstream {
+			if isCVE(u) {
+				about = append(about, strings.ToUpper(strings.TrimSpace(u)))
+			}
+		}
+		slices.Sort(about)
+		about = slices.Compact(about)
+	}
+	if len(about) == 1 {
+		canon, all, registerable := canonicalVulnID(osvID, append(slices.Clone(aliases), about[0]))
+		return vulnIDs{canonical: canon, all: all, registerable: registerable, distribution: true}
+	}
+	canon, all, registerable := canonicalVulnID(osvID, aliases)
+	return vulnIDs{canonical: canon, all: append(all, about...), registerable: registerable}
 }
 
 // canonicalVulnID picks the canonical id for an OSV record (docs/03, D11, docs/33 section 5.1).

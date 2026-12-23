@@ -74,7 +74,7 @@ func seedPerfTenant(t *testing.T, ctx context.Context, owner *pgx.Conn, appStore
 				CASE WHEN g % 2 = 0 THEN 'sca' ELSE 'sast' END, 'perf', 'rules.r' || (g % 500),
 				'Finding number ' || g, '{}'::jsonb,
 				(ARRAY['critical','high','medium','low','info'])[1 + g % 5], (ARRAY['critical','high','medium','low','info'])[1 + g % 5],
-				md5(g::text), (g * 7919) % 1000,
+				md5(g::text), (g::bigint * 7919) % 1000,
 				CASE WHEN g % 7 = 0 THEN 'fixed' WHEN g % 50 = 1 THEN 'risk_accepted' ELSE 'open' END,
 				CASE WHEN g % 2 = 0 THEN 'CVE-2024-' || (10000 + g % 20000) END,
 				CASE WHEN g % 2 = 0 THEN 'pkg:npm/lib-' || (g % 3000) END,

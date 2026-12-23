@@ -384,7 +384,7 @@ func TestMatcherShadowModeKeepsTheOldDecision_OnPostgreSQL(t *testing.T) {
 		VALUES ($1, $1, 'Debian:12', 'glibc', 'glibc', $2, 'ECOSYSTEM', '0', '2.31', '{}')`, id, base); err != nil {
 		t.Fatal(err)
 	}
-	comps := []domain.SBOMComponent{{Ref: "glibc", Name: "glibc", Version: "1:2.30-1", Purl: base + "@1:2.30-1", PurlBase: base}}
+	comps := []domain.SBOMComponent{{Ref: "glibc", Name: "glibc", Version: "1:2.30-1", Purl: base + "@1:2.30-1?distro=debian-12", PurlBase: base}}
 	m := matcher.New(appStore)
 
 	legacy, _, err := m.MatchComponentsReport(ctx, comps, matcher.Options{Comparison: matcher.CompareLegacy})
