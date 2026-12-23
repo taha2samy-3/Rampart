@@ -3618,6 +3618,7 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
   - a file just under 3 MB is taken.
 - `internal/query/codeowners_test.go`: the handler without PostgreSQL, including 501 from a store that does not keep the file, and the body bound.
 - `TestCodeownersMayAssign` covers the rule; a mutation to "any source but manual" fails two of its cases.
+- The finding inspector shows the code owners and marks an owner the file set as "(from CODEOWNERS)"; Vitest covers both, and the absence of the line.
 
 **Not verified.**
 - Whether GitHub matches a pattern with a trailing space or a Windows line ending exactly as this does. Lines are trimmed, and `\r` is removed.

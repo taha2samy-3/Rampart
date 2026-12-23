@@ -121,6 +121,10 @@ export interface Finding {
   risk_acceptance_id?: string;
   /** The member who works on it (D59). */
   owner?: string;
+  /** Who set the owner: the application's CODEOWNERS file, or a person (D186). */
+  owner_source?: 'codeowners' | 'manual';
+  /** The code owners of the finding's file, as the application's CODEOWNERS names them (D186). */
+  codeowners?: string[];
   severity_override_reason?: string;
 }
 export interface RiskFactor {

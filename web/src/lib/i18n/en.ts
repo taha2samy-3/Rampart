@@ -712,6 +712,8 @@ export const en = {
     impactLabel: 'Impact',
     reasonLabel: 'Reason',
     ownerLabel: 'Owner',
+    ownerFromCodeowners: '{{owner}} (from CODEOWNERS)',
+    codeownersLabel: 'Code owners',
     tagsLabel: 'Tags',
     severityOverridden: 'Severity set by a person',
   },

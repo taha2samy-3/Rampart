@@ -72,6 +72,29 @@ describe('triage', () => {
     expect(screen.queryByText(/Notified/)).toBeNull();
   });
 
+  it('shows the code owners, and an owner the CODEOWNERS file set says so', async () => {
+    const f = finding(1);
+    Object.assign(f.finding, { owner: 'mona@acme.example', owner_source: 'codeowners', codeowners: ['mona@acme.example', '@acme/backend'] });
+    const { insp } = await openDialog({ findings: [f] });
+    expect(within(insp).getByText('mona@acme.example (from CODEOWNERS)')).toBeInTheDocument();
+    expect(within(insp).getByText('Code owners')).toBeInTheDocument();
+    expect(within(insp).getByText('mona@acme.example, @acme/backend')).toBeInTheDocument();
+  });
+
+  it('an owner a person chose is shown plainly, beside code owners that name only a team', async () => {
+    const f = finding(1);
+    Object.assign(f.finding, { owner: 'sara@acme.example', owner_source: 'manual', codeowners: ['@acme/docs'] });
+    const { insp } = await openDialog({ findings: [f] });
+    expect(within(insp).getByText('sara@acme.example')).toBeInTheDocument();
+    expect(within(insp).queryByText(/from CODEOWNERS/)).toBeNull();
+    expect(within(insp).getByText('@acme/docs')).toBeInTheDocument();
+  });
+
+  it('with no code owners there is no code owners line', async () => {
+    const { insp } = await openDialog({});
+    expect(within(insp).queryByText('Code owners')).toBeNull();
+  });
+
   it('offers only the moves the server allows, and never accepts a risk', async () => {
     const fixed = finding(1);
     fixed.finding.state = 'fixed';
