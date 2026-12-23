@@ -3674,7 +3674,7 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 - A notification that fails is logged, and the note stands.
 
 **Tests.**
-- `TestNoteMentions` (15 cases: case, punctuation, start of line, a bare address, inside an address, glued, bare name, no TLD, `@@`, tab and no-break space), `TestNoteMentionsAreBounded`, and `FuzzNoteMentions` (each result is lower case, unique, has one `@`, and appears in the note).
+- `TestNoteMentions` (15 cases: case, punctuation, start of line, a bare address, inside an address, glued, bare name, no TLD, `@@`, tab and no-break space), `TestNoteMentionsAreBounded`, and `FuzzNoteMentions` (each result is lower case, unique, has one `@`, and appears in the note). The CI fuzz step (D184) now also runs `FuzzNoteMentions` and `FuzzCodeownersMatch`, 13 targets in all.
 - `TestNoteMentionsNotifyTheMember` (PostgreSQL), over HTTP:
   - only the member is notified, once, though named twice and in another case;
   - a stranger and the writer are not notified;

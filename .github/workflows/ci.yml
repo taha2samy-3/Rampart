@@ -76,6 +76,8 @@ jobs:
           fuzz domain FuzzParseAndScoreCVSS
           fuzz domain FuzzReleaseMatch
           fuzz domain FuzzCheckReportIngestObject
+          fuzz domain FuzzCodeownersMatch
+          fuzz domain FuzzNoteMentions
           fuzz query/grammar FuzzParse
           fuzz query/sqlbuilder FuzzBuildFindingQuery
           fuzz query/sqlbuilder FuzzCursor
