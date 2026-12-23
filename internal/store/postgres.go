@@ -866,7 +866,7 @@ func (s *PostgresStore) QueryFindings(ctx context.Context, tenantID uuid.UUID, q
 	return out, err
 }
 
-// CountFindings counts the findings a query matches.
+// CountFindings counts the findings a query matches, up to one more than sqlbuilder.CountLimit.
 func (s *PostgresStore) CountFindings(ctx context.Context, tenantID uuid.UUID, q *grammar.Query) (int, error) {
 	sqlStr, args := sqlbuilder.BuildCountQuery(tenantID, q)
 	var n int

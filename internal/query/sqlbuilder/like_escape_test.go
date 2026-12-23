@@ -149,6 +149,6 @@ func TestRuleExactUsesEquality(t *testing.T) {
 	sql, args := build(t, "rule:rules.r42")
 	placeholders(t, sql, args)
 	if !strings.Contains(sql, "rule_id = $") || strings.Contains(sql, "rule_id ILIKE") {
-		t.Errorf("an exact rule is = (idx_finding_tenant_rule): %s", sql)
+		t.Errorf("an exact rule is = (idx_finding_list_rule): %s", sql)
 	}
 }

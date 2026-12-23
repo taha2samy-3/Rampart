@@ -27,6 +27,8 @@ import (
 	"rampart/internal/domain"
 	"rampart/internal/enrich"
 	"rampart/internal/query"
+	"rampart/internal/query/grammar"
+	"rampart/internal/query/sqlbuilder"
 )
 
 func envInt(name string, def int) int {
@@ -169,7 +171,23 @@ func TestQuerySLO(t *testing.T) {
 		{"one rule", url.Values{"q": {"rule:rules.r42"}}, false, true},
 		{"one CVE", url.Values{"q": {"cve:CVE-2024-10042"}}, false, true},
 		{"score >= 900, age", url.Values{"q": {"score:>=900"}, "sort": {"age"}}, true, true},
+		{"open, by severity", url.Values{"q": {"state:open"}, "sort": {"severity"}}, true, false},
 		{"free text", url.Values{"q": {"number 4242"}}, false, false},
+	}
+
+	// A query over the budget is shown with its plans, so the run says why.
+	explain := func(params url.Values) {
+		parsed, err := grammar.Parse(params.Get("q"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, pageArgs, err := sqlbuilder.BuildFindingQuery(tenant, "id", &parsed, params.Get("sort"), 50, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count, countArgs := sqlbuilder.BuildCountQuery(tenant, &parsed)
+		t.Logf("page:\n%s", planAsServer(t, ctx, appStore.Pool(), tenant, "(ANALYZE, BUFFERS) "+page, pageArgs...))
+		t.Logf("count:\n%s", planAsServer(t, ctx, appStore.Pool(), tenant, "(ANALYZE, BUFFERS) "+count, countArgs...))
 	}
 
 	failed := false
@@ -189,6 +207,7 @@ func TestQuerySLO(t *testing.T) {
 			}
 		}
 		durs := make([]time.Duration, 0, samples)
+		var spent time.Duration
 		for range samples {
 			p := url.Values{}
 			for k, v := range c.params {
@@ -199,6 +218,9 @@ func TestQuerySLO(t *testing.T) {
 			}
 			d, _ := get(p)
 			durs = append(durs, d)
+			if spent += d; spent > 20*time.Second && len(durs) >= 5 {
+				break // far over the budget: more samples say nothing new
+			}
 		}
 		sort.Slice(durs, func(i, j int) bool { return durs[i] < durs[j] })
 		p50, p95 := durs[len(durs)/2], durs[(len(durs)*95+99)/100-1]
@@ -211,6 +233,9 @@ func TestQuerySLO(t *testing.T) {
 		}
 		t.Logf("SLO %-28s total=%-8d p50=%-10s p95=%-10s budget=%s  %s", c.name, first.Total,
 			p50.Round(time.Millisecond), p95.Round(time.Millisecond), p95Limit, verdict)
+		if p95 > p95Limit {
+			explain(c.params)
+		}
 	}
 	if failed {
 		t.Fatalf("at least one query is over the p95 budget of %s", p95Limit)

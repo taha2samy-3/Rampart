@@ -73,6 +73,7 @@ type API struct {
 // stores (the in-memory one used by tests) fall back to filtering in memory.
 type FindingQuerier interface {
 	QueryFindings(ctx context.Context, tenantID uuid.UUID, q *grammar.Query, sortKey string, limit int, cur *sqlbuilder.Cursor) ([]*domain.Finding, error)
+	// CountFindings stops at one more than sqlbuilder.CountLimit.
 	CountFindings(ctx context.Context, tenantID uuid.UUID, q *grammar.Query) (int, error)
 }
 
@@ -324,9 +325,11 @@ type CorrelatedRef struct {
 
 // ListFindingsResponse return payload.
 type ListFindingsResponse struct {
-	Items      []FindingResponse `json:"items"`
-	Total      int               `json:"total"`
-	NextCursor string            `json:"next_cursor,omitempty"`
+	Items []FindingResponse `json:"items"`
+	Total int               `json:"total"`
+	// TotalMore says that there are more than Total: counting stops at 10,000 (D219).
+	TotalMore  bool   `json:"total_more,omitempty"`
+	NextCursor string `json:"next_cursor,omitempty"`
 }
 
 type cursorData struct {
@@ -472,6 +475,7 @@ func (a *API) handleListFindings(w http.ResponseWriter, r *http.Request) {
 	var page []*domain.Finding
 	var total int
 	nextCursor := ""
+	totalMore := false
 
 	if fq, ok := a.store.(FindingQuerier); ok {
 		// 2a. SQL path: filter, sort and keyset pagination run in the database (D16).
@@ -492,6 +496,9 @@ func (a *API) handleListFindings(w http.ResponseWriter, r *http.Request) {
 		if total, err = fq.CountFindings(r.Context(), tenantID, parsedQuery); err != nil {
 			problem(w, http.StatusInternalServerError, "internal", "Failed to count findings")
 			return
+		}
+		if total > sqlbuilder.CountLimit {
+			total, totalMore = sqlbuilder.CountLimit, true
 		}
 		if len(rows) > limit { // the extra row only proves there is a next page
 			rows = rows[:limit]
@@ -556,6 +563,7 @@ func (a *API) handleListFindings(w http.ResponseWriter, r *http.Request) {
 	_ = httpjson.Encode(w, ListFindingsResponse{
 		Items:      items,
 		Total:      total,
+		TotalMore:  totalMore,
 		NextCursor: nextCursor,
 	})
 }

@@ -138,7 +138,11 @@ func BuildFindingQuery(
 	return sqlStr, args, nil
 }
 
-// BuildCountQuery generates SQL for counting matches.
+// CountLimit is where the total of a list stops counting. An exact count reads every match, so on millions of findings it takes
+// longer than the page itself; beyond this the total is "at least" (D219).
+const CountLimit = 10_000
+
+// BuildCountQuery generates SQL for counting matches, up to one more than CountLimit.
 func BuildCountQuery(tenantID uuid.UUID, q *grammar.Query) (string, []any) {
 	var whereClauses []string
 	var args []any
@@ -159,7 +163,7 @@ func BuildCountQuery(tenantID uuid.UUID, q *grammar.Query) (string, []any) {
 		}
 	}
 
-	sqlStr := fmt.Sprintf("SELECT COUNT(*) FROM finding WHERE %s", strings.Join(whereClauses, " AND "))
+	sqlStr := fmt.Sprintf("SELECT COUNT(*) FROM (SELECT 1 FROM finding WHERE %s LIMIT %d) matches", strings.Join(whereClauses, " AND "), CountLimit+1)
 	return sqlStr, args
 }
 
@@ -531,6 +535,8 @@ func buildOrderByClause(sortKey string) string {
 	}
 }
 
+// buildCursorClause compares the sort column and the id as one row, so a page starts at its place in an index on both. Written with
+// OR, a page read the index from its start again (D219).
 func buildCursorClause(cur *Cursor, startIdx int) (string, []any, int) {
 	idVal, err := uuid.Parse(cur.ID)
 	if err != nil {
@@ -541,33 +547,33 @@ func buildCursorClause(cur *Cursor, startIdx int) (string, []any, int) {
 	switch cur.SortKey {
 	case "score":
 		val, _ := strconv.Atoi(cur.SortVal)
-		clause := fmt.Sprintf("(risk_score > $%d OR (risk_score = $%d AND id > $%d))", idx, idx, idx+1)
+		clause := fmt.Sprintf("(risk_score, id) > ($%d, $%d)", idx, idx+1)
 		return clause, []any{val, idVal}, idx + 2
 	case "-seen":
 		tVal, _ := time.Parse(time.RFC3339Nano, cur.SortVal)
-		clause := fmt.Sprintf("(last_seen < $%d OR (last_seen = $%d AND id < $%d))", idx, idx, idx+1)
+		clause := fmt.Sprintf("(last_seen, id) < ($%d, $%d)", idx, idx+1)
 		return clause, []any{tVal, idVal}, idx + 2
 	case "seen":
 		tVal, _ := time.Parse(time.RFC3339Nano, cur.SortVal)
-		clause := fmt.Sprintf("(last_seen > $%d OR (last_seen = $%d AND id > $%d))", idx, idx, idx+1)
+		clause := fmt.Sprintf("(last_seen, id) > ($%d, $%d)", idx, idx+1)
 		return clause, []any{tVal, idVal}, idx + 2
 	case "-age":
 		tVal, _ := time.Parse(time.RFC3339Nano, cur.SortVal)
-		clause := fmt.Sprintf("(first_seen < $%d OR (first_seen = $%d AND id < $%d))", idx, idx, idx+1)
+		clause := fmt.Sprintf("(first_seen, id) < ($%d, $%d)", idx, idx+1)
 		return clause, []any{tVal, idVal}, idx + 2
 	case "age":
 		tVal, _ := time.Parse(time.RFC3339Nano, cur.SortVal)
-		clause := fmt.Sprintf("(first_seen > $%d OR (first_seen = $%d AND id > $%d))", idx, idx, idx+1)
+		clause := fmt.Sprintf("(first_seen, id) > ($%d, $%d)", idx, idx+1)
 		return clause, []any{tVal, idVal}, idx + 2
 	case "severity":
 		val, _ := strconv.Atoi(cur.SortVal)
-		clause := fmt.Sprintf("(CASE severity WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END < $%d OR (CASE severity WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END = $%d AND id < $%d))", idx, idx, idx+1)
+		clause := fmt.Sprintf("((CASE severity WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END), id) < ($%d, $%d)", idx, idx+1)
 		return clause, []any{val, idVal}, idx + 2
 	case "-score":
 		fallthrough
 	default:
 		val, _ := strconv.Atoi(cur.SortVal)
-		clause := fmt.Sprintf("(risk_score < $%d OR (risk_score = $%d AND id < $%d))", idx, idx, idx+1)
+		clause := fmt.Sprintf("(risk_score, id) < ($%d, $%d)", idx, idx+1)
 		return clause, []any{val, idVal}, idx + 2
 	}
 }
