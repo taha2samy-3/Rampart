@@ -290,8 +290,8 @@ findings for them. It is **off by default.** It is only as good as that data: wi
 | `sbomAnalyzer.sources.osv`, `ghsa`, `nvd` | `true`, `true`, `false` | Read and accepted. **No effect:** the matcher compares every package with all the advisories the OSV feed loaded. These three are all the CRD defines (a key it does not define is dropped by the API server). They are not the `feeds` above. |
 | `schedule` (on the resource, not a chart value) | none | **Used:** a five-field cron expression in UTC; the SBOMs are matched again when it has fired since their last analysis. A bad expression is refused with the reason. |
 
-The matcher compares versions as dotted numbers with a simple pre-release rule. The ordering rules of a particular ecosystem (Debian epochs, Maven qualifiers, PyPI local versions) are
-not implemented, so a match in those ecosystems can be wrong in either direction. The `vulnerability` table holds a CVSS score but no severity word, so the matcher's severity comes from the score
+The matcher compares versions by the rules of their ecosystem (`versionComparison: ecosystem`, D157). A package of a Linux distribution is matched in its own release and by its source
+package, which the package URL has to name (D214). The `vulnerability` table holds a CVSS score but no severity word, so the matcher's severity comes from the score
 (9.0 and above critical, 7.0 high, 4.0 medium, the rest low); an advisory with no score is `unknown`. A row of the OSV data that names no package URL cannot be found by it.
 
 Which of Rampart's data can be a source: only one that says which package versions are affected. Of the feeds that is `osv` (and a custom `osv-zip` feed), and `nvd` by

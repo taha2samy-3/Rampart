@@ -119,7 +119,7 @@ func TestMatchComponentsReport_Modes(t *testing.T) {
 		PurlBase: "pkg:generic/thing", Severity: "HIGH"}
 	store := &mockAdvisoryStore{advisories: []matcher.Advisory{adv, unknown}}
 	comps := []domain.SBOMComponent{
-		{Purl: "pkg:deb/debian/glibc@1:2.30-1", PurlBase: "pkg:deb/debian/glibc", Name: "glibc", Version: "1:2.30-1"},
+		{Purl: "pkg:deb/debian/glibc@1:2.30-1?distro=debian-12", PurlBase: "pkg:deb/debian/glibc", Name: "glibc", Version: "1:2.30-1"},
 		{Purl: "pkg:generic/thing@1.0", PurlBase: "pkg:generic/thing", Name: "thing", Version: "1.0"},
 	}
 	m := matcher.New(store)

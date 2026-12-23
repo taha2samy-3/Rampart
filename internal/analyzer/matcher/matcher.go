@@ -102,17 +102,19 @@ func (m *Matcher) MatchComponentsReport(ctx context.Context, components []domain
 		return nil, report, nil
 	}
 
-	// 1. Group components by PurlBase for batched candidate lookup
-	purlMap := make(map[string][]domain.SBOMComponent)
+	// 1. Group the components by the package URLs that advisories may know them by, for one lookup
+	byBase := make(map[string][]target)
 	var purlBases []string
 	for _, comp := range components {
 		if comp.PurlBase == "" {
 			continue
 		}
-		if _, exists := purlMap[comp.PurlBase]; !exists {
-			purlBases = append(purlBases, comp.PurlBase)
+		for base, t := range targetsOf(comp) {
+			if _, exists := byBase[base]; !exists {
+				purlBases = append(purlBases, base)
+			}
+			byBase[base] = append(byBase[base], t)
 		}
-		purlMap[comp.PurlBase] = append(purlMap[comp.PurlBase], comp)
 	}
 
 	if len(purlBases) == 0 {
@@ -128,13 +130,12 @@ func (m *Matcher) MatchComponentsReport(ctx context.Context, components []domain
 	// 3. Match candidate version ranges against installed component versions
 	var findings []domain.RawFinding
 	for _, adv := range advisories {
-		comps, ok := purlMap[adv.PurlBase]
-		if !ok {
-			continue
-		}
-
-		for _, comp := range comps {
-			if !report.decide(adv, comp.Purl, comp.Version) {
+		for _, t := range byBase[adv.PurlBase] {
+			comp := t.comp
+			if about, err := t.applies(adv); err != nil {
+				report.notCompared(adv, comp.Purl, t.version, err)
+				continue
+			} else if !about || !report.decide(adv, comp.Purl, t.version) {
 				continue
 			}
 
