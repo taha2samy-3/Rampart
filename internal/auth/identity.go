@@ -47,6 +47,32 @@ type SessionRecord struct {
 	// The identity provider the person signed in with, when they did (D199). It lets the provider end the session
 	// (SAML Single Logout, OIDC Back-Channel Logout) and lets logout reach the provider.
 	IdP IdPLink
+	// Groups are the groups the provider gave at the sign-in, for the access bindings of groups (D213). They are as
+	// old as the session: someone who leaves a group keeps it until they sign in again or the session ends.
+	Groups []string
+}
+
+const (
+	maxSessionGroups = 1000
+	maxGroupBytes    = 256
+)
+
+// SessionGroups is the list of groups a session keeps: no empty, repeated or oversized name, and at most
+// maxSessionGroups. dropped is how many did not fit; a group that is dropped gives no role.
+func SessionGroups(groups []string) (kept []string, dropped int) {
+	seen := make(map[string]bool, len(groups))
+	kept = []string{}
+	for _, g := range groups {
+		switch {
+		case g == "" || seen[g]:
+		case len(g) > maxGroupBytes || len(kept) == maxSessionGroups:
+			dropped++
+		default:
+			seen[g] = true
+			kept = append(kept, g)
+		}
+	}
+	return kept, dropped
 }
 
 // IdPLink ties a session to the identity provider sign-in that made it. The zero value is a session made without one

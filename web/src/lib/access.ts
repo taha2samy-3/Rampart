@@ -10,7 +10,7 @@ export function roleOn(access: Pick<MyAccess, 'role' | 'applications'>, app: str
   return roleRank(bound) > roleRank(access.role) ? (bound as Role) : access.role;
 }
 /** The highest role held anywhere: it decides which screens are offered. */
-export function roleAnywhere(access: Pick<MyAccess, 'role' | 'applications'>): Role {
-  return Object.values(access.applications).reduce<Role>((best, r) => (roleRank(r) > roleRank(best) ? r : best), access.role);
+export function roleAnywhere(access: Pick<MyAccess, 'role' | 'applications' | 'hierarchies'>): Role {
+  return [...Object.values(access.applications), ...Object.values(access.hierarchies ?? {})].reduce<Role>((best, r) => (roleRank(r) > roleRank(best) ? r : best), access.role);
 }
 export const atLeast = (r: Role, min: Role) => roleRank(r) >= roleRank(min);

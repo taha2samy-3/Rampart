@@ -14,6 +14,7 @@ export const qk = {
   audit: (f: { actor?: string; action?: string }) => ['audit', f.actor ?? '', f.action ?? ''] as const,
   access: () => ['access'] as const,
   bindings: () => ['bindings'] as const,
+  hierarchy: () => ['hierarchy'] as const,
   taxonomies: () => ['taxonomies'] as const,
   taxonomyStatus: (id: string, app: string, at = '') => ['taxonomies', 'status', id, app, at] as const,
   taxonomyHistory: (id: string) => ['taxonomies', 'history', id] as const,

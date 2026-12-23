@@ -622,13 +622,15 @@ const server = http.createServer((req, res) => {
         ctl('A09:2021', 'Security Logging and Monitoring Failures', 'not_assessed', b(0, 0, 0, 0), []),
       ] });
     }
-    if (p === '/api/v1/me/access') return json(res, { role: 'admin', applications: {} });
+    if (p === '/api/v1/me/access') return json(res, { role: 'admin', applications: {}, hierarchies: {} });
     if (p === '/api/v1/access-bindings' && req.method === 'GET') {
       const w = (n) => new Date(Date.now() - n * 86400000).toISOString();
       return json(res, { items: dataMode === 'empty' ? [] : [
         { id: 'bn1', subject: 'sara@acme.example', role: 'owner', application_id: APP_ROWS[0].id, application_name: APP_ROWS[0].name, managed_by: 'api', created_by: 'user:boss@acme.example', created_at: w(30) },
         { id: 'bn2', subject: 'omar@acme.example', role: 'triager', application_id: APP_ROWS[0].id, application_name: APP_ROWS[0].name, managed_by: 'api', created_by: 'user:sara@acme.example', created_at: w(9) },
         { id: 'bn3', subject: 'omar@acme.example', role: 'maintainer', application_id: APP_ROWS[1].id, application_name: APP_ROWS[1].name, managed_by: 'api', created_by: 'user:boss@acme.example', created_at: w(2) },
+        { id: 'bn4', subject: 'payments-devs', subject_kind: 'group', idp: 'okta', role: 'triager', hierarchy_path: 'fintech.payments', managed_by: 'k8s', resource: 'acme/payments-devs', created_by: 'resource:acme/payments-devs', created_at: w(5) },
+        { id: 'bn5', subject: 'security', subject_kind: 'group', role: 'admin', tenant_scope: true, managed_by: 'k8s', resource: 'security-team', created_by: 'resource:security-team', created_at: w(40) },
       ] });
     }
     if (p === '/api/v1/access-bindings' && req.method === 'POST') { res.writeHead(201, { 'Content-Type': 'application/json' }); return res.end('{"id":"bn-new"}'); }

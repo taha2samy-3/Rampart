@@ -61,8 +61,8 @@ type ExpiringAcceptance struct {
 // AccessBinding is a role on an application, hierarchy subtree, or tenant for a person, group or token (docs/04, docs/16 D8, D48).
 type AccessBinding struct {
 	ID              uuid.UUID `json:"id"`
-	Subject         string    `json:"subject"`                // an e-mail, or the subject of a token
-	SubjectKind     string    `json:"subject_kind,omitempty"` // user | group
+	Subject         string    `json:"subject"`                // an e-mail, the subject of a token, or the name of a group
+	SubjectKind     string    `json:"subject_kind,omitempty"` // user | group | serviceaccount
 	IdP             string    `json:"idp,omitempty"`
 	Role            string    `json:"role"` // viewer | triager | maintainer | owner | admin
 	ApplicationID   uuid.UUID `json:"application_id,omitzero"`
@@ -70,8 +70,10 @@ type AccessBinding struct {
 	HierarchyPath   string    `json:"hierarchy_path,omitempty"` // prefix for hierarchy subtree
 	TenantScope     bool      `json:"tenant_scope,omitempty"`   // true for tenant-wide role
 	ManagedBy       string    `json:"managed_by"`
-	CreatedBy       string    `json:"created_by"`
-	CreatedAt       time.Time `json:"created_at"`
+	// Resource is the AccessBinding (namespace/name) or ClusterAccessBinding (name) that grants it, when one does (D213).
+	Resource  string    `json:"resource,omitempty"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // ExpiringAttestation is the current attestation of a control that ends soon; DaysLeft is the threshold announced (14 or 1).

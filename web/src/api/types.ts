@@ -671,12 +671,13 @@ export interface AuditEntry {
 export interface AuditFilter { actor?: string; action?: string }
 
 /** The caller's tenant role and the roles they hold on single applications (docs/16 D48). */
-export interface MyAccess { role: Role; applications: Record<string, Role> }
+/** The caller's role in the tenant, and the higher ones they hold: on applications (those under a node included) and on hierarchy nodes. */
+export interface MyAccess { role: Role; applications: Record<string, Role>; hierarchies?: Record<string, Role> }
 /** A role for one person, token or group on one application, on a part of the hierarchy, or on the whole tenant (D48). */
 export interface AccessBinding {
   id: string;
   subject: string;
-  subject_kind?: 'user' | 'group' | (string & {});
+  subject_kind?: 'user' | 'group' | 'serviceaccount' | (string & {});
   /** the identity provider the subject must have signed in with; absent: any */
   idp?: string;
   role: Role;
@@ -686,6 +687,8 @@ export interface AccessBinding {
   tenant_scope?: boolean;
   application_name?: string;
   managed_by: string;
+  /** the AccessBinding or ClusterAccessBinding that gives the role; it is changed there, not here */
+  resource?: string;
   created_by: string;
   created_at: string;
 }

@@ -523,14 +523,17 @@ func (h *Handlers) switchTenant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The new session keeps the identity provider link, so the provider can still end it and logout still reaches
-	// the provider (D199).
+	// the provider (D199). It keeps the groups too: only people of a server-wide provider can switch (D212), and that
+	// provider's groups mean the same in every tenant.
 	var link IdPLink
 	var idToken string
+	var groups []string
 	if p, err := h.Sessions.Principal(r); err == nil && p.Session.ID == u.SessionID {
 		link = p.Session.IdP
 		idToken, _ = h.Sessions.OpenIDToken(p.Session)
+		groups = p.Session.Groups
 	}
-	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, u.UserID, link, idToken)
+	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, u.UserID, link, idToken, groups)
 	if err != nil {
 		problem(w, r, http.StatusInternalServerError, "internal", "Cannot switch tenant", "")
 		return
@@ -1029,7 +1032,10 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method st
 	if idpObj != nil {
 		link = IdPLink{ID: idpObj.ID, Name: idpObj.Name, Subject: claims.Subject, Session: claims.SessionID}
 	}
-	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, userID, link, claims.IDToken)
+	if _, dropped := SessionGroups(claims.Groups); dropped > 0 {
+		h.Logger.Warn("some groups of the sign-in are not kept; access bindings of those groups do not apply", "dropped", dropped, "groups", len(claims.Groups))
+	}
+	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, userID, link, claims.IDToken, claims.Groups)
 	if err != nil {
 		h.Logger.Error("create session", "err", err)
 		loginErrorFor(w, r, method, "internal")

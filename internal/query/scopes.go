@@ -94,7 +94,7 @@ func (a *API) scopeOf(ctx context.Context, tenantID uuid.UUID, user *auth.Contex
 	if !ok {
 		return sc
 	}
-	list, err := bs.BindingsFor(ctx, tenantID, []string{user.Email, user.Subject})
+	list, err := bs.BindingsFor(ctx, tenantID, user.BindingCaller())
 	if err != nil {
 		return sc // fail closed: the tenant role alone
 	}

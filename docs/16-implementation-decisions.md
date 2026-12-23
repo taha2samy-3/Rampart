@@ -4502,3 +4502,38 @@ An OIDC provider cannot claim another issuer, because the keys come from the iss
 **Why not refuse an entity id that is already used.** Two tenants of one company may use the same provider, and the first tenant to claim an id would lock the others out.
 
 **Tests.** `internal/auth/tenant_idp_test.go` runs the attack against another tenant's provider and against the server's; `TestTenantProviderPerson_OnPostgreSQL`. With the old key, all of them fail.
+
+## D213: a role can be given to a group, by a resource (2026-12-23)
+
+**What was wrong.** `rampart apply` turned an `AccessBinding` into rows and forgot the resource, so removing a subject from the file, or the file itself, left the role in place. The operator did not watch either kind, although the CRDs were installed. A binding of a group was accepted and never matched, because the groups of a sign-in were read for `requireGroup` and then dropped.
+
+**Decision.**
+- `AccessBinding` and `ClusterAccessBinding` are stored as resources, like the other policies. What they grant is worked out at each request and never copied into rows. An edit or a deletion takes effect at the next request, and there is nothing to clean up.
+- The operator and `rampart apply` store them through the same code.
+- The groups that the identity provider gives are kept with the session (at most 1,000, each up to 256 bytes). A binding of a group holds for the sessions of its members.
+- `idp` on a subject means that this provider must have signed the person in. Without it, any provider that the tenant accepts will do.
+- The name of a group is compared exactly; people and tokens without regard to case.
+- An `AccessBinding` gives roles in the tenant of its namespace only. `ClusterAccessBinding` names tenants, or all of them.
+- `admin` is given on the whole tenant only.
+- What a resource grants is shown in the Access screen with the name of the resource, and cannot be removed there (409). The next reconcile would bring it back.
+
+**How it behaves.**
+- Groups are as old as the sign-in. Someone removed from a group keeps its roles until the session ends (`auth.session.absoluteTimeout`).
+- When an edit is refused, the last valid spec stays in force (D41), and the resource says why.
+- A role on an application that does not exist yet waits for it.
+- Several bindings for one person add up: the highest role wins.
+
+**One name, one binding.** The rows made in the UI are unique by name and place, whatever the kind of the subject. So a group could have replaced the binding of a person of the same name. The API now answers 409 instead.
+
+**After the update.** The rows that an earlier `rampart apply` wrote for a subject are removed when a resource that names the subject is applied again. The rows of a resource that was deleted before the update have to be removed in the Access screen.
+
+**Why not rows with an owner column.** Rows need a clean-up for every way a resource can change: a subject removed, an application renamed, a tenant added to `allTenants`. Each one that is missed leaves a role that nobody sees.
+
+**Not built.**
+- Groups do not apply to API tokens or to the CLI: they have no sign-in to take groups from.
+- A binding raises the role of someone who is in the tenant. It does not let in someone who is not: the first role comes from `auth.oidc` in the server's configuration (its bindings, or the default role).
+- `custom:<name>` and `platform-admin` as roles. Both are refused with a message.
+- Two checks of an upload look at the tenant role only: whether the VEX statements in it decide findings, and whether it may create an application.
+- D27 accepts a person named by address alone only when the tenant has exactly one provider with verified addresses. That is not enforced: name the provider in `idp` when there are several.
+
+**Tests.** `internal/domain/access_binding_spec_test.go` (with a fuzz test), `internal/store/binding_resources_test.go` on PostgreSQL, `internal/operator`, `internal/config/apply`, and `access.test.tsx` for the screen.

@@ -71,12 +71,12 @@ func (m *SessionManager) cookie(base string) string {
 // Create stores a new session and returns the cookie value: <tenant-uuid-hex>.<256-bit secret>.
 // The tenant is in the cookie so the lookup can run under that tenant's row-level security.
 func (m *SessionManager) Create(ctx context.Context, tenantID, userID uuid.UUID) (string, SessionRecord, error) {
-	return m.CreateFederated(ctx, tenantID, userID, IdPLink{}, "")
+	return m.CreateFederated(ctx, tenantID, userID, IdPLink{}, "", nil)
 }
 
 // CreateFederated is Create for a sign-in through an identity provider: the session keeps the link to the provider
-// (D199), and the OIDC ID token, if any, sealed for this session only.
-func (m *SessionManager) CreateFederated(ctx context.Context, tenantID, userID uuid.UUID, link IdPLink, idToken string) (string, SessionRecord, error) {
+// (D199), the OIDC ID token, if any, sealed for this session only, and the groups the provider gave (D213).
+func (m *SessionManager) CreateFederated(ctx context.Context, tenantID, userID uuid.UUID, link IdPLink, idToken string, groups []string) (string, SessionRecord, error) {
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
 		return "", SessionRecord{}, err
@@ -87,6 +87,7 @@ func (m *SessionManager) CreateFederated(ctx context.Context, tenantID, userID u
 		ID: domain.NewID(), TenantID: tenantID, UserID: userID, TokenHash: HashToken(raw),
 		ExpiresAt: now.Add(m.cfg.Absolute), LastSeenAt: now, CreatedAt: now,
 	}
+	rec.Groups, _ = SessionGroups(groups)
 	if link.Federated() {
 		rec.IdP = IdPLink{ID: link.ID, Name: link.Name, Subject: link.Subject, Session: link.Session}
 		if idToken != "" {
