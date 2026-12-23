@@ -131,7 +131,12 @@ func TestDecisions_OnPostgreSQL(t *testing.T) {
 	want("not exposed any more", "60-days", 60)
 	answer("no", "total")
 	want("cannot be automated either", "next-upgrade", 0)
-	ingestRules(t, h, rules, "main") // the scan itself gives the same
+	exposed(true)
+	ingestRules(t, h, map[string]string{cve: "7.5", "rule.a": "9.8"}, "main") // a scan that says something new decides again by itself
+	if got := mustFinding(t, h, ids[cve]).Decision; got == "next-upgrade" {
+		t.Errorf("the scan kept the old decision %q", got)
+	}
+	exposed(false)
 	sql(`UPDATE finding SET vulnerability_id = $2 WHERE id = $1`, ids[cve], cve)
 	want("after another scan", "next-upgrade", 0)
 	if n, err := h.scorer.MarkBreaches(ctx, h.tenant, time.Now().AddDate(1, 0, 0)); err != nil || n != 1 {
