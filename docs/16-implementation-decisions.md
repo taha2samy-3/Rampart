@@ -4067,3 +4067,70 @@ Primary sources read on 2026-12-23:
 - The drill computes names with Helm's rule (`fullname`), for the source and the restored release.
 - The Lease check waits until a running pod of the release holds the Lease.
 - The operator manager sets `LeaderElectionReleaseOnCancel`. A replica that stops gives the Lease up at once, so a rolling update hands over without waiting up to the Lease's duration. controller-runtime allows this only when the program stops right after the manager does. It does: every leader-only task runs inside this manager, and `Start` returns only once they stopped.
+
+## D196: the air-gapped profile opens nothing to the internet, its mirror keeps the pinned digests, and both run in CI (2026-12-23)
+
+**Context.** H12 promises "no egress by default" and a bundle that can be mirrored. While checking both, four faults were found:
+- `values-airgap.yaml` set `feeds.egress: deny`. The chart has no such key; the egress setting is `feeds.defaultMirror.egress`. So the profile installed a ClusterFeed with `egress: allow` and every public feed address.
+- In the NetworkPolicy: with `operator.enabled` (the default) and `networkPolicy.kubeApiCidrs` empty (the profile's default), the operator's rule had ports 443 and 6443 and no destination. A rule without `to` allows every address, so the profile opened HTTPS to the internet.
+- The bundle saved each image with `crane pull` as a tarball. That keeps one platform, in the docker format. The parser modules are pinned by the digest of a multi-platform index, so after `mirror.sh` pushed them, the mirror had no manifest with the pinned digest: every module pull would have failed. Seen on a local registry: the mirror did not serve `parsers/sarif@sha256:613c…`.
+- `mirror.sh` dropped the first part of every reference as the registry. For Docker Hub's `chrislusf/seaweedfs:4.53` it pushed `$MIRROR/seaweedfs:4.53`, losing the organisation.
+
+No CI job had installed the chart with the NetworkPolicy on, or run the save and the mirror.
+
+**Decision.**
+- The operator's rule names the Kubernetes API's addresses:
+  - `networkPolicy.kubeApiCidrs` when it is set;
+  - otherwise the chart reads them at install from the EndpointSlices of the `kubernetes` Service in `default` (Helm `lookup`). Each address becomes a /32 or /128, and the ports of those endpoints join 443 and 6443. Both are needed: a pod calls the Service's address on 443, and the policy sees the endpoint behind it (6443 on kind and kubeadm).
+- When no address is known and HTTPS egress is off, the render fails. The message names `networkPolicy.kubeApiCidrs` and the command that prints the addresses. With HTTPS egress open (the default), the rule stays as it was, since 443 is open anyway.
+- `kubeApiCidrs` entries must be CIDRs. An address without its prefix fails the render, rather than producing an ipBlock the API server would refuse.
+- The profile sets `feeds.defaultMirror.egress: deny` and switches every public source off. With egress deny, the server refuses a source whose address is public (D86). A source is switched back on with the URL of the user's own mirror.
+- `hack/airgap-bundle.sh` renders the chart with the policy off when it lists images. The image list does not depend on the policy, and the render needs no cluster.
+- The bundle saves each image as an OCI layout (`crane pull --format=oci`): the whole index, every platform. `mirror.sh` pushes the layout as it is (`crane push` without `--index`, which would wrap it in a new index), so the digest is the source's.
+  - A reference pinned by digest is pushed by digest, with no tag.
+  - The first part of a reference is the registry only when it names a host (a dot, a port, or `localhost`), as Docker's own rule reads it.
+- `IMAGE_FILTER` saves only the images it matches, for a mirror that already holds the rest. The CI test uses it to keep the download small.
+
+**Why the lookup and not a fixed range.**
+- The addresses differ by cluster: the node's address on kind, the control-plane addresses on kubeadm, a managed endpoint on EKS, GKE or AKS.
+- A guessed range is either wrong or too wide. Failing with the exact command is the honest answer when the chart cannot know them.
+- `helm template` and dry runs without a cluster read nothing, so they need the value set.
+
+**Limits.**
+- The addresses are read at install and at each upgrade. If the control plane's addresses change between upgrades, the operator loses the API until the next `helm upgrade`. A cluster whose control plane moves should set `kubeApiCidrs` to a range that covers it.
+- The installing user needs `list` on EndpointSlices in `default`. Without it, the lookup reads nothing and the air-gapped render fails, asking for the value.
+
+**Tests.**
+- `hack/helm-tests/networkpolicy.sh` (the Helm CI job). Ten render checks:
+  - off by default;
+  - the profile without addresses fails and names the value;
+  - with them, every egress rule has a destination, the API rule has 443 and 6443, and no open block exists;
+  - several addresses, IPv6 included, each listed once;
+  - four values that are not CIDRs are refused;
+  - the default profile with the policy on renders;
+  - without the operator there is no API rule;
+  - `egressExtra` is appended;
+  - the profile's ClusterFeed has egress deny and every source off;
+  - logos are off.
+- Seven mutants were caught: a source switched on, egress allow, no failure without addresses, no CIDR check, no deduplication, no 6443, a rule without `to`.
+- `hack/e2e/airgap.sh`, the kind job "Air-gapped install on kind". It installs the profile with no `kubeApiCidrs`, so the lookup path runs on a real API server. Then it checks:
+  - the policy names every address of the `kubernetes` EndpointSlice, has no open block and no rule without a destination;
+  - a Tenant and the ClusterFeed become Ready, so the operator reaches the API through the policy;
+  - the ClusterFeed's egress is deny;
+  - from inside the Rampart pod (ephemeral containers, which share the pod's network): DNS works, and the object store (8333) and the API (6443) are reached;
+  - 1.1.1.1 on 443 and 80 is not reached;
+  - a control pod outside the release does reach 1.1.1.1:443, so the refusal is the policy's.
+- kind enforces NetworkPolicy since v0.24 (kube-network-policies, per kind's release notes).
+- `hack/helm-tests/airgap-mirror.sh` (the Helm job, with a `registry:2` service):
+  - saves two modules pinned by index digest, an SBOM module and SeaweedFS from Docker Hub;
+  - runs `mirror.sh`;
+  - checks that the mirror serves each image with the source's digest, that the pinned digest is the mirror's, that the index manifest is the same bytes, and that the Docker Hub organisation is kept.
+  - It was run locally against `crane registry serve`. With the old tarball save put back, it fails: the mirror does not serve the pinned digest.
+- `mirror.sh`'s target for six kinds of reference was checked with a stub `crane`: Docker Hub with an organisation, a bare name, a host, a tag with a digest, `localhost:5000`, and `registry.k8s.io`.
+
+**Not verified.**
+- An install that pulls every image from the mirror (the kind job loads the server image and pulls the others from their public registries).
+- The full save of every image (CI saves four; the other images go through the same commands).
+- The chart's default server image, `ghcr.io/rampart-aspm/rampart`, is not published yet: CI publishes `ghcr.io/<owner>/<repo>` (D181). A bundle built now cannot save it; set `image.repository` to the published one.
+- Clusters with other CNIs (Calico, Cilium). The ipBlock rules are standard NetworkPolicy, but whether a CNI matches the Service address or the endpoint was seen only on kind.
+- A managed control plane (EKS, GKE, AKS): its EndpointSlice was not read.

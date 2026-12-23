@@ -14,7 +14,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W5 and W8 are skeletons (nothing calls them); W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are modelled (D173) | 4 |
 | Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
-| P1 features (v1.0 exit) | of 20: 18 done, 2 in part (H12, H13), 0 not working | 6 |
+| P1 features (v1.0 exit) | of 20: 19 done, 1 in part (H13), 0 not working | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), without SLO or encryption | 7 |
 
 ## 2. Open pull requests
@@ -105,10 +105,10 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | F9 | Declarative trackers and notifiers | done | declarative notifiers (D94) and declarative trackers (D189): create, find, comment, close and check as data, through the same outbox as every tracker; status sync stays with gRPC trackers (D152) |
 | G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | done | ASVS 4.0.3 has all 14 chapters from OWASP's file (D171). CIS Kubernetes 2.0 from kube-bench's checks: each tested check matched to its kube-bench finding, the 28 manual ones attested, a clean scan counts as evidence (D192). SLSA Build track v1.2 from provenance CI sends, verified with sigstore-go against configured roots of trust; the level comes from the roots, never from the provenance (D194) |
 | H6 | Rate limiting and per-token quotas | done | D73 |
-| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | the bundle lists the rendered chart's pinned images, parser modules included, and is built in CI; image saving and `mirror.sh` exist but were not run; no install under the air-gap NetworkPolicy (D181, docs/56 B7) |
+| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | done | the bundle lists the rendered chart's pinned images and is built in CI (D181). The saved images keep their digests through `mirror.sh` to a registry (tested in CI). The profile denies feed egress, and its NetworkPolicy opens nothing to the internet. CI installs it on kind, where the operator reaches the API and the pod cannot reach the internet (D196) |
 | H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests (D183). It becomes done once that CI job has passed. |
 
-Totals, of 20 (corrected 2026-12-23, after D194): done 18 (A3, A9, A10, A11, A18, B4, B6, B7, C7, C8, D4, F1, F3, F4, F8, F9, G3, H6); in part 2 (H12, H13); not working 0.
+Totals, of 20 (corrected 2026-12-23, after D196): done 19 (A3, A9, A10, A11, A18, B4, B6, B7, C7, C8, D4, F1, F3, F4, F8, F9, G3, H6, H12); in part 1 (H13); not working 0.
 
 ## 7. Phase 4 itself (docs/09)
 
@@ -116,7 +116,7 @@ Totals, of 20 (corrected 2026-12-23, after D194): done 18 (A3, A9, A10, A11, A18
 |---|---|---|
 | Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml`; the kind e2e runs 3 replicas and an operator failover (D178). Several nodes and zones are not tested. |
 | Backup, point-in-time recovery, tested disaster-recovery runbook | in part | the drill runs in CI (D183, H13) |
-| Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | in part | H12 |
+| Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | done | H12, D196 |
 | SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); not built: Single Logout, encrypted assertions, IdP-initiated sign-in; not tried with a real IdP |
 | Integration SDK part 2 | deferred (Phase 5) | WASM parsers built; CLI / public catalogue / declarative trackers deferred per owner decision |
 | Query SLO on the 5M-finding dataset | **not run** | `perf-slo.yml` has never run; the script times its own three queries as the superuser, not the API's as `rampart_app` (docs/56 C2) |
@@ -144,5 +144,5 @@ Replaced on 2026-12-22 by [docs/56 §8](56-audit-2026-12-22.md): correct the doc
 ## 10. Not verified here
 
 - The P1 rows marked done: checked by reading the code and its decision, not by running them for this document (their tests run in CI).
-- "No egress by default" (H12) and the NetworkPolicy's rules.
+- ~~"No egress by default" (H12) and the NetworkPolicy's rules.~~ Run on kind in CI (D196); other CNIs and managed control planes are not tested.
 - Findings in our own tenant (exit criterion).

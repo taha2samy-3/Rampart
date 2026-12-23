@@ -229,7 +229,7 @@ they need. The bundled PostgreSQL cluster and SeaweedFS are not denied by this c
 | `networkPolicy.enabled` | `false` | Create the policies. |
 | `networkPolicy.ingressFrom` | every namespace | Who may reach the HTTP port: the ingress controller and anything else that calls the API. Narrow it, for example to `- namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}`. |
 | `networkPolicy.metricsFrom` | the `monitoring` namespace | Who may scrape the ops port. |
-| `networkPolicy.kubeApiCidrs` | `[]` | Where the operator reaches the Kubernetes API. Empty: any address on ports 443 and 6443. Used only with `operator.enabled`. |
+| `networkPolicy.kubeApiCidrs` | `[]` | Where the operator reaches the Kubernetes API, as CIDRs (`10.0.0.1/32`). Empty: the chart reads the addresses of the `kubernetes` Service's EndpointSlices at install (D196). When it cannot (`helm template`, a dry run, no `list` on EndpointSlices in `default`), the rule has ports 443 and 6443 and no destination if `allowHttpsEgress` is on. If HTTPS egress is off, the render fails and asks for this value. Read again at each upgrade. Used only with `operator.enabled`. |
 | `networkPolicy.allowHttpsEgress` | `true` | Outbound HTTPS to the internet: feeds, the identity provider, connectors and Dependency-Track. Turn off for an air-gapped install and list the mirrors in `egressExtra`. |
 | `networkPolicy.database.to`, `port` | `[]`, `5432` | Where PostgreSQL is when the chart does not run it. **Required** (the chart fails) when `database.cnpg.enabled` is `false`. A list of NetworkPolicy peers. |
 | `networkPolicy.objectStore.to`, `port` | `[]`, `443` | The same for the object store. **Required** when `seaweedfs.enabled` is `false`. |

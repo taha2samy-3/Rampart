@@ -1,15 +1,32 @@
-# Air-gapped Rampart installation profile (docs/01 H12).
-# Enforces zero internet egress by default, disables external logo fetches,
-# and configures feeds to deny upstream egress unless mirrored internally.
-
+# Air-gapped profile (docs/16 D196): helm install rampart deploy/helm/rampart -f values-airgap.yaml
+#   --set 'networkPolicy.kubeApiCidrs={<API server address>/32}'
+#
+# Every pod is locked to in-cluster traffic: no HTTPS egress, the operator reaches only the Kubernetes API. The
+# images come from your registry (the bundle of hack/airgap-bundle.sh lists them and its mirror.sh pushes them).
 networkPolicy:
   enabled: true
   allowHttpsEgress: false
-  # Add internal mirror / IdP / private registry CIDRs or podSelectors here:
+  # The addresses of the Kubernetes API server. Empty: the chart reads them from the EndpointSlice of the
+  # "kubernetes" Service at install time; when it cannot (helm template, a dry run without the cluster) the
+  # render fails and asks for this value, rather than opening ports 443 and 6443 to every address.
+  kubeApiCidrs: []
+  # Internal mirror, IdP or registry rules (NetworkPolicy egress rules).
   egressExtra: []
 
 feeds:
-  egress: deny
+  defaultMirror:
+    # deny: Rampart refuses any source whose address is public. Every public source is off below; switch one back on
+    # with the url of your own mirror of it.
+    egress: "deny"
+    kev: {enabled: false}
+    epss: {enabled: false}
+    nvd: {enabled: false}
+    osv: {enabled: false}
+    vulnrichment: {enabled: false}
+    exploitdb: {enabled: false}
+    metasploit: {enabled: false}
+    euvd: {enabled: false}
+    vulncheckKev: {enabled: false}
 
 policies:
   compliance:
