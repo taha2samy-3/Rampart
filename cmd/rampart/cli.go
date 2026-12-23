@@ -825,6 +825,7 @@ func runGate(args []string) error {
 			Title    string `json:"title"`
 			Key      string `json:"key"`
 			Path     string `json:"path"`
+			Reason   string `json:"reason"`
 		} `json:"blocking"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
@@ -832,7 +833,11 @@ func runGate(args []string) error {
 	}
 	fmt.Printf("new %d, fixed %d, existing %d\n", res.Summary.New, res.Summary.Fixed, res.Summary.Existing)
 	for _, b := range res.Blocking {
-		fmt.Printf("  - [%s] %s %s\n", strings.ToUpper(b.Severity), firstNonEmptyCLI(b.Title, b.Key), b.Path)
+		line := fmt.Sprintf("  - [%s] %s %s", strings.ToUpper(b.Severity), firstNonEmptyCLI(b.Title, b.Key), b.Path)
+		if b.Reason != "" {
+			line += ": " + b.Reason
+		}
+		fmt.Println(line)
 	}
 	if !res.Pass {
 		fmt.Printf("Gate FAILED: %s\n", strings.Join(res.Reasons, "; "))

@@ -76,7 +76,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | E2 | SLA computation, breach detection, countdown, adherence metrics | P0 | |
 | E3 | CEL policy engine for auto-triage, severity override, routing, tagging, ticket creation | P2 | MVP and v1.0 ship built-in rules; the generic engine follows |
 | E4 | CI gate API: `POST /gate` returns pass/fail with reasons for a commit/image | P0 | Built-in gate rule; `rampart gate` |
-| E5 | Runbooks: trigger → filter → actions (ticket, notify, assign, escalate) | P2 | |
+| E5 | Runbooks: trigger → filter → actions (ticket, notify, assign, escalate) | P2, built (D228, D230) | `AutomationPolicy`: decide, assign, tag, notify, fail the gate, act on a missed deadline. Tickets keep their own rule |
 | E6 | Rego (OPA) as alternative policy language | P3 | |
 | E7 | Exceptions/waivers with scope (asset, rule, CVE) and expiry | P2 | |
 

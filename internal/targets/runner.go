@@ -250,6 +250,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	})
 	processor.SetNotificationRouter(notifRouter)
 	scorer.SetNotificationRouter(notifRouter)
+	scorer.SetBreachHook(processor.OnBreach) // the automation policies with the trigger finding.sla_breached (D230)
 
 	// Issue tracking for critical findings (D66, D70): the merge reserves the ticket, the sweeper below opens it.
 	trackerResolver := connectors.NewDefaultTrackerResolver(storeBackend, secretResolver, safeClient, r.cfg.Server.PublicURL)

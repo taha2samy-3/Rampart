@@ -4919,7 +4919,7 @@ Changing tenant made a session with a new 24 hours, so a session could go on wit
 - An edited policy does not act again on the findings it already acted on.
 - CODEOWNERS are matched after the merge (D186), so `finding.codeowners` is empty on a new finding. It is known from the first `finding.updated`.
 - In a pull request `finding.created` is the only trigger.
-- Webhooks, notifications, `failGate`, tickets, schedules and the other triggers of docs/06 are not built.
+- Webhooks, notifications, `failGate`, tickets, schedules and the other triggers of docs/06 are not built. D230 adds what was worth it.
 
 **Tests.** `internal/automation` has the conditions, the order and each outcome. `internal/store/automation_test.go` uploads reports to the real pipeline on PostgreSQL: decide, simulate then enforce, the last word of a person, the override, the gate of a pull request, two tenants, and the API. The operator and `rampart apply` have a test each, the kind test applies a good policy and a misspelt one, and the screen is in `web/src/routes/policies/AutomationPolicies.test.tsx`.
 
@@ -4932,6 +4932,36 @@ Changing tenant made a session with a new 24 hours, so a session could go on wit
 - **GitHub Code Scanning** gives an analysis as SARIF 2.1.0 when `GET /repos/{owner}/{repo}/code-scanning/analyses/{analysis_id}` is asked for `application/sarif+json` (docs.github.com, REST API endpoints for code scanning).
 - **GitLab** writes its security report schemas, which have a parser (D98).
 
-**Known limit.** SonarQube documents the import of SARIF, and no export was found in its documentation. Its issues can be sent as Generic JSON (D98) after a conversion. A parser for the answer of its issues API would live in the parsers repository, and is not planned before someone asks.
+- **SonarQube** documents the import of SARIF, and no export was found in its documentation. The owner asked for a parser instead of a source. `sonarqube` in the parsers repository (parsers #3, chart 0.3.0) reads the pages of its issues and hotspots searches. CI downloads and uploads them. That repository's README says how and lists the limits.
 
 **Still true.** Generic JSON keeps reading the files of DefectDojo's Generic Findings Import.
+
+## D230: an automation policy tells people, fails the gate and acts on a missed deadline (2026-12-23)
+
+**Context.** The policies of D228 change findings. docs/06 also lists notifications, a gate, webhooks, tickets, schedules and more triggers.
+
+**Decision.**
+- `notify` writes one message for each policy and scan, not one for each finding. It names the five most severe and counts the rest. The message is always in Rampart. Named connectors send it whatever their routing says, because naming one is a choice. Without names, the routing decides, with the event `automation_policy`.
+- A match that people are to be told about is marked in the transaction that records it. The message is written in the transaction that takes the mark. A crash therefore neither loses nor repeats it. What a run that never finished left behind for an hour is told about by the next run.
+- A policy that names a connector the tenant does not have, or one that sends no messages, is refused with that reason and does none of its actions. An owner who is not a member is treated the same way (D228).
+- `failGate` blocks a finding that is new in the build, whatever its severity. The reason is stored with the results of the run, so the gate reads it and decides nothing itself. It is judged each time the finding is new, also when the policy acted on it before, because it changes nothing on the finding. With a `setState` that decides the finding it is refused, since a decided finding does not fail the gate.
+- `finding.reopened` is a fixed finding that a scan reports again. It is an update too, so a policy with `finding.updated` still sees it.
+- `finding.sla_breached` runs in the sweep that marks missed deadlines. The mark, the timeline and what the policies do are one transaction. A sweep that fails is done again by the next one.
+
+**Rejected.**
+- `callWebhook`: `notify` to a webhook connector does it, with the signature, the retries and the address checks that exist (D69, D97).
+- Tickets from a policy: the ticket rule has its own reservation and retries (D29, D70), and a second way to ask for one would bypass them.
+- `schedule`, and running a new policy on every stored finding: one mistake in a condition would decide a whole inventory (D228).
+- `gate.evaluated` and `ingest.completed` as triggers: they look at a list of findings, and a condition here looks at one. `failGate` and the single message for a scan cover what they were for.
+
+**Fixed on the way.**
+- The gate of a pull request counted a finding as new when it was decided and had disappeared from the baseline. After the merge the decision stands and the same finding is not new. The pull request now says the same.
+- The mark of a missed deadline and its line in the timeline were two transactions, so a crash between them lost the line.
+- `values-parsers-v1.yaml` and `values-parsers-v1-init.yaml` pinned the parser images of 2026-11-19, without the fixes since (D223, D226). They pin those of today.
+
+**Known limits.**
+- A finding that several policies block shows the first policy only.
+- The message to a connector is queued after the transaction. A crash at that moment leaves it in Rampart and does not send it.
+- The parser images are built for amd64 only.
+
+**Tests.** `internal/automation/actions_test.go` has the refusals and each case of the two actions. `internal/store/automation_actions_test.go` runs them on PostgreSQL: one message for a scan, a connector that cannot send, what a failed run left, the gate of a branch and of a pull request, a reopened finding, a deadline that passes once, and a sweep that fails. `internal/connectors/delivery_queue_test.go` has the routing.

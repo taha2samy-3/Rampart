@@ -9949,6 +9949,12 @@
           },
           "title": {
             "type": "string"
+          },
+          "policy": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
           }
         },
         "required": [
@@ -14795,6 +14801,12 @@
           },
           "setState": {
             "$ref": "#/components/schemas/SetState"
+          },
+          "failGate": {
+            "$ref": "#/components/schemas/FailGate"
+          },
+          "notify": {
+            "$ref": "#/components/schemas/Notify"
           }
         },
         "type": "object",
@@ -14999,6 +15011,33 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/automation.SetState"
+      },
+      "FailGate": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/automation.FailGate"
+      },
+      "Notify": {
+        "properties": {
+          "connectors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "x-schema-from": "rampart/internal/automation.Notify"
       }
     }
   }

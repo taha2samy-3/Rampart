@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -85,6 +86,23 @@ func TestDeliveryQueue(t *testing.T) {
 	_ = router.RouteNotification(ctx, tenantID, crit)
 	if len(q.jobs) != 3 {
 		t.Fatalf("a critical message goes to both webhooks and never to the tracker; got %d jobs", len(q.jobs))
+	}
+
+	// A policy that names a connector reaches it whatever its routing says; without a name the routing decides (D230).
+	n := &domain.Notification{ID: uuid.New(), Kind: domain.NotifyAutomation, Title: "2 findings match", Body: "b", Link: "/policies"}
+	for _, c := range []struct {
+		names    []string
+		severity string
+		want     int
+	}{{[]string{"all"}, "low", 1}, {[]string{"nobody"}, "critical", 0}, {nil, "low", 1}, {nil, "critical", 2}} {
+		q.jobs = nil
+		if errs := router.RoutePolicyNotification(ctx, tenantID, n, c.severity, "shop", c.names); len(errs) != 0 || len(q.jobs) != c.want {
+			t.Fatalf("policy message to %v at %s: %v, %d jobs, want %d", c.names, c.severity, errs, len(q.jobs), c.want)
+		}
+	}
+	var sent connectors.NotificationMessage
+	if err := json.Unmarshal(q.jobs[0].msg, &sent); err != nil || sent.Severity != "critical" || sent.AppName != "shop" || sent.Fields["event"] != "automation_policy" || !strings.HasSuffix(sent.URL, "/policies") {
+		t.Fatalf("policy message: %v %+v", err, sent)
 	}
 
 	// The ingest path queues the same way, one job per finding and connector.

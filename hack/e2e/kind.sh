@@ -308,7 +308,7 @@ spec: {condition: 'finding.severty == "high"', actions: {addTags: [x]}}
 apiVersion: rampart.aspm.dev/v1alpha1
 kind: ClusterAutomationPolicy
 metadata: {name: e2e-kev}
-spec: {condition: finding.kev, actions: {addTags: [kev]}}
+spec: {condition: finding.kev, triggers: [finding.created, finding.reopened, finding.sla_breached], actions: {addTags: [kev], notify: {message: Known to be exploited}, failGate: {reason: Known to be exploited}}}
 YAML
 kubectl -n "$TEAM_NS" wait --for=condition=Ready automationpolicy/test-code --timeout=120s
 kubectl wait --for=condition=Ready clusterautomationpolicy/e2e-kev --timeout=120s

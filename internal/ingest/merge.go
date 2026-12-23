@@ -193,6 +193,7 @@ func (e *Engine) mergeBatch(
 
 	var findingsToUpsert []*domain.Finding
 	var occurrencesToUpsert []*domain.Occurrence
+	reopened := map[uuid.UUID]bool{}
 	var toScore []*domain.Finding // created, reactivated or changed: their score or SLA may have moved
 
 	// D24: identifiers that are aliases of a CVE correlate under the CVE.
@@ -254,6 +255,7 @@ func (e *Engine) mergeBatch(
 					targetFinding.ReopenedCount++
 					targetFinding.Version++
 					outcome.Reactivated++
+					reopened[targetFinding.ID] = true
 					toScore = append(toScore, targetFinding)
 					if e.scorer != nil && e.scorer.Policy(ctx, scope.TenantID).RestartOnReactivation { // docs/06 section 4
 						start := rec.SeenAt
@@ -403,13 +405,13 @@ func (e *Engine) mergeBatch(
 		if _, old := existingFindings[f.FindingKey]; !old {
 			trigger = automation.TriggerCreated
 		}
-		items = append(items, automation.Item{Finding: f, Trigger: trigger})
+		items = append(items, automation.Item{Finding: f, Trigger: trigger, Reopened: reopened[f.ID]})
 	}
-	decided, err := e.runAutomation(ctx, st, scope.TenantID, applicationID, items)
+	policies, err := e.runAutomation(ctx, st, scope.TenantID, applicationID, runID, items)
 	if err != nil {
 		return outcome, err
 	}
-	outcome.Fresh = afterPolicies(outcome.Fresh, items, decided)
+	outcome.Fresh = afterPolicies(outcome.Fresh, items, policies)
 
 	// Ticket-on-critical automation (docs/09, docs/16 D25, D29, D66):
 	// A critical finding reserves ticket creation in action_ledger so duplicate tickets are prevented.

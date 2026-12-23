@@ -266,6 +266,9 @@ type IngestRunResult struct {
 	Location    Location        `json:"location"`
 	RawPayload  json.RawMessage `json:"raw_payload,omitempty"`
 	CreatedAt   time.Time       `json:"created_at"`
+	// GatePolicy is the automation policy that makes the CI gate fail for this finding, and GateReason what it says (D230).
+	GatePolicy string `json:"gate_policy,omitempty"`
+	GateReason string `json:"gate_reason,omitempty"`
 }
 
 // Finding represents the deduplicated, triaged vulnerability entity (D11, D18, D28).

@@ -42,6 +42,8 @@ type uploadHarness struct {
 	store   *store.PostgresStore
 	sys     *store.PostgresStore
 	scorer  *scoring.Scorer
+	// processor is the one the queue uses.
+	processor *ingest.Processor
 	// formatHint is the format the harness declares at upload; empty lets the processor detect it.
 	formatHint string
 	syncer     *enrich.FeedSyncer
@@ -83,6 +85,8 @@ func newUploadHarness(t *testing.T) *uploadHarness {
 	h.scorer = scoring.New(appStore, h.syncer, scoring.NewDBPolicy(appStore))
 	processor := ingest.NewProcessor(appStore, nil, h.objects, nil)
 	processor.SetScorer(h.scorer)
+	h.scorer.SetBreachHook(processor.OnBreach)
+	h.processor = processor
 	queue, err := jobs.NewRiverQueue(ctx, appStore.Pool(), "", jobs.NewWorkers(processor.HandleParse))
 	if err != nil {
 		t.Fatal(err)

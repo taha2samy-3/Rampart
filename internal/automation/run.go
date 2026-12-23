@@ -49,6 +49,7 @@ type Match struct {
 	Mode      string
 	Outcome   string
 	Detail    string
+	Notify    bool // the policy asks to tell people about it
 }
 
 // Key names one policy on one finding.
@@ -59,8 +60,18 @@ type Key struct {
 
 // Item is a finding and what happened to it in the scan.
 type Item struct {
-	Finding *domain.Finding
-	Trigger string
+	Finding  *domain.Finding
+	Trigger  string
+	Reopened bool // it was fixed, and the scan reports it again
+}
+
+// newInBuild reports whether the CI gate counts the finding as new.
+func (it Item) newInBuild() bool { return it.Trigger == TriggerCreated || it.Reopened }
+
+// GateBlock is a policy that makes the CI gate fail, and why.
+type GateBlock struct {
+	PolicyRef string
+	Reason    string
 }
 
 // Result is what a run of the policies gave.
@@ -70,6 +81,8 @@ type Result struct {
 	Events map[uuid.UUID][]*domain.FindingEvent
 	// Decided are the findings a policy took out of the active states: they are not new for the CI gate.
 	Decided map[uuid.UUID]bool
+	// Blocked are the findings for which a policy fails the CI gate. The first policy to say so is kept.
+	Blocked map[uuid.UUID]GateBlock
 }
 
 // Sort puts the policies in the order they run: by priority, then by name.
@@ -96,17 +109,33 @@ func (p *Policy) overrules(f *domain.Finding) string {
 // match. Each policy sees what those before it did.
 //
 // done reports whether a policy was already enforced on a finding. It acts once per finding, so that a person who undoes
-// what a policy did is not overruled by the next scan.
+// what a policy did is not overruled by the next scan. failGate changes nothing on the finding, so it is judged again each
+// time the finding is new in a build.
 func Run(policies []Named, items []Item, app risk.AppInput, now time.Time, done func(ref string, finding uuid.UUID) bool) Result {
-	res := Result{Decided: map[uuid.UUID]bool{}, Events: map[uuid.UUID][]*domain.FindingEvent{}}
+	res := Result{Decided: map[uuid.UUID]bool{}, Events: map[uuid.UUID][]*domain.FindingEvent{}, Blocked: map[uuid.UUID]GateBlock{}}
 	for _, it := range items {
 		f := it.Finding
 		for _, p := range policies {
-			if !p.Policy.Spec.IsEnabled() || !p.Policy.On(it.Trigger) || done(p.Ref, f.ID) {
+			if !p.Policy.Spec.IsEnabled() || !p.Policy.looksAt(it) {
+				continue
+			}
+			actions := p.Policy.Spec.Actions
+			gates := actions.FailGate != nil && it.newInBuild()
+			if !gates && !actions.changes() && actions.Notify == nil {
+				continue // it only fails the gate, and the finding is not new
+			}
+			acted := done(p.Ref, f.ID)
+			if acted && !gates {
 				continue
 			}
 			m := Match{PolicyRef: p.Ref, FindingID: f.ID, At: now, Mode: p.Policy.Spec.Mode}
 			hit, err := p.Policy.Match(FindingOf(f, now), app)
+			if acted { // only the gate is left to judge, and what the policy did stays recorded
+				if err == nil && hit && p.Refuse == "" && m.Mode == ModeEnforce {
+					res.block(f, p)
+				}
+				continue
+			}
 			if err != nil {
 				m.Outcome, m.Detail = OutcomeError, err.Error()
 				res.Matches = append(res.Matches, m)
@@ -131,10 +160,18 @@ func Run(policies []Named, items []Item, app risk.AppInput, now time.Time, done 
 				target = &c
 			}
 			wasActive := f.State.IsActive()
-			events, err := domain.ApplyTriage(target, p.Policy.Spec.Actions.Request(target), p.Actor(), now)
+			var events []*domain.FindingEvent
+			if actions.changes() {
+				events, err = domain.ApplyTriage(target, actions.Request(target), p.Actor(), now)
+			}
+			unchanged := errors.Is(err, domain.ErrNothingToChange) || err == nil && len(events) == 0
 			switch {
-			case errors.Is(err, domain.ErrNothingToChange) || err == nil && len(events) == 0:
+			case unchanged && actions.Notify == nil && !gates:
 				m.Outcome = OutcomeNothing
+			case unchanged && m.Mode == ModeEnforce:
+				m.Outcome = OutcomeApplied
+			case unchanged:
+				m.Outcome = OutcomeSimulated
 			case err != nil:
 				m.Outcome, m.Detail = OutcomeRefused, err.Error()
 			case m.Mode != ModeEnforce:
@@ -146,6 +183,12 @@ func Run(policies []Named, items []Item, app risk.AppInput, now time.Time, done 
 					res.Decided[f.ID] = true
 				}
 			}
+			if m.Outcome == OutcomeApplied {
+				m.Notify = actions.Notify != nil
+				if gates {
+					res.block(f, p)
+				}
+			}
 			res.Matches = append(res.Matches, m)
 			if p.Policy.Spec.Stop && m.Mode == ModeEnforce {
 				break
@@ -153,4 +196,10 @@ func Run(policies []Named, items []Item, app risk.AppInput, now time.Time, done 
 		}
 	}
 	return res
+}
+
+func (r *Result) block(f *domain.Finding, p Named) {
+	if _, ok := r.Blocked[f.ID]; !ok {
+		r.Blocked[f.ID] = GateBlock{PolicyRef: p.Ref, Reason: p.Policy.Spec.Actions.FailGate.Reason}
+	}
 }

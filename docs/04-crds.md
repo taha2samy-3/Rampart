@@ -335,7 +335,7 @@ spec:
   enabled: true
   description: Test code is never shipped to a customer.
   mode: simulate                     # the default: record what it would do; enforce does it
-  triggers: [finding.created]        # the default; finding.updated is a later scan that changed the finding
+  triggers: [finding.created]        # the default; also finding.updated, finding.reopened, finding.sla_breached
   priority: 100                      # 0 to 1000, a lower number runs first, then the name decides
   stop: false                        # true: when it is enforced and matches, no later policy looks at the finding in that scan
   condition: finding.category == "sast" && finding.file.startsWith("test/")
@@ -347,8 +347,21 @@ spec:
     # setSeverity: {severity: low, reason: Not reachable}
     # setOwner: platform@example.com # a member of the tenant
     addTags: [test-code]
+    # notify: {connectors: [slack-appsec], message: Rotate the credential today}
+    # failGate: {reason: No new secrets in this product} # not with a setState that decides the finding
 ```
-A policy runs when a scan is merged (D228). Start with `simulate`, read what it would do on the Policies page, then set `enforce`. An enforced policy acts once on a finding. It does not replace a decision or a severity override that is already there. Its changes are in the timeline of the finding as `policy:<namespace>/<name>`, or `policy:cluster:<name>`.
+A policy runs when a scan is merged (D228), and with `finding.sla_breached` when a deadline passes. Start with `simulate`, read what it would do on the Policies page, then set `enforce`. An enforced policy acts once on a finding. It does not replace a decision or a severity override that is already there. Its changes are in the timeline of the finding as `policy:<namespace>/<name>`, or `policy:cluster:<name>`.
+
+| Trigger | When the policy looks at a finding |
+|---|---|
+| `finding.created` | a scan reports it for the first time |
+| `finding.updated` | a later scan changed it, or it was fixed and is back |
+| `finding.reopened` | it was fixed and a scan reports it again |
+| `finding.sla_breached` | its deadline passed; the sweep runs every 15 minutes |
+
+`notify` tells people in one message for all the findings the policy matched in a scan (D230). The message is always in Rampart. `connectors` names the connectors that send it too, whatever their routing says. Without names it goes to every connector whose routing takes the event `automation_policy`. A pull request tells nobody. To escalate, write another policy with `finding.sla_breached`, because one policy acts once on a finding.
+
+`failGate` makes `POST /gate` fail for a finding that is new in the build, whatever its severity, and shows the reason in the pipeline. It is judged on a pull request too. In `simulate` mode it only records the match.
 
 | `finding.` | What it is |
 |---|---|

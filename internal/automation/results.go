@@ -51,6 +51,14 @@ type MatchedFinding struct {
 	MatchedAt   time.Time `json:"matched_at"`
 }
 
+// Announced is a finding in the message of a policy (D230).
+type Announced struct {
+	FindingID   uuid.UUID
+	Title       string
+	Severity    string
+	Application string
+}
+
 // Position is where a page of matches ended.
 type Position struct {
 	At        time.Time `json:"at"`

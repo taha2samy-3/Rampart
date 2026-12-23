@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"rampart/internal/automation"
+	"rampart/internal/connectors"
 	"rampart/internal/domain"
 	"rampart/internal/risk"
 )
@@ -18,9 +19,12 @@ import (
 // automationStore keeps the automation policies and what they did (PostgreSQL; the in-memory store has none).
 type automationStore interface {
 	ListPoliciesByKind(ctx context.Context, tenantID uuid.UUID, kind string) ([]domain.StoredPolicyObject, error)
+	AnnounceAutomation(ctx context.Context, tenantID, batch uuid.UUID, stale time.Time, message func(ref string, findings []automation.Announced) *domain.Notification) (map[string]*domain.Notification, error)
+	LockFindings(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) ([]*domain.Finding, error)
 	EnforcedAutomation(ctx context.Context, tenantID uuid.UUID, findings []uuid.UUID) (map[automation.Key]bool, error)
-	RecordAutomationMatches(ctx context.Context, tenantID uuid.UUID, matches []automation.Match) error
+	RecordAutomationMatches(ctx context.Context, tenantID, batch uuid.UUID, matches []automation.Match) error
 	IsTenantMemberEmail(ctx context.Context, tenantID uuid.UUID, email string) (bool, error)
+	ListConnectors(ctx context.Context, tenantID uuid.UUID, connType ...domain.ConnectorType) ([]domain.Connector, error)
 	GetApplication(ctx context.Context, tenantID, id uuid.UUID) (*domain.Application, error)
 }
 
@@ -31,6 +35,7 @@ func automationPolicies(ctx context.Context, st automationStore, tenantID uuid.U
 		return nil, fmt.Errorf("ingest: reading automation policies: %w", err)
 	}
 	var out []automation.Named
+	var notifiers map[string]bool // read once, and only when a policy names a connector
 	for _, o := range objs {
 		if !o.InForce {
 			continue
@@ -52,6 +57,25 @@ func automationPolicies(ctx context.Context, st automationStore, tenantID uuid.U
 				n.Refuse = "the owner must be a member of this tenant: " + owner + " is not"
 			}
 		}
+		if a := n.Policy.Spec.Actions.Notify; a != nil && len(a.Connectors) > 0 && n.Refuse == "" {
+			if notifiers == nil {
+				list, err := st.ListConnectors(ctx, tenantID)
+				if err != nil {
+					return nil, fmt.Errorf("ingest: reading the connectors of automation policy %s: %w", n.Ref, err)
+				}
+				notifiers = map[string]bool{}
+				for _, c := range list {
+					notifiers[c.Name] = connectors.IsNotifier(c)
+				}
+			}
+			for _, c := range a.Connectors {
+				if sends, exists := notifiers[c]; !exists {
+					n.Refuse = "this tenant has no connector " + c
+				} else if !sends {
+					n.Refuse = "the connector " + c + " does not send messages"
+				}
+			}
+		}
 		out = append(out, n)
 	}
 	automation.Sort(out)
@@ -59,8 +83,9 @@ func automationPolicies(ctx context.Context, st automationStore, tenantID uuid.U
 }
 
 // afterPolicies is what the CI gate sees of the new findings once the policies ran: one that a policy decided is not new
-// work, as a decision that a person made, and one whose severity a policy set is judged by that severity.
-func afterPolicies(fresh []*domain.IngestRunResult, items []automation.Item, decided map[uuid.UUID]bool) []*domain.IngestRunResult {
+// work, as a decision that a person made, one whose severity a policy set is judged by that severity, and one for which a
+// policy fails the gate carries the reason.
+func afterPolicies(fresh []*domain.IngestRunResult, items []automation.Item, res automation.Result) []*domain.IngestRunResult {
 	byKey := make(map[string]*domain.Finding, len(items))
 	for _, it := range items {
 		byKey[it.Finding.FindingKey] = it.Finding
@@ -73,39 +98,41 @@ func afterPolicies(fresh []*domain.IngestRunResult, items []automation.Item, dec
 		if f.SeverityOverrideReason != nil {
 			r.Severity = f.Severity
 		}
-		return decided[f.ID]
+		b := res.Blocked[f.ID]
+		r.GatePolicy, r.GateReason = b.PolicyRef, b.Reason
+		return res.Decided[f.ID]
 	})
 }
 
 // previewAutomation applies the enforced policies to the new findings of a pull request, which are never stored: only
-// the CI gate sees them, and it must answer as it will once the change is merged. Nothing is recorded.
-func (e *Engine) previewAutomation(ctx context.Context, st Store, tenantID, applicationID uuid.UUID, fresh []*domain.Finding) (items []automation.Item, decided map[uuid.UUID]bool, err error) {
+// the CI gate sees them, and it must answer as it will once the change is merged. Nothing is recorded, and nobody is told.
+func (e *Engine) previewAutomation(ctx context.Context, st Store, tenantID, applicationID uuid.UUID, items []automation.Item) (res automation.Result, err error) {
 	as, ok := st.(automationStore)
-	if !ok || len(fresh) == 0 {
-		return nil, nil, nil
+	if !ok || len(items) == 0 {
+		return res, nil
 	}
 	policies, err := automationPolicies(ctx, as, tenantID)
 	if err != nil {
-		return nil, nil, err
+		return res, err
 	}
 	policies = slices.DeleteFunc(policies, func(n automation.Named) bool { return n.Policy.Spec.Mode != automation.ModeEnforce })
 	if len(policies) == 0 {
-		return nil, nil, nil
+		return res, nil
+	}
+	fresh := make([]*domain.Finding, len(items))
+	for i, it := range items {
+		fresh[i] = it.Finding
 	}
 	if e.scorer != nil {
 		if err := e.scorer.ScoreBatch(ctx, tenantID, applicationID, fresh); err != nil {
-			return nil, nil, fmt.Errorf("ingest: scoring for the automation policies failed: %w", err)
+			return res, fmt.Errorf("ingest: scoring for the automation policies failed: %w", err)
 		}
 	}
 	app, err := automationApp(ctx, as, tenantID, applicationID)
 	if err != nil {
-		return nil, nil, err
+		return res, err
 	}
-	for _, f := range fresh {
-		items = append(items, automation.Item{Finding: f, Trigger: automation.TriggerCreated})
-	}
-	res := automation.Run(policies, items, app, time.Now().UTC(), func(string, uuid.UUID) bool { return false })
-	return items, res.Decided, nil
+	return automation.Run(policies, items, app, time.Now().UTC(), func(string, uuid.UUID) bool { return false }), nil
 }
 
 // automationApp is what a condition reads of the application.
@@ -121,20 +148,20 @@ func automationApp(ctx context.Context, st automationStore, tenantID, applicatio
 }
 
 // runAutomation runs the automation policies on the findings this batch created or changed, after they are stored and
-// in the same transaction (D228). A change is written the way a person's decision is. It returns the findings a policy
-// decided.
-func (e *Engine) runAutomation(ctx context.Context, st Store, tenantID, applicationID uuid.UUID, items []automation.Item) (map[uuid.UUID]bool, error) {
+// in the same transaction (D228). A change is written the way a person's decision is. A match that people are to be told
+// about is recorded under batch, and announceAutomation tells them once the transaction is over (D230).
+func (e *Engine) runAutomation(ctx context.Context, st Store, tenantID, applicationID, batch uuid.UUID, items []automation.Item) (res automation.Result, err error) {
 	as, ok := st.(automationStore)
 	if !ok || len(items) == 0 {
-		return nil, nil
+		return res, nil
 	}
 	policies, err := automationPolicies(ctx, as, tenantID)
 	if err != nil || len(policies) == 0 {
-		return nil, err
+		return res, err
 	}
 	app, err := automationApp(ctx, as, tenantID, applicationID)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
 	ids := make([]uuid.UUID, len(items))
 	severities := make(map[uuid.UUID]domain.Severity, len(items))
@@ -144,9 +171,9 @@ func (e *Engine) runAutomation(ctx context.Context, st Store, tenantID, applicat
 	}
 	enforced, err := as.EnforcedAutomation(ctx, tenantID, ids)
 	if err != nil {
-		return nil, fmt.Errorf("ingest: reading what the automation policies did: %w", err)
+		return res, fmt.Errorf("ingest: reading what the automation policies did: %w", err)
 	}
-	res := automation.Run(policies, items, app, time.Now().UTC(), func(ref string, finding uuid.UUID) bool {
+	res = automation.Run(policies, items, app, time.Now().UTC(), func(ref string, finding uuid.UUID) bool {
 		return enforced[automation.Key{PolicyRef: ref, FindingID: finding}]
 	})
 	var rescore []*domain.Finding
@@ -157,18 +184,135 @@ func (e *Engine) runAutomation(ctx context.Context, st Store, tenantID, applicat
 	}
 	if e.scorer != nil && len(rescore) > 0 {
 		if err := e.scorer.ScoreBatch(ctx, tenantID, applicationID, rescore); err != nil {
-			return nil, fmt.Errorf("ingest: scoring after the automation policies failed: %w", err)
+			return res, fmt.Errorf("ingest: scoring after the automation policies failed: %w", err)
 		}
 	}
 	for _, it := range items {
 		if events := res.Events[it.Finding.ID]; len(events) > 0 {
 			if err := st.UpdateFindingTriage(ctx, tenantID, it.Finding, it.Finding.Version, events); err != nil {
-				return nil, fmt.Errorf("ingest: storing what the automation policies did: %w", err)
+				return res, fmt.Errorf("ingest: storing what the automation policies did: %w", err)
 			}
 		}
 	}
-	if err := as.RecordAutomationMatches(ctx, tenantID, res.Matches); err != nil {
-		return nil, fmt.Errorf("ingest: recording the automation matches: %w", err)
+	if err := as.RecordAutomationMatches(ctx, tenantID, batch, res.Matches); err != nil {
+		return res, fmt.Errorf("ingest: recording the automation matches: %w", err)
 	}
-	return res.Decided, nil
+	return res, nil
+}
+
+// announceStale is how long the matches of a run that never finished wait before another one tells people about them.
+const announceStale = time.Hour
+
+// maxAnnounced is how many findings a message names. The rest are counted, and the link leads to them.
+const maxAnnounced = 5
+
+// announceAutomation tells people about what the policies matched in a batch: one message for each policy that asks for
+// it, in Rampart and with the connectors. A failure is logged and does not fail the run: the matches still wait, and the
+// next run of the tenant tells about them.
+func (p *Processor) announceAutomation(ctx context.Context, tenantID, batch uuid.UUID) {
+	as, ok := p.store.(automationStore)
+	if !ok {
+		return
+	}
+	policies, err := automationPolicies(ctx, as, tenantID)
+	if err != nil {
+		p.logger.WarnContext(ctx, "the automation policies could not be read to tell people about their matches", "tenant", tenantID, "error", err)
+		return
+	}
+	asks := map[string]*automation.Notify{}
+	for _, n := range policies {
+		if a := n.Policy.Spec.Actions.Notify; a != nil {
+			asks[n.Ref] = a
+		}
+	}
+	if len(asks) == 0 {
+		return
+	}
+	now := time.Now().UTC()
+	type addressed struct{ severity, app string }
+	to := map[string]addressed{}
+	sent, err := as.AnnounceAutomation(ctx, tenantID, batch, now.Add(-announceStale), func(ref string, findings []automation.Announced) *domain.Notification {
+		ask := asks[ref]
+		if ask == nil {
+			return nil // it no longer asks for it
+		}
+		app := findings[0].Application
+		if slices.ContainsFunc(findings, func(f automation.Announced) bool { return f.Application != app }) {
+			app = ""
+		}
+		to[ref] = addressed{findings[0].Severity, app}
+		return policyMessage(ref, ask.Message, findings, now)
+	})
+	if err != nil {
+		p.logger.WarnContext(ctx, "the matches of the automation policies could not be announced; the next run tries again", "tenant", tenantID, "error", err)
+		return
+	}
+	if p.router == nil {
+		return
+	}
+	for ref, n := range sent {
+		for _, err := range p.router.RoutePolicyNotification(ctx, tenantID, n, to[ref].severity, to[ref].app, asks[ref].Connectors) {
+			p.logger.WarnContext(ctx, "the message of an automation policy was not sent", "policy", ref, "tenant", tenantID, "error", err)
+		}
+	}
+}
+
+// policyMessage says which findings a policy matched, the most severe first.
+func policyMessage(ref, text string, findings []automation.Announced, now time.Time) *domain.Notification {
+	n := &domain.Notification{Kind: domain.NotifyAutomation, CreatedAt: now, Link: "/policies",
+		Title: fmt.Sprintf("%d findings match the policy %s", len(findings), ref)}
+	if len(findings) == 1 {
+		n.Title, n.Link = "A finding matches the policy "+ref, "/findings/"+findings[0].FindingID.String()
+	}
+	var lines []string
+	if text = strings.TrimSpace(text); text != "" {
+		lines = append(lines, text)
+	}
+	for i, f := range findings {
+		if i == maxAnnounced {
+			lines = append(lines, fmt.Sprintf("and %d more", len(findings)-i))
+			break
+		}
+		line := f.Severity + ": " + f.Title
+		if f.Application != "" {
+			line += " (" + f.Application + ")"
+		}
+		lines = append(lines, line)
+	}
+	n.Body = strings.Join(lines, "\n")
+	return n
+}
+
+// breachChunk is how many findings of a sweep are read at once.
+const breachChunk = 500
+
+// OnBreach runs the policies with the trigger finding.sla_breached on findings whose deadline passed, in the transaction of
+// st that marked them. tell is called after that transaction: it sends the messages.
+func (p *Processor) OnBreach(ctx context.Context, st Store, tenantID uuid.UUID, ids []uuid.UUID) (tell func(), err error) {
+	tell = func() {}
+	as, ok := st.(automationStore)
+	if !ok || len(ids) == 0 {
+		return tell, nil
+	}
+	policies, err := automationPolicies(ctx, as, tenantID)
+	if err != nil || !slices.ContainsFunc(policies, func(n automation.Named) bool { return n.Policy.On(automation.TriggerBreached) }) {
+		return tell, err
+	}
+	batch := domain.NewID()
+	for chunk := range slices.Chunk(ids, breachChunk) {
+		findings, err := as.LockFindings(ctx, tenantID, chunk)
+		if err != nil {
+			return tell, fmt.Errorf("ingest: reading the findings past their deadline: %w", err)
+		}
+		byApp := map[uuid.UUID][]automation.Item{}
+		for _, f := range findings {
+			byApp[f.ApplicationID] = append(byApp[f.ApplicationID], automation.Item{Finding: f, Trigger: automation.TriggerBreached})
+		}
+		for app, items := range byApp {
+			if _, err := p.engine.runAutomation(ctx, st, tenantID, app, batch, items); err != nil {
+				return tell, err
+			}
+		}
+	}
+	return func() { p.announceAutomation(ctx, tenantID, batch) }, nil
 }

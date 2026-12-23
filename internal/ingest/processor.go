@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"rampart/internal/automation"
 	"rampart/internal/domain"
 	"rampart/internal/integrations"
 	"rampart/internal/jobs"
@@ -48,6 +49,7 @@ const (
 // IngestNotificationRouter routes findings from an ingest run to configured tenant connectors (Milestone 3.1, D25).
 type IngestNotificationRouter interface {
 	RouteIngestRunFindings(ctx context.Context, tenantID uuid.UUID, appName string, findings []*domain.Finding) []error
+	RoutePolicyNotification(ctx context.Context, tenantID uuid.UUID, n *domain.Notification, severity, appName string, connectors []string) []error
 }
 
 // Processor turns one uploaded report into findings: verify, stream-parse, merge in batches, close
@@ -354,6 +356,7 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	if p.router != nil && len(fresh) > 0 && (status == domain.RunCompleted || status == domain.RunCompletedWithErrors) {
 		p.routeRunFindings(ctx, run, fresh)
 	}
+	p.announceAutomation(ctx, run.TenantID, run.ID)
 	return res, nil
 }
 
@@ -964,18 +967,26 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 		if err != nil {
 			return err
 		}
-		var fresh []*domain.Finding
+		var items []automation.Item // what is new, for the policies
 		var added []*domain.IngestRunResult
 		for _, b := range buf {
 			ex, ok := existing[b.rec.FindingKey]
 			if ok && ex.FindingKey != b.rec.FindingKey { // found through an old key (D50): the baseline finding is present
 				seen[b.family][ex.FindingKey] = true
 			}
-			isNew := !ok || ex.Detection != domain.DetectionPresent // absent from the baseline track (D26)
+			// Absent from the baseline track (D26). One that is absent and decided is not: the decision stands when the scan of
+			// the merged change reports it again, so the gate of the pull request says the same.
+			isNew := !ok || ex.Detection != domain.DetectionPresent && (ex.State == domain.StateFixed || ex.State.IsActive())
 			if isNew {
 				stats.Created++
-				fresh = append(fresh, newFinding(CloseScope{TenantID: run.TenantID, ScanSourceID: run.ScanSourceID, ScannerFamily: b.family, AssetID: run.AssetID, Track: run.Track},
-					run.ApplicationID, b.rec, b.rec.VulnID))
+				it := automation.Item{Trigger: automation.TriggerCreated, Finding: newFinding(CloseScope{TenantID: run.TenantID, ScanSourceID: run.ScanSourceID, ScannerFamily: b.family, AssetID: run.AssetID, Track: run.Track},
+					run.ApplicationID, b.rec, b.rec.VulnID)}
+				if ok { // it was fixed on the baseline: merging this reopens it
+					it.Trigger, it.Reopened = automation.TriggerUpdated, true
+					f := it.Finding
+					f.ReopenedCount, f.FirstSeen, f.Tags, f.Owner, f.Codeowners = ex.ReopenedCount+1, ex.FirstSeen, ex.Tags, ex.Owner, ex.Codeowners
+				}
+				items = append(items, it)
 			} else {
 				stats.Untouched++
 			}
@@ -984,11 +995,11 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 				Severity: b.rec.Severity, Category: b.rec.Category, Location: b.rec.Location, CreatedAt: pp.ScanFinished,
 			})
 		}
-		items, decided, err := p.engine.previewAutomation(ctx, p.store, run.TenantID, run.ApplicationID, fresh)
+		policies, err := p.engine.previewAutomation(ctx, p.store, run.TenantID, run.ApplicationID, items)
 		if err != nil {
 			return err
 		}
-		results = append(results, afterPolicies(added, items, decided)...)
+		results = append(results, afterPolicies(added, items, policies)...)
 		buf = buf[:0]
 		return nil
 	}

@@ -18,6 +18,7 @@ const (
 	NotifyFeedSync          = "feed_sync"            // a feed sync round finished, every feed well
 	NotifyFeedSyncFailed    = "feed_sync_failed"     // a feed sync round finished with at least one feed failing
 	NotifyAnalyzerError     = "analyzer_error"       // an analyzer failed on an SBOM through every retry; its findings are kept
+	NotifyAutomation        = "automation_policy"    // an automation policy matched findings and asks to tell people (D230)
 )
 
 // NotificationRecipient is how a notification names its one recipient: the same "user:<e-mail>" the API names the

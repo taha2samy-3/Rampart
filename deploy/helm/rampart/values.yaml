@@ -104,7 +104,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 95
+  minSchemaVersion: 96
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -381,6 +381,7 @@ parsers:
     trufflehog: {image: "", sha256: ""}   # ghcr.io/rampart-aspm/parsers/trufflehog@sha256:...
     checkov: {image: "", sha256: ""}   # ghcr.io/rampart-aspm/parsers/checkov@sha256:...
     snyk: {image: "", sha256: ""}   # ghcr.io/rampart-aspm/parsers/snyk@sha256:...
+    sonarqube: {image: "", sha256: ""}   # ghcr.io/rampart-aspm/parsers/sonarqube@sha256:...
     kubebench: {image: "", sha256: ""}   # ghcr.io/rampart-aspm/parsers/kubebench@sha256:...
     prowler: {image: "", sha256: ""}   # ghcr.io/rampart-aspm/parsers/prowler@sha256:...
     gitlab: {image: "", sha256: ""}   # ghcr.io/rampart-aspm/parsers/gitlab@sha256:...
@@ -402,6 +403,7 @@ parsers:
     trufflehog: {enabled: true}
     checkov: {enabled: true}
     snyk: {enabled: true}
+    sonarqube: {enabled: true}
     kubebench: {enabled: true}
     prowler: {enabled: true}
     gitlab: {enabled: true}
