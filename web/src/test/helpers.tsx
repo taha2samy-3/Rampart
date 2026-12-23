@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AutomationMatch, AutomationPolicyItem, ExceptionItem, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role } from '@/api/types';
+import type { AutomationMatch, AutomationPolicyItem, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role } from '@/api/types';
 
 export const SESSION = {
   user: { id: 'u1', email: 'sara@acme.example', name: 'Sara Ahmed' },
@@ -128,6 +128,7 @@ export interface Scenario {
   automationPolicies?: AutomationPolicyItem[];
   exceptions?: ExceptionItem[];
   exceptionsFail?: boolean;
+  limits?: TenantLimits | 'error';
   /** The pages of matches by the ref of the policy. */
   automationMatches?: Record<string, AutomationMatch[][]>;
   automationMatchesFail?: boolean;
@@ -408,6 +409,10 @@ export function mockFetch(sc: Scenario): Calls {
       return json({ group: grp, finding_ids: fIds });
     }
     if (path === '/api/v1/metrics/trend') return json({ metric: 'open', points: sc.trend ?? [] });
+    if (path === '/api/v1/limits') {
+      if (sc.limits === 'error') return json({ title: 'Could not read the limits of the tenant', status: 500 }, 500);
+      return json(sc.limits ?? { uploads_per_hour: { limit: 1000, used: 0, set_by: 'platform', resets_at: '2026-12-23T11:00:00Z' }, report_bytes: { limit: 536870912, set_by: 'platform' }, requests_per_second: 50 });
+    }
     if (path === '/api/v1/settings') return json({ riskAcceptanceApproval: false, riskAcceptanceMaxDays: 90 });
     if (path === '/api/v1/risk-acceptances' && (init?.method ?? 'GET') === 'POST') {
       if (sc.accept === 400) return json({ type: 'https://rampart.aspm.dev/problems/validation', title: 'this tenant allows an acceptance of at most 90 days', status: 400 }, 400);

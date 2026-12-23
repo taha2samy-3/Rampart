@@ -113,6 +113,7 @@ type Gateway struct {
 	objects   objectstore.Store // nil: presigned uploads are unavailable (POST /reports still works)
 
 	maxReportBytes int64
+	uploadsPerHour int64  // limits.ingestPerHour, for the reports that do not come over HTTP (D233)
 	rawBucket      string // the raw bucket's name, for ReportIngest's bucket check (D20, D177)
 	presignTTL     time.Duration
 
@@ -172,6 +173,20 @@ func (g *Gateway) SetLimits(maxReportBytes int64, batchRows int) {
 		g.maxReportBytes = maxReportBytes
 	}
 	g.processor.SetLimits(batchRows, maxReportBytes)
+}
+
+// SetUploadsPerHour applies limits.ingestPerHour to ReportIngest resources, which no HTTP middleware counts (D233).
+func (g *Gateway) SetUploadsPerHour(n int) { g.uploadsPerHour = int64(n) }
+
+// quotasOf returns the quotas of a tenant. When they cannot be read the platform's limits apply, as they do when the
+// counter cannot be reached (D73).
+func (g *Gateway) quotasOf(ctx context.Context, tenantID uuid.UUID) domain.TenantQuotas {
+	q, err := g.store.TenantQuotas(ctx, tenantID)
+	if err != nil {
+		slog.WarnContext(ctx, "the quotas of the tenant cannot be read; the platform's limits apply", "tenant", tenantID, "err", err)
+		return domain.TenantQuotas{}
+	}
+	return q
 }
 
 // Processor returns the report processor, which the ingest worker runs.
@@ -307,8 +322,9 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 		problemJSON(w, http.StatusBadRequest, "validation", "sizeBytes is required", "The size is signed into the upload URL, so declare the exact size of the report.")
 		return
 	}
-	if req.SizeBytes > g.maxReportBytes { // D9: above the tenant limit
-		problemJSON(w, http.StatusRequestEntityTooLarge, "payload-too-large", "The report is larger than the upload limit", fmt.Sprintf("The limit is %d bytes.", g.maxReportBytes))
+	maxBytes, _ := g.quotasOf(r.Context(), tenantID).ReportBytes(g.maxReportBytes) // D9, D233
+	if req.SizeBytes > maxBytes {
+		problemJSON(w, http.StatusRequestEntityTooLarge, "payload-too-large", "The report is larger than the upload limit", fmt.Sprintf("The limit is %d bytes.", maxBytes))
 		return
 	}
 
@@ -349,7 +365,7 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if limit := scanSrc.IngestionPolicy.ReportLimit(g.maxReportBytes); req.SizeBytes > limit { // D224
+		if limit := scanSrc.IngestionPolicy.ReportLimit(maxBytes); req.SizeBytes > limit { // D224
 			problemJSON(w, http.StatusRequestEntityTooLarge, "payload-too-large", "The report is larger than the scan source accepts", fmt.Sprintf("The limit of scan source %q is %d bytes.", scanSrc.Name, limit))
 			return
 		}
@@ -788,7 +804,12 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 	if scanSrc != nil {
 		policy = scanSrc.IngestionPolicy
 	}
-	if limit := policy.ReportLimit(g.maxReportBytes); int64(len(data)) > limit {
+	maxBytes, _ := g.quotasOf(r.Context(), tenantID).ReportBytes(g.maxReportBytes) // D233
+	if int64(len(data)) > maxBytes {
+		problemJSON(w, http.StatusRequestEntityTooLarge, "payload-too-large", "The report is larger than the upload limit", fmt.Sprintf("The limit is %d bytes.", maxBytes))
+		return
+	}
+	if limit := policy.ReportLimit(maxBytes); int64(len(data)) > limit {
 		problemJSON(w, http.StatusRequestEntityTooLarge, "payload-too-large", "The report is larger than the scan source accepts", fmt.Sprintf("The limit is %d bytes.", limit))
 		return
 	}

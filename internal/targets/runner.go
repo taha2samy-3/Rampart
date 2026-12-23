@@ -324,6 +324,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	gw.SetAuthenticator(authn)
 	gw.SetPublicURL(r.cfg.Server.PublicURL)
 	gw.SetLimits(r.cfg.Ingest.MaxReportBytes, r.cfg.Ingest.BatchRows)
+	gw.SetUploadsPerHour(r.cfg.Limits.IngestPerHour)
 	if objects != nil {
 		gw.SetObjectStore(objects)
 	}
@@ -343,6 +344,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	queryAPI := query.NewAPIWithAuth(storeBackend, feeds, authn)
 	queryAPI.SetSSRFAllowlist(allowlist) // the connector dry-run validation applies the same scoped allowlist (D77, D82)
 	queryAPI.SetGateway(gw)
+	queryAPI.SetPlatformLimits(query.PlatformLimits{
+		UploadsPerHour: int64(r.cfg.Limits.IngestPerHour), ReportBytes: r.cfg.Ingest.MaxReportBytes, RequestsPerSecond: r.cfg.Limits.APIPerSecond,
+	})
 	if f := r.cfg.Provenance.TrustedRootsFile; f != "" {
 		v, err := loadProvenanceVerifier(f)
 		if err != nil {

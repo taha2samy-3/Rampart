@@ -1459,6 +1459,10 @@ const server = http.createServer((req, res) => {
       if (releasesMatch) return json(res, { application: decodeURIComponent(releasesMatch[1]), track: 'main', patterns: [], releases: [] });
     }
     if (p === '/api/v1/views') return json(res, { views: VIEWS });
+    if (p === '/api/v1/limits') {
+      const resets = new Date(Math.ceil((Date.now() + 1) / 3_600_000) * 3_600_000).toISOString();
+      return json(res, { uploads_per_hour: { limit: 500, used: scenario === 'populated' ? 132 : 0, set_by: 'tenant', resets_at: resets }, report_bytes: { limit: 536870912, set_by: 'platform' }, requests_per_second: 50 });
+    }
     if (p === '/api/v1/settings') return json(res, { riskAcceptanceApproval: true, riskAcceptanceMaxDays: 90 });
     if (p === '/api/v1/scoring' && req.method === 'GET') {
       return json(res, {

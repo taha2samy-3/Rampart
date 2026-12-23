@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"rampart/internal/domain"
 )
 
 // Bucket represents a single token bucket state.
@@ -182,6 +184,8 @@ func inNets(ip net.IP, nets []*net.IPNet) bool {
 type QuotaStore interface {
 	IncrementQuota(ctx context.Context, tenantID uuid.UUID, key string, windowStart time.Time, amount int64) (int64, error)
 	GetQuotaUsage(ctx context.Context, tenantID uuid.UUID, key string, windowStart time.Time) (int64, error)
+	// TenantQuotas is Tenant.spec.quotas (D233).
+	TenantQuotas(ctx context.Context, tenantID uuid.UUID) (domain.TenantQuotas, error)
 }
 
 // CheckAndIncrementQuota checks whether incrementing the quota by amount exceeds limit for the current window.

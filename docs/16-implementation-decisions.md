@@ -1373,7 +1373,7 @@ D73 let `api_token.rate_limit` and `api_token.quota` **override** the global def
 | Direct multipart upload (`POST /reports`) | constant | 32 MiB | yes, in the handler (docs/11) |
 | Declared size of a presigned upload | `ingest.maxReportBytes` | 512 MiB | yes, at create and signed into the URL (D9, D34) |
 | Webhook deliveries per address and connector | `limits.webhookPerMinute` | 60 a minute, burst 5 | yes (D73, D78) |
-| `Tenant.spec.quotas` (`maxIngestsPerHour`, `maxReportBytes`) | docs/04 | — | **not built**: the resource field is not read. When built it joins the same rule: the smallest of platform, tenant, source and token wins |
+| `Tenant.spec.quotas` (`maxIngestsPerHour`, `maxReportBytes`) | docs/04 | — | yes (D233): the smallest of platform, tenant, source and token wins |
 | `ScanSource.ingestionPolicy.maxReportBytes` | docs/04 | — | yes, on both upload paths; it only lowers `ingest.maxReportBytes` (D224) |
 
 - **Tested:** `TestTokenCannotRaiseLimits` (a token asking for rate 1000 and quota 1,000,000 is held to the platform's 5 a second and 2 an hour) and `TestTokenQuotaTightensOnItsOwnCounter` (a token with quota 1 gets one upload while another token of the tenant keeps the tenant's quota); the D73 tests unchanged.
@@ -5006,3 +5006,18 @@ Changing tenant made a session with a new 24 hours, so a session could go on wit
 **Rejected.** Adding the severity to the hash: each stored finding would then differ from its next report, and the first scan after an upgrade would write a change for every finding there is.
 
 **Tests.** `TestRescan_ASeverityThatMovedAlone`: up, unchanged, down, and one that a person set.
+
+## D233: the quotas of a tenant, `Tenant.spec.quotas` (2026-12-23)
+
+docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule they would follow. The field was not read: every tenant had the platform's limits, so one busy tenant could only be held back by lowering the limit of all.
+
+- **Two limits:** `maxIngestsPerHour` lowers `limits.ingestPerHour`, and `maxReportBytes` lowers `ingest.maxReportBytes`.
+- **They only lower** (Ours; the rule of D79 and D224). A number above the platform's has no effect and is not an error, because the platform's limit may change later. The smallest of platform, tenant, scan source and token wins.
+- **A `ReportIngest` counts too.** It hands over a report without an HTTP request, so the middleware never saw it and a tenant could pass its limit by writing resources. It is now held to the same counter, the platform's limit included. The run that starts is counted; a refusal is not, or the hour would look busier with every round of the loop.
+- **Such a refusal is not final.** The status says `QuotaExceeded` with the reason, and the resource starts by itself when the next hour begins or the quota is raised. A report over the **platform's** size keeps its own reason, `ReportTooLarge`, and stays refused until the resource changes (D177).
+- **A mistake keeps the previous limits.** Zero or a negative number is refused, by the CRD and again by the operator (`Ready=False`, `InvalidQuotas`). It never means "no limit".
+- **When the quotas cannot be read, the platform's limits apply**, as when the counter cannot be reached (D73): a limit is there to share the platform, and must not stop reports from arriving.
+- **On the screen.** `GET /api/v1/limits` (any member) and Administration, "Upload limits": how much of the hour is used, the largest report, and for each limit whether it is the tenant's or the platform's. They are changed in the files only.
+- **Not built:** `quotas.retention` and `features`, which the example in docs/04 also showed. Retention gets its own resource (`RetentionPolicy`). The example shows only what is read.
+- **Stored** in `tenant.quotas`, a column that has been there since the first migration, so there is no migration.
+- **Tested:** the order of the limits (`TestTenantQuota_TheSmallestLimitWins`), sizes on both upload paths with nothing left behind (`TestTenantQuotas_TheSizeOfAReport`), the resource that starts later (`TestReportIngest_TheTenantsQuotas`), storage and roles (`TestTenantQuotas_OnPostgreSQL`), the API (`TestLimitsAPI`), the operator, `rampart apply` and the screen.

@@ -12,6 +12,7 @@ export const qk = {
     proofs: (id: string) => ['acceptances', 'proofs', id] as const,
   },
   settings: () => ['settings'] as const,
+  limits: () => ['limits'] as const,
   audit: (f: { actor?: string; action?: string }) => ['audit', f.actor ?? '', f.action ?? ''] as const,
   access: () => ['access'] as const,
   bindings: () => ['bindings'] as const,

@@ -18,6 +18,8 @@ type Tenant struct {
 	CreatedAt    time.Time       `json:"created_at"`
 	// InternalPackages are the purl patterns of Tenant.spec.internalPackages (docs/54 W7, D160).
 	InternalPackages []string `json:"internal_packages,omitempty"`
+	// Quotas are the limits of Tenant.spec.quotas (D233).
+	Quotas TenantQuotas `json:"-"`
 }
 
 // Validate checks Tenant domain invariants.

@@ -50,6 +50,8 @@ type ConfigStore interface {
 	// docs/54 W7). It is apart from SaveTenant so that a path that saves a tenant without the list (the default tenant at
 	// start) cannot clear it.
 	SaveTenantInternalPackages(ctx context.Context, tenantID uuid.UUID, patterns []string) error
+	// SaveTenantQuotas replaces the quotas of a tenant (Tenant.spec.quotas, D233), apart from SaveTenant for the same reason.
+	SaveTenantQuotas(ctx context.Context, tenantID uuid.UUID, q domain.TenantQuotas) error
 	// ClaimNamespace binds a namespace to a tenant (D20). It fails with ErrNamespaceOwned when
 	// another tenant already owns it.
 	ClaimNamespace(ctx context.Context, tenantID uuid.UUID, namespace string) error
@@ -172,9 +174,10 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 	switch lk {
 	case "tenant":
 		var spec struct {
-			DisplayName      string   `json:"displayName"`
-			Namespaces       []string `json:"namespaces"`
-			InternalPackages []string `json:"internalPackages"`
+			DisplayName      string              `json:"displayName"`
+			Namespaces       []string            `json:"namespaces"`
+			InternalPackages []string            `json:"internalPackages"`
+			Quotas           domain.TenantQuotas `json:"quotas"`
 		}
 		if len(header.Spec) > 0 {
 			if err := json.Unmarshal(header.Spec, &spec); err != nil {
@@ -182,6 +185,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			}
 		}
 		if err := domain.ValidateInternalPackages(spec.InternalPackages); err != nil {
+			return "", fmt.Errorf("apply: tenant %q: %w", header.Metadata.Name, err)
+		}
+		if err := spec.Quotas.Validate(); err != nil {
 			return "", fmt.Errorf("apply: tenant %q: %w", header.Metadata.Name, err)
 		}
 		displayName := spec.DisplayName
@@ -207,6 +213,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			return "", err
 		}
 		if err := a.store.SaveTenantInternalPackages(ctx, t.ID, spec.InternalPackages); err != nil {
+			return "", err
+		}
+		if err := a.store.SaveTenantQuotas(ctx, t.ID, spec.Quotas); err != nil {
 			return "", err
 		}
 		for _, ns := range spec.Namespaces {
@@ -1197,9 +1206,24 @@ func (m *MemoryConfigStore) SaveTenant(ctx context.Context, tenant domain.Tenant
 	defer m.mu.Unlock()
 	if prev, ok := m.tenants[tenant.Slug]; ok {
 		tenant.InternalPackages = prev.InternalPackages // written by SaveTenantInternalPackages only, as in PostgreSQL
+		tenant.Quotas = prev.Quotas
 	}
 	m.tenants[tenant.Slug] = tenant
 	return nil
+}
+
+// SaveTenantQuotas implements ConfigStore.
+func (m *MemoryConfigStore) SaveTenantQuotas(ctx context.Context, tenantID uuid.UUID, q domain.TenantQuotas) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for slug, t := range m.tenants {
+		if t.ID == tenantID {
+			t.Quotas = q
+			m.tenants[slug] = t
+			return nil
+		}
+	}
+	return fmt.Errorf("apply: no tenant %s", tenantID)
 }
 
 // SaveTenantInternalPackages implements ConfigStore.
