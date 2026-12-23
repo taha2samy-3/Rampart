@@ -302,6 +302,10 @@ func TestCrossTool_WhatComesBackAsksForItsTicket(t *testing.T) {
 	if n := asked(h.of("grype", flaw)); n != 1 {
 		t.Errorf("what came back asked for %d tickets", n)
 	}
+	events, err := h.store.GetFindingEvents(context.Background(), h.tenant, h.of("grype", flaw).ID)
+	if err != nil || !slices.ContainsFunc(events, func(e *domain.FindingEvent) bool { return e.Type == "ticket_requested" }) {
+		t.Errorf("the timeline does not say so: %v", err)
+	}
 }
 
 // Of code the policy needs to be asked, and the function to be known.
