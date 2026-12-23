@@ -88,7 +88,7 @@ func (m *MemoryStore) ClaimSBOMAnalysis(_ context.Context, a domain.SBOMAnalysis
 	}
 	rec := &domain.SBOMAnalysis{TenantID: a.TenantID, SBOMID: a.SBOMID, Analyzer: a.Analyzer, State: domain.AnalysisPending, Trigger: a.Trigger, CreatedAt: now, UpdatedAt: now}
 	if cur, ok := m.sbomAnalyses[key]; ok {
-		rec.LastManualAt = cur.LastManualAt
+		rec.LastManualAt, rec.InputDigest = cur.LastManualAt, cur.InputDigest
 	}
 	if a.Trigger == domain.TriggerManual {
 		rec.LastManualAt = &now

@@ -148,6 +148,8 @@ spec:
 
 ## 6. W5: component policy (CRD `ComponentPolicy` / `ClusterComponentPolicy`)
 
+**Status: built (D202).** It differs from the design below: one condition per policy instead of `rules`, `app` in the condition instead of `appliesTo`, and no age. docs/04 has the resource as it is.
+
 **Problem (docs/53 §5).** Rampart's policies read findings only. DT's policies read components: licence, licence group, coordinates, purl, version, age, version distance, hash, internal, CPE, SWID ([src], 15 subjects). The licence and operational violations that the old integration imported were lost with D129.
 
 **Design.** A violation is a **finding**, not a second object. It has category `license` or `supplychain` and the scanner family `policy:<name>` (`policy:<namespace>/<name>` for a tenant's, as analyzers do, D144). It reuses triage, SLA, VEX, tickets, notifications and the gate, and a rule that stops matching closes its findings, through the same close scope as analyzers.
@@ -192,7 +194,7 @@ spec:
 
 ## 7. W6: licences (CRD `LicenseGroup` / `ClusterLicenseGroup`)
 
-> **Status (2026-12-04): built, decision D158.** Normalisation on ingest (migration 66), `ClusterLicenseGroup` and `LicenseGroup` (kind `license_group`, migration 67; planned as 65 and 66, renumbered to the merge order), resolution by structure, `GET /api/v1/license-groups`, licence fields and groups on the component rows, and the Licenses and SBOM tabs reading them; `web/src/lib/license.ts` no longer classifies. **Not in this slice:** the `spdxLicenses` source in `ClusterFeed` (ids are checked against the SPDX licence list 3.29.0 that go-spdx embeds; OSI and FSF flags wait for the feed) and the example groups, which belong in the rampart-policies chart. Both are follow-ups.
+> **Status (2026-12-04): built, decision D158.** Normalisation on ingest (migration 66), `ClusterLicenseGroup` and `LicenseGroup` (kind `license_group`, migration 67; planned as 65 and 66, renumbered to the merge order), resolution by structure, `GET /api/v1/license-groups`, licence fields and groups on the component rows, and the Licenses and SBOM tabs reading them; `web/src/lib/license.ts` no longer classifies. The `spdxLicenses` source in `ClusterFeed`, with the OSI and FSF flags, came later (D204); ids are still checked against the list 3.29.0 that go-spdx embeds. **Not in this slice:** the example groups, which belong in the rampart-policies chart.
 
 **Problem (docs/53 §6).** Licences are stored as the parser gave them. The permissive/copyleft classification is a list hard-coded in the browser (`web/src/lib/license.ts`): it cannot be audited, changed, or used by a gate or a policy.
 
@@ -234,7 +236,7 @@ spec:
 - **CPE is stored, never matched** (docs/53 §4: matching on CPE stays refused).
 - **Internal packages.** `Tenant.spec.internalPackages: ["pkg:maven/com.acme/*", "pkg:npm/@acme/*"]` marks components as internal (`component.internal` in W5). An internal package is never sent to a public registry (W2) or to an external analyzer such as Sonatype, so private package names do not leave the cluster. It is a field on the tenant, not a new kind, because it is one list per tenant.
 
-**W8.**
+**W8.** Status: built in part (D164, D201). The table is `tenant_snapshot`, per tenant and application and not per track, with a row every day. The list below is the original proposal.
 - A table `component_snapshot` (tenant, application, track, day) with total, direct, vulnerable, outdated, and a count per licence group.
 - Written by the maintenance job once a day, only when a count changed; otherwise the last row's `last_day` moves. This is DT's write-only-on-change rule ([src]).
 - `GET /api/v1/applications/{id}/components/trend`, and a chart on the application page drawn in the workbench's rules (D93).

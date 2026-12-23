@@ -22,7 +22,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | A12 | Upstream connectors (scheduled API pulls): SonarQube, Snyk, GitHub Code Scanning, GitLab, Wiz, Tenable, Qualys | P2 | Written as declarative sources where the API allows |
 | A16 | **Dependency-Track integration**: project discovery and mapping, findings and policy-violation pull, webhook-triggered sync, SBOM forwarding, bidirectional triage sync, FPF file parser | P1 (pull, webhook trigger, triage import, FPF) / P2 (SBOM forwarding, write-back, policy violations) | First-class; see [10-dependency-track-integration.md](10-dependency-track-integration.md) |
 | A17 | DefectDojo-compatible import API shim (`/api/v2/import-scan/`, `/reimport-scan/`) | P2 | Lets DT's DefectDojo integration and legacy CI scripts post unchanged |
-| A13 | Attestation ingestion: in-toto / SLSA provenance / cosign bundles → verified posture facts | P2 | |
+| A13 | Attestation ingestion: in-toto / SLSA provenance / cosign bundles → verified posture facts | P2 | SLSA v1.0 provenance in Sigstore bundles is built for G3 (D194): verified, kept, read as Build levels. Other in-toto predicates are not read. |
 | A14 | Reimport semantics: created / untouched / closed / reactivated, `close_old_findings`, `do_not_reactivate`, field-merge policy | P0 | DefectDojo parity plus the field updates it lacks |
 | A15 | DefectDojo migration tool (API v2 export → Rampart import) | P2 | |
 
@@ -91,7 +91,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | F5 | ServiceNow (VR), PagerDuty, Linear | P2 | |
 | F6 | GitHub Code Scanning SARIF upload (push findings back to repo) and PR annotations | P2 | |
 | F7 | Remediation campaigns (group findings into an initiative with progress) | P2 | |
-| F8 | Unified `Tracker`, `Notifier` and `Source` contracts with a registry; connector forms generated from each integration's config schema | P1 | Built-ins use the same contracts |
+| F8 | Unified `Tracker`, `Notifier` and `Source` contracts with a registry; connector forms generated from each integration's config schema | P1 | Built-ins use the same contracts. The `Source` contract is written with the first pull source, in Phase 5 (D96, D190) |
 | F9 | Declarative trackers and notifiers (HTTP request templates) | P1 | One or two REST calls, no code |
 | F10 | gRPC plugins for trackers and notifiers; integration catalogue with conformance kit and CLI | P1 (catalogue, kit, CLI) / P2 (gRPC plugins) | |
 

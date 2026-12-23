@@ -174,3 +174,38 @@ func TestParseFeedMirrorSpec_EnabledSwitch(t *testing.T) {
 		t.Error("the same address, switched on, must still be refused")
 	}
 }
+
+// D203: the order sources are believed in names sources that exist, once each; the ones left out follow.
+func TestSourcePrecedence(t *testing.T) {
+	ok := func(raw string) *FeedMirrorSpec {
+		t.Helper()
+		s, err := ParseFeedMirrorSpec([]byte(raw))
+		if err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		return s
+	}
+	for _, raw := range []string{
+		`{"sourcePrecedence":["nvd","nvd"]}`, `{"sourcePrecedence":["NVD"]}`, `{"sourcePrecedence":[""]}`,
+		`{"sourcePrecedence":["epss"]}`, `{"sourcePrecedence":["inhouse"]}`,
+	} {
+		if _, err := ParseFeedMirrorSpec([]byte(raw)); err == nil {
+			t.Errorf("%s: must be refused", raw)
+		}
+	}
+	ok(`{"ghsa":{"url":"https://m/g"},"jvn":{},"sourcePrecedence":["kev","nvd","ghsa","osv","jvn"]}`) // stored before D203
+	s := ok(`{"custom":[{"name":"inhouse","format":"osv-zip","url":"https://m/x.zip"}],"sourcePrecedence":["inhouse","osv"]}`)
+	for field, want := range map[string]string{
+		FieldDescription: "inhouse osv ghsa nvd kev", FieldCVSS: "inhouse osv nvd vulnrichment ghsa", FieldCWE: "inhouse osv nvd vulnrichment",
+	} {
+		if got := strings.Join(SourceOrder(field, s.SourcePrecedence), " "); got != want {
+			t.Errorf("%s: %s, want %s", field, got, want)
+		}
+	}
+	if got := strings.Join(SourceOrder(FieldDescription, nil), " "); got != "ghsa osv nvd kev" {
+		t.Errorf("default: %s", got)
+	}
+	if strings.Join(s.SourcePrecedence, " ") != "inhouse osv" {
+		t.Error("the configured list must not be changed")
+	}
+}

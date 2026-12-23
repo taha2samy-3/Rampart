@@ -17,6 +17,7 @@ import (
 
 	"github.com/crewjam/saml"
 	"github.com/google/uuid"
+	dsig "github.com/russellhaering/goxmldsig"
 
 	"rampart/internal/domain"
 )
@@ -168,8 +169,53 @@ func (h *Handlers) samlAddresses(idpName string) (metadataURL, acsURL url.URL, e
 	return metadataURL, acsURL, nil
 }
 
+// samlSLOURL is the Single Logout address of one identity provider (D199). The IdP sends its LogoutRequest there
+// without the browser's Rampart cookies (a cross-site POST carries no Lax cookie), so a tenant's provider, whose name
+// is unique only within its tenant, has the tenant in the address. A cluster-wide provider has none.
+func (h *Handlers) samlSLOURL(idpObj *domain.IdentityProvider, tenantSlug string) (url.URL, error) {
+	base, err := url.Parse(strings.TrimRight(strings.TrimSpace(h.PublicURL), "/"))
+	if err != nil || base.Scheme == "" || base.Host == "" {
+		return url.URL{}, errors.New("saml: server.publicUrl must be set to an absolute URL")
+	}
+	slo := *base
+	slo.Path = path.Join(base.Path, "/auth/saml", idpObj.Name, "slo")
+	slo.RawQuery = ""
+	if idpObj.TenantID != nil {
+		if tenantSlug == "" {
+			return url.URL{}, errors.New("saml: a tenant's identity provider needs its tenant for the logout address")
+		}
+		slo.RawQuery = url.Values{"tenant": {tenantSlug}}.Encode()
+	}
+	return slo, nil
+}
+
+// applySPKeyPair gives the service provider its key pair, from the provider's sealed Secret (D198): requests and
+// logout messages are then signed (RSA-SHA256), encrypted assertions open, and the metadata publishes the
+// certificate for signing and encryption. Without a key pair nothing is signed and an encrypted assertion is refused.
+func (h *Handlers) applySPKeyPair(sp *saml.ServiceProvider, idpObj *domain.IdentityProvider) error {
+	sec := idpObj.Secrets
+	if sec == nil || sec.SPCertPEM == "" || sec.SPKeyPEM == "" {
+		return nil
+	}
+	cert, key, err := domain.ParseSPKeyPair(sec.SPCertPEM, sec.SPKeyPEM, h.clock())
+	if err != nil {
+		return fmt.Errorf("saml: the service provider key pair of %s: %w", idpObj.Name, err)
+	}
+	sp.Key, sp.Certificate = key, cert
+	sp.SignatureMethod = dsig.RSASHA256SignatureMethod
+	return nil
+}
+
+// clock is the sessions' clock (tests set it), or the wall clock.
+func (h *Handlers) clock() time.Time {
+	if h.Sessions != nil {
+		return h.Sessions.now()
+	}
+	return time.Now()
+}
+
 // samlServiceProvider builds the library's service provider for one identity provider.
-func (h *Handlers) samlServiceProvider(ctx context.Context, idpObj *domain.IdentityProvider) (*saml.ServiceProvider, error) {
+func (h *Handlers) samlServiceProvider(ctx context.Context, idpObj *domain.IdentityProvider, tenantSlug string) (*saml.ServiceProvider, error) {
 	cfg := idpObj.Spec.SAML
 	if cfg == nil {
 		return nil, errors.New("saml: the identity provider has no saml configuration")
@@ -178,6 +224,10 @@ func (h *Handlers) samlServiceProvider(ctx context.Context, idpObj *domain.Ident
 		return nil, errors.New("saml: no replay cache, so assertions cannot be accepted")
 	}
 	metadataURL, acsURL, err := h.samlAddresses(idpObj.Name)
+	if err != nil {
+		return nil, err
+	}
+	sloURL, err := h.samlSLOURL(idpObj, tenantSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -193,6 +243,8 @@ func (h *Handlers) samlServiceProvider(ctx context.Context, idpObj *domain.Ident
 		EntityID:             entityID,
 		MetadataURL:          metadataURL,
 		AcsURL:               acsURL,
+		SloURL:               sloURL,
+		LogoutBindings:       []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding},
 		IDPMetadata:          md,
 		AllowIDPInitiated:    false,
 		RejectSHA1Signatures: true,
@@ -200,6 +252,9 @@ func (h *Handlers) samlServiceProvider(ctx context.Context, idpObj *domain.Ident
 	}
 	if f := strings.TrimSpace(cfg.NameIDFormat); f != "" {
 		sp.AuthnNameIDFormat = saml.NameIDFormat(f)
+	}
+	if err := h.applySPKeyPair(sp, idpObj); err != nil {
+		return nil, err
 	}
 	return sp, nil
 }
@@ -210,7 +265,7 @@ func (h *Handlers) samlLogin(w http.ResponseWriter, r *http.Request, idpObj *dom
 		problem(w, r, http.StatusNotFound, "not-found", "Unknown sign-in method", "")
 		return
 	}
-	sp, err := h.samlServiceProvider(r.Context(), idpObj)
+	sp, err := h.samlServiceProvider(r.Context(), idpObj, tenant)
 	if err != nil {
 		h.Logger.Error("saml login", "idp", idp, "err", err)
 		problem(w, r, http.StatusBadGateway, "upstream-unavailable", "The identity provider cannot be used",
@@ -286,7 +341,7 @@ func (h *Handlers) samlACS(w http.ResponseWriter, r *http.Request) {
 		loginErrorFor(w, r, "saml", "no_access")
 		return
 	}
-	sp, err := h.samlServiceProvider(r.Context(), idpObj)
+	sp, err := h.samlServiceProvider(r.Context(), idpObj, st.Tenant)
 	if err != nil {
 		h.Logger.Error("saml acs", "idp", idp, "err", err)
 		loginErrorFor(w, r, "saml", "idp_error")
@@ -326,6 +381,12 @@ func samlClaims(a *saml.Assertion, attrs domain.OIDCClaimsConfig, issuer string)
 	}
 	if c.Subject == "" {
 		return Claims{}, errors.New("saml: the assertion has no NameID")
+	}
+	for _, as := range a.AuthnStatements {
+		if v := strings.TrimSpace(as.SessionIndex); v != "" {
+			c.SessionID = v // what a LogoutRequest names to end this session (D199)
+			break
+		}
 	}
 	match := func(name, friendly, configured string, defaults ...string) bool {
 		if configured != "" {
@@ -380,20 +441,38 @@ func (h *Handlers) samlMetadata(w http.ResponseWriter, r *http.Request) {
 		problem(w, r, http.StatusServiceUnavailable, "not-configured", "SAML is not configured", err.Error())
 		return
 	}
-	entityID := metadataURL.String()
+	sp := saml.ServiceProvider{EntityID: metadataURL.String(), MetadataURL: metadataURL, AcsURL: acsURL}
 	if h.IdPs != nil {
 		var tenantID *uuid.UUID
-		if tenant := r.URL.Query().Get("tenant"); h.Tenants != nil && tenant != "" {
+		tenant := r.URL.Query().Get("tenant")
+		if h.Tenants != nil && tenant != "" {
 			if t, err := h.Tenants.GetTenantBySlug(r.Context(), tenant); err == nil && t != nil {
 				tenantID = &t.ID
 			}
 		}
-		if idpObj, err := h.IdPs.GetIdentityProvider(r.Context(), tenantID, idp); err == nil && idpObj != nil &&
-			idpObj.Spec.SAML != nil && strings.TrimSpace(idpObj.Spec.SAML.EntityID) != "" {
-			entityID = strings.TrimSpace(idpObj.Spec.SAML.EntityID)
+		idpObj, err := h.IdPs.GetIdentityProvider(r.Context(), tenantID, idp)
+		if err != nil {
+			h.Logger.Error("saml metadata", "idp", idp, "err", err)
+			problem(w, r, http.StatusServiceUnavailable, "not-configured", "The identity provider cannot be read", "")
+			return
+		}
+		if idpObj != nil && idpObj.Spec.SAML != nil {
+			if e := strings.TrimSpace(idpObj.Spec.SAML.EntityID); e != "" {
+				sp.EntityID = e
+			}
+			// The logout address and the key pair are published only for a provider that exists: the IdP's
+			// administrator copies them from here (D199).
+			if slo, err := h.samlSLOURL(idpObj, tenant); err == nil {
+				sp.SloURL = slo
+				sp.LogoutBindings = []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding}
+			}
+			if err := h.applySPKeyPair(&sp, idpObj); err != nil {
+				h.Logger.Error("saml metadata", "idp", idp, "err", err)
+				problem(w, r, http.StatusServiceUnavailable, "not-configured", "The service provider key pair cannot be used", "")
+				return
+			}
 		}
 	}
-	sp := saml.ServiceProvider{EntityID: entityID, MetadataURL: metadataURL, AcsURL: acsURL}
 	doc, err := xml.MarshalIndent(sp.Metadata(), "", "  ")
 	if err != nil {
 		problem(w, r, http.StatusInternalServerError, "internal", "SAML metadata error", "")

@@ -26,9 +26,10 @@ export interface IngestionSearch {
   sel?: string;
 }
 
-/** Where a run came from, as one short line: repository and branch, else the image, else the scanner. */
+/** Where a run came from, as one short line: the machine, or repository and branch, else the image, else the scanner. */
 function sourceText(r: RunRow): string {
   const c = r.context;
+  if (c.hostname) return c.hostname;
   if (c.repository) return [c.repository, c.branch ?? r.track].filter(Boolean).join(' @ ');
   return c.image_ref || c.image_digest || r.scanners.join(', ') || r.scanner_family;
 }

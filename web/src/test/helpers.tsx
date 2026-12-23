@@ -31,6 +31,8 @@ export function finding(i: number, band: 'critical' | 'high' | 'medium' | 'low' 
 }
 
 export interface Scenario {
+  /** What POST /auth/logout answers: 200 with this redirectTo, instead of 204. */
+  logoutRedirect?: string;
   /** The occurrences GET /findings/{id} returns (the package a scanner named), and the vulnerability record and impact. */
   occurrences?: unknown[];
   /** The compliance controls GET /findings/{id} says the finding counts against. */
@@ -52,6 +54,8 @@ export interface Scenario {
   inventory?: { assets?: unknown[]; components?: unknown[]; total?: number; truncated?: boolean; error?: boolean };
   /** GET /license-groups items (default: none installed); 'error' answers 500. */
   licenseGroups?: Record<string, unknown>[] | 'error';
+  /** GET /licenses items (default: the feed has not run); 'error' answers 500. */
+  spdxLicenses?: Record<string, unknown>[] | 'error';
   loggedIn?: boolean;
   /** Sign-in methods ui-config reports (default: one OIDC provider). */
   methods?: { id: string; name: string; type: string }[];
@@ -116,10 +120,12 @@ export interface Scenario {
   /** TicketTracker bindings returned by GET /api/v1/ticket-trackers. */
   ticketTrackers?: Array<{ id: string; namespace?: string; name: string; enabled: boolean; spec: { trackerRef: { scope?: string; namespace?: string; name: string }; defaultProject?: string; ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number } }; status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }> } }>;
   registries?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; ecosystem: string; url?: string; cacheValidity?: string; rateLimitPerMinute?: number }; error?: string }>;
-  componentPolicies?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; mode?: 'enforce' | 'audit'; description?: string; rules?: Array<{ id: string; message?: string; when: string; severity?: string }> }; error?: string }>;
+  componentPolicies?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; mode?: 'enforce' | 'audit'; description?: string; category?: 'license' | 'supply_chain'; severity?: string; title?: string; condition: string }; error?: string }>;
   snapshots?: Array<{ id: string; snapshot_date: string; critical: number; high: number; medium: number; low: number; info: number; posture_score: number; components_total: number; components_outdated: number; created_at: string }>;
   coverage?: Array<{ application_id: string; slug: string; name: string; team?: string; on_call?: string; covered_categories: string[]; missing_categories: string[] }>;
   coverageStatus?: number; // an error status for /api/v1/coverage (501: the store cannot read it)
+  releases?: { patterns: string[]; releases: unknown[] } | 'error'; // GET /api/v1/applications/{id}/releases (D173)
+  provenance?: { items: unknown[]; configured: boolean; issuers: string[] }; // GET /api/v1/applications/{id}/provenance (D194)
   identityProviders?: Array<{ id: string; scope: 'cluster' | 'tenant'; name: string; display_name?: string; type: 'oidc' | 'saml'; enabled: boolean; issuer?: string; entity_id?: string; metadata_url?: string; email_domains?: string[]; saml_metadata_endpoint?: string }>;
 }
 
@@ -233,6 +239,7 @@ export function mockFetch(sc: Scenario): Calls {
       return st === 204 ? json(null, 204) : json({ type: 'u', title: 'x', status: st, detail: st === 429 ? 'Try again in 15 minutes.' : undefined, request_id: 'req_local' }, st);
     }
     if (path === '/auth/session') return sc.loggedIn ? json(SESSION) : json({ type: 'u', title: 'Authentication required', status: 401 }, 401);
+    if (path === '/auth/logout' && sc.logoutRedirect !== undefined) return json({ redirectTo: sc.logoutRedirect });
     if (path === '/auth/tenant' || path === '/auth/logout') return json(null, 204);
     if (path === '/api/v1/me/permissions') return json({ role: sc.role ?? 'triager', scopes: ['tenant'] });
     if (path === '/api/v1/me/tenants') return json([{ id: 't1', slug: 'acme', name: 'Acme' }, { id: 't2', slug: 'globex', name: 'Globex' }]);
@@ -344,6 +351,13 @@ export function mockFetch(sc: Scenario): Calls {
     if (path.startsWith('/api/v1/applications/') && path.endsWith('/sources')) {
       return json({ items: [] });
     }
+    if (path.startsWith('/api/v1/applications/') && path.endsWith('/releases')) {
+      if (sc.releases === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      return json(sc.releases ?? { patterns: [], releases: [] });
+    }
+    if (path.startsWith('/api/v1/applications/') && path.endsWith('/provenance')) {
+      return json(sc.provenance ?? { items: [], configured: false, issuers: [] });
+    }
     if (path.startsWith('/api/v1/applications/') && path.endsWith('/summary')) {
       const page = sc.appPages?.[path.split('/')[4] ?? ''];
       return page ? json(page) : json({ type: 'https://rampart.aspm.dev/problems/not-found', title: 'Application not found', status: 404 }, 404);
@@ -430,7 +444,8 @@ export function mockFetch(sc: Scenario): Calls {
       if (sc.packagesNull) return json({ items: [{ name: 'pip-audit', kind: 'parser', runtime: 'mapping', version: '1.0.0', egress: null, secrets: null, config: null, used_by: null, updated_at: '2026-11-16T10:00:00Z' }] });
       return json({ items: [
         { name: 'google-chat', kind: 'notifier', runtime: 'declarative', version: '1.0.0', description: 'Google Chat spaces', egress: ['chat.googleapis.com'],
-          secrets: ['webhookUrl'], config: [], used_by: ['chat-sec'], updated_at: '2026-11-16T10:00:00Z' },
+          secrets: ['webhookUrl'], config: ['space', 'style'], used_by: ['chat-sec'], updated_at: '2026-11-16T10:00:00Z',
+          config_schema: { type: 'object', required: ['space'], properties: { space: { type: 'string', description: 'The space to post in' }, style: { type: 'string', enum: ['card', 'text'] } } } },
         { name: 'acme-wasm', kind: 'parser', runtime: 'wasm', version: '0.1.0', egress: [], secrets: [], config: [], used_by: [],
           error: 'runtime "wasm": code runtimes are tier 2', updated_at: '2026-11-16T10:00:00Z' },
       ] });
@@ -445,7 +460,40 @@ export function mockFetch(sc: Scenario): Calls {
           config_key: 'slack', config_schema: { type: 'object' },
           secrets: [{ field: 'tokenSecretRef', holds: 'a bot token', purpose: 'posts messages' }],
           example: 'kind: Connector\nmetadata: {name: slack-appsec}\nspec:\n  type: slack\n' },
+        // D190: the schemas below are what the server generates (domain.ConnectorCatalogue), copied as JSON.
+        { type: 'email', name: 'Email (SMTP)', kind: 'notifier', directions: ['outbound'], description: 'Sends notifications by SMTP.',
+          config_key: 'email',
+          config_schema: { type: 'object', required: ['smtp', 'from', 'to'], properties: {
+            from: { type: 'string' },
+            smtp: { type: 'object', required: ['host', 'port'], properties: {
+              credentialsSecretRef: { type: 'object', required: ['name', 'key'], properties: { key: { type: 'string' }, name: { type: 'string' } } },
+              host: { type: 'string' }, port: { type: 'integer' }, tls: { type: 'boolean' },
+              tlsMode: { type: 'string', enum: ['starttls', 'implicit', 'insecure'] } } },
+            to: { type: 'array', items: { type: 'string' } } } },
+          secrets: [{ field: 'smtp.credentialsSecretRef', holds: 'keys username and password', purpose: 'SMTP authentication' }],
+          example: 'apiVersion: rampart.aspm.dev/v1alpha1\nkind: Connector\nmetadata: {name: email-appsec, namespace: <tenant-namespace>}\nspec:\n  type: email\n  email:\n    from: rampart@example.com\n---\napiVersion: v1\nkind: Secret\nmetadata: {name: email-appsec-smtp, namespace: <tenant-namespace>}\nstringData:\n  username: <smtp-user>\n',
+          example_name: 'email-appsec',
+          example_config: { from: 'rampart@example.com', smtp: { credentialsSecretRef: { name: 'email-appsec-smtp' }, host: 'smtp.example.com', port: 587, tlsMode: 'starttls' }, to: ['appsec@example.com'] } },
+        { type: 'webhook', name: 'Generic webhook', kind: 'notifier', directions: ['outbound'], description: 'Sends signed JSON.',
+          config_key: 'webhook',
+          config_schema: { type: 'object', required: ['url'], properties: {
+            format: { type: 'string', enum: ['cloudevents', 'raw'] }, headers: { type: 'object', additionalProperties: { type: 'string' } },
+            secretRef: { type: 'object', required: ['name', 'key'], properties: { key: { type: 'string' }, name: { type: 'string' } } }, url: { type: 'string' } } },
+          secrets: [{ field: 'secretRef', holds: 'the HMAC key', purpose: 'signs each delivery' }],
+          example: 'kind: Connector\nmetadata: {name: siem-webhook}\nspec:\n  type: webhook\n',
+          example_name: 'siem-webhook', example_config: { url: 'https://siem.example.com/rampart' } },
+        { type: 'plugin', name: 'Installed package', kind: 'notifier', directions: ['outbound'], description: 'A tool installed as data.',
+          config_key: 'plugin',
+          config_schema: { type: 'object', required: ['name'], properties: { config: { type: 'object' }, name: { type: 'string' },
+            secrets: { type: 'object', additionalProperties: { type: 'object', required: ['name', 'key'], properties: { key: { type: 'string' }, name: { type: 'string' } } } } } },
+          secrets: [], example: 'kind: Connector\nmetadata: {name: chat-sec}\nspec:\n  type: plugin\n',
+          example_name: 'chat-sec', example_config: { name: 'google-chat' } },
       ] });
+    }
+    if (path === '/api/v1/licenses') {
+      if (sc.spdxLicenses === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      const items = sc.spdxLicenses ?? [];
+      return json({ items, list_version: items.length ? '3.29.0' : '', released_at: items.length ? '2026-09-16T00:00:00Z' : null });
     }
     if (path === '/api/v1/license-groups') {
       if (sc.licenseGroups === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);

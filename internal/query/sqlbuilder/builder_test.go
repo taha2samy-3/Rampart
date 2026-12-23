@@ -72,7 +72,7 @@ func TestBuildFindingQuery(t *testing.T) {
 	if !strings.Contains(sqlStr, "rule_scanner_family = $") {
 		t.Errorf("expected scanner filter, got: %s", sqlStr)
 	}
-	if !strings.Contains(sqlStr, "vulnerability_id ILIKE $") {
+	if !strings.Contains(sqlStr, "upper(vulnerability_id) LIKE $") {
 		t.Errorf("expected cve prefix filter, got: %s", sqlStr)
 	}
 	if !strings.Contains(sqlStr, "risk_score > $") {

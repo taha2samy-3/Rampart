@@ -42,7 +42,7 @@ spec:
       {{- toYaml . | nindent 6 }}
     {{- end }}
   {{- /* The optional sources are off when their block is absent, so a switched-off one is simply not written. */}}
-  {{- range $name := list "vulnrichment" "exploitdb" "metasploit" "euvd" "vulncheckKev" }}
+  {{- range $name := list "vulnrichment" "exploitdb" "metasploit" "euvd" "vulncheckKev" "spdxLicenses" }}
   {{- $src := index $m $name }}
   {{- if and $src (ne (toString $src.enabled) "false") }}
   {{- if and (eq $name "vulncheckKev") (not $src.tokenFile) }}

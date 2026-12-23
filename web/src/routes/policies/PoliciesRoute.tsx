@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { getScoring, listComponentPolicies, qk, toProblem } from '@/api';
 import { ProblemMessage, Spinner } from '@/components';
@@ -49,23 +50,38 @@ export function PoliciesRoute() {
 
           <section aria-labelledby="pol-comp">
             <h2 id="pol-comp" className="text-16 font-semibold">{t('policies.componentPoliciesTitle')}</h2>
-            {!cp.data || cp.data.items.length === 0 ? (
-              <p className="mt-1 text-13 text-ink-2">{t('policies.componentPoliciesEmpty')}</p>
-            ) : (
+            <p className="mt-1 text-13 text-ink-2">{t('policies.componentPoliciesBody')}</p>
+            {cp.isPending && <Spinner size={16} />}
+            {cp.isError && <ProblemMessage problem={toProblem(cp.error)} title={t('policies.loadFailed')} onRetry={() => void cp.refetch()} className="mt-2" />}
+            {cp.data?.items.length === 0 && <p className="mt-1 text-13 text-ink-2">{t('policies.componentPoliciesEmpty')}</p>}
+            {cp.data && cp.data.items.length > 0 && (
               <ul className="mt-2 divide-y divide-rule border-y border-rule text-13">
-                {cp.data.items.map((p) => (
-                  <li key={`${p.origin}:${p.namespace ?? ''}:${p.name}`} className="flex items-center justify-between gap-4 py-2">
-                    <div>
-                      <span className="font-medium">{p.name}</span>
-                      <span className="ms-2 text-12 text-ink-2">{p.origin === 'cluster' ? 'Cluster' : p.namespace || 'Tenant'}</span>
-                      {p.spec.description && <p className="text-12 text-ink-2">{p.spec.description}</p>}
-                    </div>
-                    <div className="text-right text-12 text-ink-2">
-                      <span className="font-mono">{p.spec.mode || 'audit'}</span>
-                      <span className="ms-2">{t('policies.componentPolicyRules', { count: p.spec.rules?.length ?? 0 })}</span>
-                    </div>
-                  </li>
-                ))}
+                {cp.data.items.map((p) => {
+                  const key = p.namespace ? `${p.namespace}/${p.name}` : p.name;
+                  return (
+                    <li key={`${p.origin}:${key}`} className="py-3">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                        <span>
+                          <span className="font-medium">{p.name}</span>
+                          <span className="ms-2 text-12 text-ink-2">{p.origin === 'cluster' ? 'Cluster' : p.namespace || 'Tenant'}</span>
+                        </span>
+                        <span className="text-12 text-ink-2">
+                          {p.spec.enabled === false
+                            ? t('policies.componentPolicyOff')
+                            : p.spec.mode === 'enforce'
+                              ? t('policies.componentPolicyEnforce', { severity: p.spec.severity ?? 'medium' })
+                              : t('policies.componentPolicyAudit')}
+                        </span>
+                      </div>
+                      {p.spec.description && <p className="mt-1 text-12 text-ink-2">{p.spec.description}</p>}
+                      <code className="mt-1 block whitespace-pre-wrap break-words font-mono text-12">{p.spec.condition}</code>
+                      {p.error && <p role="alert" className="mt-1 text-12 text-critical">{p.error}</p>}
+                      <Link to="/findings" search={{ q: `scanner:"policy:${key}"` }} className="mt-1 inline-block text-12">
+                        {t('policies.componentPolicyFindings', { name: p.name })}
+                      </Link>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

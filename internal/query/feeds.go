@@ -365,6 +365,16 @@ func (a *API) getFeedItemsAndMirror(ctx context.Context) (*domain.FeedMirrorSpec
 				u, mirror.VulnCheckKEV.URL != "", sourceOff(mirror.VulnCheckKEV.Off()), stateMap["vulncheck_kev"]))
 		}
 
+		if mirror.SPDXLicenses != nil {
+			u := mirror.SPDXLicenses.URL
+			if u == "" {
+				u = enrich.DefaultSPDXLicensesURL
+			}
+			items = append(items, buildFeedItem("spdx_licenses", "SPDX licence list", "Licences",
+				"The SPDX licence ids, and which of them the OSI approved and the FSF calls free.",
+				u, mirror.SPDXLicenses.URL != "", sourceOff(mirror.SPDXLicenses.Off()), stateMap["spdx_licenses"]))
+		}
+
 		// 3. Custom feeds
 		for _, c := range mirror.Custom {
 			feedType := "Custom Pull"
@@ -495,12 +505,8 @@ func feedAttribution(name string) (license, attribution string) {
 		return "MITRE CWE Terms of Use", "MITRE Common Weakness Enumeration (CWE)"
 	case "mitre-capec":
 		return "MITRE CAPEC Terms of Use", "MITRE Common Attack Pattern Enumeration and Classification (CAPEC)"
-	case "ghsa":
-		return "CC-BY-4.0", "GitHub Security Advisory Database"
-	case "jvn":
-		return "JVN iPedia Terms", "JVN iPedia Vulnerability Countermeasure Information Database"
-	case "spdx-licenses":
-		return "CC0-1.0", "SPDX License List (Linux Foundation)"
+	case "spdx_licenses":
+		return "Not stated by the publisher", "SPDX License List (Linux Foundation)"
 	default:
 		return "", ""
 	}

@@ -18,6 +18,10 @@ spec:
         prometheus.io/scrape: "true"
         prometheus.io/port: "9090"
         prometheus.io/path: "/metrics"
+        {{- if or .Values.provenance.trustedRoots .Values.provenance.existingConfigMap }}
+        # a change to the roots of trust restarts the pods, which read them at start
+        checksum/provenance-roots: {{ printf "%s%s" .Values.provenance.trustedRoots .Values.provenance.existingConfigMap | sha256sum }}
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -122,6 +126,11 @@ spec:
               value: {{ .Values.analysis.maxInFlight | quote }}
             - name: RAMPART_ANALYSIS_VERSION_COMPARISON
               value: {{ .Values.analysis.versionComparison | default "ecosystem" | quote }}
+            {{- if or .Values.provenance.trustedRoots .Values.provenance.existingConfigMap }}
+            # Roots of trust for SLSA build provenance (D194). Without them uploads are refused with 503.
+            - name: RAMPART_PROVENANCE_TRUSTED_ROOTS_FILE
+              value: /etc/rampart/provenance/trusted_root.jsonl
+            {{- end }}
             # Threat intelligence (KEV, EPSS, optionally OSV). Needs egress, or a mirror set in the URLs below.
             - name: RAMPART_FEEDS_ENABLED
               value: {{ .Values.feeds.enabled | quote }}
@@ -236,6 +245,11 @@ spec:
               mountPath: /etc/rampart/feed-secrets
               readOnly: true
             {{- end }}
+            {{- if or .Values.provenance.trustedRoots .Values.provenance.existingConfigMap }}
+            - name: provenance-roots
+              mountPath: /etc/rampart/provenance
+              readOnly: true
+            {{- end }}
             {{- if or (eq (default "none" .Values.parsers.delivery.mode) "imageVolume") (eq (default "none" .Values.parsers.delivery.mode) "initContainer") }}
             - name: wasm-digests
               mountPath: /etc/rampart/wasm
@@ -254,6 +268,14 @@ spec:
             {{- end }}
             {{- end }}
       volumes:
+        {{- if or .Values.provenance.trustedRoots .Values.provenance.existingConfigMap }}
+        - name: provenance-roots
+          configMap:
+            name: {{ .Values.provenance.existingConfigMap | default (printf "%s-provenance-roots" (include "rampart.fullname" .)) }}
+            items:
+              - key: trusted_root.jsonl
+                path: trusted_root.jsonl
+        {{- end }}
         {{- if or (eq (default "none" .Values.parsers.delivery.mode) "imageVolume") (eq (default "none" .Values.parsers.delivery.mode) "initContainer") }}
         - name: wasm-digests
           configMap:

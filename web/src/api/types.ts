@@ -148,10 +148,7 @@ export interface FindingRow {
 }
 
 /** The answer of PATCH /api/v1/findings/{id}: the finding as stored, and the members its note mentioned and notified (D188). */
-export interface TriageResult {
-  finding: FindingRow;
-  mentioned?: string[];
-}
+export type TriageResult = FindingRow & { mentioned?: string[] };
 
 export interface FindingDetail extends FindingRow {
   reported_by?: Reporter[];
@@ -218,6 +215,8 @@ export interface RunRow {
   };
   context: {
     repository?: string; branch?: string; commit?: string; image_ref?: string; image_digest?: string;
+    /** The machine the report is about, instead of a repository or an image (D207). */
+    hostname?: string;
     environment?: string; build_id?: string; pipeline_url?: string;
   };
   /** The tools in the report. */
@@ -317,10 +316,27 @@ export interface AcceptanceBody {
 export type OpenBand = 'critical' | 'high' | 'medium' | 'low';
 
 /** internal/domain AppSummary: an application seen through its active findings. */
+/** A tag of the application's repository that matched spec.releases.tags (D173). */
+export interface ApplicationRelease {
+  tag: string;
+  commit?: string;
+  ingestRunId: string;
+  firstSeen: string;
+  lastSeen: string;
+  latest: boolean;
+  sbomId?: string;
+}
+
+export interface ApplicationReleases {
+  patterns: string[];
+  releases: ApplicationRelease[];
+}
+
 export interface AppSummary {
   id: string;
   slug: string;
   name: string;
+  /** the tag of the latest release; absent when there is none */
   version?: string;
   tags?: string[];
   business_criticality: string;
@@ -328,6 +344,7 @@ export interface AppSummary {
   type?: string;
   repository?: string;
   branch?: string;
+  hostname?: string;
   environment?: string;
   open: Record<OpenBand, number>;
   risk_score: number;
@@ -364,10 +381,11 @@ export interface ApplicationContext {
   data_classification: string[];
   compensating_controls: string[];
   lifecycle: 'planning' | 'development' | 'production' | 'deprecated';
-  /** What the application is: "repo" (one branch of one repository) or empty (repository-wide). */
-  type?: 'repo' | '';
+  /** What the application is: "repo" (one branch of one repository), "machine" (one host) or empty (repository-wide). */
+  type?: 'repo' | 'machine' | '';
   repository?: string;
   branch?: string;
+  hostname?: string;
   /** Where it runs; empty when nobody said, and the score then gives it no environment points. */
   environment: '' | 'production' | 'staging' | 'test' | 'development';
   /** "crd": an Application resource owns it and it is read only here; "ui" or "none": it can be changed here. */
@@ -383,7 +401,7 @@ export interface ScoringFactor {
   when: string;
   points: number;
   reason?: string;
-  group: 'severity' | 'threat' | 'context' | 'reduction' | (string & {});
+  group?: 'severity' | 'threat' | 'context' | 'reduction' | (string & {});
 }
 export interface ScoringResponse {
   product: string;
@@ -654,12 +672,27 @@ export interface AuditFilter { actor?: string; action?: string }
 
 /** The caller's tenant role and the roles they hold on single applications (docs/16 D48). */
 export interface MyAccess { role: Role; applications: Record<string, Role> }
-/** A role on one application for one person or token. */
-export interface AccessBinding { id: string; subject: string; role: Role; application_id: string; application_name?: string; managed_by: string; created_by: string; created_at: string }
+/** A role for one person, token or group on one application, on a part of the hierarchy, or on the whole tenant (D48). */
+export interface AccessBinding {
+  id: string;
+  subject: string;
+  subject_kind?: 'user' | 'group' | (string & {});
+  /** the identity provider the subject must have signed in with; absent: any */
+  idp?: string;
+  role: Role;
+  /** one of these three says where */
+  application_id?: string;
+  hierarchy_path?: string;
+  tenant_scope?: boolean;
+  application_name?: string;
+  managed_by: string;
+  created_by: string;
+  created_at: string;
+}
 
 /** A compliance framework (docs/16 D52). */
 export interface Taxonomy {
-  id: string; name: string; version: string; source: string; kind: 'cwe' | 'category' | 'custom'; note?: string; controls: number;
+  id: string; name: string; version: string; source: string; kind: 'cwe' | 'category' | 'rule' | 'provenance' | 'custom'; note?: string; controls: number;
   /** builtin: shipped with Rampart; cluster: installed by the platform; tenant: installed by this tenant (D102). */
   origin?: 'builtin' | 'cluster' | 'tenant';
   scope?: string;
@@ -890,6 +923,12 @@ export interface IntegrationPackageItem {
   egress: string[];
   secrets: string[];
   config: string[];
+  /** The package's configSchema in full; the connector form renders the plugin's config from it (D190). */
+  config_schema?: {
+    type?: string;
+    required?: string[];
+    properties?: Record<string, { type?: string; description?: string; enum?: string[] }>;
+  };
   error?: string;
   used_by: string[];
   updated_at: string;
@@ -1085,6 +1124,22 @@ export interface LicenseGroupItem {
   updated_at?: string;
 }
 
+/** One licence of the SPDX list (D204). fsf_libre is null when the list does not say. */
+export interface SPDXLicenseItem {
+  id: string;
+  name: string;
+  osi_approved: boolean;
+  fsf_libre: boolean | null;
+  deprecated: boolean;
+}
+
+/** GET /api/v1/licenses. No items: the feed is off or has not run, not that nothing is approved. */
+export interface SPDXLicenseList {
+  items: SPDXLicenseItem[];
+  list_version: string;
+  released_at: string | null;
+}
+
 export interface LicenseGroupList {
   items: LicenseGroupItem[];
   total: number;
@@ -1194,14 +1249,13 @@ export interface ComponentPolicyItem {
   name: string;
   spec: {
     enabled?: boolean;
-    mode?: 'enforce' | 'audit';
     description?: string;
-    rules?: Array<{
-      id: string;
-      message?: string;
-      when: string;
-      severity?: string;
-    }>;
+    /** `audit` (the default) makes findings of severity info; `enforce` uses `severity`. */
+    mode?: 'enforce' | 'audit';
+    category?: 'license' | 'supply_chain';
+    severity?: string;
+    title?: string;
+    condition: string;
   };
   error?: string;
 }
@@ -1227,6 +1281,8 @@ export interface TenantCoverageRow {
   slug: string;
   name: string;
   team?: string;
+  // where the team comes from: the Application resource, or the owner of its Backstage entity (D193)
+  team_source?: 'resource' | 'backstage' | '';
   on_call?: string;
   labels?: Record<string, string>;
   covered_categories: string[];
@@ -1252,4 +1308,34 @@ export interface IdentityProviderSummary {
   metadata_url?: string;
   email_domains?: string[];
   saml_metadata_endpoint?: string;
+}
+
+/** A verified SLSA build provenance (G3, D194). The level is what the server's roots of trust gave it. */
+export interface BuildProvenance {
+  id: string;
+  application_id: string;
+  bundle_sha256: string;
+  artifact_digest: string;
+  artifact_name: string;
+  level: 1 | 2 | 3;
+  level_reason: string;
+  build_type: string;
+  builder: string;
+  build_config: string;
+  source_repository: string;
+  source_digest: string;
+  source_ref: string;
+  runner_environment: string;
+  invocation: string;
+  issuer_org: string;
+  signed_at: string;
+  verified_at: string;
+  submitted_by: string;
+}
+
+export interface ProvenanceList {
+  items: BuildProvenance[];
+  /** Whether this server has trusted roots and can verify provenance. */
+  configured: boolean;
+  issuers: string[];
 }

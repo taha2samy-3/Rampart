@@ -12,10 +12,10 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 |---|---|---|
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
-| Dependency-Track parity | W5 and W8 are skeletons (nothing calls them); W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are modelled (D173) | 4 |
-| Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
-| P1 features (v1.0 exit) | of 20: 11 done, 9 in part, 0 not working | 6 |
-| Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), without SLO or encryption | 7 |
+| Dependency-Track parity | W5 is evaluated (D202), without age; W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; releases and tags are modelled (D173) | 4 |
+| Before Phase 4 | matcher corpus E1; UI pass (G6 is done, D209) | 5 |
+| P1 features (v1.0 exit) | of 20: all done (H13 on 2026-12-23, when its drill passed in CI) | 6 |
+| Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), with Single Logout and encryption (D199) | 7 |
 
 ## 2. Open pull requests
 
@@ -46,12 +46,12 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 | W2 package metadata (`ClusterPackageRegistry`, `PackageRegistry`) | done for the latest version (D175): 7 ecosystems asked in-process, private registries with Secrets, internal packages kept off public registries, per-tenant `package_latest` with RLS. **Left:** the installed version's date, Check now, integrity hashes, 6 more ecosystems, a run against a real private registry |
 | W3 outdated packages (latest version, distance, age) | in part (D175): latest version and distance in the inventory API and UI, compared per ecosystem. **Left:** age (needs the installed version's date) |
 | W4 component history and SBOM retention | merged (#3). **Left:** a load test on a large tenant |
-| W5 component policy (`ComponentPolicy`, `ClusterComponentPolicy`) | **not working** (D163): CRDs, compile check and list exist; nothing evaluates a policy, so no finding is made (docs/56 P3) |
-| W6 licence groups | done, except the `spdxLicenses` feed: a field nothing reads, so no OSI or FSF flags (docs/56 P6) |
-| W7 component identity and internal packages | done (D160); `component.internal` in CEL waits for W5 to be evaluated |
-| W8 snapshots and trends | **not working** (D164): nothing writes `tenant_snapshot`, so the Overview section is always empty (docs/56 P4) |
+| W5 component policy (`ComponentPolicy`, `ClusterComponentPolicy`) | done (D202): evaluated on upload, on a change of the policy, the licence groups or the internal packages, and daily; a match is a finding. **Left:** age (W3) |
+| W6 licence groups | done, with the SPDX licence list as a feed (D158, D204) |
+| W7 component identity and internal packages | done (D160); `component.internal` is read by component policies (D202) |
+| W8 snapshots and trends | done for the daily counts (D201). **Left:** direct, vulnerable and per-licence-group counts, and a trend on the application page |
 | W9 | see docs/54 |
-| Releases and tags (new, 2026-12-22) | not modelled: a tag build is ephemeral by default, and the upload cannot say it is a tag. Proposal in docs/56 §5.1, waiting for the owner |
+| Releases and tags (new, 2026-12-22) | done (D173, shown by D205) |
 
 ## 5. Left before Phase 4
 
@@ -71,16 +71,16 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | Item | State | Source |
 |---|---|---|
 | AB2: resolution by repository and branch | done, with releases and tags (D173): an application of type repo claims its branch and its `releases.tags`; tested through the gateway on the in-memory store, the SQL in CI | docs/35 |
-| AB5: UI for repository and branch on applications | not started (needs AB2) | docs/35 |
-| AB6: `type: machine` (host source, parser, asset resolution, page) | not started; `machine` is refused again (D171) | docs/35 |
-| D7: new feed sources (GHSA REST if kept, JVN, VulnCheck) | open: `ghsa` and `jvn` are fields on `ClusterFeed` that nothing reads (docs/56 P7) | docs/35 |
+| AB5: UI for repository and branch on applications | done (D205); an application is still edited in its resource, not in the UI | docs/35 |
+| AB6: `type: machine` (host source, parser, asset resolution, page) | done (D207): an upload names a `hostname`; not tried with a report from a real host scan | docs/35 |
+| D7: new feed sources (GHSA REST if kept, JVN, VulnCheck) | closed (D203): GitHub's advisories come through OSV, JVN is not built, VulnCheck KEV exists (D88); the `ghsa` and `jvn` keys are removed | docs/35 |
 | D8: NOTICE file and per-feed licence attribution | done (#11: `NOTICE`, feed attribution in `internal/query/feeds.go`) | docs/35 |
-| D9: source precedence for description, CVSS, CWE | open: `EffectiveSourcePrecedence` has no caller (docs/56 P8) | docs/35 |
+| D9: source precedence for description, CVSS, CWE | done (D203): each field records its source, and the order decides | docs/35 |
 | E1: matcher corpus (15 to 20 real SBOMs) compared with Grype, Trivy and osv-scanner | not started; it is also the evidence W1's switch needs | docs/35 |
 | Parser modules: one shared module for the domain types and the fingerprint, with a golden test in each parser repository | open (docs/34 F32) | docs/35 |
 | 1.2: a CI token's VEX as requests a triager approves | deferred post-v1.0 (D166) | docs/51 |
 | 1.5: `ClusterAdvisorySource` and the sweeper | done (D168): deleted, and Refresh honours `ClusterFeed` `egress: deny` | docs/51 |
-| Generated API client (G6) | **in part.** Every registered `/api/v1` operation (117) is in `openapi.json`, and a Go test fails on a missing or extra route (D182). 77 operations have generic response schemas, and there is no generated client yet. | docs/01 G6, docs/13 |
+| Generated API client (G6) | **done (D209).** Every registered `/api/v1` operation is in `openapi.json` (D182). Its response schemas are written from the Go types the handlers send, the TypeScript types from the document, and CI fails when either is stale or when a screen reads what the API does not send. Request schemas are still written by hand. | docs/01 G6, docs/13 |
 | UI pass over the changes of W1 to W7 (shadow report in the analyzer history, ScanSource types, licence groups, history and diff, identity) with screenshots from the Playwright job | not started; after the open PRs | owner |
 
 ## 6. P1 features: every one is a v1.0 exit condition
@@ -92,7 +92,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | A10 | Generic JSON findings | done | D98 |
 | A11 | Declarative parser mappings | done | `IntegrationPackage` `runtime: mapping` (D98) |
 | A18 | WASM parser plugins as signed OCI artifacts | done | The 16 module images are cosign keyless-signed by their repositories' CI. CI verifies the signature of every digest the chart pins, with the exact signing identity, and the server checks each `parser.wasm` against its pinned SHA-256 (D185). Admission-time verification in the cluster is the operator's choice. |
-| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | in part | team, on-call and labels are stored and shown (D176). CODEOWNERS: CI sends the file, it is matched with GitHub's rules and applied to findings on every send and scan; a person's owner is never replaced (D186). **Left:** Backstage `catalog-info.yaml` owners: none |
+| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | done | team, on-call and labels are stored and shown (D176). CODEOWNERS: CI sends the file, it is matched with GitHub's rules and applied to findings on every send and scan; a person's owner is never replaced (D186). Backstage: CI sends `catalog-info.yaml`, parsed with Backstage's reference rules; the chosen entity's owner is the team where the resource names none, shown as such (D193) |
 | B6 | Coverage: assets lacking SAST, SCA, secrets or container scans in the last N days | done | per application and `GET /api/v1/coverage`, with team and on-call (D176); the tenant view reads scans as compliance does and says when it cannot (D187) |
 | B7 | SBOM inventory with dependency graph and licences | done | D131 to D133, docs/40 |
 | C7 | Finding groups for bulk ticketing | done | D90 |
@@ -101,23 +101,23 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | F1 | Jira connector, two-way | done | D70; a container since ticketing slice 6 (#10, section 3) |
 | F3 | Notifications: Slack, Teams, email, signed webhooks, in-app | done | D69, D45 |
 | F4 | `Connector` CRD with Secrets | done | D69 |
-| F8 | Unified contracts with a registry; forms from config schemas | in part | the tracker contract returned as gRPC (D152); the catalogue dialog reads `config_schema`; the source contract was removed (D96) |
-| F9 | Declarative trackers and notifiers | in part | declarative notifiers built (D94); declarative trackers not built (moved by D98) |
-| G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | in part | ASVS 4.0.3 has all 14 chapters from OWASP's file (D171). CIS and SLSA were invented and are removed; **left:** CIS from the benchmark ids scanners report, SLSA from build provenance |
+| F8 | Unified contracts with a registry; forms from config schemas | done (D190) | built-in, gRPC (D152) and declarative (D189) trackers are `domain.Tracker`, built-in and declarative notifiers `connectors.Notifier`; each kind has its registry endpoint; the catalogue dialog draws a form from `config_schema` (enums from the tag `Validate` checks) and a plugin's form from its package's `configSchema`, the output tied to the dry run by a shared fixture. The `Source` contract moves to Phase 5 with the first pull source (D96, D190) |
+| F9 | Declarative trackers and notifiers | done | declarative notifiers (D94) and declarative trackers (D189): create, find, comment, close and check as data, through the same outbox as every tracker; status sync stays with gRPC trackers (D152) |
+| G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | done | ASVS 4.0.3 has all 14 chapters from OWASP's file (D171). CIS Kubernetes 2.0 from kube-bench's checks: each tested check matched to its kube-bench finding, the 28 manual ones attested, a clean scan counts as evidence (D192). SLSA Build track v1.2 from provenance CI sends, verified with sigstore-go against configured roots of trust; the level comes from the roots, never from the provenance (D194) |
 | H6 | Rate limiting and per-token quotas | done | D73 |
-| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | the bundle lists the rendered chart's pinned images, parser modules included, and is built in CI; image saving and `mirror.sh` exist but were not run; no install under the air-gap NetworkPolicy (D181, docs/56 B7) |
-| H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests (D183). It becomes done once that CI job has passed. |
+| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | done | the bundle lists the rendered chart's pinned images and is built in CI (D181). The saved images keep their digests through `mirror.sh` to a registry (tested in CI). The profile denies feed egress, and its NetworkPolicy opens nothing to the internet. CI installs it on kind, where the operator reaches the API and the pod cannot reach the internet (D196) |
+| H13 | Backups and PITR via CNPG; disaster recovery runbook | done (D183) | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests. It passed on 2026-12-23 (run 51286136194). |
 
-Totals, of 20 (corrected 2026-12-23, after D188): done 14 (A3, A9, A10, A11, A18, B6, B7, C7, C8, D4, F1, F3, F4, H6); in part 6 (B4 Backstage only, F8, F9, G3, H12, H13); not working 0.
+Totals, of 20 (corrected 2026-12-23, after D196): done 19 (A3, A9, A10, A11, A18, B4, B6, B7, C7, C8, D4, F1, F3, F4, F8, F9, G3, H6, H12); in part 1 (H13); not working 0.
 
 ## 7. Phase 4 itself (docs/09)
 
 | Item | State | Note |
 |---|---|---|
 | Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml`; the kind e2e runs 3 replicas and an operator failover (D178). Several nodes and zones are not tested. |
-| Backup, point-in-time recovery, tested disaster-recovery runbook | in part | the drill runs in CI (D183, H13) |
-| Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | in part | H12 |
-| SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); not built: Single Logout, encrypted assertions, IdP-initiated sign-in; not tried with a real IdP |
+| Backup, point-in-time recovery, tested disaster-recovery runbook | done | the drill passed in CI (D183, H13) |
+| Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | done | H12, D196 |
+| SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); Single Logout, encrypted assertions and signed requests (D199); Secrets read and sealed (D198); not built: IdP-initiated sign-in; not tried with a real IdP |
 | Integration SDK part 2 | deferred (Phase 5) | WASM parsers built; CLI / public catalogue / declarative trackers deferred per owner decision |
 | Query SLO on the 5M-finding dataset | **not run** | `perf-slo.yml` has never run; the script times its own three queries as the superuser, not the API's as `rampart_app` (docs/56 C2) |
 | Parser fuzzing | in part | 11 fuzz targets on untrusted inputs run in CI, each checking a property (D184); WASM parser fuzzing lives in the parser repositories |
@@ -139,10 +139,9 @@ Replaced on 2026-12-22 by [docs/56 §8](56-audit-2026-12-22.md): correct the doc
 - `web/README.md` says `/api/v1/openapi.json` does not exist yet; it does.
 - docs/35 says AB2 is not started, and PR #11's title says done; the code agrees with docs/35.
 - ~~`deploy/helm/rampart/values.yaml` says to keep one replica (no leader election), while `values-ha.yaml` runs three.~~ Corrected by D178; the kind e2e runs three replicas.
-- The comments at `internal/domain/application_spec.go:32` and `internal/domain/entities.go:55` say `machine` is refused; the code accepts it.
 
 ## 10. Not verified here
 
 - The P1 rows marked done: checked by reading the code and its decision, not by running them for this document (their tests run in CI).
-- "No egress by default" (H12) and the NetworkPolicy's rules.
+- ~~"No egress by default" (H12) and the NetworkPolicy's rules.~~ Run on kind in CI (D196); other CNIs and managed control planes are not tested.
 - Findings in our own tenant (exit criterion).

@@ -27,6 +27,8 @@ export const qk = {
     changes: (id: string, from: string, to: string) => ['applications', 'changes', id, from, to] as const,
     freshness: (id: string) => ['applications', id, 'freshness'] as const,
     sources: (id: string) => ['applications', id, 'sources'] as const,
+    releases: (id: string) => ['applications', id, 'releases'] as const,
+    provenance: (id: string) => ['applications', id, 'provenance'] as const,
     sboms: (id: string, track: string) => ['applications', id, 'sboms', track] as const,
     sbomDiff: (id: string, from: string, to: string) => ['applications', id, 'sboms', 'diff', from, to] as const,
     componentHistory: (id: string, purlBase: string) => ['applications', id, 'components', 'history', purlBase] as const,
@@ -98,6 +100,9 @@ export const qk = {
     list: () => ['trackers', 'list'] as const,
     events: (ref: { scope: string; namespace?: string; name: string }) =>
       ['trackers', 'events', ref.scope, ref.namespace ?? '', ref.name] as const,
+  },
+  licenses: {
+    list: () => ['licenses', 'list'] as const,
   },
   licenseGroups: {
     list: () => ['license-groups', 'list'] as const,

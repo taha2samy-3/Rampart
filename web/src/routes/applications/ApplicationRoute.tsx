@@ -6,12 +6,14 @@ import { getApplication, getApplicationTrend, getScoring, qk, toProblem } from '
 import type { ApplicationPage } from '@/api/types';
 import { AgeBars, ApplicationScoreCard, BandBars, BandShape, BAND_LABEL, BAND_TEXT_CLASS, BandTrendPanels, DeadlineBar, EmptyState, ProblemMessage, Select, Skeleton, Table, TBody, Td, Th, THead, Tr, VelocityBars, toWeeks, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components';
 import type { ChartBand } from '@/components';
-import { openText, worstBand } from '@/lib/apps';
+import { openText, whereText, worstBand } from '@/lib/apps';
 import { ChangesSection, FindingDetailModal, type FindingDetailTarget } from './ChangesSection';
 import { ComplianceSummary } from './ComplianceSummary';
 import { ScanCoverage } from './ScanCoverage';
 import { ApplicationSBOMSection } from './ApplicationSBOMSection';
 import { ApplicationAttestSection } from './ApplicationAttestSection';
+import { ApplicationReleasesSection } from './ApplicationReleasesSection';
+import { ApplicationProvenanceSection } from './ApplicationProvenanceSection';
 import { cn } from '@/lib/cn';
 import { ApplicationSettingsSection } from './ApplicationSettingsSection';
 import { ApplicationDependencyGraphSection } from './ApplicationDependencyGraphSection';
@@ -91,7 +93,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
               <h1 className="display text-28 leading-tight">{app.name}</h1>
               {app.version && (
                 <span data-testid="app-version-badge" className="font-mono text-13 text-ink-2">
-                  {app.version.startsWith('v') || app.version.startsWith('V') ? app.version : `v${app.version}`}
+                  {app.version}
                 </span>
               )}
               {app.tags && app.tags.length > 0 && (
@@ -101,6 +103,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
             <p className="mt-1 text-13 text-ink-2">
               {t('apps.criticality', { level: app.business_criticality })}
               {app.internet_facing ? `, ${t('apps.internetFacing')}` : ''}
+              {whereText(app, t) ? `. ${whereText(app, t)}` : ''}
               {app.last_scan ? `. ${t('apps.colScan')}: ${absoluteDate(app.last_scan)}` : `. ${t('apps.never')}`}
             </p>
           </div>
@@ -158,6 +161,8 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
                 <p className="m-0 mt-1 text-13 text-ink-2">{t('apps.riskLine', { score: app.risk_score, exposure: app.exposure_count })}</p>
                 <Link to="/findings" search={{ q: `app:${appQuerySlug} state:open,under_investigation,affected` }} className="mt-1 inline-block text-13">{t('apps.seeAll')}</Link>
               </section>
+
+              <ApplicationReleasesSection app={app} />
 
               <ComplianceSummary appId={app.id} />
 
@@ -269,6 +274,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
 
             <TabsContent value="attest" forceMount className="mt-4 data-[state=inactive]:hidden focus-visible:outline-none">
               <ApplicationAttestSection app={app} />
+              <ApplicationProvenanceSection app={app} />
             </TabsContent>
 
             <TabsContent value="sources" className="mt-4 focus-visible:outline-none">
@@ -276,7 +282,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
             </TabsContent>
 
             <TabsContent value="settings" className="mt-4 focus-visible:outline-none">
-              <ApplicationSettingsSection key={`${app.id}:${app.version}`} app={app} />
+              <ApplicationSettingsSection key={app.id} app={app} />
             </TabsContent>
           </Tabs>
         </section>

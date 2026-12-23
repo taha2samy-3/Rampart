@@ -16,7 +16,7 @@ the following external sources when enabled via ClusterFeed:
 - VulnCheck KEV — VulnCheck Community / Commercial Terms
 - GitHub Security Advisories (GHSA) — CC-BY 4.0 (GitHub Advisory Database) — declared in ClusterFeed, no reader yet (docs/56)
 - Japan Vulnerability Notes (MyJVN) — IPA / JPCERT/CC — declared in ClusterFeed, no reader yet (docs/56)
-- SPDX License List — CC0 1.0 (Linux Foundation / SPDX) — declared in ClusterFeed, no reader yet (docs/56)
+- SPDX License List (Linux Foundation / SPDX) — its repositories state no terms for the data (checked 2026-12-23)
 
 
 Third-party material embedded in Rampart
@@ -56,3 +56,14 @@ Third-party material embedded in Rampart
   (https://creativecommons.org/licenses/by-sa/3.0/; LICENSE.md at that tag). The OWASP
   Foundation. The file is derived (one control per chapter) by
   hack/compliance/asvs.py.
+
+- CIS Kubernetes Benchmark check ids and texts as kube-bench writes them
+  (internal/compliance/data/cis-kubernetes-2.0.json), from
+  github.com/aquasecurity/kube-bench at tag v0.17.0 (commit acf34ecb),
+  cfg/cis-2.0, under the Apache License 2.0. Its NOTICE reads:
+    kube-bench
+    Copyright 2017-2019 Aqua Security Software Ltd.
+    This product includes software developed by Aqua Security (https://aquasec.com).
+  The CIS Benchmarks are published by the Center for Internet Security,
+  Inc.; Rampart ships kube-bench's wording, not CIS's documents. The file is
+  derived (one control per check) by hack/compliance/cis_kubebench.py.

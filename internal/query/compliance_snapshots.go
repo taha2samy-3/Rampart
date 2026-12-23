@@ -45,8 +45,26 @@ func (a *API) SnapshotCompliance(ctx context.Context, tenantIDs []uuid.UUID, now
 	return kept
 }
 
-// RunComplianceSnapshots takes the readings now and then every interval. One replica takes them at a time: lock
-// (rampart_system) holds a session advisory lock for the length of a round. tenants lists every tenant.
+// SnapshotPosture keeps today's counts of every tenant and its applications (docs/54 W8, D201). One tenant's failure
+// is logged and the rest go on.
+func (a *API) SnapshotPosture(ctx context.Context, tenantIDs []uuid.UUID, now time.Time, log *slog.Logger) (kept int) {
+	st, ok := a.store.(store.SnapshotTaker)
+	if !ok {
+		return 0
+	}
+	for _, t := range tenantIDs {
+		n, err := st.TakeSnapshots(ctx, t, now)
+		kept += n
+		if err != nil {
+			log.Warn("posture snapshot failed", "tenant", t, "error", err)
+		}
+	}
+	return kept
+}
+
+// RunComplianceSnapshots takes the compliance readings and the posture counts now and then every interval. One replica
+// takes them at a time: lock (rampart_system) holds a session advisory lock for the length of a round. tenants lists
+// every tenant.
 func (a *API) RunComplianceSnapshots(ctx context.Context, tenants func(context.Context) ([]uuid.UUID, error), lock *pgxpool.Pool, interval time.Duration, log *slog.Logger) {
 	const lockKey = int64(0x52414d50_434f4d50) // "RAMPCOMP"
 	round := func() {
@@ -69,6 +87,9 @@ func (a *API) RunComplianceSnapshots(ctx context.Context, tenants func(context.C
 		}
 		if n := a.SnapshotCompliance(ctx, ids, time.Now().UTC(), log); n > 0 {
 			log.Info("compliance readings kept", "readings", n)
+		}
+		if n := a.SnapshotPosture(ctx, ids, time.Now().UTC(), log); n > 0 {
+			log.Info("posture snapshots kept", "rows", n)
 		}
 	}
 	round()

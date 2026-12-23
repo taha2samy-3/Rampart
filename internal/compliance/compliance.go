@@ -26,7 +26,10 @@ type Control struct {
 	MinSeverity string      `json:"minSeverity,omitempty"`
 	Evidence    []string    `json:"evidence,omitempty"` // the scan categories that must have run; see EvidenceCategories
 	Manual      bool        `json:"manual,omitempty"`   // attested by a person, not matched to findings
-	Rank        int         `json:"rank,omitempty"`
+	// BuildLevel is an SLSA Build track level (1-3): met by an application whose newest verified provenance reaches
+	// it, not by findings (G3, D194).
+	BuildLevel int `json:"buildLevel,omitempty"`
+	Rank       int `json:"rank,omitempty"`
 }
 
 // Framework is a versioned list of controls.
@@ -108,8 +111,24 @@ func (f Framework) validate() error {
 			return fmt.Errorf("control %q: missing or repeated id or name", c.ID)
 		}
 		seen[c.ID] = true
-		if len(c.CWEs) == 0 && len(c.Categories) == 0 {
-			return fmt.Errorf("control %s matches nothing", c.ID)
+		matches := len(c.CWEs) > 0 || len(c.Categories) > 0 || len(c.Rules) > 0
+		kinds := 0
+		for _, k := range []bool{c.Manual, matches, c.BuildLevel != 0} {
+			if k {
+				kinds++
+			}
+		}
+		if kinds != 1 {
+			// a person attests it, findings decide it, or build provenance does: exactly one (D102, D194)
+			return fmt.Errorf("control %s: exactly one of manual, matched to findings, or a build level", c.ID)
+		}
+		if c.BuildLevel < 0 || c.BuildLevel > 3 {
+			return fmt.Errorf("control %s: build level %d is not an SLSA Build track level (1-3)", c.ID, c.BuildLevel)
+		}
+		for _, r := range c.Rules {
+			if !familyRe.MatchString(r.ScannerFamily) || !ruleRe.MatchString(r.RuleID) {
+				return fmt.Errorf("control %s: rule %s/%s is not a scanner family and a rule id", c.ID, r.ScannerFamily, r.RuleID)
+			}
 		}
 		for _, cat := range c.Categories {
 			if !knownCategory[cat] {
@@ -162,25 +181,24 @@ var FamilyCategories = map[string][]string{
 // ("cluster:semgrep"), not the tool's name: without this, a clean scan would never count as evidence.
 var parserFamily = map[string]string{"dependencycheck": "dependency-check", "kubebench": "kube-bench"}
 
+// CanonicalFamily is the scanner family a scan was recorded under, as rules name it: a run that found nothing is
+// recorded under its parser's id, bare or with where the parser came from ("kubebench", "cluster:kubebench"), and a
+// rule names the tool ("kube-bench"). Without this a clean kube-bench report never evidenced a control matched by
+// kube-bench rules (D192).
+func CanonicalFamily(family string) string {
+	f := strings.TrimPrefix(strings.ToLower(family), "cluster:")
+	if alias, ok := parserFamily[f]; ok {
+		return alias
+	}
+	return f
+}
+
 // CategoriesOf returns what a scanner family evidences: the built-in map, then the parser id it may be written as,
 // then extra (what the tenant knows: a parser package's declared category, or what the family produced). A family
 // nothing knows evidences nothing.
 func CategoriesOf(family string, extra map[string][]string) []string {
-	f := strings.ToLower(family)
-	if c, ok := FamilyCategories[f]; ok {
+	if c, ok := FamilyCategories[CanonicalFamily(family)]; ok {
 		return c
-	}
-	rest := f
-	if r, ok := strings.CutPrefix(rest, "cluster:"); ok {
-		rest = r
-	}
-	if rest != f {
-		if alias, ok := parserFamily[rest]; ok {
-			rest = alias
-		}
-		if c, ok := FamilyCategories[rest]; ok {
-			return c
-		}
 	}
 	return extra[family]
 }

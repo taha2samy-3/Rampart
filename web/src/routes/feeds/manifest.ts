@@ -3,7 +3,7 @@ import type { FeedMirrorSpec } from '@/api/types';
 type Sourced = { url?: string; tokenFile?: string; enabled?: boolean };
 
 /** The sources a ClusterFeed switches on by naming them, with the url or token file each carries. */
-const SOURCES = ['kev', 'epss', 'nvd', 'osv', 'vulnrichment', 'exploitdb', 'metasploit', 'euvd', 'vulncheckKev'] as const;
+const SOURCES = ['kev', 'epss', 'nvd', 'osv', 'vulnrichment', 'exploitdb', 'metasploit', 'euvd', 'vulncheckKev', 'spdxLicenses'] as const;
 
 /**
  * The ClusterFeed of what the server really has. Only what the live resource sets is printed: a source listed here is
@@ -15,7 +15,7 @@ export function buildManifest(mirror: FeedMirrorSpec | null | undefined): string
   const lines = [
     '# ClusterFeed (the ClusterFeedMirror kind is accepted too). Shown: what this server has.',
     '# Name a source to turn it on, give it a url to read it from an internal mirror.',
-    '# kev, epss, nvd and osv run by default without any block.',
+    '# kev and epss run without any block; nvd needs enabled: true or a tokenFile.',
     'apiVersion: rampart.aspm.dev/v1alpha1',
     'kind: ClusterFeed',
     'metadata:',

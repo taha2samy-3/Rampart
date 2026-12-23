@@ -10,7 +10,7 @@ func TestFrameworksLoadAndAreWellFormed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int{"owasp-top10-2021": 10, "owasp-top10-2025": 10, "cwe-top25": 25, "owasp-asvs-4.0.3": 14}
+	want := map[string]int{"owasp-top10-2021": 10, "owasp-top10-2025": 10, "cwe-top25": 25, "owasp-asvs-4.0.3": 14, "cis-kubernetes-2.0": 131}
 	got := map[string]bool{}
 	for _, f := range fs {
 		got[f.ID] = true
@@ -21,7 +21,7 @@ func TestFrameworksLoadAndAreWellFormed(t *testing.T) {
 			t.Errorf("%s: a framework says where it comes from and which version", f.ID)
 		}
 	}
-	for _, id := range []string{"owasp-top10-2021", "owasp-top10-2025", "owasp-asvs-4.0.3", "cwe-top25", "pci-dss-4.0.1-req6", "iso27001-2022-a8", "nist-ssdf-1.1"} {
+	for _, id := range []string{"owasp-top10-2021", "owasp-top10-2025", "owasp-asvs-4.0.3", "cwe-top25", "pci-dss-4.0.1-req6", "iso27001-2022-a8", "nist-ssdf-1.1", "cis-kubernetes-2.0", "slsa-build-1.2"} {
 		if !got[id] {
 			t.Errorf("framework %s is missing", id)
 		}
@@ -203,6 +203,159 @@ func TestFrameworkSpec_LogoURL(t *testing.T) {
 	for _, f := range all {
 		if f.LogoURL != "" {
 			t.Errorf("built-in %s must not point at another site", f.ID)
+		}
+	}
+}
+
+// D192: the CIS Kubernetes Benchmark comes from kube-bench's cis-2.0 checks (hack/compliance/cis_kubebench.py). Each
+// check kube-bench tests is broken by the kube-bench finding with its id, and only that one; each check it cannot
+// test is attested by a person.
+func TestCISKubernetesFromKubeBench(t *testing.T) {
+	f, ok := Get("cis-kubernetes-2.0")
+	if !ok {
+		t.Fatal("cis-kubernetes-2.0 is missing")
+	}
+	if f.Kind != "rule" || f.Version != "2.0" || !strings.Contains(f.Source, "kube-bench/tree/v0.17.0/cfg/cis-2.0") {
+		t.Errorf("framework header: kind %q version %q source %q", f.Kind, f.Version, f.Source)
+	}
+	byID := map[string]Control{}
+	manual := 0
+	for _, c := range f.Controls {
+		byID[c.ID] = c
+		switch {
+		case c.Manual:
+			manual++
+			if len(c.Rules) != 0 || len(c.CWEs) != 0 || len(c.Categories) != 0 {
+				t.Errorf("%s: a manual control matches nothing", c.ID)
+			}
+		case len(c.Rules) != 1 || c.Rules[0] != (RuleMatch{ScannerFamily: "kube-bench", RuleID: c.ID}):
+			t.Errorf("%s: rules %v, want the kube-bench rule of the same id", c.ID, c.Rules)
+		}
+		if strings.HasSuffix(c.Name, " ") || strings.Contains(c.Name, "\n") || c.Name == "" {
+			t.Errorf("%s: name %q", c.ID, c.Name)
+		}
+	}
+	if manual != 28 {
+		t.Errorf("%d manual controls, want the 28 kube-bench marks manual", manual)
+	}
+	// two checks read from kube-bench's cis-2.0 files at v0.17.0
+	if c := byID["1.1.1"]; c.Manual || !strings.HasPrefix(c.Name, "Ensure that the API server pod specification file permissions are set to 600") {
+		t.Errorf("1.1.1 = %+v", c)
+	}
+	if c := byID["5.6.4"]; !c.Manual || c.Name != "The default namespace should not be used (Manual)" {
+		t.Errorf("5.6.4 = %+v", c)
+	}
+
+	// 1.1.1 is broken by its own finding only: not by 1.1.10, not by another scanner's rule 1.1.1, not when fixed
+	c111 := byID["1.1.1"]
+	open := FindingFacts{ScannerFamily: "kube-bench", RuleID: "1.1.1", Band: "high"}
+	if !c111.Breaks(open) {
+		t.Error("the kube-bench finding 1.1.1 does not break control 1.1.1")
+	}
+	for _, other := range []FindingFacts{
+		{ScannerFamily: "kube-bench", RuleID: "1.1.10", Band: "high"},
+		{ScannerFamily: "kube-bench", RuleID: "1.1", Band: "high"},
+		{ScannerFamily: "checkov", RuleID: "1.1.1", Band: "high"},
+	} {
+		if c111.Breaks(other) {
+			t.Errorf("control 1.1.1 is broken by %+v", other)
+		}
+	}
+	// assessed once kube-bench has reported; a manual control is never assessed from scans
+	if c111.Assessed(map[string]bool{"compliance": true}, map[string]bool{"trivy": true}) {
+		t.Error("1.1.1 assessed without a kube-bench report")
+	}
+	if !c111.Assessed(nil, map[string]bool{"kube-bench": true}) {
+		t.Error("1.1.1 not assessed after a kube-bench report")
+	}
+	if byID["5.6.4"].Assessed(map[string]bool{"compliance": true}, map[string]bool{"kube-bench": true}) {
+		t.Error("a manual control was read from scans")
+	}
+}
+
+// A built-in framework is refused when a control is both manual and matched, neither, or names a malformed rule.
+func TestBuiltinFrameworkValidation(t *testing.T) {
+	base := func(c Control) Framework {
+		return Framework{ID: "x", Name: "X", Version: "1", Source: "s", Controls: []Control{c}}
+	}
+	for name, c := range map[string]Control{
+		"manual and matched": {ID: "a", Name: "A", Manual: true, Rules: []RuleMatch{{ScannerFamily: "kube-bench", RuleID: "1"}}},
+		"neither":            {ID: "a", Name: "A"},
+		"bad family":         {ID: "a", Name: "A", Rules: []RuleMatch{{ScannerFamily: "Kube Bench", RuleID: "1"}}},
+		"empty rule":         {ID: "a", Name: "A", Rules: []RuleMatch{{ScannerFamily: "kube-bench", RuleID: ""}}},
+		"space in rule":      {ID: "a", Name: "A", Rules: []RuleMatch{{ScannerFamily: "kube-bench", RuleID: "1 1"}}},
+		"unknown category":   {ID: "a", Name: "A", Categories: []string{"vibes"}},
+		"level and manual":   {ID: "a", Name: "A", BuildLevel: 2, Manual: true},
+		"level and matched":  {ID: "a", Name: "A", BuildLevel: 2, CWEs: []int{89}},
+		"level 4":            {ID: "a", Name: "A", BuildLevel: 4},
+		"level -1":           {ID: "a", Name: "A", BuildLevel: -1},
+	} {
+		if err := base(c).validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	for name, c := range map[string]Control{
+		"manual":   {ID: "a", Name: "A", Manual: true},
+		"rule":     {ID: "a", Name: "A", Rules: []RuleMatch{{ScannerFamily: "kube-bench", RuleID: "1.2.*"}}},
+		"cwe":      {ID: "a", Name: "A", CWEs: []int{89}},
+		"category": {ID: "a", Name: "A", Categories: []string{"sast"}},
+		"level 1":  {ID: "a", Name: "A", BuildLevel: 1},
+		"level 3":  {ID: "a", Name: "A", BuildLevel: 3},
+	} {
+		if err := base(c).validate(); err != nil {
+			t.Errorf("%s: refused: %v", name, err)
+		}
+	}
+}
+
+// A clean run is recorded under its parser's id; a rule names the tool. Both read as the same family.
+func TestCanonicalFamily(t *testing.T) {
+	for in, want := range map[string]string{
+		"cluster:kubebench":       "kube-bench",
+		"cluster:dependencycheck": "dependency-check",
+		"kubebench":               "kube-bench", // how a run with a format hint is recorded
+		"dependencycheck":         "dependency-check",
+		"cluster:semgrep":         "semgrep",
+		"Cluster:Trivy":           "trivy",
+		"kube-bench":              "kube-bench",
+		"KUBE-BENCH":              "kube-bench",
+		"tenant-pkg":              "tenant-pkg",
+		"cluster:":                "",
+	} {
+		if got := CanonicalFamily(in); got != want {
+			t.Errorf("CanonicalFamily(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := strings.Join(CategoriesOf("dependencycheck", nil), ","); got != "sca" {
+		t.Errorf("a parser id evidences what its tool does: %q", got)
+	}
+	// what a clean kube-bench run is recorded as evidences a kube-bench rule
+	c := Control{ID: "1.1.1", Name: "x", Rules: []RuleMatch{{ScannerFamily: "kube-bench", RuleID: "1.1.1"}}}
+	if !c.Assessed(nil, map[string]bool{CanonicalFamily("cluster:kubebench"): true}) {
+		t.Error("a clean kube-bench run does not evidence a kube-bench rule")
+	}
+}
+
+// G3, D194: the SLSA Build track as SLSA v1.2 names it (docs/spec/v1.2/build-track-basics.md, tag v1.2): L1-L3, each
+// read from build provenance, none from findings.
+func TestSLSABuildTrack(t *testing.T) {
+	f, ok := Get("slsa-build-1.2")
+	if !ok {
+		t.Fatal("missing")
+	}
+	if f.Kind != "provenance" || len(f.Controls) != 3 || f.Version != "1.2" {
+		t.Fatalf("%+v", f)
+	}
+	want := []struct {
+		id, name string
+	}{
+		{"Build L1", "Provenance showing how the package was built"},
+		{"Build L2", "Signed provenance, generated by a hosted build platform"},
+		{"Build L3", "Hardened build platform"},
+	}
+	for i, c := range f.Controls {
+		if c.ID != want[i].id || c.Name != want[i].name || c.BuildLevel != i+1 || c.Manual || len(c.CWEs)+len(c.Categories)+len(c.Rules) != 0 {
+			t.Errorf("control %d: %+v", i, c)
 		}
 	}
 }

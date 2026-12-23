@@ -27,7 +27,7 @@ type mockWorkflowService struct {
 
 func (m *mockWorkflowService) Request(_ context.Context, _ uuid.UUID, _ string, req domain.RiskAcceptanceRequest) (*workflow.Outcome, error) {
 	m.requests = append(m.requests, req)
-	return &workflow.Outcome{Acceptance: &domain.RiskAcceptance{ID: uuid.New(), Status: domain.AcceptancePending}}, nil
+	return &workflow.Outcome{Acceptance: domain.RiskAcceptance{ID: uuid.New(), Status: domain.AcceptancePending}}, nil
 }
 
 type fakeVerifier struct{ tickets map[string]bool } // "<finding>|<ref>"

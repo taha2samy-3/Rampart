@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -137,6 +138,10 @@ func (a *API) handlePutCodeowners(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := cs.SaveApplicationCodeowners(r.Context(), tenantID, appID, content, actorOf(user)); err != nil {
+		if errors.Is(err, store.ErrNotFound) { // removed while the request ran
+			problem(w, http.StatusNotFound, "not-found", "Application not found")
+			return
+		}
 		problem(w, http.StatusInternalServerError, "internal", "Failed to store the CODEOWNERS file")
 		return
 	}

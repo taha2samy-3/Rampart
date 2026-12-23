@@ -98,6 +98,7 @@ func (s *FeedSyncer) note(r FeedResult) {
 var feedLabels = map[string]string{
 	"cisa_kev": "CISA KEV", "first_epss": "FIRST EPSS", "nvd": "NVD", "osv": "OSV", "vulnrichment": "CISA Vulnrichment",
 	"exploitdb": "Exploit Database", "metasploit": "Metasploit", "euvd": "EUVD", "vulncheck_kev": "VulnCheck KEV",
+	"spdx_licenses": "SPDX licence list",
 }
 
 func labelOf(feed string) string {

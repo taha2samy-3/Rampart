@@ -33,8 +33,8 @@ spec:
             spec:
               type: object
               description: >-
-                A tool described as data (docs/19 §6, docs/16 D94, D98): a notifier (runtime declarative) with its secrets,
-                the hosts it may reach and the request it makes, or a parser (runtime mapping) with its detection and CEL
+                A tool described as data (docs/19 §6, docs/16 D94, D98, D189): a notifier or a tracker (runtime declarative)
+                with its secrets, the hosts it may reach and the requests it makes, or a parser (runtime mapping) with its detection and CEL
                 field mapping. A tenant namespace accepts only data runtimes; the operator validates the definition and
                 refuses what this version does not run, by name.
               required: [kind, runtime, version]
@@ -67,6 +67,11 @@ spec:
                   items:
                     type: string
                 send:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                # A tracker (kind tracker, runtime declarative, D189): create, and optionally find, comment, close and check,
+                # each a templated request; checked by the operator, so the schema here stays open.
+                tracker:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true
                 # A parser (runtime mapping, docs/19 §4): checked by compiling it, so the schema here stays open.

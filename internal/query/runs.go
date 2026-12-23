@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"rampart/internal/auth"
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/ingest"
 	"rampart/internal/objectstore"
 	"rampart/internal/query/sqlbuilder"
@@ -89,7 +89,7 @@ func (a *API) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		items = append(items, a.runView(r, tenantID, run))
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(ListRunsResponse{Items: items, NextCursor: next})
+	_ = httpjson.Encode(w, ListRunsResponse{Items: items, NextCursor: next})
 }
 
 func (a *API) handleGetRun(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +119,7 @@ func (a *API) handleGetRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(view)
+	_ = httpjson.Encode(w, view)
 }
 
 // handleRunReport is GET /api/v1/runs/{id}/report: the report as the scanner wrote it. Raw reports can hold the

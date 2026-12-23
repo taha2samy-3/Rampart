@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -455,5 +456,53 @@ func TestChooseParser(t *testing.T) {
 		if (err != nil) != c.wantErr || got != c.want {
 			t.Errorf("chooseParser(%q, %v) = %q, %v", c.named, c.detect, got, err)
 		}
+	}
+}
+
+// --hostname sends a report about a machine (D207): nothing about the CI job's repository goes with it, and a repository
+// the caller names is refused before anything is sent.
+func TestCLIUploadAboutAMachine(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("GITHUB_REPOSITORY", "acme/shop")
+	t.Setenv("GITHUB_SHA", "abc123")
+	t.Setenv("GITHUB_REF", "refs/heads/main")
+	var got url.Values
+	requests := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if strings.HasSuffix(r.URL.Path, "/sbom") {
+			got = r.URL.Query()
+		} else if err := r.ParseMultipartForm(1 << 20); err == nil {
+			got = url.Values(r.MultipartForm.Value)
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer ts.Close()
+	file := filepath.Join(t.TempDir(), "r.json")
+	if err := os.WriteFile(file, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	common := []string{"--parser", "trivy", "--server", ts.URL, "--token", "x"}
+	if err := runCLI(append([]string{"upload", file, "--hostname", "db-01"}, common...)...); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("hostname") != "db-01" || got.Has("repository") || got.Has("branch") || got.Has("commit") {
+		t.Fatalf("sent %v", got)
+	}
+	if err := runCLI(append([]string{"sbom", "upload", file, "--hostname", "db-01"}, common...)...); err != nil || got.Get("hostname") != "db-01" {
+		t.Fatalf("sbom upload: %v, sent %v", err, got)
+	}
+	// Without it the CI job's repository is sent as before.
+	if err := runCLI(append([]string{"upload", file}, common...)...); err != nil || got.Has("hostname") || !got.Has("repository") || got.Get("branch") == "" {
+		t.Fatalf("%v, sent %v", err, got)
+	}
+	before := requests
+	for _, f := range []string{"repository", "branch", "track", "commit", "image-ref", "image-digest"} {
+		if err := runCLI(append([]string{"upload", file, "--hostname", "db-01", "--" + f, "x"}, common...)...); err == nil || !strings.Contains(err.Error(), "--"+f) {
+			t.Errorf("--%s with --hostname: %v", f, err)
+		}
+	}
+	if requests != before {
+		t.Error("a refused upload was sent")
 	}
 }

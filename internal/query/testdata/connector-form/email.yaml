@@ -1,0 +1,16 @@
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: Connector
+metadata:
+  name: "email-appsec"
+  namespace: <tenant-namespace>
+spec:
+  type: "email"
+  email:
+    smtp:
+      host: "smtp.example.com"
+      port: 465
+      tlsMode: "implicit"
+      credentialsSecretRef:
+        name: "smtp-creds"
+    from: "rampart@example.com"
+    to: ["appsec@example.com","oncall@example.com"]

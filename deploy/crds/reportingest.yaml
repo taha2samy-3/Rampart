@@ -53,6 +53,10 @@ spec:
                 refType: {type: string, enum: ["", branch, tag]}
                 commitSha: {type: string}
                 imageRef: {type: string}
+                hostname:
+                  type: string
+                  maxLength: 254
+                  description: The machine the report is about, instead of a repository, ref, commit or image (D207).
                 track:
                   type: string
                   description: Refused when set; the track comes from branch and the application (D10, D173).

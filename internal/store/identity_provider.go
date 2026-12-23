@@ -52,8 +52,8 @@ func (s *PostgresStore) SaveIdentityProvider(ctx context.Context, tenantID *uuid
 	return s.withSystemTx(ctx, func(tx pgx.Tx) error {
 		if tenantID != nil {
 			_, err := tx.Exec(ctx, `
-				INSERT INTO identity_provider (id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10)
+				INSERT INTO identity_provider (id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at, sealed_secrets)
+				VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11)
 				ON CONFLICT (tenant_id, name) WHERE tenant_id IS NOT NULL
 				DO UPDATE SET
 					display_name = EXCLUDED.display_name,
@@ -61,14 +61,15 @@ func (s *PostgresStore) SaveIdentityProvider(ctx context.Context, tenantID *uuid
 					allowed_tenants = EXCLUDED.allowed_tenants,
 					spec = EXCLUDED.spec,
 					status = EXCLUDED.status,
-					updated_at = EXCLUDED.updated_at`,
-				idp.ID, *tenantID, idp.Name, idp.DisplayName, typeName, allowedTenants, specJSON, statusJSON, idp.CreatedAt, idp.UpdatedAt)
+					updated_at = EXCLUDED.updated_at,
+					sealed_secrets = EXCLUDED.sealed_secrets`,
+				idp.ID, *tenantID, idp.Name, idp.DisplayName, typeName, allowedTenants, specJSON, statusJSON, idp.CreatedAt, idp.UpdatedAt, idp.SealedSecrets)
 			return err
 		}
 
 		_, err := tx.Exec(ctx, `
-			INSERT INTO identity_provider (id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at)
-			VALUES ($1, NULL, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)
+			INSERT INTO identity_provider (id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at, sealed_secrets)
+			VALUES ($1, NULL, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10)
 			ON CONFLICT (name) WHERE tenant_id IS NULL
 			DO UPDATE SET
 				display_name = EXCLUDED.display_name,
@@ -76,8 +77,9 @@ func (s *PostgresStore) SaveIdentityProvider(ctx context.Context, tenantID *uuid
 				allowed_tenants = EXCLUDED.allowed_tenants,
 				spec = EXCLUDED.spec,
 				status = EXCLUDED.status,
-				updated_at = EXCLUDED.updated_at`,
-			idp.ID, idp.Name, idp.DisplayName, typeName, allowedTenants, specJSON, statusJSON, idp.CreatedAt, idp.UpdatedAt)
+				updated_at = EXCLUDED.updated_at,
+					sealed_secrets = EXCLUDED.sealed_secrets`,
+			idp.ID, idp.Name, idp.DisplayName, typeName, allowedTenants, specJSON, statusJSON, idp.CreatedAt, idp.UpdatedAt, idp.SealedSecrets)
 		return err
 	})
 }
@@ -94,10 +96,10 @@ func (s *PostgresStore) GetIdentityProvider(ctx context.Context, tenantID *uuid.
 		if tenantID != nil {
 			// First look for a tenant-scoped provider
 			row = tx.QueryRow(ctx, `
-				SELECT id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at
+				SELECT id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at, sealed_secrets
 				FROM identity_provider
 				WHERE tenant_id = $1 AND name = $2`, *tenantID, name)
-			err := row.Scan(&idp.ID, &tid, &idp.Name, &idp.DisplayName, &typeStr, &allowedTenants, &specRaw, &statusRaw, &idp.CreatedAt, &idp.UpdatedAt)
+			err := row.Scan(&idp.ID, &tid, &idp.Name, &idp.DisplayName, &typeStr, &allowedTenants, &specRaw, &statusRaw, &idp.CreatedAt, &idp.UpdatedAt, &idp.SealedSecrets)
 			if err == nil {
 				return nil
 			}
@@ -107,10 +109,10 @@ func (s *PostgresStore) GetIdentityProvider(ctx context.Context, tenantID *uuid.
 			// If not found at tenant scope, fallback to cluster scope
 		}
 		row = tx.QueryRow(ctx, `
-			SELECT id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at
+			SELECT id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at, sealed_secrets
 			FROM identity_provider
 			WHERE tenant_id IS NULL AND name = $1`, name)
-		return row.Scan(&idp.ID, &tid, &idp.Name, &idp.DisplayName, &typeStr, &allowedTenants, &specRaw, &statusRaw, &idp.CreatedAt, &idp.UpdatedAt)
+		return row.Scan(&idp.ID, &tid, &idp.Name, &idp.DisplayName, &typeStr, &allowedTenants, &specRaw, &statusRaw, &idp.CreatedAt, &idp.UpdatedAt, &idp.SealedSecrets)
 	})
 
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -141,14 +143,14 @@ func (s *PostgresStore) ListIdentityProviders(ctx context.Context, tenantID *uui
 		if tenantID != nil {
 			// List tenant providers and all cluster providers
 			rows, err = tx.Query(ctx, `
-				SELECT id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at
+				SELECT id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at, sealed_secrets
 				FROM identity_provider
 				WHERE tenant_id = $1 OR tenant_id IS NULL
 				ORDER BY (tenant_id IS NOT NULL) DESC, name ASC`, *tenantID)
 		} else {
 			// Cluster-wide only
 			rows, err = tx.Query(ctx, `
-				SELECT id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at
+				SELECT id, tenant_id, name, display_name, type, allowed_tenants, spec, status, created_at, updated_at, sealed_secrets
 				FROM identity_provider
 				WHERE tenant_id IS NULL
 				ORDER BY name ASC`)
@@ -165,7 +167,7 @@ func (s *PostgresStore) ListIdentityProviders(ctx context.Context, tenantID *uui
 			var allowedTenants []string
 			var typeStr string
 
-			if err := rows.Scan(&idp.ID, &tid, &idp.Name, &idp.DisplayName, &typeStr, &allowedTenants, &specRaw, &statusRaw, &idp.CreatedAt, &idp.UpdatedAt); err != nil {
+			if err := rows.Scan(&idp.ID, &tid, &idp.Name, &idp.DisplayName, &typeStr, &allowedTenants, &specRaw, &statusRaw, &idp.CreatedAt, &idp.UpdatedAt, &idp.SealedSecrets); err != nil {
 				return err
 			}
 			idp.TenantID = tid

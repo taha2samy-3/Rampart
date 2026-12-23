@@ -15,6 +15,10 @@ import (
 
 // DetermineAssetType derives the primary asset type per normative D10.
 func DetermineAssetType(category domain.FindingCategory, uctx domain.UploadContext) domain.AssetType {
+	// A report about a machine is about the machine, whatever it found there: packages, secrets, bad settings (D207).
+	if uctx.Hostname != "" {
+		return domain.AssetHost
+	}
 	switch category {
 	case domain.CategorySAST, domain.CategorySecret, domain.CategoryIaC, domain.CategoryLicense:
 		return domain.AssetRepository
@@ -67,6 +71,9 @@ func DeriveAssetKey(assetType domain.AssetType, uctx domain.UploadContext) strin
 			rawURL = "http://localhost"
 		}
 		return normalize.NormalizeURL(rawURL)
+
+	case domain.AssetHost:
+		return uctx.Hostname // checked and normalised when the upload came in (UploadContext.CheckHostname)
 
 	case domain.AssetWorkload:
 		svc := strings.TrimSpace(uctx.Service)
@@ -246,9 +253,16 @@ func bindAsset(ctx context.Context, st Store, tenantID uuid.UUID, asset *domain.
 	return nil
 }
 
+// hostTrack is the one track of a machine.
+const hostTrack = "default"
+
 // ResolveTrack derives the track name from context per D10 line 135:
-// default: context.environment, else context.branch when tracked, else default.
+// default: context.environment, else context.branch when tracked, else default. A machine has one state and no
+// versions (docs/36 section 16.1), so it has one track whatever environment an upload states.
 func ResolveTrack(uctx domain.UploadContext) string {
+	if uctx.Hostname != "" {
+		return hostTrack
+	}
 	if env := strings.TrimSpace(uctx.Environment); env != "" {
 		return env
 	}

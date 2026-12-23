@@ -2,13 +2,13 @@ package query
 
 import (
 	"encoding/csv"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/query/grammar"
 )
 
@@ -113,7 +113,7 @@ func (a *API) streamJSON(w http.ResponseWriter, findings []*domain.Finding) {
 	w.Header().Set("Content-Disposition", `attachment; filename="findings-export.json"`)
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"total":    len(findings),
 		"findings": findings,
 	})
@@ -249,7 +249,7 @@ func (a *API) streamOCSF(w http.ResponseWriter, findings []*domain.Finding) {
 	for _, f := range findings {
 		list = append(list, toOCSF(f))
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"class":    "Application Security Posture Finding (OCSF 2007, schema 1.5.0)",
 		"findings": list,
 	})

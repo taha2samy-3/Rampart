@@ -1,0 +1,13 @@
+{{- if and .Values.provenance.trustedRoots (not .Values.provenance.existingConfigMap) }}
+# Roots of trust for SLSA build provenance (G3, D194): Sigstore trusted roots, one per line, as
+# "gh attestation trusted-root" prints them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "rampart.fullname" . }}-provenance-roots
+  labels:
+    {{- include "rampart.labels" . | nindent 4 }}
+data:
+  trusted_root.jsonl: |
+    {{- .Values.provenance.trustedRoots | nindent 4 }}
+{{- end }}

@@ -104,7 +104,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 78
+  minSchemaVersion: 87
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -117,6 +117,17 @@ objectStorage:
   bucketRaw: "rampart-raw-reports"
   bucketExports: "rampart-exports"   # reserved: nothing reads it yet (the server has no export that writes to a bucket)
   usePathStyle: true
+
+# SLSA build provenance (G3, docs/16 D194). CI sends each build's provenance (PUT /api/v1/applications/{id}/provenance);
+# the server verifies it against these roots of trust and keeps it with the SLSA Build level they allow. Without roots,
+# uploads are refused with 503 and the SLSA Build track reads "not assessed".
+provenance:
+  # Sigstore trusted roots, one JSON document per line, exactly as "gh attestation trusted-root > roots.jsonl" prints
+  # them (Sigstore public-good and GitHub's own instance). Set with --set-file provenance.trustedRoots=roots.jsonl.
+  # Roots change when Sigstore or GitHub rotate keys: refresh the file then, or new bundles stop verifying.
+  trustedRoots: ""
+  # Or a ConfigMap you keep, with the key trusted_root.jsonl. Wins over trustedRoots.
+  existingConfigMap: ""
 
 # Threat intelligence feeds (docs/16 D35). KEV and EPSS are small; OSV is large (the npm and PyPI archives are hundreds of
 # megabytes each), so name only the ecosystems you use. For an air-gapped cluster, point the URLs at an internal mirror
@@ -177,6 +188,10 @@ feeds:
     euvd:
       enabled: true
       url: "https://euvdservices.enisa.europa.eu"
+    # The SPDX licence list: which licences the OSI approved and the FSF calls free (shown on an application's Licenses tab).
+    spdxLicenses:
+      enabled: true
+      url: "https://spdx.org/licenses/licenses.json"
     # VulnCheck answers no request without a token, so it is off until you give one (community tokens are free).
     vulncheckKev:
       enabled: false
@@ -268,6 +283,10 @@ operator:
   # auto | on | off. auto starts the operator when the pod runs in a cluster (or has a kubeconfig) and carries on without it
   # otherwise; on refuses to start when there is no cluster configuration; off never starts it.
   mode: auto
+  # The Secrets in this release's namespace that ClusterIdentityProviders name (oidc.clientSecretRef,
+  # saml.spKeyPairRef): the operator may read these, by name, and no other Secret here (D1, D198). A
+  # ClusterIdentityProvider whose Secret is not listed stays Ready=False with SecretNotFound.
+  clusterIdentityProviderSecrets: []
 
 # Prometheus (docs/15 section 7). The ops port serves /metrics and is never routed through the ingress.
 metrics:
@@ -303,7 +322,9 @@ networkPolicy:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: monitoring
-  # Where the operator reaches the Kubernetes API. Empty: any address on port 443 and 6443.
+  # Where the operator reaches the Kubernetes API. Empty: the addresses of the "kubernetes" Service's EndpointSlices,
+  # read from the cluster at install. When they cannot be read (helm template, Argo CD) the rule opens ports 443 and
+  # 6443 to any address, which the chart refuses when allowHttpsEgress is false: set the addresses here then.
   kubeApiCidrs: []
   # Outbound HTTPS to the internet: feeds (KEV, EPSS, OSV), the identity provider, connectors and the package
   # registries tenants declare (PackageRegistry, D175); a registry on another port goes in egressExtra.

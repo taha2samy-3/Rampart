@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/auth"
+	"rampart/internal/httpjson"
 	"rampart/internal/sbomexport"
 	"rampart/internal/store"
 )
@@ -44,7 +44,7 @@ func (a *API) writeSBOM(w http.ResponseWriter, format, filename string, subject 
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.%s"`, filename, ext))
-	_ = json.NewEncoder(w).Encode(doc)
+	_ = httpjson.Encode(w, doc)
 }
 
 // exportAssetSBOM answers GET /api/v1/assets/{id}/sbom?format=cyclonedx|spdx: the asset's latest SBOM as a standard

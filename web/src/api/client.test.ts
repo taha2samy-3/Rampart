@@ -40,11 +40,9 @@ describe('api client', () => {
     respond(500, { title: 'boom', status: 500 }, 'application/problem+json');
     await expect(getSession()).rejects.toBeInstanceOf(ProblemError);
   });
-  it('listFindings accepts next_cursor or nextCursor, and null items', async () => {
+  it('listFindings reads next_cursor, and null items are an empty list', async () => {
     respond(200, { items: null, total: 0, next_cursor: 'abc' });
     expect(await listFindings({ q: '', sort: '-score' })).toEqual({ items: [], nextCursor: 'abc', total: 0 });
-    respond(200, { items: [], nextCursor: 'xyz' });
-    expect((await listFindings({ q: '', sort: '-score' })).nextCursor).toBe('xyz');
   });
   it('puts q, sort, limit and cursor in the query string', async () => {
     const f = vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200 }));

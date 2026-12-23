@@ -153,6 +153,22 @@ spec:
                   type: string
                   maxLength: 256
                   description: Who is paged for it (a rota, a channel, an address). The coverage view shows it.
+                provenance:
+                  type: object
+                  description: What the application's SLSA build provenance is checked against (G3, D194).
+                  properties:
+                    signerWorkflows:
+                      type: array
+                      maxItems: 20
+                      description: >-
+                        Reusable workflows trusted to build the application in isolation, as
+                        github.com/<owner>/<repo>/.github/workflows/<file>.yml, optionally with @refs/heads/<branch> or
+                        @refs/tags/<tag>. A build signed by one of them on a GitHub-hosted runner is SLSA Build L3;
+                        without one, a GitHub-hosted build is L2.
+                      items:
+                        type: string
+                        maxLength: 512
+                        pattern: '^(https://)?github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml(@refs/(heads|tags)/[A-Za-z0-9_./-]+)?$'
                 labels:
                   type: object
                   maxProperties: 32
@@ -173,10 +189,10 @@ spec:
                     enum: [waf, apiGateway, mtls, privateNetwork]
                 type:
                   type: string
-                  enum: [repo]
+                  enum: [repo, machine]
                   description: >-
                     What kind of thing the application is. repo is one branch of one repository and needs repository and branch.
-                    machine is designed and not built yet, so it is refused. Left out, the application is repository-wide, as before.
+                    machine is one host and needs machine.hostname (docs/16 D207). Left out, the application is repository-wide, as before.
                 repository:
                   type: string
                   maxLength: 2048
@@ -186,6 +202,17 @@ spec:
                   maxLength: 255
                   pattern: '^[^\s*]+$'
                   description: 'The branch of a repo application: one branch, no pattern, because an application is one branch. Needs type repo.'
+                machine:
+                  type: object
+                  description: 'The host of a machine application: an upload that names this hostname belongs to it. Needs type machine.'
+                  required: [hostname]
+                  properties:
+                    hostname:
+                      type: string
+                      minLength: 1
+                      maxLength: 254
+                      pattern: '^[A-Za-z0-9_.-]+$'
+                      description: 'The name the uploads state, one machine, no pattern and no port. Letter case and a final dot do not matter; a short name and a full one are two names.'
                 releases:
                   type: object
                   description: 'The tags of the repository that are releases of this application (D173). Needs type repo. Every release is merged on one track, release: the latest one is what the inventory shows, the older ones stay in the SBOM history and in GET /api/v1/applications/{id}/releases.'
@@ -558,6 +585,7 @@ spec:
       storage: true
       additionalPrinterColumns:
         - {name: Mode, type: string, jsonPath: .spec.mode}
+        - {name: Category, type: string, jsonPath: .spec.category}
         - {name: Severity, type: string, jsonPath: .spec.severity}
         - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
       schema:
@@ -571,17 +599,39 @@ spec:
               type: object
               required: [condition]
               properties:
-                enabled: {type: boolean, default: true}
-                description: {type: string}
+                enabled:
+                  type: boolean
+                  default: true
+                  description: Switching a policy off closes its findings, as removing it does.
+                description:
+                  type: string
+                  description: Shown with every finding of the policy. Say why the component is not wanted and what to do.
                 mode:
                   type: string
+                  description: audit makes findings of severity info; enforce uses spec.severity.
                   enum: [enforce, audit]
                   default: audit
                 severity:
                   type: string
                   enum: [info, low, medium, high, critical]
                   default: medium
-                condition: {type: string}
+                category:
+                  type: string
+                  enum: [license, supply_chain]
+                  default: supply_chain
+                title:
+                  type: string
+                  maxLength: 200
+                  description: The start of each finding's title; the component's name and version follow. The policy's name when empty.
+                condition:
+                  type: string
+                  minLength: 1
+                  maxLength: 8192
+                  description: >-
+                    A CEL condition over one component of an SBOM and its application. A component it is true for is a finding.
+                    component has purl, purlBase, type, name, version, license, licenses, licenseExpression, licenseGroups, direct,
+                    scope, hashes, supplier, cpe, internal, latestVersion and outdated (current, major, minor, patch, behind, or
+                    empty when unknown). app is the same as in a RiskPolicy; read an attribute with attr(app.attributes, "key", "").
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true
@@ -878,25 +928,18 @@ spec:
                     tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
                 spdxLicenses:
                   type: object
+                  description: "The SPDX licence list: which licences the OSI approved and the FSF calls free. Without a url it is read from spdx.org."
                   properties:
-                    enabled: {type: boolean, default: true}
-                    url: {type: string, pattern: '^https?://'}
-                    tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
-                ghsa:
-                  type: object
-                  properties:
-                    enabled: {type: boolean, default: true}
-                    url: {type: string, pattern: '^https?://'}
-                    tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
-                jvn:
-                  type: object
-                  properties:
-                    enabled: {type: boolean, default: true}
+                    enabled: {type: boolean, default: true, description: "false is the same as leaving the block out: the list is not read and is removed."}
                     url: {type: string, pattern: '^https?://'}
                     tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
                 sourcePrecedence:
                   type: array
                   items: {type: string}
+                  description: >-
+                    Who is believed when sources disagree about a description, a CVSS score or a CWE, the most trusted first: nvd,
+                    vulnrichment, ghsa (GitHub's advisories, read through OSV), osv, kev, or the name of a custom feed. Sources left
+                    out follow in the default order. A change applies to a vulnerability when a source next writes it.
                 custom:
                   type: array
                   items:
@@ -1000,6 +1043,7 @@ spec:
                     clientSecretRef:
                       type: object
                       required: [name, key]
+                      description: "The OIDC client secret: a key of a Secret in Rampart's own namespace. The operator reads and seals it (D198); the provider is not Ready while it cannot."
                       properties:
                         name:
                           type: string
@@ -1053,12 +1097,12 @@ spec:
                       description: "Designed, not built (D172): true is refused; only SP-initiated sign-in is accepted."
                     spKeyPairRef:
                       type: object
-                      description: "Designed, not built (D172): encrypted assertions and signed AuthnRequests are not supported yet; the field is ignored."
+                      description: "The service provider's key pair: a kubernetes.io/tls Secret (tls.crt, tls.key) in Rampart's own namespace, RSA of 2048 bits or more, the certificate valid now. The operator reads, checks and seals it (D198); the provider is not Ready while it cannot."
+                      required: [name]
                       properties:
                         name:
                           type: string
-                        key:
-                          type: string
+                          minLength: 1
                 login:
                   type: object
                   properties:
@@ -1965,6 +2009,7 @@ spec:
       storage: true
       additionalPrinterColumns:
         - {name: Mode, type: string, jsonPath: .spec.mode}
+        - {name: Category, type: string, jsonPath: .spec.category}
         - {name: Severity, type: string, jsonPath: .spec.severity}
         - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
       schema:
@@ -1978,17 +2023,39 @@ spec:
               type: object
               required: [condition]
               properties:
-                enabled: {type: boolean, default: true}
-                description: {type: string}
+                enabled:
+                  type: boolean
+                  default: true
+                  description: Switching a policy off closes its findings, as removing it does.
+                description:
+                  type: string
+                  description: Shown with every finding of the policy. Say why the component is not wanted and what to do.
                 mode:
                   type: string
+                  description: audit makes findings of severity info; enforce uses spec.severity.
                   enum: [enforce, audit]
                   default: audit
                 severity:
                   type: string
                   enum: [info, low, medium, high, critical]
                   default: medium
-                condition: {type: string}
+                category:
+                  type: string
+                  enum: [license, supply_chain]
+                  default: supply_chain
+                title:
+                  type: string
+                  maxLength: 200
+                  description: The start of each finding's title; the component's name and version follow. The policy's name when empty.
+                condition:
+                  type: string
+                  minLength: 1
+                  maxLength: 8192
+                  description: >-
+                    A CEL condition over one component of an SBOM and its application. A component it is true for is a finding.
+                    component has purl, purlBase, type, name, version, license, licenses, licenseExpression, licenseGroups, direct,
+                    scope, hashes, supplier, cpe, internal, latestVersion and outdated (current, major, minor, patch, behind, or
+                    empty when unknown). app is the same as in a RiskPolicy; read an attribute with attr(app.attributes, "key", "").
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true
@@ -2200,6 +2267,10 @@ spec:
                               type: string
                         tls:
                           type: boolean
+                        tlsMode:
+                          type: string
+                          description: starttls (the default) requires STARTTLS; implicit is SMTPS; insecure sends in clear text (docs/16 D69, D190).
+                          enum: [starttls, implicit, insecure]
                     from:
                       type: string
                     to:
@@ -2567,6 +2638,7 @@ spec:
                     clientSecretRef:
                       type: object
                       required: [name, key]
+                      description: "The OIDC client secret: a key of a Secret in this resource's namespace. The operator reads and seals it (D198); the provider is not Ready while it cannot."
                       properties:
                         name:
                           type: string
@@ -2620,12 +2692,12 @@ spec:
                       description: "Designed, not built (D172): true is refused; only SP-initiated sign-in is accepted."
                     spKeyPairRef:
                       type: object
-                      description: "Designed, not built (D172): encrypted assertions and signed AuthnRequests are not supported yet; the field is ignored."
+                      description: "The service provider's key pair: a kubernetes.io/tls Secret (tls.crt, tls.key) in this resource's namespace, RSA of 2048 bits or more, the certificate valid now. The operator reads, checks and seals it (D198); the provider is not Ready while it cannot."
+                      required: [name]
                       properties:
                         name:
                           type: string
-                        key:
-                          type: string
+                          minLength: 1
                 login:
                   type: object
                   properties:
@@ -2727,8 +2799,8 @@ spec:
             spec:
               type: object
               description: >-
-                A tool described as data (docs/19 §6, docs/16 D94, D98): a notifier (runtime declarative) with its secrets,
-                the hosts it may reach and the request it makes, or a parser (runtime mapping) with its detection and CEL
+                A tool described as data (docs/19 §6, docs/16 D94, D98, D189): a notifier or a tracker (runtime declarative)
+                with its secrets, the hosts it may reach and the requests it makes, or a parser (runtime mapping) with its detection and CEL
                 field mapping. A tenant namespace accepts only data runtimes; the operator validates the definition and
                 refuses what this version does not run, by name.
               required: [kind, runtime, version]
@@ -2761,6 +2833,11 @@ spec:
                   items:
                     type: string
                 send:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                # A tracker (kind tracker, runtime declarative, D189): create, and optionally find, comment, close and check,
+                # each a templated request; checked by the operator, so the schema here stays open.
+                tracker:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true
                 # A parser (runtime mapping, docs/19 §4): checked by compiling it, so the schema here stays open.
@@ -3147,6 +3224,10 @@ spec:
                 refType: {type: string, enum: ["", branch, tag]}
                 commitSha: {type: string}
                 imageRef: {type: string}
+                hostname:
+                  type: string
+                  maxLength: 254
+                  description: The machine the report is about, instead of a repository, ref, commit or image (D207).
                 track:
                   type: string
                   description: Refused when set; the track comes from branch and the application (D10, D173).

@@ -36,8 +36,7 @@ func TestApplicationSpec_IdentityRefusals(t *testing.T) {
 		spec domain.ApplicationSpec
 		want string
 	}{
-		{"machine is designed, not built", domain.ApplicationSpec{DisplayName: "x", Type: "machine"}, "designed but not built"},
-		{"an unknown type", domain.ApplicationSpec{DisplayName: "x", Type: "image"}, `not one of repo`},
+		{"an unknown type", domain.ApplicationSpec{DisplayName: "x", Type: "image"}, `not one of repo, machine`},
 		{"repo needs a branch", domain.ApplicationSpec{DisplayName: "x", Type: "repo", Repository: "github.com/a/b"}, "needs repository and branch"},
 		{"repo needs a repository", domain.ApplicationSpec{DisplayName: "x", Type: "repo", Branch: "main"}, "needs repository and branch"},
 		{"a branch pattern is not one branch", domain.ApplicationSpec{DisplayName: "x", Type: "repo", Repository: "github.com/a/b", Branch: "release/*"}, "one branch name"},

@@ -66,7 +66,7 @@ type VulnInput struct {
 }
 
 // AppInput: `app.criticality`, `.internet_facing`, `.data_classification`, `.compensating_controls`, `.type`, `.environment`, `.attributes`.
-// Type is "repo" or empty; Environment is production, staging, test, development or empty when nobody said (D140).
+// Type is "repo", "machine" or empty; Environment is production, staging, test, development or empty when nobody said (D140).
 // Attributes holds arbitrary dynamic enterprise metadata for custom policy rules.
 type AppInput struct {
 	Criticality          string
@@ -78,31 +78,37 @@ type AppInput struct {
 	Attributes           map[string]any
 }
 
+// Activation is the `app` variable of a condition. An attribute that is not the name of a field can also be read as one.
+func (a AppInput) Activation() map[string]any {
+	attrs := a.Attributes
+	if attrs == nil {
+		attrs = map[string]any{}
+	}
+	m := map[string]any{
+		"criticality": a.Criticality, "internet_facing": a.InternetFacing,
+		"data_classification": orEmpty(a.DataClassification), "compensating_controls": orEmpty(a.CompensatingControls),
+		"type": a.Type, "environment": a.Environment,
+		"attributes": attrs,
+	}
+	for k, v := range attrs {
+		if _, exists := m[k]; !exists {
+			m[k] = v
+		}
+	}
+	return m
+}
+
+func orEmpty(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
+}
+
 func (in Input) activation() map[string]any {
 	cwes := make([]int64, 0, len(in.Finding.CWEs))
 	for _, c := range in.Finding.CWEs {
 		cwes = append(cwes, int64(c))
-	}
-	str := func(v []string) []string {
-		if v == nil {
-			return []string{}
-		}
-		return v
-	}
-	attrs := in.App.Attributes
-	if attrs == nil {
-		attrs = map[string]any{}
-	}
-	appMap := map[string]any{
-		"criticality": in.App.Criticality, "internet_facing": in.App.InternetFacing,
-		"data_classification": str(in.App.DataClassification), "compensating_controls": str(in.App.CompensatingControls),
-		"type": in.App.Type, "environment": in.App.Environment,
-		"attributes": attrs,
-	}
-	for k, v := range attrs {
-		if _, exists := appMap[k]; !exists {
-			appMap[k] = v
-		}
 	}
 	return map[string]any{
 		"finding": map[string]any{
@@ -110,8 +116,8 @@ func (in Input) activation() map[string]any {
 			"scanner": in.Finding.Scanner, "cwes": cwes, "secret_verified": in.Finding.SecretVerified, "track": in.Finding.Track,
 		},
 		"vuln": map[string]any{"id": in.Vuln.ID, "kev": in.Vuln.KEV, "epss": in.Vuln.EPSS, "exploited": in.Vuln.Exploited,
-			"exploited_sources": str(in.Vuln.ExploitedSources), "exploit_maturity": maturity(in.Vuln.ExploitMaturity)},
-		"app": appMap,
+			"exploited_sources": orEmpty(in.Vuln.ExploitedSources), "exploit_maturity": maturity(in.Vuln.ExploitMaturity)},
+		"app": in.App.Activation(),
 	}
 }
 
@@ -206,9 +212,15 @@ var (
 )
 
 func init() {
-	celEnv, celEnvErr = cel.NewEnv(
+	celEnv, celEnvErr = cel.NewEnv(append(AppVariable(),
 		cel.Variable("finding", cel.MapType(cel.StringType, cel.DynType)),
 		cel.Variable("vuln", cel.MapType(cel.StringType, cel.DynType)),
+	)...)
+}
+
+// AppVariable declares `app` and attr(map, key, default), which every policy about an application shares.
+func AppVariable() []cel.EnvOption {
+	return []cel.EnvOption{
 		cel.Variable("app", cel.MapType(cel.StringType, cel.DynType)),
 		cel.Function("attr",
 			cel.Overload("attr_map_string_any",
@@ -230,7 +242,7 @@ func init() {
 				}),
 			),
 		),
-	)
+	}
 }
 
 // ErrPolicy is a policy refused, with the reason in its message.
@@ -334,8 +346,31 @@ func fullInput() Input {
 	return Input{
 		Finding: FindingInput{Severity: "high", Category: "sast", RuleID: "r", Scanner: "s", CWEs: []int{79}, SecretVerified: true, Track: "main"},
 		Vuln:    VulnInput{ID: "CVE-0000-0000", KEV: true, EPSS: 0.5, Exploited: true, ExploitedSources: []string{"s"}, ExploitMaturity: "poc"},
-		App:     AppInput{Criticality: "high", InternetFacing: true, DataClassification: []string{"pii"}, CompensatingControls: []string{"waf"}, Type: "repo", Environment: "production", Attributes: map[string]any{}},
+		App:     FullAppInput(),
 	}
+}
+
+// FullAppInput sets every field of `app`, to try a condition when it is compiled.
+func FullAppInput() AppInput {
+	return AppInput{Criticality: "high", InternetFacing: true, DataClassification: []string{"pii"}, CompensatingControls: []string{"waf"}, Type: "repo", Environment: "production", Attributes: map[string]any{}}
+}
+
+// AppInputOf is what a condition reads of an application; nil is one nobody described.
+func AppInputOf(app *domain.Application) AppInput {
+	if app == nil {
+		return AppInput{}
+	}
+	return AppInput{Criticality: strings.ToLower(app.BusinessCriticality), InternetFacing: app.InternetFacing,
+		DataClassification: lower(app.DataClassification), CompensatingControls: app.CompensatingControls,
+		Type: app.Type, Environment: strings.ToLower(app.Environment), Attributes: app.Attributes}
+}
+
+func lower(v []string) []string {
+	out := make([]string, 0, len(v))
+	for _, s := range v {
+		out = append(out, strings.ToLower(s))
+	}
+	return out
 }
 
 var builtinPolicy *Policy

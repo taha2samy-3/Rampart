@@ -352,6 +352,10 @@ func RequireRole(required Role, next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// HasToken says whether the request carries an API token in any header the server accepts one in. A check that looks
+// at the headers itself misses the one it does not know (D200).
+func HasToken(r *http.Request) bool { return extractToken(r) != "" }
+
 func extractToken(r *http.Request) string {
 	if authHeader := r.Header.Get("Authorization"); authHeader != "" {
 		parts := strings.SplitN(authHeader, " ", 2)

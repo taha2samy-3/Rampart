@@ -5,11 +5,18 @@ import { useTranslation } from 'react-i18next';
 import { listApplications, qk, toProblem } from '@/api';
 import type { AppSummary } from '@/api/types';
 import { BandMixBar, BandShape, BAND_TEXT_CLASS, EmptyState, ProblemMessage, ScoreBar, Skeleton, Table, TBody, Td, Th, THead, Tr } from '@/components';
-import { openText, worstBand } from '@/lib/apps';
+import { groupByRepository, openText, whereText, worstBand } from '@/lib/apps';
 import { absoluteDate, shortAge } from '@/lib/format';
 
-/** Applications, the riskiest first (docs/13). A row opens the application page. */
-export function ApplicationsRoute() {
+export interface ApplicationsSearch {
+  group?: 'repository';
+}
+
+/**
+ * Applications, the riskiest first (docs/13). A row opens the application page. An application of type repo is one
+ * branch, so a repository can be several rows: they can be grouped by repository (AB5, D205).
+ */
+export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   useEffect(() => {
@@ -18,7 +25,10 @@ export function ApplicationsRoute() {
   const q = useQuery({ queryKey: qk.applications.list(), queryFn: ({ signal }) => listApplications(signal) });
   const rows = q.data ?? [];
   // one scale for every row, so the bars compare across applications (D93)
+  const grouped = search.group === 'repository';
   const maxOpen = Math.max(1, ...rows.map((a) => a.open.critical + a.open.high + a.open.medium + a.open.low));
+
+  const open = (id: string) => void navigate({ to: '/applications/$id', params: { id } });
 
   let body: React.ReactNode;
   if (q.isPending) {
@@ -37,7 +47,7 @@ export function ApplicationsRoute() {
     body = <EmptyState title={t('apps.emptyTitle')}>{t('apps.emptyBody')}</EmptyState>;
   } else {
     body = (
-      <Table role="grid" aria-label={t('apps.tableLabel')} aria-rowcount={rows.length}>
+      <Table role="grid" aria-label={t('apps.tableLabel')}>
         <colgroup>
           <col />
           <col className="w-[240px] @max-[700px]/list:hidden" />
@@ -54,28 +64,59 @@ export function ApplicationsRoute() {
             <Th align="end">{t('apps.colScan')}</Th>
           </tr>
         </THead>
-        <TBody>
-          {rows.map((a, i) => (
-            <AppRow key={a.id} app={a} index={i} maxOpen={maxOpen} onOpen={() => void navigate({ to: '/applications/$id', params: { id: a.id } })} />
-          ))}
-        </TBody>
+        {grouped ? (
+          groupByRepository(rows).map((g) => (
+            <TBody key={g.repository}>
+              <tr role="row" className="border-b border-rule bg-chrome">
+                <th scope="rowgroup" colSpan={5} className="px-3 py-1.5 text-start text-12 font-medium text-ink">
+                  <span className={g.repository ? 'font-mono' : undefined}>{g.repository || t('apps.notARepo')}</span>
+                  <span className="ms-2 font-normal text-ink-2">
+                    {g.repository ? `${t('apps.repoBranches', { count: g.apps.length })}, ` : ''}
+                    {openText(g.open, t) || t('apps.noOpen')}
+                  </span>
+                </th>
+              </tr>
+              {g.apps.map((a) => (
+                <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} />
+              ))}
+            </TBody>
+          ))
+        ) : (
+          <TBody>
+            {rows.map((a) => (
+              <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} />
+            ))}
+          </TBody>
+        )}
       </Table>
     );
   }
   return (
     <div className="@container/list flex h-full min-h-0 flex-col">
-      <h1 className="display border-b border-rule px-3 py-2 text-16">{t('apps.title')}</h1>
+      <div className="flex items-center justify-between gap-3 border-b border-rule px-3 py-2">
+        <h1 className="display text-16">{t('apps.title')}</h1>
+        {rows.some((a) => a.repository) && (
+          <label className="flex items-center gap-2 text-13">
+            <input
+              type="checkbox"
+              checked={grouped}
+              onChange={(e) => void navigate({ to: '/applications', search: { group: e.target.checked ? 'repository' : undefined }, replace: true })}
+            />
+            {t('apps.groupByRepo')}
+          </label>
+        )}
+      </div>
       <div className="min-h-0 flex-1 overflow-auto">{body}</div>
     </div>
   );
 }
 
-function AppRow({ app, index, maxOpen, onOpen }: { app: AppSummary; index: number; maxOpen: number; onOpen: () => void }) {
+function AppRow({ app, maxOpen, onOpen }: { app: AppSummary; maxOpen: number; onOpen: () => void }) {
   const { t } = useTranslation();
   const text = openText(app.open, t);
+  const where = whereText(app, t);
   return (
     <Tr
-      aria-rowindex={index + 2}
       tabIndex={0}
       onClick={onOpen}
       onKeyDown={(e) => {
@@ -87,7 +128,8 @@ function AppRow({ app, index, maxOpen, onOpen }: { app: AppSummary; index: numbe
         <Link to="/applications/$id" params={{ id: app.id }} className="block truncate font-medium text-ink no-underline hover:underline" onClick={(e) => e.stopPropagation()}>
           {app.name}
         </Link>
-        <span className="block truncate text-[11.5px] leading-4 text-ink-2">
+        <span className="block truncate text-[11.5px] leading-4 text-ink-2" title={where || undefined}>
+          {where ? `${where}. ` : ''}
           {t('apps.criticality', { level: app.business_criticality })}
           {app.internet_facing ? `, ${t('apps.internetFacing')}` : ''}
         </span>

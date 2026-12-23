@@ -135,8 +135,9 @@ func TestParsersAPI_SaysWhichParsersCannotRun(t *testing.T) {
 	dir := t.TempDir()
 	zero := strings.Repeat("0", 64)
 	// Strict, as in production, so that no development location is searched: a server with no module in its directory.
+	prev := wasmstore.Default() // the modules the other tests use
 	wasmstore.SetDefault(&wasmstore.Store{Dir: dir, Digests: map[string]string{"x": zero}})
-	t.Cleanup(func() { wasmstore.SetDefault(&wasmstore.Store{}) })
+	t.Cleanup(func() { wasmstore.SetDefault(prev) })
 	none := list()
 	for _, id := range []string{"cluster:sarif", "cluster:semgrep", "cluster:sbom-cyclonedx", "cluster:sbom-spdx"} {
 		if !strings.Contains(none[id], "WASM module is not installed") {
@@ -185,8 +186,9 @@ func TestParsersAPI_FamilyRuntimeStatusAndLastRun(t *testing.T) {
 	api.RegisterRoutes(mux)
 
 	zero := strings.Repeat("0", 64)
+	prev := wasmstore.Default()
 	wasmstore.SetDefault(&wasmstore.Store{Dir: t.TempDir(), Digests: map[string]string{"x": zero}})
-	t.Cleanup(func() { wasmstore.SetDefault(&wasmstore.Store{}) })
+	t.Cleanup(func() { wasmstore.SetDefault(prev) })
 
 	// two runs of the SARIF parser, the later one failed; the earlier one completed
 	now := time.Now().UTC()

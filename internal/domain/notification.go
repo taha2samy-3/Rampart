@@ -65,7 +65,7 @@ type AccessBinding struct {
 	SubjectKind     string    `json:"subject_kind,omitempty"` // user | group
 	IdP             string    `json:"idp,omitempty"`
 	Role            string    `json:"role"` // viewer | triager | maintainer | owner | admin
-	ApplicationID   uuid.UUID `json:"application_id,omitempty"`
+	ApplicationID   uuid.UUID `json:"application_id,omitzero"`
 	ApplicationName string    `json:"application_name,omitempty"`
 	HierarchyPath   string    `json:"hierarchy_path,omitempty"` // prefix for hierarchy subtree
 	TenantScope     bool      `json:"tenant_scope,omitempty"`   // true for tenant-wide role

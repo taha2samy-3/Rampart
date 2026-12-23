@@ -154,8 +154,8 @@ describe('applications', () => {
 });
 
 describe('overview: scan coverage gaps (B6)', () => {
-  const row = (id: number, missing: string[], team?: string) => ({
-    application_id: `app-${id}`, slug: `app-${id}`, name: `Application ${id}`, team,
+  const row = (id: number, missing: string[], team?: string, team_source?: string) => ({
+    application_id: `app-${id}`, slug: `app-${id}`, name: `Application ${id}`, team, team_source,
     covered_categories: ['container', 'sast', 'sca', 'secret'].filter((c) => !missing.includes(c)), missing_categories: missing,
   });
   const section = async () => (await screen.findByRole('heading', { name: 'Scan coverage gaps (last 30 days)' })).closest('section')!;
@@ -170,6 +170,22 @@ describe('overview: scan coverage gaps (B6)', () => {
     expect(within(items[0]!).getByText('payments-team')).toBeInTheDocument();
     expect(within(items[0]!).getByText('Missing: container, secret')).toBeInTheDocument();
     expect(within(s).queryByText('Application 2')).not.toBeInTheDocument();
+  });
+
+  it('says when the team is the owner of the Backstage entity, and only then (D193)', async () => {
+    mockFetch({ loggedIn: true, trend, coverage: [
+      row(1, ['sca'], 'group:default/payments', 'backstage'),
+      row(2, ['sca'], 'platform', 'resource'),
+      row(3, ['sca']),
+    ] });
+    renderApp('/overview');
+    const items = await within(await section()).findAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(within(items[0]!).getByText('group:default/payments')).toBeInTheDocument();
+    expect(within(items[0]!).getByText('(owner in Backstage)')).toBeInTheDocument();
+    expect(within(items[1]!).getByText('platform')).toBeInTheDocument();
+    expect(within(items[1]!).queryByText(/Backstage/)).not.toBeInTheDocument();
+    expect(within(items[2]!).queryByText(/Backstage/)).not.toBeInTheDocument();
   });
 
   it('says every application is covered only when there are applications and none has a gap', async () => {

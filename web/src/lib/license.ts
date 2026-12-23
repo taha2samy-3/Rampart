@@ -1,3 +1,5 @@
+import type { SPDXLicenseItem } from '@/api/types';
+
 /**
  * How a component's licence is written on a page. Nothing here classifies a licence: the server reads the strings as
  * SPDX and names the licence groups a component is in (docs/16 D158); these helpers only put that into words.
@@ -37,4 +39,39 @@ export function groupWords(p: LicensedPackage): string {
   if (licenceLabel(p) === NO_LICENCE) return NO_LICENCE;
   if (isNotRecognised(p)) return 'Not recognised';
   return 'In no group';
+}
+
+/**
+ * What the SPDX list says of the licences a component names, one body at a time. The ids are only listed: whether an
+ * expression as a whole is open source is not worked out here.
+ */
+export function osiWords(p: LicensedPackage, list: ReadonlyMap<string, SPDXLicenseItem>): string {
+  return verdict(p, list, (l) => l.osi_approved, 'Approved', 'Not approved');
+}
+
+export function fsfWords(p: LicensedPackage, list: ReadonlyMap<string, SPDXLicenseItem>): string {
+  return verdict(p, list, (l) => l.fsf_libre, 'Free', 'Not free');
+}
+
+function verdict(
+  p: LicensedPackage,
+  list: ReadonlyMap<string, SPDXLicenseItem>,
+  read: (l: SPDXLicenseItem) => boolean | null,
+  yes: string,
+  no: string
+): string {
+  const ids = p.license_ids ?? [];
+  if (ids.length === 0) return 'Not known';
+  const words = ids.map((id) => {
+    const l = list.get(id);
+    const v = l ? read(l) : null;
+    return v === null ? 'Not stated' : v ? yes : no;
+  });
+  if (words.every((w) => w === words[0])) return words[0]!;
+  return ids.map((id, i) => `${id}: ${words[i]!.toLowerCase()}`).join(', ');
+}
+
+/** Whether the component names a licence the SPDX list has and the OSI did not approve. */
+export function namesNotOsiApproved(p: LicensedPackage, list: ReadonlyMap<string, SPDXLicenseItem>): boolean {
+  return (p.license_ids ?? []).some((id) => list.get(id)?.osi_approved === false);
 }

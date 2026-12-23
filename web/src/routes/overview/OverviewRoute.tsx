@@ -176,6 +176,7 @@ function Body({ ov, trend, snapshots, coverage }: { ov: Overview; trend: TrendPo
                   <div className="min-w-0 flex-1 truncate">
                     <Link to="/applications/$id" params={{ id: c.application_id }} className="font-medium text-ink no-underline hover:underline">{c.name}</Link>
                     {c.team && <span className="ms-2 text-12 text-ink-2">{c.team}</span>}
+                    {c.team && c.team_source === 'backstage' && <span className="ms-1 text-12 text-ink-2">({t('overview.coverageTeamBackstage')})</span>}
                   </div>
                   <span className="font-mono text-12 text-ink-2">{t('overview.coverageMissing', { cats: c.missing_categories.join(', ') })}</span>
                 </li>

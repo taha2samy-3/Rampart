@@ -8,12 +8,12 @@ import (
 	"rampart/internal/domain"
 )
 
-// ListRepoApplications returns the tenant's applications of type repo, the ones that claim uploads by repository and
-// ref (AB2, D173), in slug order.
-func (s *PostgresStore) ListRepoApplications(ctx context.Context, tenantID uuid.UUID) ([]domain.Application, error) {
+// ListClaimingApplications returns the tenant's applications that claim uploads, in slug order: type repo by repository
+// and ref (AB2, D173), type machine by host name (D207).
+func (s *PostgresStore) ListClaimingApplications(ctx context.Context, tenantID uuid.UUID) ([]domain.Application, error) {
 	var out []domain.Application
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+applicationCols+` FROM application WHERE tenant_id = $1 AND type = 'repo' ORDER BY slug`, tenantID)
+		rows, err := tx.Query(ctx, `SELECT `+applicationCols+` FROM application WHERE tenant_id = $1 AND type IN ('repo', 'machine') ORDER BY slug`, tenantID)
 		if err != nil {
 			return err
 		}

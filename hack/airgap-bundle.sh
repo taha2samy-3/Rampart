@@ -36,7 +36,8 @@ pkg="$(ls "${BUNDLE_DIR}"/chart/rampart-*.tgz)"
 images_of() {
   local args=()
   for v in "$@"; do args+=(-f "$v"); done
-  helm template rampart "$pkg" --namespace rampart-system "${args[@]}" |
+  # The NetworkPolicy names no image, and offline it cannot learn the API server's addresses (D196): left out here.
+  helm template rampart "$pkg" --namespace rampart-system "${args[@]}" --set networkPolicy.enabled=false |
     sed -nE -e 's/^[[:space:]-]*(image|reference|imageName):[[:space:]]*"?([^"[:space:]]+)"?[[:space:]]*$/\2/p' \
       -e 's/^[[:space:]]*fetch "[^"]+" "([^"]+)" "[0-9a-f]{64}"[[:space:]]*$/\1/p' |
     sort -u
@@ -63,23 +64,40 @@ if [ "${SAVE_IMAGES:-0}" = 1 ]; then
   command -v crane >/dev/null || { echo "SAVE_IMAGES=1 needs crane" >&2; exit 2; }
   mkdir -p "${BUNDLE_DIR}/images"
   : > "${BUNDLE_DIR}/images/index.txt"
+  # IMAGE_FILTER (an extended regex) saves only the images it matches; the others must already be in the mirror.
+  # Each image is saved as an OCI layout, the whole index with every platform: a tarball keeps one platform in the
+  # docker format, and its digest is then not the one the chart pins (D196).
   while read -r img; do
-    file="$(printf '%s' "$img" | tr '/:@' '___').tar"
-    crane pull "$img" "${BUNDLE_DIR}/images/$file"
-    printf '%s\t%s\n' "$file" "$img" >> "${BUNDLE_DIR}/images/index.txt"
+    if [ -n "${IMAGE_FILTER:-}" ] && ! grep -qE -- "$IMAGE_FILTER" <<<"$img"; then continue; fi
+    dir="$(printf '%s' "$img" | tr '/:@' '___')"
+    crane pull --format=oci "$img" "${BUNDLE_DIR}/images/$dir"
+    printf '%s\t%s\n' "$dir" "$img" >> "${BUNDLE_DIR}/images/index.txt"
   done < "${BUNDLE_DIR}/images.txt"
+  [ -s "${BUNDLE_DIR}/images/index.txt" ] || { echo "SAVE_IMAGES=1 saved no image (IMAGE_FILTER matches none?)" >&2; exit 1; }
   cat > "${BUNDLE_DIR}/mirror.sh" <<'MIRROR'
 #!/usr/bin/env bash
 # Push the saved images to an internal registry, keeping each path: MIRROR=registry.internal:5000 ./mirror.sh
-# Then install with image.repository and the module images pointing at $MIRROR. A digest does not change when an
-# image is copied, so the pinned references keep working with only the registry host replaced.
+# Then install with image.repository and the module images pointing at $MIRROR. Each image is pushed as it was saved
+# (the index, every platform), so its digest is the source's, and the pinned references keep working with only the
+# registry host replaced. A reference pinned by digest is pushed by digest, not under a tag.
 set -euo pipefail
 : "${MIRROR:?the internal registry, e.g. registry.internal:5000}"
 cd "$(dirname "$0")/images"
-while IFS=$'\t' read -r file img; do
-  path="${img#*/}"          # drop the source registry
-  path="${path%@sha256:*}"  # pushed by content; pull it by the same digest
-  crane push "$file" "$MIRROR/$path"
+while IFS=$'\t' read -r dir img; do
+  # The source registry is the first part only when it names a host (a dot, a port, or localhost):
+  # chrislusf/seaweedfs:4.53 is Docker Hub's, and keeps "chrislusf".
+  first="${img%%/*}"
+  if [[ "$img" == */* && ( "$first" == *.* || "$first" == *:* || "$first" == localhost ) ]]; then path="${img#*/}"; else path="$img"; fi
+  if [[ "$path" == *@sha256:* ]]; then
+    digest="${path##*@}"
+    repo="${path%@*}"
+    repo="${repo%:*}"   # a tag next to the digest is not needed: the digest is what is pulled
+    target="$MIRROR/$repo@$digest"
+  else
+    target="$MIRROR/$path"
+  fi
+  crane push "$dir" "$target"
+  echo "$img -> $target"
 done < index.txt
 MIRROR
   chmod +x "${BUNDLE_DIR}/mirror.sh"

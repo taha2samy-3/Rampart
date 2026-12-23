@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { get, listLicenseGroups, ProblemError, qk, toProblem } from '@/api';
+import { get, listLicenseGroups, listSPDXLicenses, ProblemError, qk, toProblem } from '@/api';
 import type { ApplicationPage, LicenseGroupItem } from '@/api/types';
 import type { AppPackage } from './ApplicationSBOMSection';
 import {
@@ -17,7 +17,7 @@ import {
   THead,
   Tr,
 } from '@/components';
-import { groupWords, isNotRecognised, licenceLabel, NO_LICENCE } from '@/lib/license';
+import { fsfWords, groupWords, isNotRecognised, licenceLabel, namesNotOsiApproved, NO_LICENCE, osiWords } from '@/lib/license';
 
 /**
  * The licences of an application's components, read as SPDX by the server, and the licence groups they are in (D158).
@@ -71,6 +71,13 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
     queryFn: ({ signal }) => listLicenseGroups(signal),
   });
 
+  const spdxQuery = useQuery({
+    queryKey: qk.licenses.list(),
+    queryFn: ({ signal }) => listSPDXLicenses(signal),
+  });
+  const spdx = useMemo(() => new Map((spdxQuery.data?.items ?? []).map((l) => [l.id, l])), [spdxQuery.data]);
+  const hasSpdx = spdx.size > 0;
+
   const packages = useMemo(() => query.data ?? [], [query.data]);
   const allGroups = useMemo(() => groupsQuery.data?.items ?? [], [groupsQuery.data]);
   const readyGroups = useMemo(() => allGroups.filter((g) => g.state === 'ready'), [allGroups]);
@@ -119,6 +126,7 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
     if (filter === 'unrecognised') list = list.filter((r) => r.notRecognised);
     else if (filter === 'none') list = list.filter((r) => r.none);
     else if (filter === 'nogroup') list = list.filter((r) => r.groups.length === 0 && !r.none);
+    else if (filter === 'notosi') list = list.filter((r) => namesNotOsiApproved(r.packages[0]!, spdx));
     else if (filter.startsWith('group:')) {
       const key = filter.slice('group:'.length);
       list = list.filter((r) => r.groups.includes(key));
@@ -132,7 +140,7 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
       );
     }
     return list;
-  }, [rows, filter, search]);
+  }, [rows, filter, search, spdx]);
 
   const activeRow = useMemo(
     () => (selectedLicense ? rows.find((r) => r.label === selectedLicense) ?? null : null),
@@ -163,6 +171,7 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
     { value: 'all', label: 'All licences' },
     ...readyGroups.map((g) => ({ value: `group:${g.key}`, label: `In ${g.key}` })),
     ...(hasGroups ? [{ value: 'nogroup', label: 'In no group' }] : []),
+    ...(hasSpdx ? [{ value: 'notosi', label: 'Names a licence the OSI did not approve' }] : []),
     { value: 'unrecognised', label: 'Not recognised' },
     { value: 'none', label: 'No licence stated' },
   ];
@@ -186,6 +195,16 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
         spdxVersion={groupsQuery.data?.spdx_list_version ?? ''}
       />
 
+      <p className="max-w-[72ch] text-12 text-ink-2">
+        {hasSpdx
+          ? `Whether the OSI approved a licence and the FSF calls it free is what the SPDX licence list ${spdxQuery.data?.list_version ?? ''} says.`
+          : spdxQuery.isError
+            ? 'The SPDX licence list could not be read, so what the OSI and the FSF say is not shown.'
+            : spdxQuery.isPending
+              ? 'Reading the SPDX licence list…'
+              : 'What the OSI and the FSF say of a licence is not shown: the SPDX licence list is not synced (spdxLicenses in the ClusterFeed).'}
+      </p>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="w-full sm:w-72">
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search licence or package..." />
@@ -208,6 +227,8 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
                   <Tr>
                     <Th>Licence</Th>
                     {hasGroups && <Th>Licence groups</Th>}
+                    {hasSpdx && <Th>OSI</Th>}
+                    {hasSpdx && <Th>FSF</Th>}
                     <Th align="end">Packages</Th>
                     <Th align="end">Action</Th>
                   </Tr>
@@ -224,6 +245,8 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
                         {hasGroups && (
                           <Td className="text-13 text-ink-2">{groupWords(row.packages[0]!)}</Td>
                         )}
+                        {hasSpdx && <Td className="text-13 text-ink-2">{osiWords(row.packages[0]!, spdx)}</Td>}
+                        {hasSpdx && <Td className="text-13 text-ink-2">{fsfWords(row.packages[0]!, spdx)}</Td>}
                         <Td align="end" className="text-13 text-ink">
                           {row.packages.length}
                         </Td>

@@ -93,7 +93,7 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.backup.s3Credentials.existingSecret`, `accessKeyIdKey`, `secretAccessKeyKey` | `""`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | The Secret with the bucket's keys. Required with backup or recovery. |
 | `database.cnpg.recovery.enabled`, `sourceClusterName`, `targetTime` | `false`, `""`, `""` | Bootstrap from the archive of `sourceClusterName` (required), up to `targetTime` (RFC 3339) or the latest WAL. Creates the owner's Secret as initdb does. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
-| `database.minSchemaVersion` | `78` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.minSchemaVersion` | `87` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
 
 ### 3.4 `objectStorage` and `seaweedfs`
 
@@ -164,6 +164,7 @@ Every source has `enabled` and `url` (empty: the public address, or your mirror'
 | `exploitdb` | on | Public exploit code (maturity `poc`) | |
 | `metasploit` | on | Exploit modules (maturity `weaponized`) | |
 | `euvd` | on | ENISA's EUVD identifiers and exploitation reported in the EU | |
+| `spdxLicenses` | on | The SPDX licence list: which licences the OSI approved and the FSF calls free (D204) | It is read from spdx.org, or from `url`. Switched off, the list is removed and the Licenses tab shows no such column. |
 | `vulncheckKev` | **off** | VulnCheck's known exploited list | VulnCheck answers no request without a token. Enabling it without a `tokenFile` makes the chart fail. |
 
 **The OSV ecosystems** (the names in `ecosystems.txt` of the OSV bucket, 47 at the time of writing; write one exactly as it appears, case included):
@@ -201,6 +202,7 @@ Minimums are enforced: `auditDays` and `eventsDays` at least 365 (PCI DSS 10.5.1
 |---|---|---|
 | `operator.enabled` | `true` | Installs the operator's permissions (RBAC), and lets the pod use the Kubernetes API (it mounts the ServiceAccount token). `false` also switches the operator off in the server, whatever `operator.mode` says; the chart refuses it together with `mode: on`. |
 | `operator.mode` | `auto` | `auto` starts the operator when the pod runs in a cluster (or has a kubeconfig) and carries on without it otherwise. `on` refuses to start when there is no cluster configuration. `off` never starts it. The schema checks the three words. |
+| `operator.clusterIdentityProviderSecrets` | `[]` | The Secrets, in the release's namespace, that ClusterIdentityProviders name (`oidc.clientSecretRef`, `saml.spKeyPairRef`). The chart renders a Role that lets the operator `get` these Secrets by name, and no other Secret in that namespace (D1, D198). A ClusterIdentityProvider whose Secret is not listed stays `Ready=False` with `SecretNotFound`. IdentityProviders in a tenant namespace need nothing here: the operator reads Secrets there already. |
 
 ### 3.9 `metrics`
 
@@ -229,7 +231,7 @@ they need. The bundled PostgreSQL cluster and SeaweedFS are not denied by this c
 | `networkPolicy.enabled` | `false` | Create the policies. |
 | `networkPolicy.ingressFrom` | every namespace | Who may reach the HTTP port: the ingress controller and anything else that calls the API. Narrow it, for example to `- namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}`. |
 | `networkPolicy.metricsFrom` | the `monitoring` namespace | Who may scrape the ops port. |
-| `networkPolicy.kubeApiCidrs` | `[]` | Where the operator reaches the Kubernetes API. Empty: any address on ports 443 and 6443. Used only with `operator.enabled`. |
+| `networkPolicy.kubeApiCidrs` | `[]` | Where the operator reaches the Kubernetes API, as CIDRs (`10.0.0.1/32`). Empty: the chart reads the addresses of the `kubernetes` Service's EndpointSlices at install (D196). When it cannot (`helm template`, a dry run, no `list` on EndpointSlices in `default`), the rule has ports 443 and 6443 and no destination if `allowHttpsEgress` is on. If HTTPS egress is off, the render fails and asks for this value. Read again at each upgrade. Used only with `operator.enabled`. |
 | `networkPolicy.allowHttpsEgress` | `true` | Outbound HTTPS to the internet: feeds, the identity provider, connectors and Dependency-Track. Turn off for an air-gapped install and list the mirrors in `egressExtra`. |
 | `networkPolicy.database.to`, `port` | `[]`, `5432` | Where PostgreSQL is when the chart does not run it. **Required** (the chart fails) when `database.cnpg.enabled` is `false`. A list of NetworkPolicy peers. |
 | `networkPolicy.objectStore.to`, `port` | `[]`, `443` | The same for the object store. **Required** when `seaweedfs.enabled` is `false`. |
@@ -340,6 +342,17 @@ spec:
 |---|---|---|
 | `policies.enabled` | `true` | Install the `rampart-policies` chart: the risk policy, the SLA policy (profile `strictest`) and eleven compliance frameworks, as the default of every tenant (a tenant that has a policy of its own keeps it). Their risk policy reads `app.environment`, so the chart and the server move together (schema version 51). Everything else under `policies` is that chart's own values, in section 5. |
 
+### 3.14 `provenance`: SLSA build provenance
+
+CI sends each build's SLSA provenance to `PUT /api/v1/applications/{id}/provenance`. The server verifies it against these roots of trust and keeps it with the SLSA Build level they allow (docs/16 D194). The SLSA Build track framework reads it.
+
+| Key | Default | What it does |
+|---|---|---|
+| `provenance.trustedRoots` | `""` | Sigstore trusted roots, one JSON document per line, as `gh attestation trusted-root` prints them: Sigstore's public-good instance and GitHub's own. Set it with `--set-file provenance.trustedRoots=roots.jsonl`. The chart puts it in the ConfigMap `<release>-provenance-roots`, mounted at `/etc/rampart/provenance`. A change restarts the pods. Empty: uploads are refused with 503 and the SLSA controls read "not assessed". A file that cannot be read as trusted roots stops the server from starting. |
+| `provenance.existingConfigMap` | `""` | A ConfigMap you keep, with the key `trusted_root.jsonl`. It wins over `trustedRoots`. |
+
+Sigstore and GitHub add keys to these roots when they rotate. A bundle signed under a key that is not in the file does not verify, so refresh the file when that happens. The server does not fetch roots itself: it needs no egress for this, and an air-gapped cluster works the same.
+
 ## 4. `values.schema.json`
 
 Helm refuses an install whose values break the schema. It checks only these keys:
@@ -349,12 +362,14 @@ Helm refuses an install whose values break the schema. It checks only these keys
 | `replicaCount` | integer, at least 1 |
 | `image.repository` | non-empty string; `image.tag` a string |
 | `operator.enabled`, `operator.mode` | boolean; `auto`, `on` or `off` |
+| `operator.clusterIdentityProviderSecrets` | unique Secret names (DNS subdomain, lower case, up to 253) |
 | `telemetry.logLevel`, `logFormat`, `otlpEndpoint` | `debug`/`info`/`warn`/`error`; `json`/`text`; string |
 | `database.cnpg.enabled`, `instances` | boolean; integer at least 1 |
 | `database.existingSecret`, `minSchemaVersion` | string; integer at least 15 |
 | `auth.oidc.issuer`, `clientId`, `defaultRole`, `bindings` | strings; `""`, `viewer`, `triager` or `admin`; array |
 | `auth.bootstrapAdmin.enabled`, `username`, `keepEnabled` | boolean; non-empty string; boolean |
 | `server.publicUrl`, `policies.enabled` | string; boolean |
+| `provenance` | only `trustedRoots` and `existingConfigMap`, both strings |
 
 It does **not** forbid unknown keys. A misspelled key, or a key at the wrong level, is silently ignored. After a change, check the effect with
 `helm template` before you rely on it.

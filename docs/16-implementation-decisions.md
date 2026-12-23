@@ -2753,7 +2753,7 @@ D143 records the design. These are the choices made while building it that D143 
 
 | Decision | Why |
 |---|---|
-| `internal/ingest` runs in its own race step with a 45-minute timeout and prints its 15 slowest tests. | The package runs every WASM parser over real reports; under `-race` on a hosted runner it takes more than 20 minutes. Raising the whole unit job's timeout would hide a real hang elsewhere; the printed times say where to make it faster. |
+| `internal/ingest` runs in its own race step with a 45-minute timeout and prints its 15 slowest tests. | The package runs every WASM parser over real reports; under `-race` on a hosted runner it takes more than 20 minutes. Raising the whole unit job's timeout would hide a real hang elsewhere; the printed times say where to make it faster. **Changed 2026-12-23:** the step took 22 minutes of a 32-minute job (1326 s; the slowest test 126 s, most of them 36 s or more, one after another). It is now the `test-ingest` job: four shards dealt by `hack/test-shard.sh`, as the PostgreSQL tests are, each with a 30-minute timeout, printing its 10 slowest tests and uploading its coverage, which was not collected before. The jobs that need the unit tests need it too. The rest of the unit job was split the same day: the other packages over three jobs (round-robin by package, 7 minutes in one before), and the 14 fuzz targets over two jobs (`hack/fuzz.sh`). |
 | The presigned completion refuses a named parser whose module is missing, before any asset or run is created (503 `parser_unavailable`, one helper shared with the direct path). | AGENTS.md section 1 (fail fast); docs/51 step 2.9. A report left to detection is still checked by the worker. |
 | An `applicationRef` selector matches each label against the Application's tags (`k=v`, `k:v`) or its `attributes`, all labels required. | The PostgreSQL store read only `tags`, which no field of the resource fills, while the in-memory store matched attributes too: tests passed and production could never match (docs/51 step 2.5). |
 | Migration 00063: `ticket`, `action_ledger` and `tracker_event` raise the `operations` live event. | The Ticketing queue went stale; the UI already refreshes tickets and trackers on `operations` (D91), so no new topic was needed (docs/51 step 1.4). |
@@ -2951,7 +2951,7 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 - It compares as semver only. It must use W1's per-ecosystem schemes, because Debian epochs, Maven qualifiers and PEP 440 versions come out wrong in semver.
 - Age needs the installed version's publication date, which is not stored (D161).
 
-## D163: Component policies are `ClusterComponentPolicy` and `ComponentPolicy`, and a violation is a finding; nothing evaluates them yet (docs/54 W5, 2026-12-07, state corrected 2026-12-22)
+## D163: Component policies are `ClusterComponentPolicy` and `ComponentPolicy`, and a violation is a finding (docs/54 W5, 2026-12-07; evaluated since D202)
 
 **Context.** docs/53 §5: Dependency-Track's policies read components (15 subjects), and the licence and operational violations that the old integration imported were lost with D129.
 
@@ -2964,14 +2964,9 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 - `domain.EvaluateComponentPolicy`.
 - `GET /api/v1/component-policies` and the Policies page.
 
-**Not built** (docs/56 P3):
-- `EvaluateComponentPolicy` has no caller, so no finding is ever made and the D129 regression stands.
-- The spec has one `condition`. docs/54 §6 has `rules`, each with `category`, `severity` and `title`, plus `appliesTo`.
-- `component` is declared as `map(string, dyn)`, so a misspelt field compiles. It should be a declared type.
-- Inputs not passed: `purlBase`, `licenses`, `licenseGroups`, `direct`, `scope`, `hashes`, `supplier`, `cpe`, `latestVersion`, `distance`.
-- No trigger fires on SBOM store, policy change or metadata change.
+**Evaluated since D202** (2026-12-23), which also settles the fields of the resource.
 
-## D164: Daily component and posture counts are kept in `tenant_snapshot`; nothing writes them yet (docs/54 W8, 2026-12-07, state corrected 2026-12-22)
+## D164: Daily component and posture counts are kept in `tenant_snapshot` (docs/54 W8, 2026-12-07; written since D201)
 
 **Context.** docs/53 §3: Dependency-Track keeps metrics snapshots over time. Component counts cannot be rebuilt once retention (D159) removes old SBOMs, while finding trends can be rebuilt from `finding_event`.
 
@@ -2981,10 +2976,7 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 
 **Built (PR #11).** Migration 70 (`tenant_snapshot`), `ListSnapshots`, `GET /api/v1/snapshots`, and the Overview section.
 
-**Not built** (docs/56 P4):
-- `SaveSnapshot` has no caller, so the table and the Overview section are always empty.
-- Not applied yet: DT's rule of writing only when a count changed (docs/54 §8).
-- Missing: the direct, vulnerable and per-licence-group counts, and the per-application trend endpoint.
+**Written since D201** (2026-12-23), which also says why there is a row every day. Still missing: the direct, vulnerable and per-licence-group counts, and the per-application trend endpoint.
 
 ## D165: The UI stays in English; the Arabic locale is dropped from Phase 4 (2026-12-05)
 
@@ -3151,7 +3143,7 @@ The tests checked parsing and listing, so CI stayed green. Two of these hold inv
   - refused: nothing signed, only the response signed, a key not in the metadata, the NameID changed after signing, another audience, an expired assertion, another request's `InResponseTo`, a SHA-1 signature, no state cookie, another RelayState, and `SAMLart`;
   - the metadata uses `publicUrl` even under a forged Host header.
 
-**Not built.** Single Logout (`/slo`), encrypted assertions and signed AuthnRequests (`spKeyPairRef`), and IdP-initiated sign-in.
+**Not built.** IdP-initiated sign-in. Single Logout, encrypted assertions and signed AuthnRequests were added in D199.
 
 **Not verified.** No sign-in with a real IdP (Okta, Entra ID, Keycloak); the tests use a test IdP and the same signing library. The OWASP cheat sheet was cited from its known content and not re-read for this entry. The library's checks were read in its source (`service_provider.go`, `validateAssertion`); they were not audited further.
 
@@ -3688,6 +3680,152 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 
 **Not verified.** Mentions do not go out by e-mail or chat: the notifiers (D94) send tenant events to channels, not messages to people. No mention autocomplete in the note field.
 
+## D189: a tracker described as data; one request per ticket operation, read back with CEL (F9) (2026-12-23)
+
+**Context.**
+- F9 asks for declarative trackers and notifiers. Notifiers were built (D94).
+- Trackers were refused by name with "replaced by gRPC tracker containers" (D152). That gives two-way sync, but a team must build and run a container for each tool.
+- docs/19 §6 places a declarative tracker in tier 1: data a tenant administrator installs, for a tool that needs a few HTTP calls. docs/09 Phase 3 lists it.
+
+**Decision.**
+- **`kind: tracker`, `runtime: declarative`.** It uses the same `IntegrationPackage`, `configSchema`, `secrets` and `egress` as a notifier. A `tracker` block holds up to five operations:
+  - `create` is required, and its `result.key` names the ticket;
+  - `find`, `comment`, `close` and `check` are optional.
+  
+  Each operation is a templated request with a CEL `expect` on the status. `create` and `find` read the ticket from the answer with CEL `result.key` and `result.url`, over `status`, `body` (decoded JSON, else text) and `config`.
+- **One open `tracker` field in the CRD**, checked by the operator like `send`. docs/19 §6 sketches top-level `create`/`update`/`get`; a block keeps the tracker's fields apart from a parser's. `update` is named `comment`, which is what Rampart does with it. `get` (status polling) is not built.
+- **Each operation reads only what it needs.**
+  - `create` reads `issue.*`: the fields of the gRPC `IssuePayload`, with Rampart's link, label and project.
+  - `find` reads `issue.label`.
+  - `comment` reads `ref.key` and `comment.text`.
+  - `close` reads `ref.key`.
+  - `check` reads only config and secrets.
+  
+  A placeholder outside these lists is refused at install, and text from findings or comments is refused in a header.
+- **Values in a URL are encoded.** `issue`, `ref` and `comment` values are percent-encoded to RFC 3986's unreserved set where they land in a URL, and a value that is `.` or `..` has its dots encoded. A ticket key or label therefore cannot add a segment, a query, a fragment or a host. `config` and `secrets` are written as given, because they hold the base URL.
+- **Same path as every tracker.**
+  - `DefaultTrackerResolver` picks a `plugin` connector whose package is a tracker, under the existing rule: the one connector with `ticketing.onCritical`. A notifier plugin is neither picked nor counted.
+  - The outbox's retries, hourly cap (`MaxPerHour`), idempotency record and fatal-error rule apply unchanged. A status that fails `expect` is a `domain.TrackerError`, so 400/401/403/404/422 stop retries.
+  - The connector list files a plugin connector by its package's kind, so a tracker appears on Ticketing.
+- **What is not declared says so.**
+  - Missing `comment`, `close` or `check` returns `ErrNotDeclared`. The caller logs it, and a ticket that could not be closed stays open in Rampart.
+  - Missing `find` reports no ticket, and the outbox's own record prevents a second one.
+  - The connector reads `Connected=Unknown` ("not probed; the first ticket tests it"), as a notifier plugin does.
+- **Fixed on the way.** docs/25 said built-in Jira and GitHub trackers were the alternative (removed in Slice 6), and listed gRPC trackers as not built (D152 built them).
+
+**Why not alternatives.**
+- Only gRPC: a container per tool is too much for a tool that needs two calls, and a tenant cannot install one (tier 2).
+- A filter language in templates (docs/19's `| host`, `| map`): D94 kept templates logic-free. Anything computed belongs in CEL, which is bounded by a cost limit.
+
+**Tests.**
+- `TestDeclarativeTrackerLifecycle`: docs/19's Redmine example creates, finds, finds none, comments, closes and checks. It covers the exact methods, URLs, headers and bodies, and a title with quotes and braces escaped into its JSON string.
+- `TestDeclarativeTrackerEscapesValuesInTheURL`: path traversal, query, fragment, `@host`, `..`, a space and non-ASCII in a key; a label cannot add a query parameter.
+- `TestDeclarativeTrackerAnswers`:
+  - 422/401 are fatal, 500 and an unexpected 200 are retried;
+  - a missing id, a non-JSON answer to a JSON expression, a number as key and an empty key are refused;
+  - a `javascript:` URL is dropped;
+  - a plain-text answer is readable, and an answer over 4 MiB is refused.
+- `TestDeclarativeTrackerRefusesBeforeSending`: an undeclared host, http, a lookalike host and a userinfo trick each send nothing; a missing secret and a notifier spec are refused.
+- `TestDeclarativeTrackerUndeclaredOperations` and `TestDeclarativeTrackerParseRefusals` (21 refusals). `FuzzEscapeComponent` (in the CI fuzz step) checks that only unreserved characters and `%XX` remain, that no output is a dot segment, and that the input round-trips.
+- `TestDocs25TrackerExampleInstalls`: the docs/25 example installs, its connector config validates, and it opens a ticket.
+- `TestPluginTrackerResolvesAndOpensATicket` (connectors, a real HTTP server):
+  - it is resolved and opens a ticket with the auth header, the per-application project, the label and the deep link;
+  - a notifier plugin is not counted;
+  - two trackers with `onCritical` are refused;
+  - a package that stopped validating is an error.
+- The operator test installs a tracker package, accepts its connector, syncs its secret, and refuses a tracker without `create`.
+- `TestConnectorsAPI_PluginKindFollowsThePackage`.
+- Mutations, each caught: rendering URLs without encoding, ignoring `expect`, skipping the egress check, and counting a notifier plugin as a tracker.
+
+**Not verified.**
+- No real Redmine, Linear or YouTrack instance was called. The example's request shapes follow Redmine's REST API documentation as docs/19 wrote them, and were not re-read for this decision.
+- Status sync (polling with `get`, or webhooks) is not built for declarative trackers. Neither is a catalogue entry under Ticketing for "Installed package": the catalogue has one entry per connector type, and the plugin type's entry is filed under notifiers.
+
+## D190: connector forms generated from the config schema; one registry per integration kind; no Source contract without a source (F8) (2026-12-23)
+
+**Context.** F8 (docs/01) asks for unified `Tracker`, `Notifier` and `Source` contracts with a registry, built-ins on the same contracts, and connector forms generated from each integration's config schema. Before this decision:
+- The catalogue (D82) sent `config_schema`, but the dialog showed only the example YAML in a text box.
+- Enum fields were not in the schema, and the server did not check them. `tlsMode: implict` was read as STARTTLS, and `format: Raw` as CloudEvents, without a word.
+- A plugin connector's package `configSchema` was not sent at all. The packages API listed only the names of its properties.
+
+**Decision.**
+- **The form.** The catalogue dialog draws a form from the schema; the YAML view stays one click away.
+  - Fields by type:
+    - a string or an enum (a select);
+    - an integer (a number input);
+    - a boolean (a checkbox);
+    - a list of strings (one per line);
+    - a string map ("key: value" lines, split at the first colon);
+    - nested objects (fieldsets);
+    - anything else as JSON.
+  - A line or JSON the form cannot read is reported at the field, and the resource keeps the last valid value.
+  - The form starts from the example's own values. The server reads them from the example as `example_name` and `example_config`, so the form and the example cannot differ.
+  - Each change rewrites the YAML, and the dry run (D82) remains the authority.
+  - Strings are written double-quoted (JSON escapes are valid YAML), so `yes`, `#appsec` or `1.0` stay strings. Numbers are written bare, and lists as JSON flow.
+  - Empty optional fields are left out.
+  - The example's Secret template is kept after the Connector. The form never asks for a secret value, only for a reference to a Secret.
+- **Enums from one tag.**
+  - A config field carries `enum:"a,b"`. `jsonSchemaOf` writes it into the schema, and `Connector.Validate` checks it through `checkEnum`, so the form and the server cannot list different values.
+  - Tagged now: `email.smtp.tlsMode` (starttls, implicit, insecure) and `webhook.format` (cloudevents, raw). Empty is the default and stays accepted.
+  - A connector with any other value now reads `InvalidSpec` instead of running with a guessed mode. This follows the fail-fast rule.
+  - **Found on the way: the CRD pruned `tlsMode`.** The Connector CRD declared `host`, `port`, `credentialsSecretRef` and `tls` under `email.smtp`, but not `tlsMode`, and that object does not preserve unknown fields. The API server dropped the field before Rampart read it. `implicit` on port 587 became STARTTLS, and `insecure` was never honoured. `tlsMode` is now in the CRD with the same enum (both copies and the bundle).
+  - `TestCRDDeclaresEveryConfigField` walks every catalogue schema against the CRD and fails on any field the API server would prune, or an enum that differs from the Go tag. It found only `tlsMode`, and its own test shows it finds a missing field, a missing nested field and a differing enum. `TestConnectorCRDKeepsTLSMode` (envtest, a real kube-apiserver, in CI) applies `implicit`, reads it back, and sees `implict` refused.
+- **Plugin connectors follow their package.**
+  - `GET /api/v1/integration-packages` returns `config_schema` in full.
+  - The plugin form offers only packages that validate and are of the page's kind: trackers on Ticketing, notifiers on Notifiers. Parser packages are never offered.
+  - It then draws the chosen package's config, and one Secret reference (name and key) per secret the package reads. Choosing another package clears the old one's fields.
+  - The plugin entry is now listed on both pages. This closes D189's note that a tracker package had no form on Ticketing.
+- **The registry, per kind.** There is no single list of everything. Each kind already has its registry endpoint, and each lists built-ins and installed ones in one shape:
+  - connector types and their schemas: `/api/v1/connectors/catalogue`;
+  - installed packages: `/api/v1/integration-packages`;
+  - parsers: `/api/v1/parsers`;
+  - analyzers: `/api/v1/analyzers`;
+  - external trackers: `/api/v1/trackers`.
+
+  Built-ins and plugins share the runtime contracts:
+  - built-in Jira and GitHub, gRPC trackers (D152) and declarative trackers (D189) are all `domain.Tracker`;
+  - built-in and declarative notifiers (D94) are all `connectors.Notifier`.
+- **No `Source` contract.**
+  - D96 removed it because nothing implemented it. This is still true: no pull integration exists in v1.0. Findings enter through parsers, SBOM readers and analyzers, which have their own contracts (`ParserContract`, the reader ABI, the gRPC analyzer service).
+  - A contract with no implementation would be guessed, not derived. It is written with the first pull source: docs/19 §13 puts declarative and gRPC sources in Phase 5.
+  - F8 is therefore done for trackers, notifiers and forms. The Source part is moved to Phase 5 by this decision, not left as a gap.
+
+**Why not alternatives.**
+- **A form library driven by JSON Schema** (react-jsonschema-form and similar). The schemas are a small subset (type, properties, required, items, additionalProperties, enum, description). Some 200 lines cover it, and a library would add a large dependency and its own styling.
+- **Writing the connector from the UI.** No: connectors are resources (D82). The form writes YAML and checks it, and the user applies it.
+- **One `/api/v1/integrations` endpoint merging all kinds.** Each kind's page needs its own fields (an analyzer's last event, a parser's last run, a tracker's bound connectors). A merged list would repeat them or drop them.
+
+**Tests.**
+- Go:
+  - `TestConnectorEnumsAreValidated`: every listed value and empty pass; a typo, a case change, a space and a list are refused, with the field named.
+  - `TestCatalogueSchemaCarriesTheEnums`: the schema lists the tag's values, an untagged field has none, and every listed value validates.
+  - `TestCatalogueExampleBlock`: every entry has `example_name` and `example_config`, every example key is in the schema, and the email values are exact.
+  - `TestListIntegrationPackages_ConfigSchema`: full schema with description, enum and required; none for a package without one or one that does not validate.
+  - `TestConnectorFormOutputIsAccepted`: the two files in `internal/query/testdata/connector-form` pass the dry run and read back exactly, including a header value with a colon, a bare port and a two-item list. The same files with `Raw`, `implict` or a quoted port are refused.
+  - `TestConnectorFormQuotingKeepsStrings`: `yes`, `no`, `on`, `null`, `~`, `#appsec`, `1.0`, `0x1F`, `a: b`, a tab, quotes and backslashes, written as the form writes them, read back as the same strings.
+- Web:
+  - `schemaForm.test.ts` (15): the form writes those same two files byte for byte, so the TypeScript writer and the Go reader are tied by one fixture. It also covers each schema's control, `setAt` immutability, `parsePairs` (colon in value, no key), `prune` (keeps `false` and `0`), quoting and escaping, the Secret template and `pluginSchema`.
+  - `ConnectorCatalogueDialog.test.tsx` (9), on the rendered app:
+    - the email form starts from the example and writes port, enum, list and name into the YAML;
+    - validate posts and nothing is saved;
+    - the default enum option drops the field;
+    - a bad header line is an alert with `aria-invalid`, and the last valid value is kept;
+    - a schema without fields opens on the YAML;
+    - the plugin form offers notifier packages only, then draws the config and the Secret reference;
+    - clearing the package clears its fields;
+    - a packages error is said;
+    - on Ticketing, tracker packages only, and a note when none is installed;
+    - no password input anywhere, and axe passes.
+- Mutations, each caught:
+  - accepting any enum value;
+  - not writing the enum into the schema;
+  - not clearing on a package change;
+  - writing a map with an unreadable line.
+
+**Not verified.**
+- The form was not tried in a browser by hand. The tests render it in jsdom.
+- `credentialsSecretRef` of SMTP is shown with `key` required, because `SecretKeyRef` has no `omitempty`. The server does not require it there (the Secret's keys are fixed: username, password). The form marks more than the server needs; it does not mark less.
+
 ## D191: the runtime roles cannot name a partition of finding_event or audit_event (D4) (2026-12-23)
 
 **Found by.** `TestEveryTenantTableHasForcedRowLevelSecurity` (C5), on its first CI run. The monthly and default partitions of `finding_event` and `audit_event` have `tenant_id` and no row-level security.
@@ -3718,6 +3856,530 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 
 **Not verified.** No released database has been upgraded with this migration outside CI. The upgrade job (`hack/e2e/upgrade-from-tag.sh`) runs it from the last tag.
 
+## D192: the CIS Kubernetes Benchmark from kube-bench's checks; a clean scan evidences rule-matched controls (G3) (2026-12-23)
+
+**Context.** D171 removed an invented CIS framework, and kept G3 "in part" until CIS could be built from the benchmark ids scanners report. The kubebench parser (Rampart-Aspm/parsers, at the commit CI pins) makes each FAIL or WARN result a finding:
+- the scanner family is `kube-bench`;
+- the rule id is kube-bench's `test_number`, e.g. `1.1.1`.
+
+kube-bench (Aqua Security, Apache-2.0) ships each CIS Kubernetes Benchmark version as check files. At v0.17.0 it maps Kubernetes 1.34 and 1.35 to `cis-2.0` (`cfg/config.yaml`, `version_mapping`).
+
+**Decision.**
+- **One built-in framework, `cis-kubernetes-2.0`.** It is generated by `hack/compliance/cis_kubebench.py` from the five files of `cfg/cis-2.0` at v0.17.0, read at the tag's commit.
+  - There is one control per check: 131 controls. The control's id is the check's id, and its name is the check's text as kube-bench writes it.
+  - A check kube-bench tests (103 of them) is matched by the rule `{scannerFamily: kube-bench, ruleId: <id>}`. The id is exact, so `1.1.1` is not broken by `1.1.10`.
+  - A check kube-bench marks `type: manual` (28) cannot be tested, and kube-bench always reports it as WARN. It becomes a control a person attests, so the WARN does not decide it.
+  - The framework's kind is `rule`.
+- **Built-in frameworks may now match by rules or be manual**, as resource frameworks already could (D102). Built-in validation states the same rule as resources do: a control is either manual or matched, never both and never neither, and every rule has a well-formed family and id.
+- **A clean scan evidences rule-matched controls.**
+  - A run that found nothing is recorded under its parser's id (`cluster:kubebench`), while a rule names the tool (`kube-bench`). The status code read the family as stored, so a cluster where every check passed read "not assessed". *(Corrected 2026-12-23: the id can also be stored bare, `kubebench`, and the first version missed that. The PostgreSQL test found it when it first ran.)*
+  - `compliance.CanonicalFamily` maps a parser id to its tool, as `CategoriesOf` already did for categories. The status code records both forms.
+  - This also fixes resource frameworks that match by rules.
+
+**Why kube-bench's wording, not CIS's.**
+- CIS publishes the Benchmarks as documents under its own terms. kube-bench's check files are Apache-2.0, and are what the scanner reports against, so ids and texts agree with the findings by construction.
+- `NOTICE` carries kube-bench's NOTICE text, as Apache-2.0 §4(d) requires.
+
+**Why one version.**
+- Findings carry the check id, not the benchmark version. The version is in the raw report (`Controls[].version`), not in a field the compliance query reads.
+- Two built-in versions would count the same finding twice, under ids that may mean different checks. The newest mapping is shipped. The note on the framework says that a report from another benchmark is matched by the same ids.
+- A tenant on another version can generate a resource framework from the same script.
+
+**Tests.**
+- `TestCISKubernetesFromKubeBench`:
+  - 131 controls, 28 manual;
+  - each tested check has exactly its own kube-bench rule;
+  - two texts are compared with kube-bench's files;
+  - 1.1.1 is broken by its own finding, but not by 1.1.10, by 1.1, or by another scanner's 1.1.1;
+  - a control is assessed only once kube-bench ran;
+  - a manual control is never assessed from scans.
+- `TestBuiltinFrameworkValidation`: six refusals (both, neither, a bad family, an empty rule, a space in a rule, an unknown category) and four accepted shapes. Mutation: accepting a control that matches nothing is caught.
+- `TestCanonicalFamily`, including a clean kube-bench run evidencing a kube-bench rule.
+- `TestCISKubernetesReadsAKubeBenchReport` (PostgreSQL, the real kubebench module):
+  - a FAIL breaks 1.1.1;
+  - 1.1.2 and 1.2.1 are assessed in both clusters (one of which reported only passes) and are not open;
+  - a WARN on manual 5.6.4 leaves it waiting for a person.
+- The framework count in `TestCompliance_StatusPerControl` is 8.
+
+**Not verified.**
+- CIS's own Benchmark PDF was not read. The ids and texts are kube-bench's.
+- kube-bench was not run against a cluster here. The report shapes in the tests follow kube-bench's JSON fields as the parser reads them.
+
+**Left in G3.** SLSA from build provenance.
+
+## D193: Backstage's catalog-info.yaml is sent by CI; its owner is the team only where the Application resource names none (B4) (2026-12-23)
+
+**Context.** B4 lists Backstage owners next to CODEOWNERS (D186). D176 stores team, on-call and labels from the Application resource.
+
+Backstage's descriptor format (backstage.io, "Descriptor Format of Catalog Entities", and "References", read 2026-12-23) says:
+- an entity reference is `[<kind>:][<namespace>/]<name>`, compared without case;
+- `spec.owner` is required on Component, API, Resource, System and Domain;
+- the owner's kind defaults to Group (User is also allowed), and its namespace defaults to the entity's own;
+- a name is 1–63 characters of `[a-zA-Z0-9]`, separated by `-`, `_` or `.`;
+- a namespace is `[a-zA-Z0-9]` separated by `-`;
+- one file may hold many entities, as YAML documents.
+
+**Decision.**
+- **CI sends the file, as for CODEOWNERS.**
+  - The endpoint is `PUT /api/v1/applications/{id}/catalog-info` with `{"content": "...", "entity": "<ref>"}`, for a maintainer. `GET` returns it to a viewer.
+  - `""` removes the file.
+  - Rampart does not call a Backstage server. That would need a URL and a token per tenant, and would add another outbound client. The file is in the repository CI already checks out, and that is the same file Backstage reads.
+- **The file is parsed as Backstage defines it** (`domain.ParseCatalogInfo`):
+  - every document is read;
+  - the kinds that must have an owner must have one;
+  - an owner is Group or User, after defaults;
+  - names and namespaces are checked with Backstage's rules;
+  - refs are lowercased;
+  - a duplicate ref is refused;
+  - there are at most 200 documents and the file is under 1 MiB.
+  - A file that breaks these rules is a 422 that names the document and field. Nothing is stored then.
+- **One entity describes the application** (`domain.ChooseCatalogEntity`). It is picked in this order:
+  1. the one named in the request;
+  2. the only entity;
+  3. the only Component;
+  4. the one whose name is the application's slug.
+
+  Anything else is a 422 that lists the refs, so CI can name one. Rampart does not guess.
+- **The owner is the team only where the resource names none.**
+  - The Application resource is what a team declares to Rampart (D176), so a catalog never replaces its `team`.
+  - The owner is kept in its own table (`application_catalog_entity`, forced RLS). It is never written into `application.team`, so when a resource drops its team, the owner shows again, and when a resource sets one, the resource's team wins.
+  - The coverage query and the catalog-info response return `team_source` (`resource`, `backstage` or empty). The overview shows "(owner in Backstage)" next to such a team.
+  - The full ref (`group:default/payments`) is shown, not a shortened name, because two namespaces may hold the same name.
+- **A save is only for an application of the caller's tenant.** The store inserts from `application` filtered by tenant, and returns `ErrNotFound` otherwise.
+  - The foreign key to `application(id)` alone would have accepted another tenant's application id.
+  - The same guard was added to `SaveApplicationCodeowners` (D186), which had the same gap, though no handler reached it: both handlers look the application up first.
+  - An application removed between the lookup and the save is a 404, not a 500.
+
+**Why not more of the entity.**
+- `spec.system`, `spec.lifecycle` and the entity ref are stored and returned, but nothing else uses them yet.
+- Groups are not resolved to members: that needs the Backstage server, which Rampart does not call. Notification routing by team stays as D176 defines it.
+
+**Tests.**
+- `TestParseEntityRef`, `TestParseCatalogInfo`, `TestParseCatalogInfoRefusals`, `TestChooseCatalogEntity` and `FuzzParseCatalogInfo` (fuzzed for 20 s, no failure). Two mutants were caught: defaulting the owner's namespace to `default` instead of the entity's, and accepting a System as an owner.
+- `TestCatalogInfoHandler`, `TestCatalogInfoKeepsTheResourceTeam`, `TestCatalogInfoRefusals` (413, 400 for NUL, a missing field or an unknown field, 422, viewer refused on PUT), `TestCatalogInfoNeedsAStoreThatKeepsIt` (501), `TestCatalogInfoSaveFailures` (404 for a vanished application, a 500 that does not leak the store's error). Mutation: dropping the 404 branch is caught.
+- `TestCatalogEntityOwnership_OnPostgreSQL`:
+  - the owner becomes the team;
+  - a resource team wins, and the owner comes back when the resource drops it;
+  - `application.team` is never written;
+  - a second save replaces the first;
+  - another tenant can neither read the entity nor write an entity or a CODEOWNERS file for the application;
+  - an entity for no application is refused;
+  - the database refuses an owner that is not a group or a user;
+  - removal clears the team.
+- The overview test checks that the Backstage mark is shown only for `team_source: backstage`.
+
+**Not verified.** No Backstage server was run here. The rules come from Backstage's published descriptor and reference documents, not from its source code.
+
+## D194: SLSA Build levels from verified provenance; the roots of trust decide the level, never the provenance (G3) (2026-12-23)
+
+**Context.** D171 removed an invented SLSA framework: SLSA is about how an artifact was built, and no finding says that. G3 stayed "in part" until Rampart could read build provenance.
+
+Primary sources read on 2026-12-23:
+- SLSA v1.2 (tag `v1.2`, commit 19e4e2f), `build-track-basics.md`: Build L1 "Provenance showing how the package was built", L2 "Signed provenance, generated by a hosted build platform", L3 "Hardened build platform". L4 exists only on the main branch, as a draft.
+- SLSA "Verifying artifacts" (main):
+  1. the consumer maps roots of trust (signer identity, builder id) to a maximum level;
+  2. it verifies the envelope's signature;
+  3. a subject digest must match the artifact;
+  4. the predicate type must be `https://slsa.dev/provenance/v1`;
+  5. it checks the package's expectations;
+  6. the level comes from the roots of trust.
+- GitHub's documentation (github/docs, `artifact-attestations.md`): "Artifact attestations by itself provides SLSA v1.0 Build Level 2". `increase-security-rating.md`: reusable workflows "can provide isolation between the build process and the calling workflow, to meet SLSA v1.0 Build Level 3", verified with `--signer-workflow`.
+- `actions/toolkit` `packages/attest/src/provenance.ts`:
+  - build type `https://actions.github.io/buildtypes/workflow/v1`;
+  - `runDetails.builder.id` is the job's workflow ref;
+  - `externalParameters.workflow.repository` is the repository.
+- The GitHub CLI's verifier (`cli/cli`, `pkg/cmd/attestation/verification/sigstore.go`):
+  - one sigstore-go verifier per certificate issuer;
+  - public-good Sigstore needs a certificate timestamp, a transparency log entry and an observed time;
+  - GitHub's own instance needs a signed timestamp.
+
+**Decision.**
+- **CI sends the provenance:** `PUT /api/v1/applications/{id}/provenance` with `{"bundle": <Sigstore bundle>, "artifact_digest": "sha256:<hex>"}`, for a maintainer. That bundle is the file `gh attestation download` writes, or what the attest action outputs. Rampart verifies it and keeps it only if it verifies, with the bundle, so an auditor can verify it again (`GET .../provenance/{pid}/bundle`). The same bundle for the same artifact is one record (200, not 201).
+- **Verification follows SLSA's steps, with sigstore-go v1.3.0**, the library `gh attestation verify` and cosign are built on. Rampart writes no cryptographic code of its own.
+  - The signature is checked against the trusted roots, with the GitHub CLI's options per issuer.
+  - The certificate must be issued to GitHub Actions on github.com.
+  - The artifact digest must be a subject.
+  - The predicate must be SLSA v1.0 provenance, with GitHub's build type.
+  - The predicate is written by the build, so it must agree with the certificate, which Fulcio wrote from the OIDC token: builder id equals the Build Signer URI, and the repository equals the Source Repository URI.
+  - An application of type `repo` expects its builds from its own repository.
+- **The level comes from the roots of trust:**
+  - L3: signed by a reusable workflow the Application resource lists in `spec.provenance.signerWorkflows`, on a GitHub-hosted runner. GitHub documents that reusable workflows can isolate the build; the owner says which ones do. That is SLSA's "roots of trust" step, done by the consumer.
+  - L2: a GitHub-hosted runner, as GitHub documents.
+  - L1: signed provenance from a runner GitHub does not host (the certificate's Runner Environment). SLSA L2 needs a hosted build platform.
+- **The SLSA Build track (`slsa-build-1.2`) is a built-in framework** with three controls of a new kind, `buildLevel`.
+  - A control is now exactly one of: manual, matched to findings, or a build level.
+  - An application reaches a level when its newest verified provenance in the last 30 days does. One with none in the window is "not assessed", as a scan that never ran says nothing.
+  - Open means an application's newest build is below the level. Clear needs every application in scope to reach it.
+  - A build level is not a finding: nothing is counted as open findings.
+- **Roots of trust are a file the operator gives**, not fetched by the server: `provenance.trustedRoots` (Helm, `--set-file` with the output of `gh attestation trusted-root`) or `provenance.existingConfigMap`.
+  - Without roots, an upload is refused with 503 and the screen says "Not configured". Nothing unverified is stored.
+  - A file that is set but cannot be read stops the server at start: a mistake to fix, not a feature to switch off quietly.
+  - The server needs no egress for this, so an air-gapped cluster works the same.
+  - The cost: when Sigstore or GitHub add keys, the file must be refreshed (docs/37 §3.14 says so).
+- **The screens:** the application's compliance tab lists its verified provenance (level and why, artifact, source and commit, signing workflow, runner, a link to the bundle). The framework has its own mark (steps).
+
+**Why not more builders.** Only GitHub Actions is a built-in root of trust, because it is the only one whose levels were read from its publisher. Another builder needs its own identity and level rules, and none is guessed. A bundle signed with a key, not a certificate, is refused: it names no builder.
+
+**Dependencies.** sigstore-go v1.3.0 is the newest release that builds with Go 1.26 (1.4.x needs Go 1.27). GitHub's advisory database lists no advisory for it; the three it lists are fixed in 1.2.1 or earlier. It adds 34 modules, all from the Sigstore, in-toto, TUF and certificate-transparency projects that cosign uses. One of them is `golang.org/x/crypto/openpgp` (deprecated), through Rekor's types.
+
+**Tests.**
+- `internal/provenance`, with real, public fixtures: the trusted roots from `gh attestation trusted-root`, and the SLSA provenance and release attestation GitHub keeps for `cli/cli`'s `gh_2.108.0_linux_amd64.tar.gz`.
+  - The real bundle verifies, offline, to L2. Every field read is checked.
+  - The levels for nine signer lists, the runner rules, and the matching of signer paths.
+  - Fifteen refusals: another artifact or repository, a repository off github.com, bad digests, junk, too big, a release attestation, a changed payload, predicate type or signature, no log entry, no certificate. Plus a public-good bundle with only GitHub's root configured, and bad trusted-root files.
+  - `checkSigned` on its own, for what the signature covers: SLSA v0.2, another predicate or build type, a builder or repository that differs from the certificate, another application repository.
+  - Nine mutants caught: dropping the predicate type check, the builder or repository agreement, the application's repository, the runner rule, the signer ref or path match, the identity policy, and the public-good log requirement.
+- `internal/domain`: signer workflows are normalised and refused as the server refuses them. The CRD's pattern takes and refuses the same examples.
+- `internal/compliance`: exactly one kind per control; levels 1–3 only; the framework is SLSA v1.2's three levels.
+- `internal/query`:
+  - `TestReadBuildLevel`: twelve cases;
+  - the handlers, with the real verifier and bundle, and with a fake: expectations from the application, 400, 404, 409, 413, 422, 501, 503, and a 500 that does not leak the store's error.
+- `internal/targets`: the roots load, and a missing, empty or broken file stops the start.
+- `internal/config`: the environment variable.
+- `TestBuildProvenance_OnPostgreSQL`:
+  - the real bundle is uploaded through the API to an application that trusts cli/cli's workflow and is kept at L3; the same bundle again gives 200;
+  - the bundle comes back byte for byte;
+  - the SLSA status of the application reads the newest record (L1 and L2 clear, L3 open);
+  - another tenant reads and writes nothing;
+  - the database refuses levels outside 1–3 and malformed digests.
+- Web: the section's rows, the not-configured and empty states, a failed read, the workflow label, accessibility; the framework mark.
+
+**Not verified.**
+- No build of Rampart's own was uploaded. The fixture is GitHub's real provenance for cli/cli, which verified.
+- A self-hosted runner's bundle and a GitHub private-instance SLSA bundle were not available. Their paths are tested through the level rules and the issuer selection.
+- GitHub Enterprise Server (another OIDC issuer) is not a root of trust.
+
+## D195: the operator gives up its Lease when it stops; the kind scripts name resources as Helm does (2026-12-23)
+
+**Context.** On PR #20 the kind jobs ran for the first time since they were added, and two failed:
+- The backup drill looked for the Secret `rampart-rampart-objectstore`. For a release named `rampart`, Helm's fullname rule (`rampart.fullname`: the release name when it holds the chart's name) gives `rampart`, so the Secret is `rampart-objectstore`, and the database cluster `rampart-postgres`.
+- The e2e test read the operator Lease right after a rollout. It still named a pod of the old ReplicaSet, which was gone, because a stopped replica kept its Lease until it expired.
+
+**Decision.**
+- The drill computes names with Helm's rule (`fullname`), for the source and the restored release.
+- The Lease check waits until a running pod of the release holds the Lease.
+- The operator manager sets `LeaderElectionReleaseOnCancel`. A replica that stops gives the Lease up at once, so a rolling update hands over without waiting up to the Lease's duration. controller-runtime allows this only when the program stops right after the manager does. It does: every leader-only task runs inside this manager, and `Start` returns only once they stopped.
+
+## D196: the air-gapped profile opens nothing to the internet, its mirror keeps the pinned digests, and both run in CI (2026-12-23)
+
+**Context.** H12 promises "no egress by default" and a bundle that can be mirrored. While checking both, four faults were found:
+- `values-airgap.yaml` set `feeds.egress: deny`. The chart has no such key; the egress setting is `feeds.defaultMirror.egress`. So the profile installed a ClusterFeed with `egress: allow` and every public feed address.
+- In the NetworkPolicy: with `operator.enabled` (the default) and `networkPolicy.kubeApiCidrs` empty (the profile's default), the operator's rule had ports 443 and 6443 and no destination. A rule without `to` allows every address, so the profile opened HTTPS to the internet.
+- The bundle saved each image with `crane pull` as a tarball. That keeps one platform, in the docker format. The parser modules are pinned by the digest of a multi-platform index, so after `mirror.sh` pushed them, the mirror had no manifest with the pinned digest: every module pull would have failed. Seen on a local registry: the mirror did not serve `parsers/sarif@sha256:613c…`.
+- `mirror.sh` dropped the first part of every reference as the registry. For Docker Hub's `chrislusf/seaweedfs:4.53` it pushed `$MIRROR/seaweedfs:4.53`, losing the organisation.
+
+No CI job had installed the chart with the NetworkPolicy on, or run the save and the mirror.
+
+**Decision.**
+- The operator's rule names the Kubernetes API's addresses:
+  - `networkPolicy.kubeApiCidrs` when it is set;
+  - otherwise the chart reads them at install from the EndpointSlices of the `kubernetes` Service in `default` (Helm `lookup`). Each address becomes a /32 or /128, and the ports of those endpoints join 443 and 6443. Both are needed: a pod calls the Service's address on 443, and the policy sees the endpoint behind it (6443 on kind and kubeadm).
+- When no address is known and HTTPS egress is off, the render fails. The message names `networkPolicy.kubeApiCidrs` and the command that prints the addresses. With HTTPS egress open (the default), the rule stays as it was, since 443 is open anyway.
+- `kubeApiCidrs` entries must be CIDRs. An address without its prefix fails the render, rather than producing an ipBlock the API server would refuse.
+- The profile sets `feeds.defaultMirror.egress: deny` and switches every public source off. With egress deny, the server refuses a source whose address is public (D86). A source is switched back on with the URL of the user's own mirror.
+- `hack/airgap-bundle.sh` renders the chart with the policy off when it lists images. The image list does not depend on the policy, and the render needs no cluster.
+- The bundle saves each image as an OCI layout (`crane pull --format=oci`): the whole index, every platform. `mirror.sh` pushes the layout as it is (`crane push` without `--index`, which would wrap it in a new index), so the digest is the source's.
+  - A reference pinned by digest is pushed by digest, with no tag.
+  - The first part of a reference is the registry only when it names a host (a dot, a port, or `localhost`), as Docker's own rule reads it.
+- `IMAGE_FILTER` saves only the images it matches, for a mirror that already holds the rest. The CI test uses it to keep the download small.
+
+**Why the lookup and not a fixed range.**
+- The addresses differ by cluster: the node's address on kind, the control-plane addresses on kubeadm, a managed endpoint on EKS, GKE or AKS.
+- A guessed range is either wrong or too wide. Failing with the exact command is the honest answer when the chart cannot know them.
+- `helm template` and dry runs without a cluster read nothing, so they need the value set.
+
+**Limits.**
+- The addresses are read at install and at each upgrade. If the control plane's addresses change between upgrades, the operator loses the API until the next `helm upgrade`. A cluster whose control plane moves should set `kubeApiCidrs` to a range that covers it.
+- The installing user needs `list` on EndpointSlices in `default`. Without it, the lookup reads nothing and the air-gapped render fails, asking for the value.
+
+**Tests.**
+- `hack/helm-tests/networkpolicy.sh` (the Helm CI job). Ten render checks:
+  - off by default;
+  - the profile without addresses fails and names the value;
+  - with them, every egress rule has a destination, the API rule has 443 and 6443, and no open block exists;
+  - several addresses, IPv6 included, each listed once;
+  - four values that are not CIDRs are refused;
+  - the default profile with the policy on renders;
+  - without the operator there is no API rule;
+  - `egressExtra` is appended;
+  - the profile's ClusterFeed has egress deny and every source off;
+  - logos are off.
+- Seven mutants were caught: a source switched on, egress allow, no failure without addresses, no CIDR check, no deduplication, no 6443, a rule without `to`.
+- `hack/e2e/airgap.sh`, the kind job "Air-gapped install on kind". It installs the profile with no `kubeApiCidrs`, so the lookup path runs on a real API server. Then it checks:
+  - the policy names every address of the `kubernetes` EndpointSlice, has no open block and no rule without a destination;
+  - a Tenant and the ClusterFeed become Ready, so the operator reaches the API through the policy;
+  - the ClusterFeed's egress is deny;
+  - from inside the Rampart pod (ephemeral containers, which share the pod's network): DNS works, and the object store (8333) and the API (6443) are reached;
+  - 1.1.1.1 on 443 and 80 is not reached;
+  - a control pod outside the release does reach 1.1.1.1:443, so the refusal is the policy's.
+- kind enforces NetworkPolicy since v0.24 (kube-network-policies, per kind's release notes).
+- `hack/helm-tests/airgap-mirror.sh` (the Helm job, with a `registry:2` service):
+  - saves two modules pinned by index digest, an SBOM module and SeaweedFS from Docker Hub;
+  - runs `mirror.sh`;
+  - checks that the mirror serves each image with the source's digest, that the pinned digest is the mirror's, that the index manifest is the same bytes, and that the Docker Hub organisation is kept.
+  - It was run locally against `crane registry serve`. With the old tarball save put back, it fails: the mirror does not serve the pinned digest.
+- `mirror.sh`'s target for six kinds of reference was checked with a stub `crane`: Docker Hub with an organisation, a bare name, a host, a tag with a digest, `localhost:5000`, and `registry.k8s.io`.
+
+**Not verified.**
+- An install that pulls every image from the mirror (the kind job loads the server image and pulls the others from their public registries).
+- The full save of every image (CI saves four; the other images go through the same commands).
+- The chart's default server image, `ghcr.io/rampart-aspm/rampart`, is not published yet: CI publishes `ghcr.io/<owner>/<repo>` (D181). A bundle built now cannot save it; set `image.repository` to the published one.
+- Clusters with other CNIs (Calico, Cilium). The ipBlock rules are standard NetworkPolicy, but whether a CNI matches the Service address or the endpoint was seen only on kind.
+- A managed control plane (EKS, GKE, AKS): its EndpointSlice was not read.
+
+## D197: the finding search's cve:, rule: and path: filters use indexes, never treat a typed value as a pattern, and path: reads the location (2026-12-23)
+
+**Context.** The query SLO at 200k findings (PR #20, run 51257850160) gave these p95 times:
+- `cve:CVE-2024-10042` (10 results): 242 ms, against a 250 ms budget;
+- `rule:rules.r42` (400 results): 164 ms.
+
+Times that grow with the table and not with the result mean a scan, so at 5M both would fail. Reading the builder found three faults:
+- `cve:` compared with `ILIKE`, even for an exact id, on `finding` and on both sides of `vulnerability_alias`. A btree index serves neither. `rule:` had no index on `(tenant_id, rule_id)`.
+- Typed values went into `LIKE` patterns as they were, in `cve:`, `rule:` prefixes, `path:`, `purl:`, `asset:` and the application name. So `path:src/my_file.go` also matched `src/myXfile.go`, and `cve:CVE-2024-%` matched every 2024 CVE.
+- `path:` never matched anything. It read the `file_path` column, which nothing writes, and `location->>'path'`, which does not exist. The path is `location.code.file_path`, or `location.package.manifest_path` for a package finding.
+
+**Decision.**
+- `cve:` compares on `upper()`:
+  - an exact id with `=`;
+  - a prefix with `LIKE 'PREFIX%'`, escaped.
+  IDs keep the case the feeds give them (GHSA ids are mixed case), and people type them in any case.
+- Migration 00081 adds four indexes:
+  - `(tenant_id, rule_id)` on `finding`;
+  - `(tenant_id, upper(vulnerability_id) text_pattern_ops)` on `finding`;
+  - `upper(alias)` and `upper(vulnerability_id)` on `vulnerability_alias`, both `text_pattern_ops`.
+  `text_pattern_ops` serves both `=` and a prefix `LIKE`. It is expand-only (indexes only). Schema 81.
+- `likeEscape` escapes `\`, `%` and `_` (PostgreSQL's default `LIKE` escape is the backslash) in every value that goes into a pattern. `app:<name>` now passes two arguments: the slug as typed and the escaped name.
+- `path:` matches `location.code.file_path`, `location.package.manifest_path`, and the legacy column, as the CODEOWNERS match reads them (D186).
+
+**Tests.**
+- `sqlbuilder`:
+  - `likeEscape` on nine values;
+  - an exact `cve:` is `=` on `upper()`, never a pattern, with the id passed upper-cased;
+  - a `cve:` with `%` or `_` is not a pattern;
+  - a prefix is escaped and upper-cased;
+  - every LIKE filter escapes its value;
+  - `app:` numbers both of its arguments; every placeholder has its argument.
+  - Five mutants were caught: no escaping, `ILIKE` back on `cve:`, one index for `app:`'s two arguments, no upper-casing, an unescaped `asset:`.
+- `TestSearchFilters_OnPostgreSQL` (CI):
+  - fourteen searches on real rows: ids without case and through an alias, prefixes, `_` and `%` as characters, paths from the code location and from a package manifest, rule prefixes;
+  - another tenant's identical rows never return;
+  - with sequential scans off, the plans of the shapes the builder writes use each of the four indexes.
+- The Query SLO workflow runs on this change (it touches `internal/query` and the migrations).
+
+**Not verified.**
+- The 5M run. It is dispatched after this merges, since the nightly runs only on `main`.
+- A prefix `LIKE $n` under a generic plan. PostgreSQL may switch a prepared statement to a generic plan after five runs, and a generic plan cannot use the prefix index. The exact id, the common case, is served either way.
+
+## D198: identity providers declared as resources are reconciled, and their Secrets are read, checked and kept sealed (2026-12-23)
+
+**Problem.**
+- The IdentityProvider and ClusterIdentityProvider CRDs were installed, but no controller was registered for them. A provider applied with `kubectl` stayed without status, and sign-in never saw it.
+- The operator's RBAC did not include the two resources, so a registered controller could not have read them.
+- `oidc.clientSecretRef` was never read. The only working path was an inline `clientSecret` in the spec, stored readable in the `spec` column.
+- `saml.spKeyPairRef` was in the CRD and ignored. There was no SP key, so no signed requests, no Single Logout and no encrypted assertions (D199 needs it).
+
+**Decision.**
+- Both controllers are registered. The namespaced one watches Tenants like the other tenant resources (D17, D20). Both requeue every 15 minutes, as connectors do, so a rotated Secret is read again. A provider that is not Ready is retried sooner by the generic controller.
+- The RBAC (`templates/rbac.yaml` and `deploy/operator/rbac.yaml`) grants both resources, their status and their finalizers. `TestOperatorRBACCoversEveryController` checks both files.
+- The operator reads the Secrets and checks them before it stores anything:
+  - `oidc.clientSecretRef`: the key's value, with a trailing CR/LF trimmed (`kubectl create secret --from-file` keeps the newline). An empty value is refused.
+  - `saml.spKeyPairRef`: a `kubernetes.io/tls` Secret (`tls.crt`, `tls.key`). The pair must match, the certificate must be valid now, and the key must be RSA with at least 2048 bits. ECDSA is refused: SAML signing and XML encryption with crewjam/saml use RSA.
+  - On any failure the provider is `Ready=False` and is not stored or updated. The reasons are `SecretNotFound`, `SecretEmpty`, `InvalidKeyPair`, `InvalidSpec`, `SecretsUnavailable` (no `auth.session.keyFile`, or the operator does not know its namespace) and `SecretSyncFailed`.
+- The values are sealed with the per-tenant cipher already used for `secret_material` (AES-256-GCM). The scope is the tenant, or `uuid.Nil` for a ClusterIdentityProvider. The name is `identity-provider/<name>`, so sealed bytes copied to another tenant or another provider do not open. They are stored in a new column, `identity_provider.sealed_secrets` (migration 00082, expand-only). Schema 82.
+  - Not in `secret_material`: its `tenant_id` is NOT NULL and references `tenant`, and a ClusterIdentityProvider has no tenant.
+- The spec stored in the database never holds a client secret. The reconciler clears `oidc.clientSecret` before it saves.
+- The server opens the sealed bytes when it loads one provider (`openingIdPStore.Get`), with the key from `auth.session.keyFile`, and fills the client secret and the SP key pair in memory. A provider whose secrets cannot be opened is an error, never a provider without its secret. Listing providers opens nothing.
+- A ClusterIdentityProvider's Secret lives in the release's namespace. The operator must not read Secrets there (D1, asserted on kind), so a Role grants `get` on the Secrets named in `operator.clusterIdentityProviderSecrets`, by name, and nothing else. A first version granted every Secret in that namespace and broke the D1 assertion. Named Secrets keep D1: the session key and the database passwords stay unreadable.
+- The CRDs describe both refs. `spKeyPairRef` requires `name` and has no `key`: the TLS Secret's keys are fixed.
+
+**Known limit.**
+- A provider written through `rampart apply` (config mode, not the operator) can still carry an inline `clientSecret`, stored in the spec as before. The operator path never stores it. Moving `apply` to sealed secrets needs the cipher in the CLI's write path. It is left for the decision review.
+
+**Tests.**
+- `internal/operator/idp_secrets_test.go`:
+  - an OIDC provider is sealed: no plaintext, the inline secret is dropped, the newline is trimmed, and the bytes do not open for another tenant, another name or the platform scope;
+  - rotation: the new value is sealed on the next reconcile;
+  - ten refusals: no secret storage, missing Secret, a Secret only in another namespace, empty value, a ref without a key, a key pair without `tls.key`, RSA 1024, ECDSA, an expired certificate, the key of another certificate;
+  - a ClusterIdentityProvider reads from the operator's namespace and is sealed with `uuid.Nil`.
+  - Six mutants were caught: no trim, no key-pair check, the tenant's scope for a cluster provider, an empty value allowed, the inline secret kept, the tenant namespace for a cluster provider.
+- `internal/auth/idp_secrets_test.go`: the store wrapper opens and fills the secrets of a tenant provider and a cluster provider, passes a provider without secrets and an unknown one through, and refuses bytes sealed for another provider, bytes sealed with another key, junk, and a sealed value that is not the secrets' JSON. Without a key, the error names `auth.session.keyFile`. Listing opens nothing. `ParseSPKeyPair` refuses junk.
+- `internal/store/idp_sealed_secrets_test.go` (PostgreSQL, CI): the column round-trips through create, get and list, for a tenant provider and a cluster provider, and approving a domain keeps it.
+- `hack/e2e/kind.sh`, on a real cluster:
+  - an OIDC provider and a SAML provider (key pair made with `openssl`) in a tenant namespace become Ready, and so does a ClusterIdentityProvider whose Secret is listed in the values;
+  - a provider with a missing Secret, and a cluster provider whose Secret is not listed, are `SecretNotFound` and are not stored;
+  - `can-i`: the listed Secret yes; an unlisted Secret and the session key no;
+  - the database has sealed bytes for the three ready providers, and neither the client secret nor a private key appears in `sealed_secrets` or `spec`. The client secret is not in the logs.
+
+**Not verified.**
+- A sign-in against a real OIDC or SAML provider with the opened secret. The kind test stops at the database; the OIDC flow tests use a test issuer, not a provider reconciled on a cluster.
+- The 15-minute requeue on a cluster. It is the setting connectors use; no test waits for it.
+
+## D199: logout reaches the identity provider, and the provider's logout reaches Rampart (2026-12-23)
+
+**Problem.**
+- docs/14 §2 said that logout performs RP-initiated logout and that OIDC Back-Channel Logout revokes sessions. Neither existed. `oidc.backchannelLogout` was in the CRD and ignored.
+- SAML had no Single Logout, no signed requests, and refused encrypted assertions (D172).
+- A session did not record which provider made it, so no provider could have ended it.
+
+**Decision.**
+- A session records its provider: the provider's id and name, the person (`sub` or NameID) and the provider's session (`sid` or SessionIndex). Migration 00083, expand-only. Schema 83. Switching tenant keeps the record.
+- The OIDC ID token is kept for `id_token_hint`. It is sealed with AES-256-GCM, under a key derived from the session key for this use only, and bound to the session's id.
+- `POST /auth/logout` ends Rampart's session first in every case, whatever the provider does. It then answers 200 with `redirectTo` when the provider can take the logout, and 204 otherwise. The web UI follows `redirectTo` only when it is an http or https address.
+  - The logout stays local when the provider was removed or replaced since the sign-in, when an OIDC provider has no `end_session_endpoint` (or a plain http one off loopback), and when a SAML provider has no key pair or no HTTP-Redirect logout service.
+- With `saml.spKeyPairRef`, AuthnRequests and logout messages are signed with RSA-SHA256, encrypted assertions open, and the metadata publishes the certificate for both uses. The assertion inside an encrypted one must still be signed: anyone can encrypt to a published certificate.
+- `/auth/saml/<idp>/slo` takes the IdP's signed LogoutRequest and answers with a LogoutResponse. If the sessions could not be ended, the answer is `Responder`, not `Success`.
+- `/auth/oidc/<idp>/backchannel-logout` checks the logout token as OpenID Connect Back-Channel Logout 1.0 §2.6 says: signature, `iss`, `aud`, `iat`, `exp` when present, the logout event, a `sub` or a `sid`, no `nonce`, and `jti` used once. `iat` must be within 5 minutes; that number is ours.
+- These two calls arrive without a Rampart cookie. A tenant's provider name is unique only within its tenant, so its addresses carry `?tenant=<slug>`. A tenant's address never reaches a cluster-wide provider of the same name.
+- Ending sessions runs on the system connection, because a cluster-wide provider's sessions are in many tenants and row-level security hides them from the application role. Without that connection, back-channel logout is refused and SAML answers `Responder`.
+- A request that names neither a person nor a session is refused, so it can never end every session of a provider.
+
+**Limits.**
+- A session from the static `auth.oidc` configuration has no provider record: its logout is local.
+- Sessions made before this change have no record either. They end at their own timeout, 24 hours at most by default.
+- SAML logout started in Rampart needs the IdP's HTTP-Redirect logout service. An IdP with HTTP-POST only can still start a logout itself, and is answered by HTTP-POST.
+- The LogoutRequest names the person by NameID value, with the format from the configuration, not the one in the assertion.
+- A logout from a cluster-wide provider is in the server log, not in a tenant's audit log.
+
+**Tests.**
+- `internal/auth/logout_oidc_test.go`: logout to the provider, local logout in three cases, back-channel logout by `sid`, by `sub` and by both, replay, 20 refusals, the audit record, and the sealed ID token.
+- `internal/auth/logout_saml_test.go`: metadata and signatures, four encrypted-assertion cases, logout in both directions, nine refused LogoutRequests, five refused LogoutResponses, and the HTTP-POST answer with its content security policy.
+- 32 mutants of this code were caught. Three survived at first, and each led to a new case or assertion.
+- `internal/store/session_idp_link_test.go` (PostgreSQL, CI): the record round-trips, sessions end in two tenants, nobody else's do, and the application role cannot end them.
+- `web/src/app/logout.test.tsx`: the redirect is followed, and a `javascript:` address is not.
+
+**Not verified.**
+- A logout with a real provider (Okta, Entra ID, Keycloak). The tests use a test provider and a test IdP.
+- The specification sections are cited from known content; the texts were not re-read for this entry.
+
+## D200: a CI token reaches only the gate in either header; every mutating route is walked for CSRF; the rendered database credentials are tested (2026-12-23)
+
+**Context.** The security checklist named three things no test ran. Writing the tests found one fault.
+- `ingestOnlyGuard` (D80) keeps a CI ingest token out of the query API. It looked for a token in `Authorization` only. The server also takes tokens in `X-API-Key`, and there the guard did not apply: a short-lived CI token could read its own tenant's findings, runs and exports. It could not reach another tenant.
+
+**Decision.**
+- `auth.HasToken` says whether a request carries a token, using the same function that reads it. The guard uses it, so the two cannot disagree about where a token may be.
+- `TestEveryMutatingRouteNeedsTheCSRFToken` reads every POST, PUT, PATCH and DELETE route from the source and calls it with a session, without and with the CSRF token. A new route is covered when it is written. The routes that take no session are listed in the test, each with its reason.
+- `hack/helm-tests/db-credentials.sh` renders the chart and lists which Secret keys each workload reads. The application reads `rampart_app` and `rampart_system`; the migration and maintenance jobs read `rampart_owner` and nothing else. It holds for the bundled database and for an external one.
+
+**Limits.**
+- With an external database, all four addresses are keys of one Secret. The pods get only the keys they need, but whoever can read that Secret reads all four.
+- The application holds `rampart_system`, which bypasses row-level security. That is D4's design (one binary, `-target=all`), not a separation this test proves.
+
+**Tests.** The guard test runs for both headers and failed before the fix. Disabling the CSRF check was caught on 40 routes. Four mutants of the chart were caught.
+
+## D201: the counts of the day are written for every tenant and application, one row a day (docs/54 W8, 2026-12-23)
+
+**Context.** `tenant_snapshot` and its page existed, and nothing wrote a row (docs/56 P4).
+
+**Decision.**
+- `TakeSnapshots` writes today's row (UTC) for the tenant and for each of its applications. It runs at start and every six hours, in the same round and under the same advisory lock as the compliance readings, so one replica writes. A later round the same day replaces the row: the row is the last reading of its day.
+- The numbers are the ones the screens show. Open findings and the posture score come from the functions behind the overview and the application list. Components are those of the newest SBOM of each asset and track.
+- A component is outdated when a newer version is known. The comparison is the ecosystem's own (D175), so 1.9.0 is behind 1.10.0. A package with no known latest version is not counted as outdated.
+- The tenant's row includes assets without an application, so it can be more than the sum of its applications.
+- A row is written every day, also when nothing changed. docs/54 §8 proposed Dependency-Track's rule of writing only on a change. We do not follow it: a missing day would mean either "unchanged" or "the server was down", and the reader could not tell. The cost is one small row per application per day.
+
+**Limits.**
+- A day with the server down has no row, and it is not filled in later.
+- The rows are not removed by retention. They go with their tenant or application.
+- Not built: direct, vulnerable and per-licence-group counts, and a trend on the application page.
+
+**Tests.** `internal/store/snapshot_take_test.go` (PostgreSQL, CI): the counts of a tenant and two applications, only the newest SBOM, version order, a second reading of the day, the next day, and another tenant. `internal/query/posture_snapshots_test.go`: one tenant's failure does not stop the others.
+
+## D202: component policies are evaluated like analyzers, with one typed condition per policy (docs/54 W5, 2026-12-23)
+
+**Context.** The resources were stored and compiled, and nothing evaluated them (D163, docs/56 P3).
+
+**Decision: the resource.**
+- One policy has one `condition`, with `category`, `severity`, `mode` and `title`. docs/54 proposed a list of `rules`. Several policies say the same, and each can be switched off, put in audit or deleted alone.
+- There is no `appliesTo`. The condition reads `app`, the variable the risk policy already has (D62), so there is one way to describe an application and not two.
+- `component` is a declared type: a misspelt field is refused when the policy is applied. `licenseGroup` became the list `licenseGroups`, because a component can be in several. `ageDays` is gone: nothing knows the installed version's date, so it was always 0. No finding depended on either, since nothing was evaluated.
+
+**Decision: the evaluation.**
+- A policy is a third kind of analyzer in `internal/analysis`. It has the same queue, claim, retries, record, event and ingest run, and its own scanner family, so a policy closes only its own findings.
+- It is evaluated when an SBOM is stored and when somebody asks for an analysis. The sweep, every minute, evaluates what changed: each evaluation keeps a digest of the spec, the licence groups and the internal packages, and another digest makes the SBOM due. It also evaluates every SBOM once a day, because a latest version may have moved.
+- A policy that is deleted or switched off is evaluated once more as one that matches nothing. Its findings close, and its records are then removed.
+- The mass-close guard (D22) protects against a broken report. It holds for a new SBOM. It does not hold when the same SBOM is evaluated with changed rules, or when the policy is gone: a person decided that.
+- A condition that cannot be decided for a component is an error, never "no", since a "no" would close findings. The evaluation fails without a retry, the findings stay, and the tenant is told.
+- A stored spec that no longer compiles is not evaluated, and its findings stay.
+
+**Also changed.** A `license` finding for a component without a purl is identified by the component's name. Before, two such components were one finding. Existing `license` findings without a purl get a new identity at their next scan: the old one closes and a new one opens.
+
+**Limits.**
+- An application's own change (its environment, an attribute) is seen at the next SBOM or within a day.
+- `outdated` is empty until a registry has been asked about the package.
+- Two versions of one package in an SBOM are one finding, as with vulnerabilities.
+- With `analysis.enabled: false` nothing is evaluated.
+
+**Tests.** `internal/componentpolicy/policy_test.go` (18 refusals, 13 conditions), `internal/analysis/policies_test.go` (the life of a policy, the guard, failures, retries) and, on PostgreSQL in CI, `internal/analysis/policies_postgres_test.go`. 19 mutants were caught; one survived at first and led to the test of a worker that dies in the middle. The kind e2e applies a valid and a misspelt policy.
+
+**Not verified.** The cost on a very large SBOM was not measured.
+
+## D203: each field of a vulnerability records its source, and an order decides who is believed (docs/35 D7 and D9, 2026-12-23)
+
+**Context.** Several feeds write the same row of `vulnerability`. Which description or score it showed depended on who wrote first or last:
+- OSV replaced any description. NVD and KEV filled only an empty one.
+- NVD always wrote its score and CWEs, also when it had none. A CVE that NVD had not analysed yet lost the score CISA or OSV had given it.
+- `ClusterFeed.spec.sourcePrecedence` was accepted, and nothing read it (docs/56 P8).
+
+**Decision: the order.**
+- Migration 00085 adds `description_source`, `cvss_source` and `cwes_source`. A source sets a field when the field is empty, when the source set it before, or when the source comes earlier in the order than the one that set it.
+- A source that no longer states its own field clears it, and the next source fills it at its next write. OSV and the custom feeds are the exception. They have several advisories for one CVE, so an advisory without a score says nothing about the others.
+- The default order is ours. A description: `ghsa`, `osv`, `nvd`, `kev`, because an advisory explains more than NVD's paragraph. A score: `nvd`, `vulnrichment`, `ghsa`, `osv`. A CWE: `nvd`, `vulnrichment`. It gives the result the feeds usually gave before.
+- `sourcePrecedence` is one list for the three fields. What it leaves out follows in the default order. A name that is not a source, or is listed twice, is refused.
+- An OSV record with a `GHSA-` id counts as `ghsa`, since OSV republishes GitHub's advisories under their own ids.
+
+**Decision: no new sources (D7).**
+- No GHSA REST source: the OSV archives already carry those advisories, and a second path to the same data would need a token and give nothing new for the ecosystems read.
+- No JVN source: nobody asked for it, and we have not checked its format or its terms against the publisher.
+- `ghsa` and `jvn` are removed from the CRD, because a key that does nothing misleads. The server still reads a stored resource that has them.
+
+**Limits.**
+- A changed order applies to a vulnerability when a source next writes it. Stored rows are not recomputed: the values that lost are not kept.
+- NVD's incremental read and OSV's skip of unchanged records mean that this can take long for an old CVE.
+- A row written before the migration names no source. Its score and CWEs count as NVD's (OSV's when the metric says so), and any source may replace its description.
+- Two advisories of one source for the same CVE still replace each other, the last one read winning.
+- The summary, the dates and the references are not ordered.
+
+**Also corrected.** docs/04 said that NVD runs without a block. It is opt-in in the resource (docs/34 item 21, F4).
+
+**Tests.** `TestFeeds_SourcePrecedence_OnPostgreSQL` (three write orders with one result, no value, a dropped value, two advisories, a revision, a configured order, unranked custom feeds, old rows), `TestSourcePrecedence` and `TestAdvisorySource`. 12 mutants were caught; one survived at first and led to the test of the two custom feeds.
+
+## D204: the SPDX licence list is a feed, and the Licenses tab shows what the OSI and the FSF say (docs/54 W6, 2026-12-23)
+
+**Context.** `spdxLicenses` was a key of `ClusterFeed` that nothing read (docs/56 P6), so Rampart could not say which licences the OSI approved.
+
+**Decision.**
+- The feed reads `licenses.json` from spdx.org, or from `url`, and replaces the table `spdx_license` in one transaction. A file that is not the list is refused, and the last good list stays. Switched off, the list is removed. It is on in the chart, like the other free sources.
+- `isFsfLibre` is missing for most licences. We keep that as "Not stated". A missing flag is not a "no".
+- `GET /api/v1/licenses` gives the list. The Licenses tab shows an OSI and an FSF column, and a filter for licences the OSI did not approve. Without a list there are no columns, and the page says why.
+- For an expression with several licences the page names each one. It does not say whether the whole expression is open source.
+- The ids of an SBOM are still checked against the list embedded in go-spdx, not against the feed. An SBOM must read the same with and without a network.
+
+**Limits.**
+- The embedded list and the feed can be of different releases. A licence that only one of them has shows "Not stated" or "Not recognised".
+- A component policy cannot ask whether a licence is OSI approved. It can use a licence group.
+- The publisher's repositories state no terms for the data (checked 2026-12-23). `NOTICE` said CC0 1.0, and we found no source for that, so it is corrected.
+
+**Tests.** `TestParseSPDXLicenses`, `TestSPDXLicensesSource`, `TestSPDXLicenses_OnPostgreSQL` (flags, a bad file, an error, a new release, switched off, no write by the application) and three on the Licenses tab. The real file of 2026-09-16 (3.29.0, 740 licences) was read by hand to write the parser. No test downloads it.
+
+## D205: the applications list says which branch of which repository a row is, and a version is a release (docs/35 AB5, 2026-12-23)
+
+**Context.** An application of type repo is one branch (D140), so a repository with four branches is four rows.
+- The list could not say which row is which branch. The page's types had `repository`, `branch` and `environment`, and the server never sent them.
+- The application page showed `v7` beside the name. That was the row's edit counter, not a version of the application.
+
+**Decision.**
+- The list and the page send `type`, `repository`, `branch` and `environment`. A row reads "main of github.com/acme/shop, Production".
+- `version` is the tag of the latest release (D173), and is absent when there is none. It is shown as it was tagged, without an added "v".
+- The list can be grouped by repository. The repository of the riskiest application comes first, and each group sums what is open in its branches. Applications that are not a branch come last. The choice is in the address (`?group=repository`), so a link keeps it.
+- The application page lists the releases, each with its commit and whether an SBOM is kept. It says "Not configured" when `releases.tags` is empty, and that is a different message from "none scanned yet".
+
+**Limits.**
+- An application is created and edited in its resource. The settings tab stays read only.
+- A finding on two branches is counted in both, so a group's sum counts it twice. The branches are separate applications with separate findings.
+
+**Tests.** `TestApplicationSummary_IdentityAndVersion_OnPostgreSQL` and `applications_repository.test.tsx` (9 tests).
+
 ## D206: a server with the operator disabled starts (2026-12-23)
 
 **Found by.** The restore drill (D183). The database came back, and the restored server never became ready. The drill installs that release with `operator.enabled=false`.
@@ -3733,3 +4395,91 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 - When the drill fails, it now prints Rampart's own logs, the previous container's included. They were missing, so the cause was found by reading the code.
 
 **Tests.** `TestOperatorWithoutAServiceAccountToken` (the three modes, the kubeconfig, another failure), `hack/helm-tests/operator-switch.sh` in CI, and the drill.
+
+## D207: an application can be one machine (docs/35 AB6, docs/36 section 16.1, 2026-12-23)
+
+**What was missing.** `type: machine` was refused because nothing could report to it (D171). The readers were never the gap: a scan of a host by Trivy, or an SBOM of one, is in formats that the installed parsers read. An upload had no way to say that its report is about a machine.
+
+**Decision.**
+- An upload names the machine with `hostname`: the direct and presigned uploads, `ReportIngest`, and `rampart upload --hostname` and `rampart sbom upload --hostname`. Its asset is then a `host` asset, whatever kind of finding the report holds.
+- `type: machine` with `machine.hostname` claims the uploads that name that host. The claim wins over the application the upload names, with a warning, as for a branch (D173). Between two applications that name one host, the smaller slug wins.
+- A host scanned before any application names it waits in Unassigned. It moves with its findings when the resource is applied, as D56 does for repositories.
+- A machine has one track, `default`, whatever `environment` an upload states: it has a state over time, not versions. Its runs are never ephemeral.
+- The name is lower-cased and loses a final dot. A short name and a full one stay two machines, because nothing in a report says that they are one.
+- `hostname` together with a repository, branch, ref type, commit or image is refused with 400: a report is about one thing.
+- A federated CI token may not name a machine (403). It is trusted for one repository (D80), and must not be able to close a server's findings. An API token can.
+- Migration 00087 adds `application.hostname`; the schema version is 87.
+
+**Not built.** An agent that scans hosts; a machine's address or cloud instance id as a second name; `type: image` and `type: url`.
+
+**Not verified.** No report from a real host scan was uploaded: the tests use the SARIF and Semgrep fixtures with a host name.
+
+**Tests.** `hostname_test.go`, `machine_flow_test.go` (both upload paths, refusals, the CI token), `TestMachineApplication_OnPostgreSQL`, `TestCLIUploadAboutAMachine`, and `applications_machine.test.tsx`.
+
+## D208: the kind jobs start with the tests, not after them (2026-12-23)
+
+**Measured** on run 51276397254: 46 minutes. `Tests - unit` took 28.7 of them, and the four kind jobs started only when it ended, at minute 30.
+
+**Decision.**
+- `Tests - unit`, `internal/ingest` and the fuzz targets are separate jobs, split into 3, 4 and 2 shards.
+- The kind jobs (e2e, backup drill, air-gapped install, upgrade) need only the chart checks and the web bundle, which is all they use. They run beside the Go tests. The bundle has a job of its own, apart from the checks of the UI's source.
+- No test waits for the lint job. The image build does.
+- Publishing still waits for every job. It now also waits for the browser and Docker Compose jobs, which it did not before.
+
+**Measured** on run 51286136194, before the split: inside `Tests - unit`, `internal/ingest` took 15.6 of 27.1 minutes, the fuzz targets 5.8 and the other packages 4.7. Each PostgreSQL shard spends about 2 minutes on the build cache and on compiling before its first test, so more shards gain less and less. Much of the rest was parsers compiled again for each report (D211).
+
+**Why not more shards.** A free account runs 20 jobs at a time. This layout starts 21.
+
+**Cost.** A commit whose lint or unit tests fail also runs the other jobs.
+
+**Not verified.** The new total time, until the first run of this layout.
+
+## D209: the API document is written from the Go code, and the UI is checked against it (G6, 2026-12-23)
+
+**What was wrong.** `openapi.json` listed every route (D182), but 77 response schemas said only "an object", and those written by hand had 376 differences from what the handlers send (`sla_due` for `sla_due_date`, for one). The UI's own types were written by hand too, so nothing tied a screen to the server.
+
+**Decision.**
+- `hack/openapi-schemas` type-checks `internal/query`, `internal/auth` and `internal/ingest`, finds the handler of each route, and writes the schema of each 2xx JSON answer from the Go type it sends. CI runs it with `-check` and fails when the document is stale.
+- An operation that documents JSON without a type the code shows is an error. So is a handler that encodes by itself instead of through `internal/httpjson` (D210).
+- Request schemas stay written by hand. The generator marks what it writes with `x-schema-from` and touches nothing else.
+- `web/src/api/schema.d.ts` is generated from the document (`openapi:types`), and CI fails when it differs.
+- `types:check` compares the type of every API call in the UI with the schema of its operation. It fails when a screen reads a field that is never sent, takes for granted one that may be absent or null, or calls an operation that does not exist. `--all` lists the fields that the API sends and the UI has no type for.
+- The UI keeps its own named types, because they carry the comments and the narrower unions the screens use. The check makes them as safe as generated ones.
+
+**Found by it, and fixed.**
+- `POST /api/v1/uploads*` on a server without the ingest gateway recorded a "completed" run for a file nobody had read, and accepted any digest. The three routes are now the gateway's own; without one they answer 503 and store nothing.
+- `omitempty` does nothing on `uuid.UUID` and `time.Time`: a tenant-wide role was sent with `application_id` all zeros, and a run with a scan start in the year 1. These fields are now `omitzero`.
+- The change details of an application read `occurrences[].scanner`; the field is `scanner_name`, so "Detected by" was empty when only occurrences were known.
+
+**Not built.** Generated request schemas, and error (4xx) schemas.
+
+**Tests.** `hack/openapi-schemas/main_test.go` over a small server in `testdata`, `TestQueryAPI_UploadsGoThroughTheGateway`, `TestQueryAPI_UploadsWithoutAGateway`, and the three checks in CI.
+
+## D210: the API never sends null for a list or a map (2026-12-23)
+
+**What was wrong.** A nil slice in Go is `null` in JSON. About 100 fields could be null where the UI reads `.length` or `.map` at once. Making the UI's types say so gave 296 places to guard.
+
+**Decision.**
+- Every JSON body of the API is written by `internal/httpjson`: a nil list is `[]` and a nil map is `{}`, at any depth. The value itself is not changed, because a cache or another request may hold it.
+- A nil pointer is still `null`: there it means "no value". Bytes and types that write themselves are left alone.
+- Pointers that are never nil (the finding in a finding's answer, for one) became values, so the document does not call them nullable.
+
+**Cost.** About 10 µs for a row of a list on the development machine (2.1 ms against 0.4 ms for 200 rows).
+
+**Why not the client.** Every other client of the API would need the same guards.
+
+**Tests.** `internal/httpjson/httpjson_test.go`.
+
+## D211: a parser is compiled once, not for every report (2026-12-23)
+
+**Measured.** Compiling one WebAssembly parser takes 2.1 to 3.7 s of CPU on the development machine, and every report paid it. The hosts passed a wazero `CompilationCache`, but wazero drops the code when the last `CompiledModule` that uses it is closed, and each host closed its own at the end of each report.
+
+**Decision.** `internal/wasmcache` keeps one reference to each of the last modules used: 16 parsers and 6 document readers. The second report of a format starts in about 0.1 s.
+
+**Cost.** About 25 MB of memory for each parser in use, so at most about 550 MB with all 22 places full. The chart's limit is 4 GiB. A parser that is replaced leaves the cache when others push it out.
+
+**Why not wazero's cache on disk.** It would survive a restart, but it is native code in a writable directory. The root file system of the container is read-only (docs/14), and the gain is one compile for each parser after a start.
+
+**Effect on the tests.** The gateway and federation tests of `internal/ingest` went from 55 s to 12.6 s.
+
+**Tests.** `internal/wasmcache/wasmcache_test.go`: which modules are held, use from many goroutines while code is dropped, and the time of the second report.

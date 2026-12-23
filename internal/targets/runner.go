@@ -34,6 +34,7 @@ import (
 	"rampart/internal/ingest"
 	"rampart/internal/integrations"
 	"rampart/internal/jobs"
+	"rampart/internal/provenance"
 	"rampart/internal/query"
 	"rampart/internal/ratelimit"
 	pkgregistry "rampart/internal/registry"
@@ -341,6 +342,16 @@ func (r *Runner) Run(ctx context.Context) error {
 	queryAPI := query.NewAPIWithAuth(storeBackend, feeds, authn)
 	queryAPI.SetSSRFAllowlist(allowlist) // the connector dry-run validation applies the same scoped allowlist (D77, D82)
 	queryAPI.SetGateway(gw)
+	if f := r.cfg.Provenance.TrustedRootsFile; f != "" {
+		v, err := loadProvenanceVerifier(f)
+		if err != nil {
+			return err
+		}
+		queryAPI.SetProvenanceVerifier(v)
+		r.logger.Info("build provenance: verifying SLSA provenance", "issuers", strings.Join(v.Issuers(), ", "))
+	} else {
+		r.logger.Info("build provenance: no trusted roots (provenance.trustedRootsFile), so uploads are refused with 503")
+	}
 	queryAPI.SetScorer(scorer)
 	queryAPI.SetAnalysisLimits(r.cfg.Analysis.MaxInFlight, r.cfg.Analysis.ManualCooldown)
 	if analysisSvc != nil {
@@ -522,7 +533,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	// Sign-in, sessions, ui-config and /me (doc 13 section 3, doc 14 section 2).
 	if isAll || contains(targetList, "query-api") {
-		h, err := r.buildAuthHandlers(storeBackend, authn)
+		h, err := r.buildAuthHandlers(storeBackend, systemBackend, authn)
 		if err != nil {
 			return err
 		}
@@ -670,7 +681,7 @@ func (r *Runner) autoApplyDefaultResources(ctx context.Context, configStore stor
 // buildAuthHandlers wires the browser auth endpoints. Sessions exist when there is a way to sign in:
 // an OIDC provider and/or the local administrator. With neither, the endpoints still exist (ui-config
 // reports no sign-in method) so the UI can say so instead of failing.
-func (r *Runner) buildAuthHandlers(st store.Store, authn *auth.Authenticator) (*auth.Handlers, error) {
+func (r *Runner) buildAuthHandlers(st, sys store.Store, authn *auth.Authenticator) (*auth.Handlers, error) {
 	tenants, ok := st.(auth.TenantLookup)
 	if !ok {
 		return nil, fmt.Errorf("the store cannot look up tenants by slug")
@@ -680,8 +691,21 @@ func (r *Runner) buildAuthHandlers(st store.Store, authn *auth.Authenticator) (*
 		Product: "Rampart", Version: version.Version, Local: st, Audit: st,
 		IdPs: st, PublicURL: r.cfg.Server.PublicURL,
 	}
+	// An identity provider ends sessions in any tenant (D199): only the system connection can, since row-level
+	// security hides other tenants' sessions from the application role. Without it those requests are refused.
+	if rv, ok := sys.(auth.SessionRevoker); ok && sys != nil {
+		deps.Revoker = rv
+	} else {
+		r.logger.Warn("no system database connection: SAML Single Logout and OIDC back-channel logout are refused")
+	}
 	if rs, ok := st.(auth.SAMLReplayStore); ok {
 		deps.SAMLReplay = rs // the PostgreSQL store; without it SAML sign-in is refused (D172)
+	}
+	// The operator seals an identity provider's Secrets with this key; sign-in opens them with it (D198).
+	if key, kerr := readSecretFile(r.cfg.Auth.Session.KeyFile); kerr == nil {
+		if cipher, cerr := secrets.NewCipher(key); cerr == nil {
+			deps.OpenIdPSecrets = cipher.Decrypt
+		}
 	}
 	oc := r.cfg.Auth.OIDC
 	ba := r.cfg.Auth.BootstrapAdmin
@@ -971,4 +995,18 @@ func (r *Runner) announceFeedRound(ctx context.Context, sys *store.PostgresStore
 			_ = router.RouteInAppNotification(ctx, id, n)
 		}
 	}
+}
+
+// loadProvenanceVerifier reads the roots of trust for SLSA provenance (D194). A file that is set but cannot be used is
+// a mistake to fix, not a feature to switch off quietly: the server does not start.
+func loadProvenanceVerifier(path string) (*provenance.Verifier, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("provenance: reading trusted roots %s: %w", path, err)
+	}
+	v, err := provenance.NewVerifier(raw)
+	if err != nil {
+		return nil, fmt.Errorf("provenance: %s: %w", path, err)
+	}
+	return v, nil
 }

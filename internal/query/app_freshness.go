@@ -134,6 +134,9 @@ func (a *API) handleApplicationFreshness(w http.ResponseWriter, r *http.Request)
 		if anStore, ok := a.store.(domain.AnalysisStore); ok {
 			if analyses, err := anStore.ListSBOMAnalyses(r.Context(), tenantID, newestSBOM.ID); err == nil {
 				for _, rec := range analyses {
+					if rec.Analyzer.Kind == domain.AnalyzerKindPolicy {
+						continue // a component policy looks for no vulnerability (D202)
+					}
 					seenAnalyzers[rec.Analyzer.Name] = true
 					fa := FreshnessAnalyzer{
 						Name:     rec.Analyzer.Name,

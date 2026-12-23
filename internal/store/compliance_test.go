@@ -17,7 +17,7 @@ func TestCompliance_StatusPerControl(t *testing.T) {
 	seedFindings(t, ctx, h.store, h.tenant, 8) // SAST findings with CWE-89, some open, none from a real run
 
 	code, list := getJSON[struct{ Items []query.TaxonomyInfo }](t, h, viewer, "/api/v1/taxonomies")
-	if code != http.StatusOK || len(list.Items) != 7 { // six frameworks of D52/D58 plus ASVS (G3); CIS and SLSA removed (D171)
+	if code != http.StatusOK || len(list.Items) != 9 { // six frameworks of D52/D58, ASVS (G3), CIS Kubernetes from kube-bench (D192) and the SLSA Build track (D194)
 		t.Fatalf("frameworks: %d %+v", code, list.Items)
 	}
 	if code, _ := h.callAs("", "GET", "/api/v1/taxonomies", nil, nil); code != http.StatusUnauthorized {

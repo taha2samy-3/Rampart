@@ -267,7 +267,7 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 		for _, v := range term.Values {
 			if v.IsWildcard {
 				orClauses = append(orClauses, fmt.Sprintf("rule_id ILIKE $%d", curIdx))
-				args = append(args, v.Prefix+"%")
+				args = append(args, likeEscape(v.Prefix)+"%")
 				curIdx++
 			} else {
 				orClauses = append(orClauses, fmt.Sprintf("rule_id = $%d", curIdx))
@@ -278,14 +278,17 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 	case "cve":
 		// docs/16 D19: the id or any alias of it (a GHSA finding matches its CVE and the other way round).
 		for _, v := range term.Values {
+			// Compared on upper(), without case, so the upper() indexes of migration 00081 serve it (D197).
 			if v.IsWildcard {
-				orClauses = append(orClauses, fmt.Sprintf("(vulnerability_id ILIKE $%[1]d OR vulnerability_id IN (SELECT vulnerability_id FROM vulnerability_alias WHERE alias ILIKE $%[1]d) OR vulnerability_id IN (SELECT alias FROM vulnerability_alias WHERE vulnerability_id ILIKE $%[1]d))", curIdx))
-				args = append(args, v.Prefix+"%")
+				orClauses = append(orClauses, fmt.Sprintf(`(upper(vulnerability_id) LIKE $%[1]d
+					OR vulnerability_id IN (SELECT vulnerability_id FROM vulnerability_alias WHERE upper(alias) LIKE $%[1]d)
+					OR vulnerability_id IN (SELECT alias FROM vulnerability_alias WHERE upper(vulnerability_id) LIKE $%[1]d))`, curIdx))
+				args = append(args, strings.ToUpper(likeEscape(v.Prefix))+"%")
 			} else {
-				orClauses = append(orClauses, fmt.Sprintf(`(vulnerability_id ILIKE $%[1]d
-					OR vulnerability_id IN (SELECT vulnerability_id FROM vulnerability_alias WHERE alias ILIKE $%[1]d)
-					OR vulnerability_id IN (SELECT alias FROM vulnerability_alias WHERE vulnerability_id ILIKE $%[1]d))`, curIdx))
-				args = append(args, v.Raw)
+				orClauses = append(orClauses, fmt.Sprintf(`(upper(vulnerability_id) = $%[1]d
+					OR vulnerability_id IN (SELECT vulnerability_id FROM vulnerability_alias WHERE upper(alias) = $%[1]d)
+					OR vulnerability_id IN (SELECT alias FROM vulnerability_alias WHERE upper(vulnerability_id) = $%[1]d))`, curIdx))
+				args = append(args, strings.ToUpper(v.Raw))
 			}
 			curIdx++
 		}
@@ -305,9 +308,9 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 				args = append(args, uid)
 				curIdx++
 			} else {
-				orClauses = append(orClauses, fmt.Sprintf("application_id IN (SELECT id FROM application WHERE slug = $%d OR name ILIKE $%d)", curIdx, curIdx))
-				args = append(args, v.Raw)
-				curIdx++
+				orClauses = append(orClauses, fmt.Sprintf("application_id IN (SELECT id FROM application WHERE slug = $%d OR name ILIKE $%d)", curIdx, curIdx+1))
+				args = append(args, v.Raw, likeEscape(v.Raw))
+				curIdx += 2
 			}
 		}
 	case "asset":
@@ -318,7 +321,7 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 				curIdx++
 			} else {
 				orClauses = append(orClauses, fmt.Sprintf("asset_id IN (SELECT id FROM asset WHERE key ILIKE $%d)", curIdx))
-				args = append(args, v.Raw+"%")
+				args = append(args, likeEscape(v.Raw)+"%")
 				curIdx++
 			}
 		}
@@ -340,8 +343,10 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 			if v.IsWildcard {
 				prefix = v.Prefix
 			}
-			orClauses = append(orClauses, fmt.Sprintf("(file_path ILIKE $%d OR location->>'path' ILIKE $%d)", curIdx, curIdx))
-			args = append(args, prefix+"%")
+			// The path is in the location: a code finding's file, or a package finding's manifest. The file_path
+			// column is the legacy place, kept for rows that have it (as codeowners reads it).
+			orClauses = append(orClauses, fmt.Sprintf("(location->'code'->>'file_path' ILIKE $%[1]d OR location->'package'->>'manifest_path' ILIKE $%[1]d OR file_path ILIKE $%[1]d)", curIdx))
+			args = append(args, likeEscape(prefix)+"%")
 			curIdx++
 		}
 	case "purl":
@@ -351,7 +356,7 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 				prefix = v.Prefix
 			}
 			orClauses = append(orClauses, fmt.Sprintf("(purl_base ILIKE $%d OR location->'package'->>'purl_base' ILIKE $%d)", curIdx, curIdx))
-			args = append(args, prefix+"%")
+			args = append(args, likeEscape(prefix)+"%")
 			curIdx++
 		}
 	case "assettype":
@@ -582,4 +587,10 @@ func flipAgeOp(op string) string {
 		return "<="
 	}
 	return "<"
+}
+
+// likeEscape makes a value literal inside a LIKE pattern: %, _ and the escape character itself (PostgreSQL's default,
+// a backslash) match only themselves. A search for path:src/my_file.go must not match src/myXfile.go (D197).
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }

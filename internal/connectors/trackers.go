@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/domain"
+	"rampart/internal/integrations/declarative"
 	trackerclient "rampart/internal/tracker/client"
 )
 
@@ -159,10 +160,24 @@ func (r *DefaultTrackerResolver) ResolveTracker(ctx context.Context, tenantID uu
 	}
 
 	var candidate *domain.Connector
+	var candidateSpec *declarative.Spec
 	var candidatesCount int
 	for i := range connectors {
 		conn := &connectors[i]
-		if conn.Type != domain.ConnectorTypeJira && conn.Type != domain.ConnectorTypeGitHub && conn.Type != domain.ConnectorTypeExternalTracker {
+		var pluginSpec *declarative.Spec
+		switch conn.Type {
+		case domain.ConnectorTypeJira, domain.ConnectorTypeGitHub, domain.ConnectorTypeExternalTracker:
+		case domain.ConnectorTypePlugin:
+			// A plugin connector is a tracker only when its package is one (D189); a notifier package is the router's.
+			spec, isTracker, perr := pluginTrackerSpec(ctx, r.store, tenantID, *conn)
+			if !isTracker {
+				continue
+			}
+			if perr != nil && conn.Spec.Ticketing != nil && conn.Spec.Ticketing.OnCritical {
+				return nil, perr
+			}
+			pluginSpec = spec
+		default:
 			continue
 		}
 		if c := conn.GetCondition("Connected"); c != nil && c.Status == "False" {
@@ -172,7 +187,7 @@ func (r *DefaultTrackerResolver) ResolveTracker(ctx context.Context, tenantID uu
 		if conn.Spec.Ticketing != nil && conn.Spec.Ticketing.OnCritical {
 			candidatesCount++
 			if candidate == nil {
-				candidate = conn
+				candidate, candidateSpec = conn, pluginSpec
 			}
 		}
 	}
@@ -192,6 +207,9 @@ func (r *DefaultTrackerResolver) ResolveTracker(ctx context.Context, tenantID uu
 
 	case domain.ConnectorTypeExternalTracker:
 		return r.resolveExternalTracker(ctx, tenantID, slug, conn)
+
+	case domain.ConnectorTypePlugin:
+		return r.resolvePluginTracker(ctx, tenantID, slug, conn, candidateSpec)
 	}
 
 	return nil, nil

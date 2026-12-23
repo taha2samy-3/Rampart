@@ -40,6 +40,12 @@ export function ApplicationSettingsSection({ app }: { app: ApplicationPage }) {
   const isProduction = initial.environment === 'production';
   const isCritical = initial.business_criticality === 'critical';
   const isHigh = initial.business_criticality === 'high';
+  const identity =
+    initial.type === 'repo' && initial.repository
+      ? t('appSettings.identityRepo', { branch: initial.branch, repository: initial.repository })
+      : initial.type === 'machine' && initial.hostname
+        ? t('appSettings.identityMachine', { hostname: initial.hostname })
+        : '';
   const attributes = initial.attributes ?? {};
   const attributeEntries = Object.entries(attributes);
 
@@ -55,11 +61,11 @@ export function ApplicationSettingsSection({ app }: { app: ApplicationPage }) {
         </div>
       </div>
 
-      {initial.type === 'repo' && initial.repository && (
+      {identity && (
         <div className="rounded-ctl border border-rule bg-surface p-4">
           <h3 className="text-13 font-semibold text-ink">{t('appSettings.identity')}</h3>
           <p className="mt-1 text-13 text-ink-2">
-            {t('appSettings.identityRepo', { branch: initial.branch, repository: initial.repository })}
+            {identity}
           </p>
           {initial.managed_by && (
             <p className="mt-1 text-12 text-ink-2">

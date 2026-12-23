@@ -1,5 +1,5 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, ApplicationPage, ApplicationFreshness, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, PackageRegistryItem, ComponentPolicyItem, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary } from './types';
+import type { AppSummary, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 
@@ -21,7 +21,9 @@ export async function getSession(): Promise<Session | null> {
 export const getPermissions = () => get<Permissions>('/api/v1/me/permissions');
 export const getTenants = async () => (await get<TenantRef[] | null>('/api/v1/me/tenants')) ?? [];
 export const switchTenant = (slug: string) => post<void>('/auth/tenant', { tenant: slug });
-export const logout = () => post<void>('/auth/logout');
+/** Ends the session. When it was made by an identity provider that has a logout of its own, the answer says where the
+ * browser goes next (the provider's logout page); otherwise there is no body. */
+export const logout = () => post<{ redirectTo?: string } | undefined>('/auth/logout');
 
 /**
  * Break-glass local administrator sign-in (docs/16 D3). JSON only; a 204 means the session cookie
@@ -41,7 +43,6 @@ export function loginUrl(tenant: string, returnTo: string, idp?: string): string
 
 interface RawPage {
   items?: FindingRow[] | null;
-  nextCursor?: string;
   next_cursor?: string;
   total?: number;
 }
@@ -60,7 +61,7 @@ export async function listFindings(args: {
   });
   return {
     items: raw.items ?? [],
-    nextCursor: raw.nextCursor ?? raw.next_cursor ?? '',
+    nextCursor: raw.next_cursor ?? '',
     total: raw.total,
   };
 }
@@ -275,6 +276,22 @@ export async function getApplicationSources(id: string, signal?: AbortSignal): P
   return raw.sources ?? [];
 }
 
+/** The releases of an application, the latest first, and the tag patterns that make one (D173). */
+export async function listApplicationReleases(id: string, signal?: AbortSignal): Promise<ApplicationReleases> {
+  const raw = await get<Partial<ApplicationReleases>>(`/api/v1/applications/${encodeURIComponent(id)}/releases`, { signal });
+  return { patterns: raw.patterns ?? [], releases: raw.releases ?? [] };
+}
+
+export async function listApplicationProvenance(id: string, signal?: AbortSignal): Promise<ProvenanceList> {
+  const raw = await get<ProvenanceList>(`/api/v1/applications/${encodeURIComponent(id)}/provenance`, { signal });
+  return { items: raw.items ?? [], configured: !!raw.configured, issuers: raw.issuers ?? [] };
+}
+
+/** The bundle as it was verified, for an auditor to verify again. */
+export function provenanceBundleUrl(appId: string, id: string): string {
+  return `/api/v1/applications/${encodeURIComponent(appId)}/provenance/${encodeURIComponent(id)}/bundle`;
+}
+
 // --- Parsers Catalogue (docs/19 §2, docs/13 §9) ---
 export async function listParsers(signal?: AbortSignal): Promise<ParserDescriptor[]> {
   const raw = await get<{ parsers?: ParserDescriptor[] | null }>('/api/v1/parsers', { signal });
@@ -317,6 +334,12 @@ export const updateApplicationContext = (id: string, body: ApplicationContextUpd
 export async function listLicenseGroups(signal?: AbortSignal): Promise<LicenseGroupList> {
   const raw = await get<Partial<LicenseGroupList>>('/api/v1/license-groups', { signal });
   return { items: raw.items ?? [], total: raw.total ?? 0, spdx_list_version: raw.spdx_list_version ?? '' };
+}
+
+/** The SPDX licence list as the spdxLicenses feed read it: what the OSI and the FSF say of each licence (D204). */
+export async function listSPDXLicenses(signal?: AbortSignal): Promise<SPDXLicenseList> {
+  const raw = await get<Partial<SPDXLicenseList>>('/api/v1/licenses', { signal });
+  return { items: raw.items ?? [], list_version: raw.list_version ?? '', released_at: raw.released_at ?? null };
 }
 
 // --- External Ticketing Containers & Queue (docs/49) ---

@@ -54,8 +54,8 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		apps:           NewApplicationReconciler(store),
 		scanSources:    NewScanSourceReconciler(store, secrets, secretStore),
 		slaPolicies:    NewSLAPolicyReconciler(store),
-		idps:           NewIdentityProviderReconciler(store),
-		clusterIdps:    NewClusterIdentityProviderReconciler(store),
+		idps:           NewIdentityProviderReconciler(store, secrets, sealerOf(secretStore)),
+		clusterIdps:    NewClusterIdentityProviderReconciler(store, secrets, sealerOf(secretStore)),
 		connectors:     NewConnectorReconciler(store, secrets, secretStore, allowlist),
 		packages:       NewIntegrationPackageReconciler(store),
 		clusterParsers: NewClusterParserReconciler(store),
@@ -111,6 +111,34 @@ func (op *Operator) ReconcileIdentityProvider(ctx context.Context, cr *IdentityP
 func (op *Operator) ReconcileClusterIdentityProvider(ctx context.Context, cr *ClusterIdentityProviderCR) (*IdentityProviderStatus, error) {
 	op.logger.Debug("reconciling cluster identity provider", "name", cr.Metadata.Name)
 	return op.clusterIdps.Reconcile(ctx, cr)
+}
+
+// sealerOf is the store's sealer, when it can seal (the encrypting store does).
+func sealerOf(st SecretMaterialStore) SecretSealer {
+	if s, ok := st.(SecretSealer); ok && s != nil {
+		if es, ok := s.(*EncryptingSecretStore); ok && es == nil {
+			return nil
+		}
+		return s
+	}
+	return nil
+}
+
+// SetOwnNamespace is Rampart's own namespace, where the Secrets of cluster-wide identity providers are (D198).
+func (op *Operator) SetOwnNamespace(ns string) {
+	if op.clusterIdps != nil {
+		op.clusterIdps.namespace = ns
+	}
+}
+
+// FinalizeIdentityProvider removes the provider when its resource is deleted.
+func (op *Operator) FinalizeIdentityProvider(ctx context.Context, cr *IdentityProviderCR) (*IdentityProviderStatus, bool, error) {
+	return op.idps.Finalize(ctx, cr)
+}
+
+// FinalizeClusterIdentityProvider removes the cluster-wide provider when its resource is deleted.
+func (op *Operator) FinalizeClusterIdentityProvider(ctx context.Context, cr *ClusterIdentityProviderCR) (*IdentityProviderStatus, bool, error) {
+	return op.clusterIdps.Finalize(ctx, cr)
 }
 
 // SetConnectorChecker configures an active connectivity checker for connector verification.

@@ -228,7 +228,7 @@ func (a *API) evaluate(ctx context.Context, tenantID uuid.UUID, fw compliance.Fr
 	}
 	matches := make([]store.ControlMatch, 0, len(fw.Controls))
 	for _, c := range fw.Controls {
-		if c.Manual {
+		if c.Manual || c.BuildLevel > 0 {
 			continue
 		}
 		m := store.ControlMatch{ID: c.ID, CWEs: c.CWEs, Categories: c.Categories, MinSeverity: c.MinSeverity}
@@ -274,6 +274,7 @@ func (a *API) evaluate(ctx context.Context, tenantID uuid.UUID, fw compliance.Fr
 			scanned[s.App], families[s.App] = map[string]bool{}, map[string]bool{}
 		}
 		families[s.App][s.Family] = true
+		families[s.App][compliance.CanonicalFamily(s.Family)] = true // rules name the tool, a clean run its parser (D192)
 		for _, cat := range compliance.CategoriesOf(s.Family, extra) {
 			scanned[s.App][cat] = true
 			if !containsStr(byCat[cat], s.Family) {
@@ -285,6 +286,23 @@ func (a *API) evaluate(ctx context.Context, tenantID uuid.UUID, fw compliance.Fr
 	if appSet == nil { // the store cannot list applications: read the ones that were scanned
 		for id := range scanned {
 			appSet = append(appSet, id)
+		}
+	}
+	var levels map[uuid.UUID]store.AppBuildLevel
+	levelsKept := false
+	if hasBuildLevels(fw) {
+		if br, ok := a.store.(buildLevelReader); ok {
+			if levels, err = br.LatestBuildLevels(ctx, tenantID, apps, now.AddDate(0, 0, -window)); err != nil {
+				return nil, err
+			}
+			levelsKept = true
+			if apps == nil { // the store cannot list applications: read the ones with provenance too
+				for id := range levels {
+					if !containsUUID(appSet, id) {
+						appSet = append(appSet, id)
+					}
+				}
+			}
 		}
 	}
 	var atts []store.Attestation
@@ -300,6 +318,11 @@ func (a *API) evaluate(ctx context.Context, tenantID uuid.UUID, fw compliance.Fr
 		if c.Manual {
 			cs.Attestation = attestationFor(atts, c.ID, app, time.Now())
 			readManual(&cs, now)
+			res.Controls = append(res.Controls, cs)
+			continue
+		}
+		if c.BuildLevel > 0 {
+			readBuildLevel(&cs, c.BuildLevel, appSet, levels, levelsKept, window, app != nil)
 			res.Controls = append(res.Controls, cs)
 			continue
 		}
@@ -346,6 +369,87 @@ func (a *API) evaluate(ctx context.Context, tenantID uuid.UUID, fw compliance.Fr
 const complianceModel = "d120-deadlines"
 
 var errUnsupported = errors.New("compliance views need PostgreSQL")
+
+// buildLevelReader is a store that keeps verified build provenance (G3, D194).
+type buildLevelReader interface {
+	LatestBuildLevels(ctx context.Context, tenantID uuid.UUID, apps []uuid.UUID, since time.Time) (map[uuid.UUID]store.AppBuildLevel, error)
+}
+
+func hasBuildLevels(fw compliance.Framework) bool {
+	for _, c := range fw.Controls {
+		if c.BuildLevel > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func containsUUID(list []uuid.UUID, id uuid.UUID) bool {
+	for _, x := range list {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}
+
+// readBuildLevel decides an SLSA Build track control (D194). An application reaches the level when its newest verified
+// provenance in the window does; one with no provenance in the window is not assessed, as a scan that never ran says
+// nothing. Clear needs every application in scope to reach it.
+func readBuildLevel(cs *ControlStatus, level int, apps []uuid.UUID, levels map[uuid.UUID]store.AppBuildLevel, kept bool, window int, oneApp bool) {
+	cs.Needs = []string{"build provenance"}
+	if !kept {
+		cs.Status = string(compliance.StatusNotAssessed)
+		cs.Reason = "This server does not keep build provenance, so nothing can be said."
+		return
+	}
+	below, lowest := 0, 3
+	for _, id := range apps {
+		l, ok := levels[id]
+		if !ok {
+			continue
+		}
+		cs.AssessedApps++
+		if l.Level < level {
+			below++
+			if l.Level < lowest {
+				lowest = l.Level
+			}
+		}
+	}
+	if cs.AssessedApps > 0 {
+		cs.Evidence = []string{"build provenance"}
+	}
+	switch {
+	case cs.TotalApps == 0:
+		cs.Status = string(compliance.StatusNotAssessed)
+		cs.Reason = "No application is in this framework's scope."
+	case below > 0:
+		cs.Status = string(compliance.StatusOpen)
+		if oneApp {
+			cs.Reason = fmt.Sprintf("Its newest verified provenance is Build L%d, below L%d.", lowest, level)
+		} else {
+			cs.Reason = fmt.Sprintf("%s newest verified provenance below Build L%d (the lowest is L%d).", plural(below, "application has its", "applications have their"), level, lowest)
+		}
+	case cs.AssessedApps == 0:
+		cs.Status = string(compliance.StatusNotAssessed)
+		cs.Reason = fmt.Sprintf("No verified build provenance in the last %d days, so nothing can be said.", window)
+	case cs.AssessedApps < cs.TotalApps:
+		cs.Status = string(compliance.StatusNotAssessed)
+		rest := "The other one"
+		if n := cs.TotalApps - cs.AssessedApps; n > 1 {
+			rest = fmt.Sprintf("The other %d", n)
+		}
+		cs.Reason = fmt.Sprintf("Build L%d is reached in %d of %d applications. %s had no verified provenance in the last %d days.", level, cs.AssessedApps, cs.TotalApps, rest, window)
+	default:
+		cs.Status = string(compliance.StatusClear)
+		where := "Its newest verified provenance"
+		if !oneApp && cs.TotalApps > 1 {
+			where = fmt.Sprintf("The newest verified provenance of all %d applications", cs.TotalApps)
+		}
+		cs.Reason = fmt.Sprintf("%s reaches Build L%d, signed in the last %d days.", where, level, window)
+	}
+}
 
 func hasManual(fw compliance.Framework) bool {
 	for _, c := range fw.Controls {

@@ -10,13 +10,13 @@ import (
 	"rampart/internal/domain"
 )
 
-// ListRepoApplications returns the tenant's applications of type repo in slug order (AB2, D173).
-func (m *MemoryStore) ListRepoApplications(_ context.Context, tenantID uuid.UUID) ([]domain.Application, error) {
+// ListClaimingApplications returns the tenant's applications of type repo and machine in slug order (AB2, D173, D207).
+func (m *MemoryStore) ListClaimingApplications(_ context.Context, tenantID uuid.UUID) ([]domain.Application, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []domain.Application
 	for _, a := range m.applications {
-		if a.TenantID == tenantID && a.Type == "repo" {
+		if a.TenantID == tenantID && (a.Type == "repo" || a.Type == "machine") {
 			out = append(out, *a)
 		}
 	}

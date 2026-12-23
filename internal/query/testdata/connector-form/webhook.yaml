@@ -1,0 +1,16 @@
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: Connector
+metadata:
+  name: "siem-hook"
+  namespace: <tenant-namespace>
+spec:
+  type: "webhook"
+  webhook:
+    url: "https://siem.example.com/rampart"
+    format: "raw"
+    secretRef:
+      name: "siem-key"
+      key: "secret"
+    headers:
+      X-Env: "prod"
+      X-Team: "appsec: core"

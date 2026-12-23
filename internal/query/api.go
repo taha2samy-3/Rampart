@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"rampart/internal/httpjson"
 	"rampart/internal/query/sqlbuilder"
 	"rampart/internal/scoring"
 	"slices"
@@ -42,6 +43,7 @@ const (
 // API provides HTTP handlers for the read path /api/v1 (docs/11, docs/16 D14, D16).
 type API struct {
 	ssrfAllowlist *domain.PlatformSSRFAllowlist
+	provenance    ProvenanceVerifier // roots of trust for SLSA provenance (D194); nil: not configured
 	store         store.Store
 	feeds         *enrich.FeedStore
 	feedSync      FeedSyncer
@@ -209,15 +211,21 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/assets/{id}/sbom", a.handleGetAssetSBOM)
 	routes.HandleFunc("GET /api/v1/applications/{id}/sbom", a.handleApplicationSBOM) // merged, CycloneDX or SPDX (doc 11, D95)
 	routes.HandleFunc("GET /api/v1/applications/{id}/components", a.handleApplicationComponents)
-	routes.HandleFunc("GET /api/v1/applications/{id}/sboms", a.handleApplicationSBOMs)              // the SBOMs of a track (D159)
-	routes.HandleFunc("GET /api/v1/applications/{id}/sboms/diff", a.handleApplicationSBOMDiff)      // two SBOMs compared (D159)
-	routes.HandleFunc("GET /api/v1/applications/{id}/releases", a.handleApplicationReleases)        // its releases, the latest first (D173)
-	routes.HandleFunc("GET /api/v1/applications/{id}/codeowners", a.handleGetCodeowners)            // its CODEOWNERS file (D186)
-	routes.HandleFunc("PUT /api/v1/applications/{id}/codeowners", a.handlePutCodeowners)            // CI sends it; applied at once
-	routes.HandleFunc("GET /api/v1/applications/{id}/components/history", a.handleComponentHistory) // one package over time (D159)
-	routes.HandleFunc("GET /api/v1/license-groups", a.handleListLicenseGroups)                      // D158
-	routes.HandleFunc("PATCH /api/v1/applications/{id}", a.handleUpdateApplicationContext)          // what the score knows about it (D136)
-	routes.HandleFunc("GET /api/v1/scoring", a.handleScoring)                                       // the version and what decides a score (D136)
+	routes.HandleFunc("GET /api/v1/applications/{id}/sboms", a.handleApplicationSBOMs)                      // the SBOMs of a track (D159)
+	routes.HandleFunc("GET /api/v1/applications/{id}/sboms/diff", a.handleApplicationSBOMDiff)              // two SBOMs compared (D159)
+	routes.HandleFunc("GET /api/v1/applications/{id}/releases", a.handleApplicationReleases)                // its releases, the latest first (D173)
+	routes.HandleFunc("GET /api/v1/applications/{id}/codeowners", a.handleGetCodeowners)                    // its CODEOWNERS file (D186)
+	routes.HandleFunc("PUT /api/v1/applications/{id}/codeowners", a.handlePutCodeowners)                    // CI sends it; applied at once
+	routes.HandleFunc("GET /api/v1/applications/{id}/catalog-info", a.handleGetCatalogInfo)                 // its Backstage entity and owner (D193)
+	routes.HandleFunc("PUT /api/v1/applications/{id}/catalog-info", a.handlePutCatalogInfo)                 // CI sends catalog-info.yaml
+	routes.HandleFunc("GET /api/v1/applications/{id}/provenance", a.handleListProvenance)                   // verified SLSA provenance (D194)
+	routes.HandleFunc("PUT /api/v1/applications/{id}/provenance", a.handlePutProvenance)                    // CI sends a Sigstore bundle
+	routes.HandleFunc("GET /api/v1/applications/{id}/provenance/{pid}/bundle", a.handleGetProvenanceBundle) // as verified, to verify again
+	routes.HandleFunc("GET /api/v1/applications/{id}/components/history", a.handleComponentHistory)         // one package over time (D159)
+	routes.HandleFunc("GET /api/v1/licenses", a.handleListSPDXLicenses)                                     // D204
+	routes.HandleFunc("GET /api/v1/license-groups", a.handleListLicenseGroups)                              // D158
+	routes.HandleFunc("PATCH /api/v1/applications/{id}", a.handleUpdateApplicationContext)                  // what the score knows about it (D136)
+	routes.HandleFunc("GET /api/v1/scoring", a.handleScoring)                                               // the version and what decides a score (D136)
 	routes.HandleFunc("GET /api/v1/assets/{id}/sbom/graph", a.handleGetAssetSBOMGraph)
 	routes.HandleFunc("GET /api/v1/applications/{id}/sbom/graph", a.handleGetAssetSBOMGraph)
 	routes.HandleFunc("GET /api/v1/assets/{id}/sbom/path", a.handleGetAssetSBOMPath)
@@ -290,7 +298,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 
 // FindingResponse wraps a finding with its calculated risk and SLA details.
 type FindingResponse struct {
-	Finding     *domain.Finding      `json:"finding"`
+	Finding     domain.Finding       `json:"finding"`
 	Risk        risk.ScoreBreakdown  `json:"risk"`
 	SLADueDate  *time.Time           `json:"sla_due_date,omitempty"`
 	Occurrences []*domain.Occurrence `json:"occurrences,omitempty"`
@@ -540,12 +548,12 @@ func (a *API) handleListFindings(w http.ResponseWriter, r *http.Request) {
 			vulnIDs = []string{*f.VulnerabilityID}
 		}
 		riskBreakdown := a.breakdown(r.Context(), tenantID, f, vulnIDs, pageFeeds, apps)
-		items = append(items, FindingResponse{Finding: f, Risk: riskBreakdown, SLADueDate: slaDue(f, riskBreakdown.Band)})
+		items = append(items, FindingResponse{Finding: *f, Risk: riskBreakdown, SLADueDate: slaDue(f, riskBreakdown.Band)})
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(ListFindingsResponse{
+	_ = httpjson.Encode(w, ListFindingsResponse{
 		Items:      items,
 		Total:      total,
 		NextCursor: nextCursor,
@@ -581,7 +589,7 @@ func (a *API) handleGetFinding(w http.ResponseWriter, r *http.Request) {
 
 	riskBreakdown := a.breakdown(r.Context(), tenantID, finding, vulnIDs, a.feedsFor(r.Context(), vulnIDs), map[uuid.UUID]*domain.Application{})
 	res := FindingResponse{
-		Finding:     finding,
+		Finding:     *finding,
 		Risk:        riskBreakdown,
 		SLADueDate:  slaDue(finding, riskBreakdown.Band),
 		Occurrences: occs,
@@ -596,7 +604,7 @@ func (a *API) handleGetFinding(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(res)
+	_ = httpjson.Encode(w, res)
 }
 
 func (a *API) handleGetAssetSBOM(w http.ResponseWriter, r *http.Request) {
@@ -635,7 +643,7 @@ func (a *API) handleGetAssetSBOM(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(res)
+	_ = httpjson.Encode(w, res)
 }
 
 func (a *API) handleGetAssetSBOMGraph(w http.ResponseWriter, r *http.Request) {
@@ -680,12 +688,12 @@ func (a *API) handleGetAssetSBOMGraph(w http.ResponseWriter, r *http.Request) {
 		Format          string    `json:"format"`
 		SpecVersion     string    `json:"spec_version"`
 		TotalComponents int       `json:"total_components"`
-		*graph.View
-	}{AssetID: targetID, Format: sbom.Format, SpecVersion: sbom.SpecVersion, TotalComponents: len(view.Nodes), View: view}
+		graph.View
+	}{AssetID: targetID, Format: sbom.Format, SpecVersion: sbom.SpecVersion, TotalComponents: len(view.Nodes), View: *view}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(res)
+	_ = httpjson.Encode(w, res)
 }
 
 // packageRisk returns the function that gives a component of the SBOM its open findings, or nil when the store cannot
@@ -787,7 +795,7 @@ func (a *API) handleGetAssetSBOMPath(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(res)
+	_ = httpjson.Encode(w, res)
 }
 
 // PatchFindingRequest payload for PATCH /api/v1/findings/{id} (docs/11).
@@ -905,7 +913,7 @@ func sortFindings(findings []*domain.Finding, sortKey string) {
 func problem(w http.ResponseWriter, status int, typ, title string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"type": "https://rampart.aspm.dev/problems/" + typ, "title": title, "status": status})
+	_ = httpjson.Encode(w, map[string]any{"type": "https://rampart.aspm.dev/problems/" + typ, "title": title, "status": status})
 }
 
 // sortValue is the value of the sort column for the last row of a page, which the next page continues from.
@@ -1002,7 +1010,7 @@ func (a *API) ingestOnlyGuard(pattern string, h http.Handler) http.Handler {
 		var u *auth.ContextUser
 		if cu, ok := auth.FromContext(r.Context()); ok {
 			u = cu
-		} else if a.authn != nil && r.Header.Get("Authorization") != "" {
+		} else if a.authn != nil && auth.HasToken(r) {
 			u, _ = a.authn.AuthenticateRequest(r)
 		}
 		if u != nil && u.Role == auth.RoleIngest {

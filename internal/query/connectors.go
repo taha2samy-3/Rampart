@@ -66,10 +66,26 @@ func (a *API) handleListConnectors(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusInternalServerError, "internal", "Failed to list connectors")
 		return
 	}
+	// A plugin connector is the kind of its package (D189): a tracker package's connector belongs on Ticketing, not with
+	// the notifiers, which is where the catalogue's one entry for the plugin type would file it.
+	pkgKind := map[string]string{}
+	if pkgs, ok := a.store.(domain.IntegrationPackages); ok {
+		if list, err := pkgs.ListIntegrationPackages(r.Context(), tenantID); err == nil {
+			for _, p := range list {
+				pkgKind[p.Name] = p.Kind
+			}
+		}
+	}
 	items := make([]ConnectorItem, 0, len(conns))
 	for _, c := range conns {
+		kind := domain.ConnectorKindOf(c.Type)
+		if c.Type == domain.ConnectorTypePlugin && c.Spec.Plugin != nil {
+			if k := pkgKind[c.Spec.Plugin.Name]; k == domain.ConnectorKindTracker || k == domain.ConnectorKindNotifier {
+				kind = k
+			}
+		}
 		it := ConnectorItem{
-			Name: c.Name, Type: c.Type, Kind: domain.ConnectorKindOf(c.Type), Direction: c.Direction(), Enabled: true, ManagedBy: "resource",
+			Name: c.Name, Type: c.Type, Kind: kind, Direction: c.Direction(), Enabled: true, ManagedBy: "resource",
 			Spec: c.Spec, WebhookURL: c.Status.WebhookURL,
 			Status: connectorItemStatus{Conditions: []connectorItemCondition{}, LastCheckTime: c.Status.LastSync, AccountID: c.Status.AccountID},
 		}
@@ -171,9 +187,12 @@ type PackageItem struct {
 	Egress      []string `json:"egress"`
 	Secrets     []string `json:"secrets"`
 	Config      []string `json:"config"`
-	Error       string   `json:"error,omitempty"`
-	UsedBy      []string `json:"used_by"`
-	UpdatedAt   string   `json:"updated_at"`
+	// ConfigSchema is the package's configSchema in full, so the connector form renders the plugin's config from it
+	// (D190). It is absent when the package declares none or does not validate.
+	ConfigSchema *declarative.ConfigSchema `json:"config_schema,omitempty"`
+	Error        string                    `json:"error,omitempty"`
+	UsedBy       []string                  `json:"used_by"`
+	UpdatedAt    string                    `json:"updated_at"`
 }
 
 // handleListPackages handles GET /api/v1/integration-packages: the tools installed in the tenant as data, what they
@@ -203,6 +222,7 @@ func (a *API) handleListPackages(w http.ResponseWriter, r *http.Request) {
 			// page called join() on null and failed to render. A list is always a list.
 			it.Description, it.Egress, it.Secrets = spec.Description, nonNil(spec.Egress), nonNil(spec.SecretNames())
 			if spec.ConfigSchema != nil {
+				it.ConfigSchema = spec.ConfigSchema
 				for k := range spec.ConfigSchema.Properties {
 					it.Config = append(it.Config, k)
 				}

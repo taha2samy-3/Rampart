@@ -328,6 +328,40 @@ spec:
     onBreach: true
 ```
 
+### `ComponentPolicy` / `ClusterComponentPolicy`
+```yaml
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ComponentPolicy                # ClusterComponentPolicy for every tenant
+metadata: {name: strong-copyleft-in-production, namespace: payments}
+spec:
+  enabled: true                      # false closes the policy's findings, as deleting it does
+  description: Ask legal before you ship this licence.
+  mode: enforce                      # audit (the default): the findings are info
+  category: license                  # license or supply_chain (the default)
+  severity: high                     # of an enforced policy; medium by default
+  title: Strong copyleft licence     # the component's name and version follow
+  condition: >-
+    "strong-copyleft" in component.licenseGroups && component.scope != "excluded" && app.environment == "production"
+```
+A component the condition is true for is a finding of the scanner `policy:<name>` (`policy:<namespace>/<name>` for a tenant's). One policy has one condition; several rules are several policies (D202).
+
+| `component.` | What it is |
+|---|---|
+| `purl`, `purlBase`, `name`, `version`, `type`, `scope`, `direct`, `supplier`, `cpe` | as the SBOM states them; empty when it does not |
+| `hashes` | a map; test the key first: `"SHA-256" in component.hashes && ...` |
+| `license`, `licenses`, `licenseExpression` | the text of the SBOM, the SPDX ids in it, and one expression when all of it is recognised |
+| `licenseGroups` | the `LicenseGroup`s it is in: the name, or `namespace/name` for a tenant's |
+| `internal` | one of `Tenant.spec.internalPackages` |
+| `latestVersion`, `outdated` | from the package registries: `current`, `major`, `minor`, `patch`, `behind`; empty when unknown |
+
+`app` is the same as in a `RiskPolicy`. Read an attribute with `attr(app.attributes, "key", "")`. Examples:
+
+```
+component.purlBase in ["pkg:npm/event-stream", "pkg:npm/flatmap-stream"]
+component.outdated == "major" && component.direct
+component.license == "" && !component.internal
+```
+
 ### `Policy` (automation / auto-triage / gates)
 ```yaml
 kind: Policy
@@ -474,12 +508,17 @@ spec:
   osv:  {url: https://mirror.internal/osv, ecosystems: [Go, PyPI, npm]}           # a base address; the ecosystems it reads
   vulnrichment: {}                  # optional sources: named means on; enabled: false switches one off
   euvd: {tokenFile: /etc/rampart/feed-secrets/euvd}
+  spdxLicenses: {}                  # which licences the OSI approved and the FSF calls free
   custom:
     - {name: inhouse, format: intel-jsonl, url: https://feeds.internal/x.jsonl}
-# kev, epss, nvd and osv run by default without any block; any source takes enabled: false.
+  sourcePrecedence: [nvd]           # optional: who is believed about a description, a score or a CWE, first to last
+# kev and epss run without any block, and osv for the ecosystems the server is given; nvd needs enabled: true or a
+# tokenFile. Any source takes enabled: false.
 # A token file must be under /etc/rampart/feed-secrets (a push token under /var/run/rampart/feeds).
 ```
 The Feeds page (`/feeds`) shows what each feed did and why a feed that is not run is not (`disabled_reason`: `switched_off`, `egress_denied`, `no_ecosystem`, `server_disabled`).
+
+`sourcePrecedence` takes `nvd`, `vulnrichment`, `ghsa` (GitHub's advisories, read through OSV), `osv`, `kev` and the name of a custom `osv-zip` feed. A source left out follows in the default order: a description from `ghsa`, `osv`, `nvd`, `kev`; a score from `nvd`, `vulnrichment`, `ghsa`, `osv`; a CWE from `nvd`, `vulnrichment`. A changed order applies to a vulnerability when a source next writes it (D203).
 
 ### `ScheduledScan` (optional module)
 Launches a Kubernetes Job from a template (e.g. Trivy image scan) and feeds the result as a `ReportIngest`.

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components';
 import { FindingsRoute, type FindingsSearch } from '@/routes/findings/FindingsRoute';
 import { LoginPage, type LoginSearch } from '@/routes/login/LoginPage';
+import type { ApplicationsSearch } from '@/routes/applications/ApplicationsRoute';
 import type { IngestionSearch } from '@/routes/ingestion/IngestionRoute';
 import type { ComplianceSearch } from '@/routes/compliance/ComplianceRoute';
 import type { WorkflowSearch } from '@/routes/workflow/WorkflowRoute';
@@ -175,7 +176,14 @@ export interface ApplicationSearch {
 }
 
 const overviewRoute = createRoute({ getParentRoute: () => appRoute, path: '/overview', component: OverviewRoute });
-const applicationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/applications', component: ApplicationsRoute });
+const applicationsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/applications',
+  validateSearch: (s: Record<string, unknown>): ApplicationsSearch => ({ group: s.group === 'repository' ? 'repository' : undefined }),
+  component: function Applications() {
+    return <ApplicationsRoute search={applicationsRoute.useSearch()} />;
+  },
+});
 const applicationRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/applications/$id',

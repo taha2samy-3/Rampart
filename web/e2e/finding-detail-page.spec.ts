@@ -1,8 +1,9 @@
 import { expect, test } from './fixtures';
 import path from 'node:path';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const ARTIFACT_DIR = process.env.ARTIFACT_DIR || path.join(__dirname, '..', 'test-results');
+const ARTIFACT_DIR = process.env.ARTIFACT_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'test-results');
 if (!fs.existsSync(ARTIFACT_DIR)) {
   fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 }

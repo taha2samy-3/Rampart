@@ -202,6 +202,10 @@ spec:
                               type: string
                         tls:
                           type: boolean
+                        tlsMode:
+                          type: string
+                          description: starttls (the default) requires STARTTLS; implicit is SMTPS; insecure sends in clear text (docs/16 D69, D190).
+                          enum: [starttls, implicit, insecure]
                     from:
                       type: string
                     to:

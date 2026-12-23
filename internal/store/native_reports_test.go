@@ -116,7 +116,7 @@ func TestNativeReports_EndToEnd(t *testing.T) {
 	// difference is the SECRET_VERIFIED factor (docs/06, D42).
 	var live, dead *domain.Finding
 	for _, it := range h.page("scanner:trufflehog", "-score") {
-		f := it.Finding // already a pointer
+		f := &it.Finding
 		switch f.RuleID {
 		case "aws":
 			live = f

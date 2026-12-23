@@ -23,6 +23,8 @@ func TestExpectedWasmModulesAreTheOnesTheTableLists(t *testing.T) {
 }
 
 func TestStartupRefusesAnIncompleteStrictSet(t *testing.T) {
+	prev := wasmstore.Default()
+	t.Cleanup(func() { wasmstore.SetDefault(prev) })
 	dir := t.TempDir()
 	code := []byte("not really wasm")
 	if err := os.WriteFile(filepath.Join(dir, "sarif.wasm"), code, 0o644); err != nil {
@@ -30,7 +32,6 @@ func TestStartupRefusesAnIncompleteStrictSet(t *testing.T) {
 	}
 	// The table lists trivy and the directory has no such module: the server must not start.
 	wasmstore.SetDefault(&wasmstore.Store{Dir: dir, Digests: map[string]string{"sarif": wasmstore.Digest(code), "trivy": wasmstore.Digest([]byte("other"))}})
-	t.Cleanup(func() { wasmstore.SetDefault(&wasmstore.Store{}) })
 	r := &Runner{logger: testLogger()}
 	err := r.verifyWasmModules()
 	if err == nil || !strings.Contains(err.Error(), "cannot be used") || !strings.Contains(err.Error(), "trivy") {
@@ -44,7 +45,8 @@ func TestStartupAcceptsACompleteStrictSetAndRefusesAChangedModule(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(dir, "sarif.wasm"), code, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { wasmstore.SetDefault(&wasmstore.Store{}) })
+	prev := wasmstore.Default()
+	t.Cleanup(func() { wasmstore.SetDefault(prev) })
 	r := &Runner{logger: testLogger()}
 
 	wasmstore.SetDefault(&wasmstore.Store{Dir: dir, Digests: map[string]string{"sarif": wasmstore.Digest(code)}})
@@ -58,6 +60,8 @@ func TestStartupAcceptsACompleteStrictSetAndRefusesAChangedModule(t *testing.T) 
 }
 
 func TestStartupAcceptsADevelopmentCheckout(t *testing.T) {
+	prev := wasmstore.Default()
+	t.Cleanup(func() { wasmstore.SetDefault(prev) })
 	wasmstore.SetDefault(&wasmstore.Store{})
 	r := &Runner{logger: testLogger()}
 	if err := r.verifyWasmModules(); err != nil {

@@ -48,6 +48,7 @@ spec:
                     clientSecretRef:
                       type: object
                       required: [name, key]
+                      description: "The OIDC client secret: a key of a Secret in this resource's namespace. The operator reads and seals it (D198); the provider is not Ready while it cannot."
                       properties:
                         name:
                           type: string
@@ -101,12 +102,12 @@ spec:
                       description: "Designed, not built (D172): true is refused; only SP-initiated sign-in is accepted."
                     spKeyPairRef:
                       type: object
-                      description: "Designed, not built (D172): encrypted assertions and signed AuthnRequests are not supported yet; the field is ignored."
+                      description: "The service provider's key pair: a kubernetes.io/tls Secret (tls.crt, tls.key) in this resource's namespace, RSA of 2048 bits or more, the certificate valid now. The operator reads, checks and seals it (D198); the provider is not Ready while it cannot."
+                      required: [name]
                       properties:
                         name:
                           type: string
-                        key:
-                          type: string
+                          minLength: 1
                 login:
                   type: object
                   properties:

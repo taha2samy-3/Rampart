@@ -1,13 +1,13 @@
 package query
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
 	"github.com/google/uuid"
 	"rampart/internal/auth"
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/store"
 )
 
@@ -27,7 +27,7 @@ func (a *API) handleListHeldCloses(w http.ResponseWriter, r *http.Request) {
 		items = []domain.HeldClose{}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"items": items,
 		"total": len(items),
 	})
@@ -83,7 +83,7 @@ func (a *API) handleConfirmHeldClose(w http.ResponseWriter, r *http.Request) {
 	})
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"id":       id,
 		"decision": domain.HeldCloseDecisionConfirmed,
 		"closed":   closed,
@@ -134,7 +134,7 @@ func (a *API) handleDiscardHeldClose(w http.ResponseWriter, r *http.Request) {
 	})
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"id":       id,
 		"decision": domain.HeldCloseDecisionDiscarded,
 	})

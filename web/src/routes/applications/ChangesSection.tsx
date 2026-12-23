@@ -261,7 +261,7 @@ export interface FindingDetailTarget {
 
 export interface FindingDetailData extends FindingRow {
   reported_by?: Reporter[] | null;
-  occurrences?: Array<{ scanner?: string }> | null;
+  occurrences?: Array<{ scanner_name: string }> | null;
 }
 
 export function FindingDetailModal({ change, onClose }: { change: FindingDetailTarget; onClose: () => void }) {
@@ -323,7 +323,7 @@ export function FindingDetailModal({ change, onClose }: { change: FindingDetailT
                 {reporters.length > 0
                   ? reporters.map((r) => `${r.name || r.scanner} (${t(r.present ? 'apps.detail.stillReports' : 'apps.detail.pastReports')})`).join(', ')
                   : occurrences.length > 0
-                    ? occurrences.map((o) => o.scanner).filter(Boolean).join(', ')
+                    ? occurrences.map((o) => o.scanner_name).filter(Boolean).join(', ')
                     : t('apps.detail.detectedByNone')}
               </dd>
               <dt className="text-ink-2">{t('apps.detail.firstSeen')}</dt>

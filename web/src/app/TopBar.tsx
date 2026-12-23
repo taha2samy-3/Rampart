@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { externalURL, navigateTo } from '@/lib/nav';
 import { getNotifications, getTenants, logout, markNotificationsRead, qk, switchTenant, toProblem } from '@/api';
 import {
   IconBell, IconChevronDown, Logo, Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem,
@@ -108,12 +109,18 @@ function UserMenu() {
   const toast = useToast();
   const out = useMutation({
     mutationFn: logout,
-    onSuccess: () => {
+    onSuccess: (res) => {
       // The session first: the bootstrap that is mounted must see "no session" and the login screen must find none. A
       // clear() before it detached the bootstrap from the session, so it kept the old one and sent the person back.
       qc.setQueryData(qk.session(), null);
       // Then what belonged to the person who left (the session and the public ui-config stay).
       qc.removeQueries({ predicate: (q) => q.queryKey[0] !== qk.session()[0] && q.queryKey[0] !== qk.uiConfig()[0] });
+      // Signed in through an identity provider with its own logout: go there, so the provider's session ends too.
+      const next = externalURL(res?.redirectTo);
+      if (next) {
+        navigateTo(next);
+        return;
+      }
       void navigate({ to: '/login', search: {} });
     },
     onError: (e) => toast.problem(toProblem(e)),

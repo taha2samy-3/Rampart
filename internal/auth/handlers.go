@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/telemetry"
 
 	"github.com/google/uuid"
@@ -52,7 +53,10 @@ type HandlerDeps struct {
 	LocalLoginEnabled bool
 	Local             LocalAdminStore
 	Audit             AuditStore
-	LocalLimiter      *RateLimiter // default: 10 attempts per client address per minute
+	// Revoker ends sessions an identity provider ends (SAML Single Logout, OIDC Back-Channel Logout, D199). It works
+	// across tenants; without it those requests are refused.
+	Revoker      SessionRevoker
+	LocalLimiter *RateLimiter // default: 10 attempts per client address per minute
 
 	DeviceAuth *DeviceAuthManager
 
@@ -63,6 +67,9 @@ type HandlerDeps struct {
 	SAMLReplay SAMLReplayStore
 	// MetadataClient fetches SAML IdP metadata by URL; nil uses a client with a 10 s timeout.
 	MetadataClient *http.Client
+	// OpenIdPSecrets opens the secrets the operator sealed for an identity provider (D198). Without it, a provider
+	// with sealed secrets cannot be used.
+	OpenIdPSecrets IdPSecretOpener
 
 	Product string
 	Version string
@@ -90,6 +97,9 @@ func NewHandlers(d HandlerDeps) *Handlers {
 	}
 	if d.DeviceAuth == nil && d.Authn != nil {
 		d.DeviceAuth = NewDeviceAuthManager(d.Authn.store)
+	}
+	if d.IdPs != nil {
+		d.IdPs = openingIdPStore{inner: d.IdPs, open: d.OpenIdPSecrets}
 	}
 	return &Handlers{
 		HandlerDeps: d,
@@ -162,6 +172,9 @@ func (h *Handlers) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/oidc/{idp}/callback", h.callback)
 	mux.HandleFunc("GET /auth/saml/{idp}/metadata", h.samlMetadata)
 	mux.HandleFunc("POST /auth/saml/{idp}/acs", h.samlACS)
+	mux.HandleFunc("GET /auth/saml/{idp}/slo", h.samlSLO)
+	mux.HandleFunc("POST /auth/saml/{idp}/slo", h.samlSLO)
+	mux.HandleFunc("POST /auth/oidc/{idp}/backchannel-logout", h.oidcBackchannelLogout)
 	mux.HandleFunc("POST /auth/local/login", h.localLogin)
 	mux.HandleFunc("GET /auth/session", h.session)
 	mux.HandleFunc("POST /auth/logout", h.logout)
@@ -182,7 +195,7 @@ const problemBase = "https://rampart.aspm.dev/problems/"
 func problem(w http.ResponseWriter, r *http.Request, status int, typ, title, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"type": problemBase + typ, "title": title, "status": status, "detail": detail,
 		"request_id": telemetry.RequestID(r.Context()),
 	})
@@ -192,7 +205,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	_ = httpjson.Encode(w, v)
 }
 
 // uiConfig is public and cacheable (doc 13 section 2): the bundle is identical in every environment.
@@ -234,7 +247,7 @@ func (h *Handlers) uiConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"product": h.Product, "version": h.Version, "features": []string{},
 		"login":  map[string]any{"methods": methods},
 		"locale": map[string]string{"default": "en"}, "supportUrl": "",
@@ -469,7 +482,15 @@ func (h *Handlers) logout(w http.ResponseWriter, r *http.Request) {
 			problem(w, r, http.StatusForbidden, "forbidden", "Missing or invalid CSRF token", "Reload the page and try again.")
 			return
 		}
+		// Where the identity provider's own logout goes (D199) is worked out before the session is deleted; the
+		// session ends here whatever the provider does.
+		next := h.federatedLogout(w, r, p)
 		_ = h.Sessions.Delete(r.Context(), p.Session)
+		h.Sessions.ClearCookie(w)
+		if next != "" {
+			writeJSON(w, http.StatusOK, map[string]string{"redirectTo": next})
+			return
+		}
 	}
 	h.Sessions.ClearCookie(w)
 	w.WriteHeader(http.StatusNoContent)
@@ -501,7 +522,15 @@ func (h *Handlers) switchTenant(w http.ResponseWriter, r *http.Request) {
 		problem(w, r, http.StatusForbidden, "forbidden", "You are not a member of that tenant", "")
 		return
 	}
-	value, rec, err := h.Sessions.Create(r.Context(), tenant.ID, u.UserID)
+	// The new session keeps the identity provider link, so the provider can still end it and logout still reaches
+	// the provider (D199).
+	var link IdPLink
+	var idToken string
+	if p, err := h.Sessions.Principal(r); err == nil && p.Session.ID == u.SessionID {
+		link = p.Session.IdP
+		idToken, _ = h.Sessions.OpenIDToken(p.Session)
+	}
+	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, u.UserID, link, idToken)
 	if err != nil {
 		problem(w, r, http.StatusInternalServerError, "internal", "Cannot switch tenant", "")
 		return
@@ -558,6 +587,10 @@ func clientIP(r *http.Request) string {
 }
 
 func (h *Handlers) audit(r *http.Request, tenantID uuid.UUID, actor, action string, detail map[string]any) {
+	h.auditAs(r, tenantID, actor, action, "session", "local", detail)
+}
+
+func (h *Handlers) auditAs(r *http.Request, tenantID uuid.UUID, actor, action, resourceType, resourceID string, detail map[string]any) {
 	if h.Audit == nil {
 		return
 	}
@@ -566,7 +599,7 @@ func (h *Handlers) audit(r *http.Request, tenantID uuid.UUID, actor, action stri
 		ua = ua[:200]
 	}
 	err := h.Audit.RecordAudit(r.Context(), AuditEvent{
-		TenantID: tenantID, Actor: actor, Action: action, ResourceType: "session", ResourceID: "local",
+		TenantID: tenantID, Actor: actor, Action: action, ResourceType: resourceType, ResourceID: resourceID,
 		Detail: detail, IP: clientIP(r), UserAgent: ua, RequestID: telemetry.RequestID(r.Context()),
 	})
 	if err != nil {
@@ -910,7 +943,7 @@ func (h *Handlers) deviceToken(w http.ResponseWriter, r *http.Request) {
 	if grantType != "" && grantType != "urn:ietf:params:oauth:grant-type:device_code" {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{
+		_ = httpjson.Encode(w, map[string]string{
 			"error":             "unsupported_grant_type",
 			"error_description": "grant_type must be urn:ietf:params:oauth:grant-type:device_code",
 		})
@@ -936,7 +969,7 @@ func (h *Handlers) deviceToken(w http.ResponseWriter, r *http.Request) {
 			errCode = "invalid_grant"
 			errDesc = "Invalid device code."
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{
+		_ = httpjson.Encode(w, map[string]string{
 			"error":             errCode,
 			"error_description": errDesc,
 		})
@@ -984,7 +1017,11 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method st
 		loginErrorFor(w, r, method, "internal")
 		return
 	}
-	value, rec, err := h.Sessions.Create(r.Context(), tenant.ID, userID)
+	var link IdPLink
+	if idpObj != nil {
+		link = IdPLink{ID: idpObj.ID, Name: idpObj.Name, Subject: claims.Subject, Session: claims.SessionID}
+	}
+	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, userID, link, claims.IDToken)
 	if err != nil {
 		h.Logger.Error("create session", "err", err)
 		loginErrorFor(w, r, method, "internal")

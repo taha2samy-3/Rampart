@@ -32,6 +32,8 @@ jobs:
             echo "Unformatted files:"; echo "$UNFORMATTED"; exit 1
           fi
       - run: go vet ./...
+      - name: The API document says what the handlers send (D209)
+        run: go run ./hack/openapi-schemas -check
       - name: go.mod is tidy
         run: |
           go mod tidy
@@ -46,9 +48,14 @@ jobs:
   # The Go suites run as separate jobs, in parallel, each with only the services it needs. Split by
   # dependency, not by size: a failure says at once whether code, the database or Kubernetes broke.
   test-unit:
-    name: Tests - unit (no services)
-    needs: lint
+    # The packages without services, dealt out round-robin over three jobs (internal/store, internal/operator and
+    # internal/ingest have jobs of their own). Each job runs its packages in parallel, as go test does.
+    name: Tests - unit ${{ matrix.shard }}/3 (race, shuffled)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -56,42 +63,64 @@ jobs:
           go-version-file: ${{ env.GO_VERSION_FILE }}
       # Rampart holds no parser: the tests run the modules the parser repositories build.
       - uses: ./.github/actions/parser-modules
-      - name: Race detector, shuffled order
+      - name: Race detector, shuffled order, one shard of the packages
         run: |
-          mapfile -t pkgs < <(go list ./... | grep -v -e '/internal/store$' -e '/internal/operator$' -e '/internal/ingest$')
+          mapfile -t all < <(go list ./... | grep -v -e '/internal/store$' -e '/internal/operator$' -e '/internal/ingest$' | sort)
+          pkgs=()
+          for i in "${!all[@]}"; do (( i % 3 == ${{ matrix.shard }} )) && pkgs+=("${all[$i]}"); done
+          echo "shard ${{ matrix.shard }} of 3: ${#pkgs[@]} of ${#all[@]} packages"
           go test -race -timeout 20m -shuffle=on -parallel 4 -count=1 -coverprofile=coverage-unit.out -covermode=atomic "${pkgs[@]}"
-      # internal/ingest runs every WASM parser over real reports; under -race it takes over 20 minutes on a hosted runner
-      # (run 45781918062 timed out with no test stuck). Its own step, its own timeout, and the slowest tests printed (docs/51 0.2).
-      - name: Race detector, internal/ingest
+      - uses: actions/upload-artifact@v4
+        with: {name: "coverage-unit-${{ matrix.shard }}", path: coverage-unit.out}
+
+  fuzz:
+    # The fuzz targets of untrusted input (D184), 20 s each, over two jobs (hack/fuzz.sh deals them out).
+    name: Fuzz ${{ matrix.shard }}/2 (untrusted inputs)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+      - uses: ./.github/actions/parser-modules
+      - name: Fuzz untrusted inputs, one shard
+        run: hack/fuzz.sh ${{ matrix.shard }} 2
+
+  test-ingest:
+    # internal/ingest runs every WASM parser over real reports. Its tests run one after another and each loads the
+    # modules under -race: 1326 s in one job on main (run 45781918062 had timed out at 20 minutes with no test
+    # stuck). Four jobs deal the tests out by name with hack/test-shard.sh, so the slow upload and release tests,
+    # whose names sit side by side, land in different shards. The slowest tests of each shard are printed.
+    name: Tests - ingest ${{ matrix.shard }}/4 (WASM parsers, race)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+      - uses: ./.github/actions/parser-modules
+      - name: Race detector, internal/ingest, one shard
+        env:
+          GO_TEST_FLAGS: -race -timeout 30m -shuffle=on -parallel 4 -count=1 -covermode=atomic -v
         run: |
           set -o pipefail
-          go test -race -timeout 45m -shuffle=on -parallel 4 -count=1 -v ./internal/ingest/ > /tmp/ingest.txt 2>&1 || { tail -80 /tmp/ingest.txt; exit 1; }
-          grep -E '^--- (PASS|FAIL)' /tmp/ingest.txt | sed -E 's/.*\(([0-9.]+)s\)/\1 &/' | sort -rn | head -15
-          tail -3 /tmp/ingest.txt
-      - name: Fuzz untrusted inputs (20 s each; D184)
-        run: |
-          set -e
-          fuzz() { echo "== $1 $2"; go test "./internal/$1" -run '^$' -fuzz "^$2\$" -fuzztime 20s; }
-          fuzz domain FuzzCheckProof
-          fuzz domain FuzzParseAndScoreCVSS
-          fuzz domain FuzzReleaseMatch
-          fuzz domain FuzzCheckReportIngestObject
-          fuzz domain FuzzCodeownersMatch
-          fuzz domain FuzzNoteMentions
-          fuzz query/grammar FuzzParse
-          fuzz query/sqlbuilder FuzzBuildFindingQuery
-          fuzz query/sqlbuilder FuzzCursor
-          fuzz registry FuzzPackageOfPurl
-          fuzz registry FuzzOutdated
-          fuzz ingest FuzzFederationToken
-          fuzz auth FuzzSAMLACSNeverSignsInUnsigned
+          hack/test-shard.sh ${{ matrix.shard }} 4 coverage-ingest.out ./internal/ingest/ > /tmp/ingest.txt 2>&1 || { tail -80 /tmp/ingest.txt; exit 1; }
+          grep -E '^--- (PASS|FAIL)' /tmp/ingest.txt | sed -E 's/.*\(([0-9.]+)s\)/\1 &/' | sort -rn | head -10
+          grep -E '^(shard|ok|FAIL)' /tmp/ingest.txt
       - uses: actions/upload-artifact@v4
-        with: {name: coverage-unit, path: coverage-unit.out}
+        with: {name: "coverage-ingest-${{ matrix.shard }}", path: coverage-ingest.out}
 
   test-store:
     # Five jobs in parallel, each with its own PostgreSQL: hack/test-shard.sh deals the top-level tests out by name.
     name: Tests - PostgreSQL ${{ matrix.shard }}/5 (RLS, merge, sessions, River)
-    needs: lint
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -147,7 +176,6 @@ jobs:
 
   test-operator:
     name: Tests - operator (real kube-apiserver and etcd)
-    needs: lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -169,8 +197,12 @@ jobs:
 
   helm:
     name: Helm & CRDs
-    needs: lint
     runs-on: ubuntu-latest
+    services:
+      # The internal registry of the air-gap mirror test (D196).
+      registry:
+        image: registry:2
+        ports: ["5000:5000"]
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
@@ -186,6 +218,15 @@ jobs:
         run: helm lint deploy/helm/rampart
       - name: CloudNativePG backup and recovery render tests (D183)
         run: hack/helm-tests/cnpg-backup.sh
+      - name: NetworkPolicy and air-gapped profile render tests (D196)
+        run: hack/helm-tests/networkpolicy.sh
+      - name: Database credentials render tests (D4, D200)
+        run: hack/helm-tests/db-credentials.sh
+      - uses: imjasonh/setup-crane@v0.4
+      - name: Air-gap images saved and mirrored keep the pinned digests (D196)
+        env:
+          MIRROR: localhost:5000
+        run: hack/helm-tests/airgap-mirror.sh
       - name: Operator switch render tests (D206)
         run: hack/helm-tests/operator-switch.sh
       - uses: sigstore/cosign-installer@v3.7.0
@@ -230,7 +271,6 @@ jobs:
 
   web:
     name: Web UI
-    needs: lint
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -248,8 +288,32 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun --bun run typecheck
       - run: bun --bun run openapi:check
+      - run: bun --bun run types:check
+      - name: The API types are those of the API document (D209)
+        run: |
+          bun run openapi:types
+          git diff --exit-code -- src/api/schema.d.ts
       - run: bun --bun run lint
       - run: bun --bun run test
+
+  web-dist:
+    # The bundle every image embeds, apart from the checks of its source, so that the kind jobs do not wait for those.
+    name: Web UI bundle
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
       - run: bun --bun run build
       - name: Initial JS stays within 250 kB gzipped (doc 13 section 8)
         run: |
@@ -270,7 +334,6 @@ jobs:
     # The SPA in a real Chromium against the dev mock (web/dev/mock-server.mjs): selection, the bulk bar, Edit and
     # proof files (docs/13 section 1, docs/16 D59, D60, D61). Any console error fails a test.
     name: Web UI in a browser (Playwright)
-    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -305,7 +368,7 @@ jobs:
     # Installs the Helm chart and exercises the operator on a throwaway kind cluster that exists only
     # inside this job. hack/e2e/kind.sh refuses to run against anything that is not a local kind cluster.
     name: Helm and operator on kind
-    needs: [test-unit, test-store, test-operator, helm, web, web-browser]
+    needs: [helm, web-dist]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -344,7 +407,7 @@ jobs:
     # The backup and point-in-time recovery drill of the runbook (docs/56 B6, D183): back up through the Barman Cloud
     # plugin to the bundled SeaweedFS, restore to a time into another release, and check what came back.
     name: Backup and PITR drill on kind
-    needs: [test-unit, test-store, test-operator, helm, web]
+    needs: [helm, web-dist]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -374,11 +437,45 @@ jobs:
         if: always()
         run: shellcheck -S warning hack/e2e/backup-drill.sh hack/helm-tests/cnpg-backup.sh hack/helm-tests/operator-switch.sh
 
+  airgap:
+    # The air-gapped profile (docs/55 H12, D196): values-airgap.yaml with the NetworkPolicy on and no HTTPS egress. The
+    # operator must still reach the Kubernetes API, the pod must reach the cluster's services and not the internet.
+    name: Air-gapped install on kind
+    needs: [helm, web-dist]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+      - uses: azure/setup-helm@v4
+      - uses: ko-build/setup-ko@v0.8
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: rampart-airgap
+      - name: Build the image into the kind node
+        run: |
+          KO_DOCKER_REPO=ko.local ko build --bare --tags airgap ./cmd/rampart
+          kind load docker-image ko.local:airgap --name rampart-airgap
+      - name: Install the air-gapped profile and probe the network
+        env:
+          IMAGE_REPO: ko.local
+          IMAGE_TAG: airgap
+        run: hack/e2e/airgap.sh
+      - name: ShellCheck
+        if: always()
+        run: shellcheck -S warning hack/e2e/airgap.sh hack/helm-tests/networkpolicy.sh hack/helm-tests/db-credentials.sh hack/helm-tests/airgap-mirror.sh hack/airgap-bundle.sh
+
   upgrade:
     # Upgrade and rollback across releases (docs/56 C3, D179): the last release tag, built from its own source and
     # installed with its own chart, then this commit's CRDs, chart and image, then a rollback to the release.
     name: Upgrade from the last release on kind
-    needs: [test-unit, test-store, test-operator, helm, web]
+    needs: [helm, web-dist]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -428,7 +525,6 @@ jobs:
     # The quick start from a clean checkout: init.sh, build the image (UI included), start Dex, PostgreSQL
     # and the object store, then sign in both ways. This also proves the Dockerfiles build.
     name: Docker Compose quick start
-    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -477,7 +573,7 @@ jobs:
 
   build:
     name: Build, SBOM
-    needs: [test-unit, test-store, test-operator, web]
+    needs: [lint, test-unit, test-ingest, fuzz, test-store, test-operator, web, web-dist]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -509,7 +605,7 @@ jobs:
     # attestation (docs/15). SLSA provenance is produced by the next job.
     name: Publish & Sign
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [build, helm, e2e, upgrade, backup-drill]
+    needs: [build, helm, web-browser, compose, e2e, upgrade, backup-drill, airgap]
     runs-on: ubuntu-latest
     permissions:
       contents: read

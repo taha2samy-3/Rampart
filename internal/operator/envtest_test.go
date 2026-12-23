@@ -469,3 +469,35 @@ func TestDeletingATenantWithDataIsRefusedUnlessPurge(t *testing.T) {
 		t.Fatal("an empty tenant is deleted")
 	}
 }
+
+// D190: the API server keeps every field the connector form writes. email.smtp.tlsMode was not in the CRD, so the
+// server pruned it and "implicit" on port 587 became STARTTLS; a value outside the enum is now refused at apply.
+func TestConnectorCRDKeepsTLSMode(t *testing.T) {
+	c, _, _ := startEnv(t)
+	ctx := context.Background()
+	if err := c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "crd-fields"}}); err != nil {
+		t.Fatal(err)
+	}
+	email := func(name, mode string) *unstructured.Unstructured {
+		return cr("Connector", "crd-fields", name, map[string]any{"type": "email", "email": map[string]any{
+			"smtp": map[string]any{"host": "smtp.example.com", "port": int64(587), "tlsMode": mode},
+			"from": "rampart@example.com", "to": []any{"appsec@example.com"},
+		}})
+	}
+	obj := email("mail", "implicit")
+	if err := c.Create(ctx, obj); err != nil {
+		t.Fatal(err)
+	}
+	cur := &unstructured.Unstructured{}
+	cur.SetGroupVersionKind(obj.GroupVersionKind())
+	if err := c.Get(ctx, client.ObjectKeyFromObject(obj), cur); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := unstructured.NestedString(cur.Object, "spec", "email", "smtp", "tlsMode"); got != "implicit" {
+		t.Fatalf("tlsMode read back as %q: the CRD pruned it", got)
+	}
+	err := c.Create(ctx, email("mail-typo", "implict"))
+	if err == nil || !apierrors.IsInvalid(err) {
+		t.Fatalf("tlsMode implict: want the API server to refuse it, got %v", err)
+	}
+}

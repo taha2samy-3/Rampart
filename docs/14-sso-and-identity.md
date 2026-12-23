@@ -44,7 +44,13 @@ Session rules:
 | Refresh token storage | server side only, envelope-encrypted |
 | CSRF | `SameSite=Lax` + `X-CSRF-Token` header on mutating requests, token bound to the session |
 
-Logout: `POST /auth/logout` deletes the session and, when the IdP advertises `end_session_endpoint`, performs RP-initiated logout. OIDC Back-Channel Logout (`/auth/oidc/<idp>/backchannel-logout`) revokes sessions by `sid` or `sub` when the IdP signs the user out. SAML Single Logout is accepted but not required.
+Logout (D199). It applies to sessions made by an `IdentityProvider` or a `ClusterIdentityProvider`. A session from the static `auth.oidc` configuration ends in Rampart only.
+- `POST /auth/logout` always ends Rampart's session. It answers 204, or 200 with `{"redirectTo": "<url>"}` when the provider has a logout of its own, and the browser goes there:
+  - OIDC: the provider's `end_session_endpoint` with `id_token_hint`, `client_id` and `post_logout_redirect_uri`. Register `<server.publicUrl>/` at the provider as a post-logout redirect URI.
+  - SAML: a signed LogoutRequest to the IdP's HTTP-Redirect logout service. It needs `saml.spKeyPairRef`.
+- OIDC Back-Channel Logout: `POST /auth/oidc/<idp>/backchannel-logout`, for a provider with `oidc.backchannelLogout: true`. It ends sessions by `sid`, `sub` or both.
+- SAML Single Logout started by the IdP: `/auth/saml/<idp>/slo`, by HTTP-Redirect or HTTP-POST. The request must be signed.
+- A tenant's own provider has `?tenant=<slug>` in both addresses. A `ClusterIdentityProvider` has none.
 
 `ingest-gateway` has no browser flows. It only validates machine credentials.
 
@@ -73,10 +79,11 @@ Just-in-time provisioning creates the user on first login with no role beyond wh
 
 ## 5. SAML details
 
-- Implemented in-process (`crewjam/saml`), endpoints `/auth/saml/<idp>/metadata` and `/acs` (D172). `/slo` is not built.
+- Implemented in-process (`crewjam/saml`), endpoints `/auth/saml/<idp>/metadata`, `/acs` (D172) and `/slo` (D199). For a tenant's own provider, read the metadata with `?tenant=<slug>`: the logout address and the certificate are published only then.
 - Requirements: signed assertions (response signature alone is not enough), `AudienceRestriction` match, `NotBefore`/`NotOnOrAfter` with 60 s skew, `InResponseTo` tracking for SP-initiated flows, replay cache for assertion ids, SHA-256 or stronger.
 - IdP metadata by URL (refreshed daily) or inline XML. Signing certificate rollover supported through multiple certificates in metadata.
-- Encrypted assertions optional; SP key pair from a Secret, rotated by cert-manager. Not built yet (D172): encrypted assertions are refused and `spKeyPairRef` is ignored. IdP-initiated sign-in is also not built, and `allowIdPInitiated: true` is refused.
+- Encrypted assertions are optional. They need the SP key pair, a `kubernetes.io/tls` Secret named by `saml.spKeyPairRef` (D198), and the assertion inside must still be signed. With a key pair, AuthnRequests and logout messages are signed with RSA-SHA256. Without one, nothing is signed and an encrypted assertion is refused (D199).
+- IdP-initiated sign-in is not built, and `allowIdPInitiated: true` is refused.
 - After assertion validation the flow joins step 4 of §2.
 
 ## 6. SCIM 2.0

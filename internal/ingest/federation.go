@@ -18,6 +18,7 @@ import (
 	"rampart/internal/auth"
 	"rampart/internal/connectors"
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/store"
 )
 
@@ -160,7 +161,7 @@ func (c *JWKSCache) GetKeySet(ctx context.Context, issuer string, forceRefetch b
 func oauthError(w http.ResponseWriter, status int, errCode, errDesc string) {
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{
+	_ = httpjson.Encode(w, map[string]string{
 		"error":             errCode,
 		"error_description": errDesc,
 	})
@@ -495,7 +496,7 @@ func (g *Gateway) handleTokenExchange(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json;charset=UTF-8")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(TokenExchangeResponse{
+	_ = httpjson.Encode(w, TokenExchangeResponse{
 		AccessToken:     rawToken,
 		IssuedTokenType: TokenTypeAccessToken,
 		TokenType:       "Bearer",

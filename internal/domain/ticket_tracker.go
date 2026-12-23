@@ -36,15 +36,15 @@ type TicketTrackerSpec struct {
 // TicketTracker is a persisted tenant TicketTracker resource.
 type TicketTracker struct {
 	ID         uuid.UUID         `json:"id"`
-	TenantID   uuid.UUID         `json:"tenant_id,omitempty"`
+	TenantID   uuid.UUID         `json:"tenant_id,omitzero"`
 	Namespace  string            `json:"namespace,omitempty"`
 	Name       string            `json:"name"`
 	Generation int64             `json:"generation"`
 	Enabled    bool              `json:"enabled"`
 	Spec       TicketTrackerSpec `json:"spec"`
 	Status     ConnectorStatus   `json:"status,omitempty"`
-	CreatedAt  time.Time         `json:"created_at,omitempty"`
-	UpdatedAt  time.Time         `json:"updated_at,omitempty"`
+	CreatedAt  time.Time         `json:"created_at,omitzero"`
+	UpdatedAt  time.Time         `json:"updated_at,omitzero"`
 }
 
 // TicketTrackerStore persists and lists tenant TicketTracker bindings.

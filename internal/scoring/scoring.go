@@ -219,19 +219,9 @@ func Breakdown(f *domain.Finding, app *domain.Application, feeds *enrich.FeedSto
 	criticality := "low"
 	if app != nil {
 		criticality = strings.ToLower(app.BusinessCriticality)
-		in.App = risk.AppInput{Criticality: criticality, InternetFacing: app.InternetFacing,
-			DataClassification: lower(app.DataClassification), CompensatingControls: app.CompensatingControls,
-			Type: app.Type, Environment: strings.ToLower(app.Environment), Attributes: app.Attributes}
+		in.App = risk.AppInputOf(app)
 	}
 	return p.Evaluate(in), criticality
-}
-
-func lower(v []string) []string {
-	out := make([]string, 0, len(v))
-	for _, s := range v {
-		out = append(out, strings.ToLower(s))
-	}
-	return out
 }
 
 // Explain is Breakdown for the API: the same numbers that are stored, read with the current intelligence.
