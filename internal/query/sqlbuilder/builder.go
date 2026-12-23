@@ -64,6 +64,17 @@ func DecodeCursor(token string, secret []byte) (*Cursor, error) {
 	return &cur, nil
 }
 
+// idSpellings is how an id that no feed has told us about can be stored: as typed, in capitals (a CVE), and with GitHub's
+// small letters after the prefix (normalize.CanonicalVulnID writes them so).
+func idSpellings(id string) []string {
+	upper := strings.ToUpper(id)
+	out := []string{id, upper}
+	if rest, ok := strings.CutPrefix(upper, "GHSA-"); ok {
+		out = append(out, "GHSA-"+strings.ToLower(rest))
+	}
+	return out
+}
+
 // BuildFindingQuery generates parameterized SQL for finding search with keyset pagination (D16, D28).
 func BuildFindingQuery(
 	tenantID uuid.UUID,
@@ -278,17 +289,22 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 	case "cve":
 		// docs/16 D19: the id or any alias of it (a GHSA finding matches its CVE and the other way round).
 		for _, v := range term.Values {
-			// Compared on upper(), without case, so the upper() indexes of migration 00081 serve it (D197).
+			// Without case: a GHSA id is mixed case, and people type cve-… (D197).
 			if v.IsWildcard {
 				orClauses = append(orClauses, fmt.Sprintf(`(upper(vulnerability_id) LIKE $%[1]d
 					OR vulnerability_id IN (SELECT vulnerability_id FROM vulnerability_alias WHERE upper(alias) LIKE $%[1]d)
 					OR vulnerability_id IN (SELECT alias FROM vulnerability_alias WHERE upper(vulnerability_id) LIKE $%[1]d))`, curIdx))
 				args = append(args, strings.ToUpper(likeEscape(v.Prefix))+"%")
 			} else {
-				orClauses = append(orClauses, fmt.Sprintf(`(upper(vulnerability_id) = $%[1]d
-					OR vulnerability_id IN (SELECT vulnerability_id FROM vulnerability_alias WHERE upper(alias) = $%[1]d)
-					OR vulnerability_id IN (SELECT alias FROM vulnerability_alias WHERE upper(vulnerability_id) = $%[1]d))`, curIdx))
-				args = append(args, strings.ToUpper(v.Raw))
+				// The ids are resolved first and compared with =. Row-level security lets a condition into an index of finding
+				// only when its functions are leakproof: text = is, upper() is not (docs/16 D218).
+				orClauses = append(orClauses, fmt.Sprintf(`vulnerability_id = ANY(ARRAY(
+					SELECT unnest($%[2]d::text[])
+					UNION SELECT id FROM vulnerability WHERE upper(id) = $%[1]d
+					UNION SELECT vulnerability_id FROM vulnerability_alias WHERE upper(alias) = $%[1]d
+					UNION SELECT alias FROM vulnerability_alias WHERE upper(vulnerability_id) = $%[1]d))`, curIdx, curIdx+1))
+				args = append(args, strings.ToUpper(v.Raw), idSpellings(v.Raw))
+				curIdx++
 			}
 			curIdx++
 		}

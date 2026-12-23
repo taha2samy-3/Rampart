@@ -4581,3 +4581,24 @@ Only installations that read a distribution's ecosystem in the OSV feed were aff
 **After the update.** The OSV archives are read in full once. With a distribution's ecosystem on, the next analysis replaces the findings named after an advisory with findings named after the CVE. A decision made on the old ones does not carry over.
 
 **Tests.** `internal/enrich/identify_test.go`, `internal/store/distribution_advisories_test.go` on PostgreSQL, `TestMatcher_OneFindingForAPackageAndAVulnerability`.
+
+## D218: `cve:` finds the ids first, and an index is checked as the role the server uses (2026-12-23)
+
+**Context.** D197 gave `cve:` an index on `upper(vulnerability_id)`. At 200k findings the search still took 189 ms (p95) to return 10 rows (run 51309133107), so it still grew with the table. The plan, read as `rampart_app`, shows why:
+- Under row-level security PostgreSQL lets a condition into an index only when its functions are leakproof. The `=` of `text` is; `upper()` and `LIKE` are not. Only `tenant_id` reached the index, and every finding of the tenant was read.
+- The aliases were joined with `OR vulnerability_id IN (SELECT …)`, which no index can serve either.
+- The test of D197 looked for the name of the index in the plan. The name was there, for `tenant_id` alone, and the test read the plan as a role that row-level security does not apply to.
+
+**Decision.**
+- The ids are found first, and the findings are then compared with a plain `vulnerability_id = ANY(…)`, which `idx_finding_tenant_vuln` serves. The ids are:
+  - the id as typed, in capitals, and in GitHub's spelling (`GHSA-` and small letters), which is how ingestion stores CVE and GHSA ids;
+  - every id in `vulnerability` that is equal without case;
+  - their aliases, in both directions, as before.
+- Migration 00089 adds `upper(id)` on `vulnerability`, which has no row-level security, and drops `idx_finding_tenant_vuln_upper`. The server's role could never use it, and each write to `finding` paid for it. Older code gives the same answers without it. Schema 89.
+- A test of an index on a tenant's table reads the plan as `rampart_app`, and looks for the column in `Index Cond`, not for the name of the index.
+
+**What changes for a user.** One case only: an id that is neither a CVE nor a GHSA, that no feed knows, and that a scanner wrote in unusual case, is now found only when it is typed in that same case. Before, any case found it.
+
+**Not changed.** A prefix (`cve:CVE-2024-*`) still reads the tenant's findings: it matches many of them anyway.
+
+**Tests.** `TestSearchFilters_OnPostgreSQL`: the answers, and the plan of the server's own query. With the old query the plan check fails.

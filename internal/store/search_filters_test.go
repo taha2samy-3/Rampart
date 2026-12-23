@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -9,9 +10,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"rampart/internal/domain"
 	"rampart/internal/query/grammar"
+	"rampart/internal/query/sqlbuilder"
 )
 
 // TestSearchFilters_OnPostgreSQL runs the finding search's cve:, path: and rule: filters on PostgreSQL (D197):
@@ -38,7 +41,9 @@ func TestSearchFilters_OnPostgreSQL(t *testing.T) {
 	ghsa := "GHSA-" + strings.ToLower(run) + "-abcd-efgh" // GHSA ids are mixed case
 	cveAlias := "CVE-2099-" + run + "1"
 	cvePlain := "CVE-2099-" + run + "2"
-	for _, id := range []string{ghsa, cvePlain} {
+	suse := "openSUSE-SU-2099:" + run + "-1"                 // a feed knows it, and its case is no rule we could guess
+	unknown := "GHSA-" + strings.ToLower(run) + "-zzzz-zzzz" // no feed knows it
+	for _, id := range []string{ghsa, cvePlain, suse} {
 		if _, err := pool.Exec(ctx, `INSERT INTO vulnerability (id) VALUES ($1) ON CONFLICT DO NOTHING`, id); err != nil {
 			t.Fatal(err)
 		}
@@ -56,6 +61,8 @@ func TestSearchFilters_OnPostgreSQL(t *testing.T) {
 	rows := []seeded{
 		{key: "ghsa", rule: "rules.a", vuln: str(ghsa)},
 		{key: "plain", rule: "rules.b", vuln: str(cvePlain)},
+		{key: "suse", rule: "rules.b", vuln: str(suse)},
+		{key: "unknown", rule: "rules.b", vuln: str(unknown)},
 		{key: "under", rule: "rules.my_rule", loc: domain.Location{Code: &domain.CodeLocation{FilePath: "src/my_file.go"}}},
 		{key: "x", rule: "rules.myXrule", loc: domain.Location{Code: &domain.CodeLocation{FilePath: "src/myXfile.go"}}},
 		{key: "manifest", rule: "rules.c", loc: domain.Location{Package: &domain.PackageLocation{ManifestPath: "web/package-lock.json"}}},
@@ -119,6 +126,11 @@ func TestSearchFilters_OnPostgreSQL(t *testing.T) {
 		{"cve:" + strings.ToUpper(ghsa), "ghsa"},     // without case
 		{"cve:" + strings.ToLower(cveAlias), "ghsa"}, // through the alias, without case
 		{"cve:" + strings.ToLower(cvePlain), "plain"},
+		{"cve:" + strings.ToLower(suse), "suse"},
+		{"cve:" + strings.ToUpper(suse), "suse"},
+		{"cve:" + strings.ToUpper(unknown), "unknown"},
+		{"cve:" + unknown + "," + cvePlain, "plain,unknown"},
+		{"rule:rules.b -cve:" + cvePlain, "suse,unknown"},
 		{"cve:CVE-2099-" + run + "*", "ghsa,plain"}, // a prefix reaches the alias too
 		{"cve:CVE-2099-" + run + "_", ""},           // _ is a character of the id, not a wildcard
 		{"cve:CVE-2099-%", ""},                      // % too
@@ -141,7 +153,7 @@ func TestSearchFilters_OnPostgreSQL(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO finding (id, tenant_id, finding_key, asset_id, application_id, category, rule_scanner_family, rule_id,
 			title, location, tool_severity, severity, content_hash, vulnerability_id)
 		SELECT gen_random_uuid(), tenant_id, 'pad-' || g, asset_id, application_id, category, rule_scanner_family, 'pad.' || g, title, location,
-			tool_severity, severity, 'pad-' || g, vulnerability_id
+			tool_severity, severity, 'pad-' || g, 'CVE-2098-' || g
 		FROM finding, generate_series(1, 3000) g WHERE tenant_id = $1 AND finding_key = 'plain'`, tenant.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -182,22 +194,11 @@ func TestSearchFilters_OnPostgreSQL(t *testing.T) {
 		}
 		return b.String()
 	}
-	for _, c := range []struct{ index, sql string }{
-		{"idx_finding_tenant_vuln_upper", `SELECT id FROM finding WHERE tenant_id = $1 AND upper(vulnerability_id) = $2`},
-		{"idx_finding_tenant_vuln_upper", `SELECT id FROM finding WHERE tenant_id = $1 AND upper(vulnerability_id) LIKE 'CVE-2098-%'`},
-		{"idx_finding_tenant_rule", `SELECT id FROM finding WHERE tenant_id = $1 AND rule_id = $2`},
-	} {
-		var p string
-		if strings.Contains(c.sql, "$2") {
-			p = plan(c.sql, tenant.ID, "X")
-		} else {
-			p = plan(c.sql, tenant.ID)
-		}
-		if !strings.Contains(p, c.index) {
-			t.Errorf("%s does not use %s:\n%s", c.sql, c.index, p)
-		}
+	if p := plan(`SELECT id FROM finding WHERE tenant_id = $1 AND rule_id = $2`, tenant.ID, "X"); !strings.Contains(p, "idx_finding_tenant_rule") {
+		t.Errorf("rule: does not use its index:\n%s", p)
 	}
 	for _, c := range []struct{ index, sql string }{
+		{"idx_vulnerability_id_upper", `SELECT id FROM vulnerability WHERE upper(id) = $1`},
 		{"idx_vulnerability_alias_upper", `SELECT vulnerability_id FROM vulnerability_alias WHERE upper(alias) = $1`},
 		{"idx_vulnerability_alias_vuln_upper", `SELECT alias FROM vulnerability_alias WHERE upper(vulnerability_id) = $1`},
 	} {
@@ -205,4 +206,51 @@ func TestSearchFilters_OnPostgreSQL(t *testing.T) {
 			t.Errorf("%s does not use %s:\n%s", c.sql, c.index, p)
 		}
 	}
+
+	// The query the server sends, as the role it sends it with. The name of an index in a plan is not enough: under
+	// row-level security the index was used for tenant_id alone, and every finding was read (D218).
+	for _, q := range []string{"cve:" + cvePlain, "cve:" + strings.ToLower(cveAlias), "cve:" + ghsa + "," + cvePlain, "rule:rules.a"} {
+		parsed, err := grammar.Parse(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sql, args, err := sqlbuilder.BuildFindingQuery(tenant.ID, "id", &parsed, "-score", 50, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		column := map[bool]string{true: "rule_id", false: "vulnerability_id"}[strings.HasPrefix(q, "rule:")]
+		p := planAsServer(t, ctx, appStore.Pool(), tenant.ID, sql, args...)
+		if !regexp.MustCompile(`Index Cond: .*tenant_id = .*` + column + ` = `).MatchString(p) {
+			t.Errorf("%s: %s is not a condition of the index:\n%s", q, column, p)
+		}
+	}
+}
+
+// planAsServer is the plan of a query under row-level security, as the application's own role runs it.
+func planAsServer(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tenant uuid.UUID, sql string, args ...any) string {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var bypass bool
+	if err := tx.QueryRow(ctx, `SELECT rolbypassrls OR rolsuper FROM pg_roles WHERE rolname = current_user`).Scan(&bypass); err != nil {
+		t.Fatal(err)
+	}
+	if bypass {
+		t.Fatal("the plan must be read as a role that row-level security applies to")
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenant.String()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.Query(ctx, "EXPLAIN "+sql, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(lines, "\n")
 }

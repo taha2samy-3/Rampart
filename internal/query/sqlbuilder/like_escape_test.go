@@ -71,7 +71,8 @@ func hasArg(args []any, want any) bool {
 	return false
 }
 
-// An exact CVE is compared with = on upper(), never as a pattern, so the upper() indexes serve it (D197).
+// An exact CVE is compared with =, never as a pattern, and finding.vulnerability_id stands alone in the comparison: inside
+// upper() row-level security keeps it out of the index (D218).
 func TestCVEExactIsIndexableEquality(t *testing.T) {
 	for _, q := range []string{"cve:CVE-2024-10042", "cve:cve-2024-10042", "cve:GHSA-abcd-efgh-ijkl"} {
 		sql, args := build(t, q)
@@ -79,7 +80,7 @@ func TestCVEExactIsIndexableEquality(t *testing.T) {
 		if strings.Contains(sql, "ILIKE") || strings.Contains(sql, "vulnerability_id LIKE") {
 			t.Errorf("%s: an exact id must not be a pattern: %s", q, sql)
 		}
-		for _, frag := range []string{"upper(vulnerability_id) = $", "upper(alias) = $", "SELECT alias FROM vulnerability_alias WHERE upper(vulnerability_id) = $"} {
+		for _, frag := range []string{"vulnerability_id = ANY(ARRAY(", "FROM vulnerability WHERE upper(id) = $", "upper(alias) = $", "SELECT alias FROM vulnerability_alias WHERE upper(vulnerability_id) = $"} {
 			if !strings.Contains(sql, frag) {
 				t.Errorf("%s: missing %q in %s", q, frag, sql)
 			}
