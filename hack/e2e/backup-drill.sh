@@ -41,7 +41,7 @@ dump() {
   done
   kubectl -n cnpg-system logs -l app.kubernetes.io/name=plugin-barman-cloud --tail=80 2>&1 || true
 }
-trap 'dump' ERR
+trap '[ "$?" -eq 0 ] || dump' EXIT   # EXIT, not ERR: fail exits, and an exit raises no ERR
 
 # psql as the superuser on a cluster's primary.
 pg() {
@@ -50,6 +50,7 @@ pg() {
   kubectl -n "$ns" exec "$pod" -c postgres -- psql -U postgres -d rampart -v ON_ERROR_STOP=1 -Atc "$sql"
 }
 
+# The command's output is dropped, so it must return and never call fail.
 wait_for() { # wait_for <seconds> <description> <command...>
   local secs="$1" what="$2"; shift 2
   for _ in $(seq 1 "$secs"); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep 1; done
@@ -86,6 +87,18 @@ kubectl -n "$SRC_NS" get secret "$(fullname "$SRC")-objectstore" -o json |
   kubectl -n "$SRC_NS" apply -f -
 helm upgrade "$SRC" "$CHART" -n "$SRC_NS" "${common[@]}" --set database.cnpg.backup.enabled=true --wait --timeout 10m
 kubectl -n "$SRC_NS" get objectstores.barmancloud.cnpg.io "$CLUSTER-backup" >/dev/null
+# Turning backups on restarts the instance with the plugin beside it. ContinuousArchiving is already True before that (with
+# no archiver, archiving "succeeds"), and a backup taken then fails at once: the instance has no plugin to call.
+plugin_running() {
+  local pod names ready
+  pod="$(kubectl -n "$SRC_NS" get pod -l "cnpg.io/cluster=$CLUSTER,cnpg.io/instanceRole=primary" -o jsonpath='{.items[0].metadata.name}')" || return 1
+  names="$(kubectl -n "$SRC_NS" get pod "$pod" -o jsonpath='{.spec.initContainers[*].name} {.spec.containers[*].name}')" || return 1
+  ready="$(kubectl -n "$SRC_NS" get pod "$pod" -o jsonpath='{.metadata.deletionTimestamp}{.status.conditions[?(@.type=="Ready")].status}')" || return 1
+  [[ " $names " == *" plugin-barman-cloud "* && "$ready" = True ]]
+}
+wait_for 300 "the instance to restart with the backup plugin" plugin_running
+healthy() { [ "$(kubectl -n "$SRC_NS" get clusters.postgresql.cnpg.io "$CLUSTER" -o jsonpath='{.status.phase}')" = "Cluster in healthy state" ]; }
+wait_for 300 "the cluster to be healthy" healthy
 archiving() {
   [ "$(kubectl -n "$SRC_NS" get clusters.postgresql.cnpg.io "$CLUSTER" -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")].status}')" = True ]
 }
@@ -113,13 +126,10 @@ spec:
   method: plugin
   pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}
 YAML
-backup_done() {
-  local phase
-  phase="$(kubectl -n "$SRC_NS" get backups.postgresql.cnpg.io drill-base -o jsonpath='{.status.phase}')"
-  [ "$phase" = failed ] && fail "the base backup failed: $(kubectl -n "$SRC_NS" get backups.postgresql.cnpg.io drill-base -o jsonpath='{.status.error}')"
-  [ "$phase" = completed ]
-}
-wait_for 600 "the base backup" backup_done
+backup_field() { kubectl -n "$SRC_NS" get backups.postgresql.cnpg.io drill-base -o "jsonpath={.status.$1}"; }
+backup_over() { [[ "$(backup_field phase)" =~ ^(completed|failed)$ ]]; }
+wait_for 600 "the base backup" backup_over
+[ "$(backup_field phase)" = completed ] || fail "the base backup failed: $(backup_field error)"
 
 log "Rows on either side of the recovery target, then the WAL archived"
 pg "$SRC_NS" "$CLUSTER" "insert into drill_marker (n) values (2)"
