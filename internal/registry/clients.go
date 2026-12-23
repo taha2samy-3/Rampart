@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -100,24 +99,9 @@ func mavenLatest(ctx context.Context, f *fetcher, p Package) (Latest, error) {
 		return Latest{}, ErrNotFound
 	}
 	out := Latest{Version: v}
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, dir+"/"+url.PathEscape(v)+"/"+url.PathEscape(p.Name)+"-"+url.PathEscape(v)+".pom", nil)
-	if err == nil {
-		switch {
-		case f.reg.Username != "":
-			req.SetBasicAuth(f.reg.Username, f.reg.Password)
-		case f.reg.Token != "":
-			req.Header.Set("Authorization", "Bearer "+f.reg.Token)
-		}
-		req.Header.Set("User-Agent", "rampart-registry-client")
-		if resp, herr := f.http.Do(req); herr == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				if t, perr := http.ParseTime(resp.Header.Get("Last-Modified")); perr == nil {
-					t = t.UTC()
-					out.Published = &t
-				}
-			}
-		}
+	if t, err := mavenPublished(ctx, f, p, v); err == nil {
+		t = t.UTC()
+		out.Published = &t
 	}
 	return out, nil
 }
@@ -197,6 +181,25 @@ func cargoLatest(ctx context.Context, f *fetcher, p Package) (Latest, error) {
 	return out, nil
 }
 
+// nugetResource reads the address of a resource from a V3 service index.
+func nugetResource(ctx context.Context, f *fetcher, kind string) (string, error) {
+	var idx struct {
+		Resources []struct {
+			ID   string `json:"@id"`
+			Type string `json:"@type"`
+		} `json:"resources"`
+	}
+	if err := f.json(ctx, f.base(), &idx); err != nil {
+		return "", err
+	}
+	for _, r := range idx.Resources {
+		if r.Type == kind {
+			return strings.TrimRight(r.ID, "/"), nil
+		}
+	}
+	return "", errors.New("the NuGet service index has no " + kind + " resource")
+}
+
 // nugetLatest: the package base address (flat container) lists the versions: GET <base>/<id lower>/index.json. The
 // highest stable version by NuGet's ordering is the latest, else the highest pre-release. A URL ending in index.json
 // is a V3 service index, from which the PackageBaseAddress/3.0.0 resource is read first. The flat container carries
@@ -204,28 +207,9 @@ func cargoLatest(ctx context.Context, f *fetcher, p Package) (Latest, error) {
 func nugetLatest(ctx context.Context, f *fetcher, p Package) (Latest, error) {
 	base := f.base()
 	if strings.HasSuffix(strings.ToLower(base), "index.json") {
-		body, _, err := f.get(ctx, base, "application/json")
-		if err != nil {
+		var err error
+		if base, err = nugetResource(ctx, f, "PackageBaseAddress/3.0.0"); err != nil {
 			return Latest{}, err
-		}
-		var idx struct {
-			Resources []struct {
-				ID   string `json:"@id"`
-				Type string `json:"@type"`
-			} `json:"resources"`
-		}
-		if err := json.Unmarshal(body, &idx); err != nil {
-			return Latest{}, err
-		}
-		base = ""
-		for _, r := range idx.Resources {
-			if r.Type == "PackageBaseAddress/3.0.0" {
-				base = strings.TrimRight(r.ID, "/")
-				break
-			}
-		}
-		if base == "" {
-			return Latest{}, errors.New("the NuGet service index has no PackageBaseAddress/3.0.0 resource")
 		}
 	}
 	id := strings.ToLower(p.Name)

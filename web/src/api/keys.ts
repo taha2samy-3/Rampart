@@ -120,7 +120,7 @@ export const qk = {
     list: () => ['component-policies', 'list'] as const,
   },
   snapshots: {
-    list: (appId?: string) => ['snapshots', 'list', appId ?? 'tenant'] as const,
+    list: (appId?: string, days = 14) => ['snapshots', 'list', appId ?? 'tenant', days] as const,
   },
   coverage: {
     list: (days = 30) => ['coverage', 'list', days] as const,

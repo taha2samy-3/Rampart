@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { mockFetch, renderApp } from '@/test/helpers';
+import { ageInWords } from '@/lib/format';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -58,6 +59,19 @@ describe('Inventory', () => {
     expect(within(comps).getByText('Up to date')).toBeInTheDocument();
     expect(within(comps).getByText('Not found').getAttribute('title')).toBe('no declared registry has this package');
     expect(within(comps).getByText('Not checked')).toBeInTheDocument();
+  });
+
+  it('shows how old the installed version is, and nothing when no registry gave its date', async () => {
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000 - 60_000).toISOString();
+    mockFetch({ loggedIn: true, inventory: { components: [{ ...lodash, published_at: ago(1500) }, { ...lodash, name: 'express', version: '9.1.0', purl: 'pkg:npm/express@9.1.0' }] } });
+    renderApp('/inventory');
+    await userEvent.click(await screen.findByRole('tab', { name: /SBOM Packages/ }));
+    const comps = await screen.findByRole('table', { name: 'Components table' });
+    expect(within(comps).getAllByText(/ old$/)).toHaveLength(1);
+    expect(within(comps).getByText('4 years old').closest('[title]')?.getAttribute('title')).toMatch(/^Published \w+ \d+, \d{4}$/);
+    expect(within(comps).getByText('9.1.0').closest('[title]')).toBeNull();
+    expect([0, 1, 59, 60, 729, 730].map((d) => ageInWords(ago(d)))).toEqual(['published today', '1 day old', '59 days old', '1 month old', '23 months old', '2 years old']);
+    expect(ageInWords('never')).toBe('');
   });
 
   it('says when the list is cut', async () => {

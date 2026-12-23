@@ -7890,6 +7890,8 @@ export interface components {
             type: string;
             version: string;
             vulnerabilities: number;
+            /** Format: date-time */
+            published_at?: string;
         };
         Item: {
             error?: string;
@@ -8460,6 +8462,11 @@ export interface components {
             snapshot_date: string;
             /** Format: uuid */
             tenant_id?: string;
+            components_direct: number | null;
+            components_vulnerable: number | null;
+            license_groups: {
+                [key: string]: number;
+            } | null;
         };
         TicketOutboxItem: {
             attempts: number;

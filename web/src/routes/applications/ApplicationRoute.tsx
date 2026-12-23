@@ -8,6 +8,7 @@ import { AgeBars, ApplicationScoreCard, BandBars, BandShape, BAND_LABEL, BAND_TE
 import type { ChartBand } from '@/components';
 import { openText, whereText, worstBand } from '@/lib/apps';
 import { ChangesSection, FindingDetailModal, type FindingDetailTarget } from './ChangesSection';
+import { ComponentsOverTime } from './ComponentsOverTime';
 import { ComplianceSummary } from './ComplianceSummary';
 import { ScanCoverage } from './ScanCoverage';
 import { ApplicationSBOMSection } from './ApplicationSBOMSection';
@@ -342,6 +343,7 @@ function RiskOverTime({ id }: { id: string }) {
           </section>
         </>
       )}
+      <ComponentsOverTime id={id} days={days} />
     </>
   );
 }

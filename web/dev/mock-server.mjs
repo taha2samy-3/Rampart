@@ -1400,7 +1400,8 @@ const server = http.createServer((req, res) => {
     // Nothing configured, as on a fresh install: the screens show their empty state.
     if (req.method === 'GET') {
       if (p === '/api/v1/hierarchy') return json(res, { items: [] });
-      if (p === '/api/v1/registries' || p === '/api/v1/component-policies' || p === '/api/v1/snapshots' || p === '/api/v1/identity-providers') {
+      if (p === '/api/v1/snapshots') return json(res, { configured: true, items: snapshots(url.searchParams) });
+      if (p === '/api/v1/registries' || p === '/api/v1/component-policies' || p === '/api/v1/identity-providers') {
         return json(res, { items: [], configured: true });
       }
       if (p === '/api/v1/coverage') {
@@ -1839,3 +1840,21 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => console.log(`rampart mock on http://127.0.0.1:${PORT} scenario=${scenario}`));
+
+/** The counts of each day (W8), the newest first. The first ten days are from before the direct, vulnerable and licence counts. */
+function snapshots(params) {
+  const app = params.get('application_id');
+  const days = Math.min(60, Number(params.get('limit')) || 90);
+  return Array.from({ length: days }, (_, back) => {
+    const i = 59 - back;
+    const counted = i >= 10;
+    return {
+      id: `snap-${app ?? 'tenant'}-${i}`, ...(app ? { application_id: app } : {}), snapshot_date: new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10),
+      critical: 2, high: 6, medium: 11, low: 4, info: 0, posture_score: 700 + i, components_total: 310 + Math.floor(i / 6) * 4,
+      components_outdated: 64 - Math.floor(i / 9) * 5, components_direct: counted ? 38 + Math.floor(i / 20) : null,
+      components_vulnerable: counted ? 21 - Math.floor(i / 12) * 3 + (i > 45 && i < 50 ? 6 : 0) : null,
+      license_groups: counted ? { permissive: 280 + Math.floor(i / 6) * 4, 'weak-copyleft': 12, 'strong-copyleft': i > 40 ? 3 : 1, 'network-copyleft': 0 } : null,
+      created_at: new Date(Date.now() - back * 86_400_000).toISOString(),
+    };
+  });
+}

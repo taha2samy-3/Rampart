@@ -2977,7 +2977,7 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 
 **Built (PR #11).** Migration 70 (`tenant_snapshot`), `ListSnapshots`, `GET /api/v1/snapshots`, and the Overview section.
 
-**Written since D201** (2026-12-23), which also says why there is a row every day. Still missing: the direct, vulnerable and per-licence-group counts, and the per-application trend endpoint.
+**Written since D201** (2026-12-23), which also says why there is a row every day. The direct, vulnerable and per-licence-group counts and the chart on the application page came with D221.
 
 ## D165: The UI stays in English; the Arabic locale is dropped from Phase 4 (2026-12-05)
 
@@ -3282,7 +3282,7 @@ The tenant column follows docs/54 §3, which required row-level security.
 - Mutation checks: dropping the internal rule, or the tenant's internal list, makes the sweep test fail.
 
 **Not built.**
-- The installed version's publish date, so a component's age (docs/54 `package_version_metadata`).
+- The installed version's publish date, so a component's age: built later (D222).
 - A "Check now" action.
 - Hash comparison (integrity).
 - The 6 other ecosystems.
@@ -4282,7 +4282,7 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 **Limits.**
 - A day with the server down has no row, and it is not filled in later.
 - The rows are not removed by retention. They go with their tenant or application.
-- Not built: direct, vulnerable and per-licence-group counts, and a trend on the application page.
+- The direct, vulnerable and per-licence-group counts and the trend on the application page came later (D221).
 
 **Tests.** `internal/store/snapshot_take_test.go` (PostgreSQL, CI): the counts of a tenant and two applications, only the newest SBOM, version order, a second reading of the day, the next day, and another tenant. `internal/query/posture_snapshots_test.go`: one tenant's failure does not stop the others.
 
@@ -4293,7 +4293,7 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 **Decision: the resource.**
 - One policy has one `condition`, with `category`, `severity`, `mode` and `title`. docs/54 proposed a list of `rules`. Several policies say the same, and each can be switched off, put in audit or deleted alone.
 - There is no `appliesTo`. The condition reads `app`, the variable the risk policy already has (D62), so there is one way to describe an application and not two.
-- `component` is a declared type: a misspelt field is refused when the policy is applied. `licenseGroup` became the list `licenseGroups`, because a component can be in several. `ageDays` is gone: nothing knows the installed version's date, so it was always 0. No finding depended on either, since nothing was evaluated.
+- `component` is a declared type: a misspelt field is refused when the policy is applied. `licenseGroup` became the list `licenseGroups`, because a component can be in several. `ageDays` was removed: nothing knew the installed version's date, so it was always 0. It is back since D222, which knows it. No finding depended on either, since nothing was evaluated.
 
 **Decision: the evaluation.**
 - A policy is a third kind of analyzer in `internal/analysis`. It has the same queue, claim, retries, record, event and ingest run, and its own scanner family, so a policy closes only its own findings.
@@ -4685,3 +4685,55 @@ Nothing that was written was lost in either case. The test accepts up to 30 s an
 - Database replication is asynchronous, CloudNativePG's default. A primary that is lost can lose the writes of the last moment. The test does not write at that moment.
 
 **Tests.** `hack/e2e/ha.sh` in `.github/workflows/ha.yml` (weekly, and on a pull request that touches the chart or the shutdown), `TestRunnerAnswersWhileItDrains`, `TestServerDrainDelay`.
+
+## D221: a day also keeps the direct and vulnerable components and those of each licence group (docs/54 W8, 2026-12-23)
+
+**Context.** D201 kept two counts of components, all and outdated. The plan also asked for direct, vulnerable and per licence group, and for a chart on the application page.
+
+**Decision.**
+- Migration 00091 adds the three to `tenant_snapshot`. They are empty for a day that was counted before them. The API gives `null` and the screen says "not counted", because zero would be a number that nobody counted. Schema 91.
+- The numbers are those of the inventory. A component is vulnerable when the inventory shows a vulnerability for it on that asset and track. Its licence groups are read from the raw licences (D158).
+- Every licence group in force that day is kept, also with zero components. A component can be in several groups, so the groups do not add up to the total.
+- **A licence finding or a policy finding on a package is not a vulnerability of it.** The inventory and the dependency graph counted every open finding on a package, so a component that broke a licence policy (D202) was shown with "1 CVE". Both now leave out the categories `license` and `supply_chain`, and so does the count of the day.
+- The application page shows four small charts, each with its own scale: all, with a vulnerability, outdated, direct. They are drawn in ink. Colour means risk in this UI (D93), and these are amounts. The licence groups are a list with the change since the first counted day.
+- The chart reads `GET /api/v1/snapshots?application_id=`. The plan proposed an endpoint of its own; the rows are the same.
+- `limit` on that endpoint was ignored and 90 rows were always given. It is now the number of days up to today, from 1 to 365.
+
+**Not built.** Counts per track, which the plan proposed: the rows are per application (D201).
+
+**Tests.** `TestSnapshotComponentCounts_OnPostgreSQL` holds the counts against the inventory and the graph, with two versions of a package, a fixed finding, a finding of another track, and a licence and a policy finding. `TestParityAPI` has the limits, and `components_trend.test.tsx` the chart: a day without the count, a day without a row, the keyboard, and accessibility.
+
+## D222: the age of a component is the age of the version that is installed (docs/54 W3, 2026-12-23)
+
+**Context.** D175 stores the latest version and its date. The age of what is installed was missing, and component policies (D202) could not ask for it. Dependency-Track compares the `published` date of its repository record, which is kept per package and not per version, so its age is most likely that of the latest version (docs/53 §10).
+
+**Decision.**
+- The age is that of the installed version. A component that has not been updated for four years is old, also when its project released something yesterday.
+- The registries that a tenant declares are asked, with the rules of D175: the order, the credentials, the rate limit, and an internal package only of internal registries. The sweep asks about at most 200 versions per tenant per round, apart from its 200 packages.
+- Where the date comes from:
+
+| Ecosystem | Request | Field |
+|---|---|---|
+| npm | `/<name>` | `time`, for all the versions in one answer |
+| PyPI | `/pypi/<name>/<version>/json` | the earliest upload of its files |
+| Maven | `HEAD` of the POM | `Last-Modified` |
+| Go | `/@v/<version>.info` | `Time`, which is the time of the commit |
+| Cargo | `/api/v1/crates/<name>/<version>` | `created_at` |
+| NuGet | the registration leaf, found through the service index | `published`; the year 1900 means unlisted and is not used |
+| RubyGems | `/api/v2/rubygems/<name>/versions/<version>.json` | `version_created_at` |
+
+- The dates are in `package_version_published`, per tenant and under row-level security (migration 00092, schema 92). A date is asked for once, because it does not change. A version without one is asked about again when the cache expires, and after an hour when the request failed.
+- The inventory shows the age under the version, and nothing when it is not known. The API has `published_at`.
+- A component policy has `component.ageDays`, in whole days. It is `-1` when unknown, so "older than" is never true of an unknown age. A condition for versions that are too new has to say `component.ageDays >= 0` as well. docs/04 has both.
+
+**Limits.**
+- npm gives dates only in its full document, which is 11 MB for `@types/node`. The limit of an answer is 16 MB. A larger one is recorded as an error.
+- A NuGet registry that is declared by its flat container, and not by its service index, has no dates.
+- Go's standard library and packages of a Linux distribution have no age: no registry here has them.
+- The rows of versions that are no longer installed are kept, as those of `package_latest` are.
+
+**Checked against.** The seven public registries, asked on 2026-12-23 for a known version each. The answers are the test data.
+
+**Tests.** `published_test.go`, `sweep_test.go`, `TestVersionsPublished_OnPostgreSQL`, `TestPolicy_ReadsTheTenantsFacts`, `inventory.test.tsx`.
+
+**Not verified.** A private registry (Nexus, Artifactory). They may not serve every one of these addresses; the version then has no age.

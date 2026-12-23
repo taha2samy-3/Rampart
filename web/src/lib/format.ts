@@ -66,6 +66,16 @@ export function shortAge(iso: string | undefined | null, now = Date.now()): stri
   return `${Math.floor(days / 30)}mo`;
 }
 
+/** How long ago something was published, in the largest unit that still says something: "12 days old", "7 months old", "4 years old". */
+export function ageInWords(iso: string | undefined | null, now = Date.now()): string {
+  const t = Date.parse(iso ?? '');
+  if (Number.isNaN(t)) return '';
+  const days = Math.max(0, Math.floor((now - t) / DAY));
+  if (days < 1) return 'published today';
+  const [n, unit] = days < 60 ? [days, 'day'] : days < 730 ? [Math.floor(days / 30.44), 'month'] : [Math.floor(days / 365), 'year'];
+  return `${n} ${unit}${n === 1 ? '' : 's'} old`;
+}
+
 /** Countdown for a table cell: "in 2d", "today", "3d late". */
 export function dueShort(iso: string | undefined | null, now = Date.now()): { text: string; late: boolean } {
   if (!iso) return { text: '', late: false };

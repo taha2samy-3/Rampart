@@ -10406,6 +10406,10 @@
           },
           "vulnerabilities": {
             "type": "integer"
+          },
+          "published_at": {
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
@@ -12459,16 +12463,34 @@
           "tenant_id": {
             "format": "uuid",
             "type": "string"
+          },
+          "components_direct": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "components_vulnerable": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "license_groups": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "nullable": true
           }
         },
         "required": [
+          "components_direct",
           "components_outdated",
           "components_total",
+          "components_vulnerable",
           "created_at",
           "critical",
           "high",
           "id",
           "info",
+          "license_groups",
           "low",
           "medium",
           "posture_score",

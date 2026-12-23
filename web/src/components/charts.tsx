@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useState } from 'react';
 import { BandShape, BAND_LABEL } from './BandShape';
 import type { Band } from '@/lib/band';
 import type { AgeBuckets } from '@/api/types';
@@ -168,27 +168,71 @@ function TrendPanel({
   from: number;
   to: number;
 }) {
+  const n = points.length;
+  return (
+    <LinePanel
+      heading={
+        <>
+          <BandShape band={band as Band} size={10} />
+          <span className="font-medium">{BAND_LABEL[band as Band]}</span>
+        </>
+      }
+      values={points.map((p) => p[band])}
+      places={points.map((_, i) => (n === 1 ? 1 : i / (n - 1)))}
+      stroke={BAND_VAR[band]}
+      change={changeText(from, to)}
+      hover={hover}
+      onMove={onMove}
+      onLeave={onLeave}
+    />
+  );
+}
+
+/**
+ * One small line: its name, today's value, the change and the peak above the plot. places are where the values stand
+ * on the shared axis, from 0 to 1. A null value is a day that was not counted: the line breaks there.
+ */
+function LinePanel({
+  heading,
+  values,
+  places,
+  stroke,
+  change,
+  hover,
+  onMove,
+  onLeave,
+}: {
+  heading: React.ReactNode;
+  values: (number | null)[];
+  places: number[];
+  stroke: string;
+  change: string;
+  hover: number | null;
+  onMove: (e: React.PointerEvent<SVGSVGElement>) => void;
+  onLeave: () => void;
+}) {
   const W = 320;
   const H = 64;
   const PAD = 4;
-  const n = points.length;
-  const peak = Math.max(...points.map((p) => p[band]));
+  const known = values.filter((v) => v !== null);
+  const peak = Math.max(0, ...known);
   const max = Math.max(1, peak);
-  const x = (i: number) => (n === 1 ? W : (i / (n - 1)) * W);
+  const x = (i: number) => (places[i] ?? 0) * W;
   const y = (v: number) => H - PAD - (v / max) * (H - PAD * 2);
-  const path = useMemo(
-    () => points.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)} ${y(p[band]).toFixed(1)}`).join(' '),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [points, band, max],
-  );
-  const hp = hover !== null && hover < n ? points[hover] : undefined;
+  const path = values
+    .map((v, i) => (v === null ? '' : `${i === 0 || values[i - 1] === null ? 'M' : 'L'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`))
+    .filter(Boolean)
+    .join(' ');
+  const today = values[values.length - 1];
+  // A line needs two days; a value alone is shown as its point.
+  const at = hover ?? (known.length === 1 ? values.findIndex((v) => v !== null) : null);
+  const value = at !== null ? values[at] : undefined;
   return (
     <div>
       <div className="flex items-baseline gap-2 text-13">
-        <BandShape band={band as Band} size={10} />
-        <span className="font-medium">{BAND_LABEL[band as Band]}</span>
-        <span className="text-14 font-semibold tnum">{to}</span>
-        <span className="text-12 text-ink-2">{changeText(from, to)}</span>
+        {heading}
+        <span className="text-14 font-semibold tnum">{today ?? 'not counted'}</span>
+        <span className="text-12 text-ink-2">{change}</span>
         <span className="ms-auto text-12 text-ink-2 tnum">peak {peak}</span>
       </div>
       <div className="relative mt-1">
@@ -201,21 +245,119 @@ function TrendPanel({
           onPointerLeave={onLeave}
         >
           <line x1="0" y1={H - 0.5} x2={W} y2={H - 0.5} stroke="var(--rule)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-          <path d={path} fill="none" stroke={BAND_VAR[band]} strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-          {hp && hover !== null && (
+          <path d={path} fill="none" stroke={stroke} strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          {hover !== null && value !== undefined && (
             <line x1={x(hover)} y1="0" x2={x(hover)} y2={H} stroke="var(--ink-2)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
           )}
         </svg>
-        {hp && hover !== null && (
+        {at !== null && value !== undefined && value !== null && (
           // the marker is HTML so the stretched plot does not squash it into an ellipse
           <span
             aria-hidden="true"
             className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface"
-            style={{ left: `${(x(hover) / W) * 100}%`, top: `${(y(hp[band]) / H) * 100}%`, background: BAND_VAR[band] }}
+            style={{ left: `${(x(at) / W) * 100}%`, top: `${(y(value) / H) * 100}%`, background: stroke }}
           />
         )}
       </div>
     </div>
+  );
+}
+
+export interface CountSeries {
+  key: string;
+  label: string;
+  /** One value for each day; null when it was not counted that day. */
+  values: (number | null)[];
+}
+
+/**
+ * Counts per day as small multiples, each with its own scale, in ink: they are amounts and not risk, so they have no
+ * risk colour. The days stand at their dates, so a day that was not counted leaves its gap. Hover and the arrow keys
+ * move one day in every panel together, as in BandTrendPanels.
+ */
+export function CountTrendPanels({ days, series, label }: { days: string[]; series: CountSeries[]; label: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const captionId = useId();
+  const n = days.length;
+  if (n === 0) return null;
+  const time = days.map((d) => Date.parse(`${d}T00:00:00Z`));
+  const span = time[n - 1]! - time[0]!;
+  const places = time.map((v) => (span > 0 ? (v - time[0]!) / span : 1));
+  const at = hover !== null && hover < n ? hover : n - 1;
+  const say = (v: number | null | undefined) => (v === null || v === undefined ? 'not counted' : String(v));
+  const caption = `${hover === null ? 'Latest' : dayLabel(days[at]!)}: ${series.map((s) => `${s.label.toLowerCase()} ${say(s.values[at])}`).join(', ')}.`;
+  const move = (e: React.PointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    setHover(places.reduce((best, p, i) => (Math.abs(p - f) < Math.abs(places[best]! - f) ? i : best), 0));
+  };
+  return (
+    <figure
+      className="m-0"
+      tabIndex={0}
+      aria-describedby={captionId}
+      aria-label={label}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          setHover(Math.min(n - 1, Math.max(0, (hover ?? n - 1) + (e.key === 'ArrowRight' ? 1 : -1))));
+        } else if (e.key === 'Escape') setHover(null);
+      }}
+      onBlur={() => setHover(null)}
+    >
+      <figcaption id={captionId} aria-live="polite" className="mb-2 min-h-5 text-13 text-ink tnum">
+        {caption}
+      </figcaption>
+      <div className="grid grid-cols-1 gap-x-6 gap-y-4 tablet:grid-cols-2">
+        {series.map((s) => {
+          const known = s.values.filter((v) => v !== null);
+          return (
+            <LinePanel
+              key={s.key}
+              heading={<span className="font-medium">{s.label}</span>}
+              values={s.values}
+              places={places}
+              stroke="var(--ink)"
+              change={known.length > 1 ? changeText(known[0]!, known[known.length - 1]!) : ''}
+              hover={hover}
+              onMove={move}
+              onLeave={() => setHover(null)}
+            />
+          );
+        })}
+      </div>
+      {n > 1 && (
+        <div className="mt-1 flex justify-between text-12 text-ink-2 tnum" aria-hidden="true">
+          <span>{dayLabel(days[0]!)}</span>
+          <span>{dayLabel(days[n - 1]!)}</span>
+        </div>
+      )}
+      <details className="mt-2 text-12">
+        <summary className="cursor-pointer text-ink-2">Show the numbers</summary>
+        <div className="max-h-64 overflow-auto" tabIndex={0} role="region" aria-label={`${label}: the numbers`}>
+          <table className="mt-1 text-12 tnum">
+            <thead>
+              <tr>
+                <th scope="col" className="pe-4 text-start font-medium">Day</th>
+                {series.map((s) => (
+                  <th key={s.key} scope="col" className="ps-3 text-end font-medium">{s.label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {days.map((d, i) => (
+                <tr key={d}>
+                  <th scope="row" className="pe-4 text-start font-normal">{d}</th>
+                  {series.map((s) => (
+                    <td key={s.key} className="ps-3 text-end">{say(s.values[i])}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </figure>
   );
 }
 

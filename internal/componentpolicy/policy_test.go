@@ -48,7 +48,7 @@ func TestParse_Refusals(t *testing.T) {
 		"not a boolean":          {string(spec("condition", "component.name")), "not string"},
 		"not a boolean from app": {string(spec("condition", "app.environment")), "not true or false"},
 		"misspelt field":         {string(spec("condition", "component.licenceGroups.size() > 0")), "undefined field 'licenceGroups'"},
-		"a field that was wrong": {string(spec("condition", "component.ageDays > 30")), "undefined field 'ageDays'"},
+		"a field that was wrong": {string(spec("condition", "component.ageInDays > 30")), "undefined field 'ageInDays'"},
 		"wrong type":             {string(spec("condition", "component.direct == 'yes'")), "no matching overload"},
 		"misspelt app field":     {string(spec("condition", "app.criticallity == 'high'")), "no such key"},
 		"another variable":       {string(spec("condition", "finding.severity == 'high'")), "undeclared reference"},
@@ -74,15 +74,18 @@ func costly() string {
 func TestMatch(t *testing.T) {
 	gpl := componentpolicy.Component{Purl: "pkg:npm/%40acme/a@1.2.0?os=x", PurlBase: "pkg:npm/%40acme/a", Type: "library", Name: "a", Version: "1.2.0", License: "GPL-3.0-only",
 		Licenses: []string{"GPL-3.0-only"}, LicenseExpression: "GPL-3.0-only", LicenseGroups: []string{"strong-copyleft"}, Direct: true, Scope: "required",
-		Hashes: map[string]string{"SHA-256": "ab"}, Supplier: "Acme", CPE: "cpe:2.3:a:acme:a", Internal: true, LatestVersion: "3.0.0", Outdated: "major"}
+		Hashes: map[string]string{"SHA-256": "ab"}, Supplier: "Acme", CPE: "cpe:2.3:a:acme:a", Internal: true, LatestVersion: "3.0.0", Outdated: "major", AgeDays: 800}
 	app := risk.AppInputOf(&domain.Application{BusinessCriticality: "High", Environment: "Production", Attributes: map[string]any{"team": "pay"}})
-	empty := componentpolicy.Component{}
+	empty := componentpolicy.Component{AgeDays: componentpolicy.UnknownAge}
 	for cond, want := range map[string]struct{ full, none bool }{
-		`"strong-copyleft" in component.licenseGroups && component.scope != "excluded"`:                   {true, false},
-		`component.purlBase in ["pkg:npm/event-stream", "pkg:npm/%40acme/a"]`:                             {true, false},
-		`component.licenses.exists(l, l.startsWith("GPL-"))`:                                              {true, false},
-		`component.license == "" && component.licenses.size() == 0`:                                       {false, true},
-		`component.outdated == "major" && component.latestVersion == "3.0.0"`:                             {true, false},
+		`"strong-copyleft" in component.licenseGroups && component.scope != "excluded"`: {true, false},
+		`component.purlBase in ["pkg:npm/event-stream", "pkg:npm/%40acme/a"]`:           {true, false},
+		`component.licenses.exists(l, l.startsWith("GPL-"))`:                            {true, false},
+		`component.license == "" && component.licenses.size() == 0`:                     {false, true},
+		`component.outdated == "major" && component.latestVersion == "3.0.0"`:           {true, false},
+		`component.ageDays > 730`:                                                                         {true, false},
+		`component.ageDays >= 0 && component.ageDays < 7`:                                                 {false, false},
+		`component.ageDays == -1`:                                                                         {false, true},
 		`component.internal && component.direct && component.type == "library"`:                           {true, false},
 		`"SHA-256" in component.hashes && component.hashes["SHA-256"] == "ab"`:                            {true, false},
 		`component.supplier == "Acme" && component.cpe.contains("acme")`:                                  {true, false},
