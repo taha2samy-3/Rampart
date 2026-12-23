@@ -3,6 +3,7 @@ package store_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"rampart/internal/automation"
 	"rampart/internal/config/apply"
 	"rampart/internal/domain"
+	"rampart/internal/query"
 )
 
 // automationPolicy puts a policy of the tenant in force, as the operator does.
@@ -254,5 +256,95 @@ func TestAutomation_TenantsAreApart(t *testing.T) {
 	done, err := app.EnforcedAutomation(ctx, tenant, []uuid.UUID{a, b})
 	if err != nil || len(done) != 2 {
 		t.Errorf("a tenant reads %d results, want its own 2: %v %v", len(done), done, err)
+	}
+}
+
+// The API says what each policy did, page by page, and only to the tenant it is about. Deleting a policy forgets it.
+func TestAutomation_TheResultsAreReadAndForgotten(t *testing.T) {
+	ctx := context.Background()
+	h := newUploadHarness(t)
+	h.automationPolicy("p", `{"condition":"finding.rule_id != 'rule.d'","actions":{"addTags":["x"]}}`)
+	h.automationPolicy("idle", `{"condition":"false","actions":{"addTags":["x"]}}`)
+	if err := h.sys.SaveTenantPolicy(ctx, h.tenant, automation.Kind, apply.PolicyObject{Namespace: "team", Name: "bad", Spec: []byte(`{"condition":"finding.no"}`), Error: "no such field"}); err != nil {
+		t.Fatal(err)
+	}
+	h.scan(miniSARIF(map[string]string{"rule.a": "7.5", "rule.b": "7.5", "rule.c": "7.5", "rule.d": "7.5"}), "main", "c1")
+
+	viewer := h.tokenFor(auth.RoleViewer, "vera@acme.example")
+	code, body := h.callAs(viewer, "GET", "/api/v1/automation-policies", nil, nil)
+	var list struct {
+		Items      []query.AutomationPolicyItem
+		Configured bool
+	}
+	if err := json.Unmarshal(body, &list); err != nil || code != http.StatusOK || !list.Configured {
+		t.Fatalf("list: %d %s", code, body)
+	}
+	got := map[string]query.AutomationPolicyItem{}
+	for _, it := range list.Items {
+		got[it.Ref] = it
+	}
+	if p := got["team/p"]; p.Results.Simulated != 3 || p.Results.Applied != 0 || p.Results.LastMatchAt == nil || p.Spec.Mode != "simulate" || !slices.Equal(p.Spec.Triggers, []string{"finding.created"}) || !p.InForce {
+		t.Errorf("policy: %+v", p)
+	}
+	if p := got["team/idle"]; p.Results != (automation.Results{}) || !p.InForce {
+		t.Errorf("a policy that matched nothing: %+v", p)
+	}
+	if p := got["team/bad"]; p.InForce || p.Error == "" {
+		t.Errorf("a refused policy: %+v", p)
+	}
+
+	matches := func(token, q string) (int, query.AutomationMatchesResponse) {
+		t.Helper()
+		code, body := h.callAs(token, "GET", "/api/v1/automation-policies/matches?"+q, nil, nil)
+		var r query.AutomationMatchesResponse
+		_ = json.Unmarshal(body, &r)
+		return code, r
+	}
+	seen := map[uuid.UUID]bool{}
+	cursor := ""
+	for page := 1; ; page++ {
+		code, r := matches(viewer, "policy=team/p&limit=2&cursor="+cursor)
+		if code != http.StatusOK || page > 2 {
+			t.Fatalf("page %d: %d %+v", page, code, r)
+		}
+		for _, m := range r.Items {
+			if seen[m.FindingID] || m.Outcome != "simulated" || m.Title == "" || m.Severity != "high" || m.State != "open" {
+				t.Errorf("page %d: %+v", page, m)
+			}
+			seen[m.FindingID] = true
+		}
+		if cursor = r.NextCursor; cursor == "" {
+			break
+		}
+	}
+	if len(seen) != 3 {
+		t.Errorf("the pages hold %d findings, want 3", len(seen))
+	}
+	if _, r := matches(viewer, "policy=team/p&outcome=applied"); len(r.Items) != 0 {
+		t.Errorf("the outcome does not narrow the list: %+v", r)
+	}
+	for _, q := range []string{"", "policy=team/p&outcome=done", "policy=team/p&limit=0", "policy=team/p&limit=201", "policy=team/p&cursor=x", "policy=team/p&cursor=bnVsbA"} {
+		if code, _ := matches(viewer, q); code != http.StatusBadRequest {
+			t.Errorf("%q: %d, want 400", q, code)
+		}
+	}
+	if code, _ := matches("not-a-token", "policy=team/p"); code != http.StatusUnauthorized {
+		t.Errorf("without a session: %d", code)
+	}
+
+	// Another tenant that names the policy sees nothing of it.
+	other := uuid.New()
+	if err := h.sys.CreateTenant(ctx, &domain.Tenant{ID: other, Slug: "o-" + other.String()[:8], DisplayName: "Other"}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := h.store.ListAutomationMatches(ctx, other, "team/p", "", nil, 10); err != nil || len(rows) != 0 {
+		t.Errorf("another tenant reads %d matches: %v", len(rows), err)
+	}
+
+	if err := h.sys.DeleteTenantPolicy(ctx, h.tenant, automation.Kind, "team", "p"); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.count(`SELECT (SELECT count(*) FROM automation_match WHERE tenant_id = $1) + (SELECT count(*) FROM policy_object WHERE tenant_id = $1 AND name = 'p')`, h.tenant); n != 0 {
+		t.Errorf("a deleted policy left %d rows", n)
 	}
 }

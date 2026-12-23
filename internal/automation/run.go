@@ -21,6 +21,14 @@ type Named struct {
 	Refuse string
 }
 
+// Ref names a policy by where it is from: the origin is cluster or tenant.
+func Ref(origin, namespace, name string) string {
+	if origin == "cluster" {
+		return "cluster:" + name
+	}
+	return namespace + "/" + name
+}
+
 // Actor is who the timeline says made a change of the policy.
 func (n Named) Actor() string { return "policy:" + n.Ref }
 

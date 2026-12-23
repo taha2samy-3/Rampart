@@ -25,7 +25,7 @@ CREATE TABLE automation_match (
 );
 -- Deleting a finding looks its rows up by finding_id, and the results of a policy are read newest first.
 CREATE INDEX automation_match_finding ON automation_match (finding_id);
-CREATE INDEX automation_match_recent ON automation_match (tenant_id, policy_ref, matched_at DESC, finding_id);
+CREATE INDEX automation_match_recent ON automation_match (tenant_id, policy_ref, matched_at DESC, finding_id DESC);
 ALTER TABLE automation_match ENABLE ROW LEVEL SECURITY;
 ALTER TABLE automation_match FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON automation_match

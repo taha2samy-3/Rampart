@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -48,4 +49,74 @@ func (s *PostgresStore) RecordAutomationMatches(ctx context.Context, tenantID uu
 		}
 		return sendBatch(ctx, tx, batch, "record automation matches")
 	})
+}
+
+// deleteAutomationPolicy removes a policy with its results: one made again under the same name starts afresh.
+func (s *PostgresStore) deleteAutomationPolicy(ctx context.Context, tenantID uuid.UUID, namespace, name string) error {
+	return s.withSystemTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM automation_match WHERE tenant_id = $1 AND policy_ref = $2`, tenantID, automation.Ref("tenant", namespace, name)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM policy_object WHERE tenant_id = $1 AND kind = $2 AND namespace = $3 AND name = $4`, tenantID, automation.Kind, namespace, name)
+		return err
+	})
+}
+
+// AutomationResults counts the last results of each policy by outcome, by the policy's reference.
+func (s *PostgresStore) AutomationResults(ctx context.Context, tenantID uuid.UUID) (map[string]automation.Results, error) {
+	out := map[string]automation.Results{}
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT policy_ref, outcome, count(*), max(matched_at) FROM automation_match WHERE tenant_id = $1 GROUP BY 1, 2`, tenantID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var ref, outcome string
+			var n int
+			var last time.Time
+			if err := rows.Scan(&ref, &outcome, &n, &last); err != nil {
+				return err
+			}
+			r := out[ref]
+			r.Add(outcome, n, last)
+			out[ref] = r
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// ListAutomationMatches lists the findings a policy matched, newest first, after a position (nil for the start). An empty
+// outcome is every outcome.
+func (s *PostgresStore) ListAutomationMatches(ctx context.Context, tenantID uuid.UUID, ref, outcome string, after *automation.Position, limit int) ([]automation.MatchedFinding, error) {
+	var at *time.Time
+	var id *uuid.UUID
+	if after != nil {
+		at, id = &after.At, &after.FindingID
+	}
+	out := []automation.MatchedFinding{}
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT m.finding_id, f.title, f.severity, f.state, coalesce(a.name, ''), m.mode, m.outcome, m.detail, m.matched_at
+			  FROM automation_match m
+			  JOIN finding f ON f.id = m.finding_id AND f.tenant_id = m.tenant_id
+			  LEFT JOIN application a ON a.id = f.application_id AND a.tenant_id = f.tenant_id
+			 WHERE m.tenant_id = $1 AND m.policy_ref = $2 AND ($3 = '' OR m.outcome = $3)
+			   AND ($4::timestamptz IS NULL OR (m.matched_at, m.finding_id) < ($4, $5::uuid))
+			 ORDER BY m.matched_at DESC, m.finding_id DESC LIMIT $6`, tenantID, ref, outcome, at, id, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var m automation.MatchedFinding
+			if err := rows.Scan(&m.FindingID, &m.Title, &m.Severity, &m.State, &m.Application, &m.Mode, &m.Outcome, &m.Detail, &m.MatchedAt); err != nil {
+				return err
+			}
+			out = append(out, m)
+		}
+		return rows.Err()
+	})
+	return out, err
 }

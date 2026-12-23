@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"rampart/internal/auth"
+	"rampart/internal/automation"
 	"rampart/internal/config/apply"
 	"rampart/internal/domain"
 	"rampart/internal/license"
@@ -2784,8 +2785,15 @@ func (s *PostgresStore) ListFeedStates(ctx context.Context) ([]domain.FeedState,
 func (s *PostgresStore) DeleteClusterPolicy(ctx context.Context, kind, name string) error {
 	return s.withSystemTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `DELETE FROM cluster_policy WHERE kind = $1 AND name = $2`, kind, name)
-		if err != nil || tag.RowsAffected() == 0 || kind == "compliance" || kind == domain.LicenseGroupKind { // a framework or a licence group moves no score (D102, D158)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
+		}
+		if kind == automation.Kind {
+			_, err = tx.Exec(ctx, `DELETE FROM automation_match WHERE policy_ref = $1`, automation.Ref("cluster", "", name))
+			return err
+		}
+		if kind == "compliance" || kind == domain.LicenseGroupKind { // a framework or a licence group moves no score (D102, D158)
+			return nil
 		}
 		_, err = tx.Exec(ctx, `UPDATE application SET rescore_needed = TRUE`)
 		return err

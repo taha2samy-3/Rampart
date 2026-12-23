@@ -274,6 +274,8 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("POST /api/v1/tickets/{id}/retry", a.handleRetryTicket)
 	routes.HandleFunc("GET /api/v1/registries", a.handleListRegistries)
 	routes.HandleFunc("GET /api/v1/component-policies", a.handleListComponentPolicies)
+	routes.HandleFunc("GET /api/v1/automation-policies", a.handleListAutomationPolicies)
+	routes.HandleFunc("GET /api/v1/automation-policies/matches", a.handleListAutomationMatches)
 	routes.HandleFunc("GET /api/v1/snapshots", a.handleListSnapshots)
 	routes.HandleFunc("GET /api/v1/coverage", a.handleTenantCoverage)
 	routes.HandleFunc("GET /api/v1/identity-providers", a.handleListIdentityProviders)

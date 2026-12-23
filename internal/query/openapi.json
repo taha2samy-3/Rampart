@@ -1227,6 +1227,105 @@
         "x-schema-from": "handleListComponentPolicies"
       }
     },
+    "/api/v1/automation-policies": {
+      "get": {
+        "summary": "List the automation policies in force for the tenant, with what each did so far (D228)",
+        "responses": {
+          "200": {
+            "description": "Automation policy list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/AutomationPolicyItem"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "configured",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-schema-from": "handleListAutomationPolicies"
+      }
+    },
+    "/api/v1/automation-policies/matches": {
+      "get": {
+        "summary": "The findings that one automation policy matched, newest first (D228)",
+        "parameters": [
+          {
+            "name": "policy",
+            "in": "query",
+            "description": "The ref of the policy: cluster:<name> or <namespace>/<name>",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "description": "Only the matches with this outcome",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "simulated",
+                "applied",
+                "nothing_to_change",
+                "refused",
+                "error"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items of a page",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "next_cursor of the page before",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of matches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationMatchesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter is not valid"
+          }
+        },
+        "x-schema-from": "handleListAutomationMatches"
+      }
+    },
     "/api/v1/snapshots": {
       "get": {
         "summary": "List historical posture snapshots",
@@ -10458,7 +10557,7 @@
             "type": "string"
           },
           "spec": {
-            "$ref": "#/components/schemas/Spec"
+            "$ref": "#/components/schemas/ComponentpolicySpec"
           }
         },
         "required": [
@@ -12322,9 +12421,6 @@
       },
       "Spec": {
         "properties": {
-          "category": {
-            "type": "string"
-          },
           "condition": {
             "type": "string"
           },
@@ -12337,18 +12433,28 @@
           "mode": {
             "type": "string"
           },
-          "severity": {
-            "type": "string"
+          "actions": {
+            "$ref": "#/components/schemas/Actions"
           },
-          "title": {
-            "type": "string"
+          "priority": {
+            "type": "integer"
+          },
+          "stop": {
+            "type": "boolean"
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
+          "actions",
           "condition"
         ],
         "type": "object",
-        "x-schema-from": "rampart/internal/componentpolicy.Spec"
+        "x-schema-from": "rampart/internal/automation.Spec"
       },
       "TaxonomyInfo": {
         "properties": {
@@ -14672,6 +14778,227 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/auth.TenantRef"
+      },
+      "Actions": {
+        "properties": {
+          "addTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "setOwner": {
+            "type": "string"
+          },
+          "setSeverity": {
+            "$ref": "#/components/schemas/SetSeverity"
+          },
+          "setState": {
+            "$ref": "#/components/schemas/SetState"
+          }
+        },
+        "type": "object",
+        "x-schema-from": "rampart/internal/automation.Actions"
+      },
+      "AutomationMatchesResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MatchedFinding"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.AutomationMatchesResponse"
+      },
+      "AutomationPolicyItem": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "in_force": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "results": {
+            "$ref": "#/components/schemas/Results"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/Spec"
+          }
+        },
+        "required": [
+          "in_force",
+          "name",
+          "origin",
+          "ref",
+          "results",
+          "spec"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.AutomationPolicyItem"
+      },
+      "ComponentpolicySpec": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "condition"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/componentpolicy.Spec"
+      },
+      "MatchedFinding": {
+        "properties": {
+          "application": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "finding_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "matched_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "matched_at",
+          "mode",
+          "outcome",
+          "severity",
+          "state",
+          "title"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/automation.MatchedFinding"
+      },
+      "Results": {
+        "properties": {
+          "applied": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "integer"
+          },
+          "last_match_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "nothing_to_change": {
+            "type": "integer"
+          },
+          "refused": {
+            "type": "integer"
+          },
+          "simulated": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "applied",
+          "error",
+          "nothing_to_change",
+          "refused",
+          "simulated"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/automation.Results"
+      },
+      "SetSeverity": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "severity"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/automation.SetSeverity"
+      },
+      "SetState": {
+        "properties": {
+          "impactStatement": {
+            "type": "string"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "state"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/automation.SetState"
       }
     }
   }

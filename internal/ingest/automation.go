@@ -35,10 +35,7 @@ func automationPolicies(ctx context.Context, st automationStore, tenantID uuid.U
 		if !o.InForce {
 			continue
 		}
-		n := automation.Named{Ref: o.Namespace + "/" + o.Name}
-		if o.Origin == "cluster" {
-			n.Ref = "cluster:" + o.Name
-		}
+		n := automation.Named{Ref: automation.Ref(o.Origin, o.Namespace, o.Name)}
 		if n.Policy, err = automation.Parse(o.Spec); err != nil { // stored by a version that accepted it
 			slog.WarnContext(ctx, "an automation policy in force cannot be read; it is not run", "policy", n.Ref, "err", err)
 			continue
