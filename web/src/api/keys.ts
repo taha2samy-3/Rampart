@@ -74,6 +74,7 @@ export const qk = {
     all: () => ['groups'] as const,
     list: () => ['groups', 'list'] as const,
     one: (id: string) => ['groups', 'one', id] as const,
+    ofFinding: (id: string) => ['groups', 'finding', id] as const,
   },
   connectors: {
     all: () => ['connectors'] as const,

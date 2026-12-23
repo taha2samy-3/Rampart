@@ -140,16 +140,12 @@ func (a *API) triageOne(ctx context.Context, tenantID uuid.UUID, id uuid.UUID, p
 		req.Tags = &next // ApplyTriage trims, removes duplicates, sorts and bounds them
 	}
 	if req.Owner != nil && strings.TrimSpace(*req.Owner) != "" { // an owner is a member of this tenant (D59)
-		if ms, ok := a.store.(interface {
-			IsTenantMemberEmail(ctx context.Context, tenantID uuid.UUID, email string) (bool, error)
-		}); ok {
-			member, merr := ms.IsTenantMemberEmail(ctx, tenantID, strings.TrimSpace(*req.Owner))
-			if merr != nil {
-				return nil, nil, merr
-			}
-			if !member {
-				return nil, nil, &domain.TriageError{Msg: "the owner must be a member of this tenant: " + strings.TrimSpace(*req.Owner) + " is not"}
-			}
+		member, merr := a.isMember(ctx, tenantID, strings.TrimSpace(*req.Owner))
+		if merr != nil {
+			return nil, nil, merr
+		}
+		if !member {
+			return nil, nil, &domain.TriageError{Msg: "the owner must be a member of this tenant: " + strings.TrimSpace(*req.Owner) + " is not"}
 		}
 	}
 	if req.DuplicateOf != nil { // the original must be another finding of this tenant
@@ -393,6 +389,17 @@ func failureText(err error) string {
 type grammarError struct{ msg string }
 
 func (e *grammarError) Error() string { return e.msg }
+
+// isMember says whether an e-mail is of a member of the tenant. The in-memory store has no members, and takes any.
+func (a *API) isMember(ctx context.Context, tenantID uuid.UUID, email string) (bool, error) {
+	ms, ok := a.store.(interface {
+		IsTenantMemberEmail(ctx context.Context, tenantID uuid.UUID, email string) (bool, error)
+	})
+	if !ok {
+		return true, nil
+	}
+	return ms.IsTenantMemberEmail(ctx, tenantID, email)
+}
 
 // matchIDs returns the ids a filter matches, at most MaxBulk+1 (one more than allowed, to know it is too many).
 func (a *API) matchIDs(ctx context.Context, tenantID uuid.UUID, q, callerEmail string) ([]uuid.UUID, error) {

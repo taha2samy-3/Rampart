@@ -1,5 +1,6 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, DedupPolicies, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantLimits, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Person, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
+import type { AppSummary, DedupPolicies, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantLimits, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Person, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
+  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 /** The same, with the sign-in methods of one tenant: its own identity providers are listed for it only. */
@@ -254,7 +255,16 @@ export async function listFindingGroups(signal?: AbortSignal): Promise<FindingGr
 }
 export const getFindingGroup = (id: string, signal?: AbortSignal) =>
   get<FindingGroupDetail>(`/api/v1/groups/${encodeURIComponent(id)}`, { signal });
-export const createFindingGroup = (body: { name: string; description?: string; application_id?: string }) =>
+/** The open groups and campaigns that a finding is in. */
+export async function listGroupsOfFinding(findingId: string, signal?: AbortSignal): Promise<FindingGroup[]> {
+  const raw = await get<{ groups?: FindingGroup[] | null }>(`/api/v1/groups?finding=${encodeURIComponent(findingId)}`, { signal });
+  return raw.groups ?? [];
+}
+export const updateFindingGroup = (id: string, body: Partial<Pick<GroupBody, 'name' | 'description' | 'owner' | 'due_on' | 'contact'>> & { closed?: boolean }) =>
+  patch<FindingGroup>(`/api/v1/groups/${encodeURIComponent(id)}`, body);
+/** Adds the open findings that match a filter now (D240). */
+export const addMatchingToGroup = (id: string, q: string) => post<void>(`/api/v1/groups/${encodeURIComponent(id)}/members`, { q });
+export const createFindingGroup = (body: GroupBody) =>
   post<FindingGroup>('/api/v1/groups', body);
 /** Reserves the group's one ticket; the server opens it on the tenant's tracker shortly after (D90). */
 export const requestGroupTicket = (id: string) =>

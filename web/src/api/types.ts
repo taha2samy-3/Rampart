@@ -844,9 +844,32 @@ export interface FindingGroup {
   /** absent: a tenant-wide group (admin only, D90) */
   application_id?: string;
   member_count?: number;
+  progress?: GroupProgress;
+  /** The day it is to be finished: a group with one is a campaign (D240). */
+  due_on?: string;
+  contact?: string;
+  /** The filter its findings were chosen with. */
+  query?: string;
+  closed_at?: string | null;
+  closed_by?: string;
   ticket?: GroupTicket;
   created_at?: string;
   updated_at?: string;
+}
+
+/** The findings of a group by what became of them; a duplicate is as far as the finding that stands for it. */
+export interface GroupProgress { open: number; in_progress: number; fixed: number; dismissed: number; gone?: number }
+export interface GroupApplication { id: string; name: string; slug: string; progress: GroupProgress }
+/** What a person writes about a group. finding_ids or q choose its first findings, and only when it is made. */
+export interface GroupBody {
+  name: string;
+  description?: string;
+  application_id?: string;
+  owner?: string;
+  due_on?: string;
+  contact?: string;
+  finding_ids?: string[];
+  q?: string;
 }
 
 /** A group's one ticket: reserved by the API, opened by the sweeper (D90). */
@@ -862,6 +885,7 @@ export interface GroupTicket {
 export interface FindingGroupDetail {
   group: FindingGroup;
   finding_ids: string[];
+  applications?: GroupApplication[];
 }
 
 /** Ingestion Parser Descriptor (docs/19 §2, docs/13 §9) */

@@ -3,6 +3,7 @@ package scoring
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -131,4 +132,65 @@ func (s *Scorer) WarnExpiringAttestations(ctx context.Context, tenantID uuid.UUI
 		_ = s.router.RouteInAppNotification(ctx, tenantID, notif)
 	}
 	return len(list), err
+}
+
+// AnnounceCampaigns tells the tenant about its campaigns: one that started, one that ends within 7 days, then within 1 day, and one that is
+// late (D240). Each once.
+func (s *Scorer) AnnounceCampaigns(ctx context.Context, tenantID uuid.UUID, now time.Time) (int, error) {
+	cs, ok := s.store.(store.Campaigns)
+	if !ok {
+		return 0, nil
+	}
+	sent, err := cs.AnnounceCampaigns(ctx, tenantID, now, func(n domain.CampaignNotice) *domain.Notification {
+		return campaignMessage(n, now)
+	})
+	if s.router != nil && err == nil {
+		for _, m := range sent {
+			_ = s.router.RouteInAppNotification(ctx, tenantID, m)
+		}
+	}
+	return len(sent), err
+}
+
+func campaignMessage(n domain.CampaignNotice, now time.Time) *domain.Notification {
+	left := n.Group.Progress.Open + n.Group.Progress.InProgress
+	title := fmt.Sprintf("The campaign %q ends in %d days", n.Group.Name, n.DaysLeft)
+	switch {
+	case n.Started:
+		title = fmt.Sprintf("A campaign started: %s", n.Group.Name)
+	case n.Late:
+		title = fmt.Sprintf("The campaign %q is late", n.Group.Name)
+	case n.DaysLeft == 1:
+		title = fmt.Sprintf("The campaign %q ends tomorrow", n.Group.Name)
+	case n.DaysLeft == 0:
+		title = fmt.Sprintf("The campaign %q ends today", n.Group.Name)
+	}
+	day := n.Group.DueOn
+	if d, err := time.Parse(time.DateOnly, day); err == nil {
+		day = d.Format("2 January 2006")
+	}
+	body := fmt.Sprintf("%d %s in %d %s to fix by %s.", left, plural(left, "finding", "findings"), n.Applications, plural(n.Applications, "application", "applications"), day)
+	if owner := strings.TrimPrefix(n.Group.Owner, "user:"); owner != "" {
+		body += " Led by " + owner + "."
+	}
+	return &domain.Notification{Kind: domain.NotifyCampaign, Title: title, Body: body, Link: "/workflow?tab=groups&sel=" + n.Group.ID.String(), CreatedAt: now}
+}
+
+// announceCampaigns tells every tenant that has something to be told.
+func announceCampaigns(ctx context.Context, sc *Scorer, sys store.Store, log *slog.Logger) {
+	cs, ok := sys.(store.Campaigns)
+	if !ok {
+		return
+	}
+	now := time.Now().UTC()
+	tenants, err := cs.TenantsWithCampaignNews(ctx, now)
+	if err != nil {
+		log.Warn("campaigns: looking for news failed", "error", err)
+		return
+	}
+	for _, t := range tenants {
+		if _, err := sc.AnnounceCampaigns(ctx, t, now); err != nil {
+			log.Warn("campaigns: telling people failed", "tenant", t, "error", err)
+		}
+	}
 }

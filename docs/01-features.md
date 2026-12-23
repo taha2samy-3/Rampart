@@ -90,7 +90,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | F4 | `Connector` CRD referencing Kubernetes Secrets | P1 | |
 | F5 | ServiceNow (VR), PagerDuty, Linear | P2 | |
 | F6 | GitHub Code Scanning SARIF upload (push findings back to repo) and PR annotations | P2 | |
-| F7 | Remediation campaigns (group findings into an initiative with progress) | P2 | |
+| F7 | Remediation campaigns (group findings into an initiative with progress) | P2 | Built: a group with a day to be finished by, made from a filter, with progress by application and reminders (D240) |
 | F8 | Unified `Tracker`, `Notifier` and `Source` contracts with a registry; connector forms generated from each integration's config schema | P1 | Built-ins use the same contracts. The `Source` contract is written with the first pull source, in Phase 5 (D96, D190) |
 | F9 | Declarative trackers and notifiers (HTTP request templates) | P1 | One or two REST calls, no code |
 | F10 | gRPC plugins for trackers and notifiers; integration catalogue with conformance kit and CLI | P1 (catalogue, kit, CLI) / P2 (gRPC plugins) | |

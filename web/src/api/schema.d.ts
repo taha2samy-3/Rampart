@@ -4321,10 +4321,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            finding_ids: string[];
-                            group: components["schemas"]["FindingGroup"];
-                        };
+                        "application/json": components["schemas"]["GroupResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4381,7 +4378,69 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        patch?: never;
+        /** Changes the details of a group, and closes it or opens it again (D240) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FindingGroup"] | null;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/api/v1/groups/{id}/members": {
@@ -8139,6 +8198,13 @@ export interface components {
             ticket?: components["schemas"]["GroupTicket"];
             /** Format: date-time */
             updated_at: string;
+            /** Format: date-time */
+            closed_at?: string;
+            closed_by?: string;
+            contact?: string;
+            due_on?: string;
+            progress: components["schemas"]["GroupProgress"];
+            query?: string;
         };
         FreshnessAnalyzer: {
             closed: number;
@@ -9806,6 +9872,25 @@ export interface components {
         DecisionTable: {
             table: components["schemas"]["DecisionRow"][];
             when?: string;
+        };
+        GroupApplication: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            progress: components["schemas"]["GroupProgress"];
+            slug: string;
+        };
+        GroupProgress: {
+            dismissed: number;
+            fixed: number;
+            gone?: number;
+            in_progress: number;
+            open: number;
+        };
+        GroupResponse: {
+            applications: components["schemas"]["GroupApplication"][];
+            finding_ids: string[];
+            group: components["schemas"]["FindingGroup"];
         };
     };
     responses: never;

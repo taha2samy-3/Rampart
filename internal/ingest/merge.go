@@ -2939,7 +2939,7 @@ func (m *MemoryStore) LookupScanSource(ctx context.Context, sourceID uuid.UUID) 
 	return uuid.Nil, "", store.ErrNotFound
 }
 
-func (m *MemoryStore) CreateFindingGroup(ctx context.Context, g *domain.FindingGroup) error {
+func (m *MemoryStore) CreateFindingGroup(ctx context.Context, g *domain.FindingGroup, members ...uuid.UUID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if g.ID == uuid.Nil {
@@ -2949,7 +2949,58 @@ func (m *MemoryStore) CreateFindingGroup(ctx context.Context, g *domain.FindingG
 	g.UpdatedAt = g.CreatedAt
 	cp := *g
 	m.groups[g.ID] = &cp
+	m.groupMembers[g.ID] = append([]uuid.UUID(nil), members...)
 	return nil
+}
+
+func (m *MemoryStore) UpdateFindingGroup(_ context.Context, tenantID, id uuid.UUID, p domain.GroupPatch) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	g, ok := m.groups[id]
+	if !ok || g.TenantID != tenantID {
+		return store.ErrNotFound
+	}
+	for _, c := range []struct{ to, from *string }{{&g.Name, p.Name}, {&g.Description, p.Description}, {&g.Owner, p.Owner}, {&g.DueOn, p.DueOn}, {&g.Contact, p.Contact}} {
+		if c.from != nil {
+			*c.to = *c.from
+		}
+	}
+	if p.Closed != nil {
+		g.ClosedAt, g.ClosedBy = nil, ""
+		if *p.Closed {
+			now := time.Now()
+			g.ClosedAt, g.ClosedBy = &now, p.By
+		}
+	}
+	return nil
+}
+
+func (m *MemoryStore) GroupProgressByApplication(_ context.Context, _, _ uuid.UUID) ([]domain.GroupApplication, error) {
+	return []domain.GroupApplication{}, nil
+}
+
+func (m *MemoryStore) ListGroupsOfFinding(_ context.Context, tenantID, findingID uuid.UUID) ([]domain.FindingGroup, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []domain.FindingGroup
+	for id, g := range m.groups {
+		if g.TenantID == tenantID && g.ClosedAt == nil && slices.Contains(m.groupMembers[id], findingID) {
+			out = append(out, *g)
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryStore) ApplicationsOfFindings(_ context.Context, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := map[uuid.UUID]uuid.UUID{}
+	for _, f := range m.findings {
+		if f.TenantID == tenantID && slices.Contains(ids, f.ID) {
+			out[f.ID] = f.ApplicationID
+		}
+	}
+	return out, nil
 }
 
 func (m *MemoryStore) GetFindingGroup(ctx context.Context, tenantID, id uuid.UUID) (*domain.FindingGroup, error) {

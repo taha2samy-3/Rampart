@@ -252,6 +252,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/groups", a.handleListGroups)
 	routes.HandleFunc("POST /api/v1/groups", a.handleCreateGroup)
 	routes.HandleFunc("GET /api/v1/groups/{id}", a.handleGetGroup)
+	routes.HandleFunc("PATCH /api/v1/groups/{id}", a.handleUpdateGroup) // D240
 	routes.HandleFunc("DELETE /api/v1/groups/{id}", a.handleDeleteGroup)
 	routes.HandleFunc("POST /api/v1/groups/{id}/members", a.handleAddGroupMembers)
 	routes.HandleFunc("DELETE /api/v1/groups/{id}/members", a.handleRemoveGroupMembers)

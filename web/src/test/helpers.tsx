@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AutomationMatch, AutomationPolicyItem, DedupPolicies, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
+import type { AutomationMatch, AutomationPolicyItem, DedupPolicies, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -86,6 +86,11 @@ export interface Scenario {
   /** Pages of GET /api/v1/audit; each call returns the next page. 'error' answers 500. */
   audit?: { items: Record<string, unknown>[]; next_cursor?: string }[] | 'error';
   groups?: FindingGroup[] | 'error';
+  /** GET /groups?finding= (default: the finding is in none). */
+  groupsOfFinding?: FindingGroup[];
+  /** PATCH /groups/{id} answers 400 with this title. */
+  groupRefusal?: string;
+  groupApps?: GroupApplication[];
   groupFindings?: Record<string, string[]>;
   /** The frameworks and the status of each control (by framework id). 'error' answers 500 on status. */
   taxonomies?: { id: string; name: string; version: string; origin?: string; error?: string }[];
@@ -428,6 +433,7 @@ export function mockFetch(sc: Scenario): Calls {
         const b = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
         return json(findingGroup(9, { name: b.name, description: b.description, application_id: b.application_id }), 201);
       }
+      if (new URL(url, 'http://x').searchParams.get('finding')) return json({ groups: sc.groupsOfFinding ?? [] });
       return json({ groups: sc.groups ?? [] });
     }
     if (path.startsWith('/api/v1/groups/')) {
@@ -444,7 +450,8 @@ export function mockFetch(sc: Scenario): Calls {
       }
       const grp = (Array.isArray(sc.groups) ? sc.groups : []).find((g) => g.id === grpId) ?? findingGroup(1, { id: grpId });
       const fIds = sc.groupFindings?.[grpId] ?? ['f-1', 'f-2'];
-      return json({ group: grp, finding_ids: fIds });
+      if (init?.method === 'PATCH') return sc.groupRefusal ? json({ title: sc.groupRefusal, status: 400 }, 400) : json(grp);
+      return json({ group: grp, finding_ids: fIds, applications: sc.groupApps ?? [] });
     }
     if (path === '/api/v1/metrics/trend') return json({ metric: 'open', points: sc.trend ?? [] });
     if (path === '/api/v1/limits') {

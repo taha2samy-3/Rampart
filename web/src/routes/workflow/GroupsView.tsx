@@ -1,17 +1,20 @@
-import { useId, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import {
+  addMatchingToGroup,
   createFindingGroup,
   deleteFindingGroup,
   getFindingGroup,
   listApplications,
   listFindingGroups,
+  listFindings,
   removeGroupMembers,
   requestGroupTicket,
   qk,
   toProblem,
+  updateFindingGroup,
 } from '@/api';
 import type { AppSummary, FindingGroup, GroupTicket } from '@/api/types';
 import {
@@ -31,6 +34,10 @@ import {
   useToast,
 } from '@/components';
 import { useAccess } from '@/app/useAccess';
+import { CampaignForm } from '@/features/campaigns/CampaignForm';
+import { Due } from '@/features/campaigns/Due';
+import { ProgressBar } from '@/features/campaigns/ProgressBar';
+import { counted, left, NO_PROGRESS } from '@/features/campaigns/progress';
 import { cn } from '@/lib/cn';
 import { absoluteDate } from '@/lib/format';
 import type { WorkflowSearch } from './WorkflowRoute';
@@ -48,7 +55,7 @@ export function GroupsView({
     queryKey: qk.groups.list(),
     queryFn: ({ signal }) => listFindingGroups(signal),
   });
-  const rows = q.data ?? [];
+  const rows = [...(q.data ?? [])].sort((a, b) => rank(a) - rank(b) || (a.due_on ?? '').localeCompare(b.due_on ?? ''));
   const selected = rows.find((r) => r.id === search.sel);
   const appsQ = useQuery({ queryKey: qk.applications.list(), queryFn: ({ signal }) => listApplications(signal) });
   const appName = (id?: string) => (id ? appsQ.data?.find((a) => a.id === id)?.name ?? 'an application' : 'Whole tenant');
@@ -84,25 +91,27 @@ export function GroupsView({
           </Button>
         }
       >
-        A group gathers findings of one application that are fixed together, and can be tracked by one ticket.
+        A group gathers findings that are fixed together, and can be tracked by one ticket. With a day to be finished by it is a campaign: pick findings in the findings list, and start one.
       </EmptyState>
     );
   } else {
     const tabbable = selected?.id ?? rows[0]?.id;
     list = (
       <div className="min-h-0 flex-1 overflow-auto">
-        <Table role="grid" aria-label="Finding groups table" aria-rowcount={rows.length}>
+        <Table role="grid" aria-label="Finding groups table" aria-rowcount={rows.length} className="min-w-[720px]">
           <colgroup>
             <col />
-            <col className="w-[160px]" />
+            <col className="w-[130px]" />
+            <col className="w-[150px]" />
+            <col className="w-[100px]" />
             <col className="w-[110px]" />
-            <col className="w-[140px]" />
           </colgroup>
           <THead className="sticky top-0 z-10">
             <tr role="row">
               <Th>Group</Th>
               <Th>Application</Th>
-              <Th>Findings</Th>
+              <Th>{t('campaign.colProgress')}</Th>
+              <Th>{t('campaign.colDue')}</Th>
               <Th>Ticket</Th>
             </tr>
           </THead>
@@ -132,7 +141,8 @@ export function GroupsView({
                   )}
                 </Td>
                 <Td className="truncate text-12 text-ink-2">{appName(r.application_id)}</Td>
-                <Td className="text-ink-2">{r.member_count ?? 0} findings</Td>
+                <Td className="py-0"><Progress group={r} /></Td>
+                <Td className="truncate text-12"><Due group={r} /></Td>
                 <Td className="truncate text-12 text-ink-2">{ticketShort(r.ticket)}</Td>
               </Tr>
             ))}
@@ -166,7 +176,7 @@ export function GroupsView({
               onClick={() => set({ tab: 'groups', sel: undefined })}
               className="rounded-ctl bg-surface px-2.5 py-1 text-13 font-semibold text-ink"
             >
-              Finding groups
+              {t('campaign.tab')}
             </button>
           </div>
           <Button variant="secondary" onClick={() => setCreateOpen(true)}>
@@ -189,6 +199,21 @@ export function GroupsView({
   );
 }
 
+/** Campaigns first, the one that ends first on top; then groups without a day; then what is closed. */
+const rank = (g: FindingGroup) => (g.closed_at ? 2 : g.due_on ? 0 : 1);
+
+function Progress({ group: g }: { group: FindingGroup }) {
+  const { t } = useTranslation();
+  const p = g.progress ?? NO_PROGRESS;
+  if (!counted(p)) return <span className="text-12 text-ink-2">{t('campaign.noFindings')}</span>;
+  return (
+    <>
+      <ProgressBar progress={p} />
+      <span className="mt-1 block text-12 leading-4 text-ink-2">{t('campaign.doneOf', { done: p.fixed + p.dismissed, all: counted(p) })}</span>
+    </>
+  );
+}
+
 /** The ticket column: what a person needs to know in a few words. */
 export function ticketShort(t: GroupTicket | undefined): string {
   if (!t) return 'None';
@@ -196,6 +221,17 @@ export function ticketShort(t: GroupTicket | undefined): string {
   if (t.status === 'failed') return 'Could not open';
   return t.external_ref || 'Open';
 }
+
+const SHOWN = 10;
+const LEGEND = [
+  ['fixed', 'campaign.fixed', 'bg-resolved'],
+  ['dismissed', 'campaign.dismissed', 'bg-info'],
+  ['in_progress', 'campaign.inProgress', 'bg-accent'],
+  ['open', 'campaign.open', 'bg-rule'],
+] as const;
+
+/** Only a web or mail link is followed, whatever the server sent. */
+const contactHref = (c?: string) => (c && /^(https?:\/\/|mailto:)/i.test(c) ? c : undefined);
 
 function GroupDetail({
   group,
@@ -206,8 +242,10 @@ function GroupDetail({
   appName: string;
   onDeleted: () => void;
 }) {
+  const { t } = useTranslation();
   const toast = useToast();
   const qc = useQueryClient();
+  const [editing, setEditing] = useState(false);
   const { can } = useAccess();
   // The server decides; the screen offers only what is allowed on the group's application (D90). A group of the whole tenant is an administrator's.
   const mayManage = can(group.application_id, group.application_id ? 'groups.manage' : 'administer');
@@ -244,9 +282,27 @@ function GroupDetail({
     },
   });
 
+  const changed = (message: string) => () => {
+    void qc.invalidateQueries({ queryKey: qk.groups.all() });
+    void qc.invalidateQueries({ queryKey: qk.findings.all() });
+    toast.info(message);
+  };
+  const closeMutation = useMutation({ mutationFn: (closed: boolean) => updateFindingGroup(group.id, { closed }), onSuccess: changed(t('campaign.saved')) });
+  const addMutation = useMutation({ mutationFn: () => addMatchingToGroup(group.id, group.query!), onSuccess: changed(t('campaign.added')) });
+
+  const inGroup = `group:${group.id}`;
+  const membersQuery = useQuery({
+    queryKey: qk.findings.list(inGroup, '-score'),
+    queryFn: ({ signal }) => listFindings({ q: inGroup, sort: '-score', signal }),
+    enabled: (group.member_count ?? 0) > 0,
+  });
+  const members = (membersQuery.data?.items ?? []).slice(0, SHOWN);
+  const progress = group.progress ?? NO_PROGRESS;
+  const apps = detailQuery.data?.applications ?? [];
+
   const findings = detailQuery.data?.finding_ids ?? [];
   const ticket = detailQuery.data?.group.ticket ?? group.ticket;
-  const failed = deleteMutation.isError ? deleteMutation.error : ticketMutation.isError ? ticketMutation.error : null;
+  const failed = [deleteMutation, ticketMutation, closeMutation, addMutation, removeMemberMutation].find((m) => m.isError)?.error;
   const problem = failed ? toProblem(failed) : null;
 
   return (
@@ -257,13 +313,63 @@ function GroupDetail({
       <dl className="m-0 mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-13">
         <dt className="text-ink-2">Application</dt>
         <dd className="m-0">{appName}</dd>
-        <dt className="text-ink-2">Owner</dt>
-        <dd className="m-0">{group.owner ? group.owner.replace(/^user:/, '') : '—'}</dd>
-        <dt className="text-ink-2">Findings</dt>
-        <dd className="m-0 font-medium">{findings.length || group.member_count || 0}</dd>
+        <dt className="text-ink-2">{t('campaign.owner')}</dt>
+        <dd className="m-0 [overflow-wrap:anywhere]">{group.owner ? group.owner.replace(/^user:/, '') : '—'}</dd>
+        {group.due_on && (
+          <>
+            <dt className="text-ink-2">{t('campaign.due')}</dt>
+            <dd className="m-0">{absoluteDate(group.due_on)}, <Due group={group} /></dd>
+          </>
+        )}
         <dt className="text-ink-2">Created</dt>
         <dd className="m-0">{group.created_at ? absoluteDate(group.created_at) : '—'}</dd>
       </dl>
+      {contactHref(group.contact) && <a href={contactHref(group.contact)} target="_blank" rel="noreferrer" className="mt-1 inline-block text-13">{t('campaign.ask')}</a>}
+      {group.closed_at && <p className="m-0 mt-2 text-13 text-ink-2">{t('campaign.closedNote', { date: absoluteDate(group.closed_at), who: (group.closed_by ?? '').replace(/^user:/, '') })}</p>}
+
+      {counted(progress) > 0 && (
+        <section className="mt-5" aria-labelledby="group-progress">
+          <h3 id="group-progress" className="m-0 mb-2 text-13 font-semibold">{t('campaign.progress')}</h3>
+          <ProgressBar progress={progress} />
+          <dl className="m-0 mt-2 grid grid-cols-[auto_auto_1fr] items-center gap-x-2 gap-y-0.5 text-13">
+            {LEGEND.map(([key, label, color]) => (
+              <Fragment key={key}>
+                <span aria-hidden="true" className={cn('h-2 w-2 rounded-ctl', color)} />
+                <dt className="text-ink-2" title={key === 'dismissed' ? t('campaign.dismissedHelp') : undefined}>{t(label)}</dt>
+                <dd className="m-0 tabular-nums">{progress[key]}</dd>
+              </Fragment>
+            ))}
+          </dl>
+          {!!progress.gone && <p className="m-0 mt-1 text-12 text-ink-2">{t('campaign.gone', { count: progress.gone })}</p>}
+        </section>
+      )}
+
+      {apps.length > 1 && (
+        <section className="mt-5" aria-labelledby="group-apps">
+          <h3 id="group-apps" className="m-0 mb-1 text-13 font-semibold">{t('campaign.byApplication')}</h3>
+          <Table aria-labelledby="group-apps">
+            <colgroup><col /><col className="w-[60px]" /><col className="w-[60px]" /></colgroup>
+            <THead><tr><Th>{t('campaign.colApplication')}</Th><Th align="end">{t('campaign.colLeft')}</Th><Th align="end">{t('campaign.colDone')}</Th></tr></THead>
+            <TBody>
+              {apps.map((a) => (
+                <Tr key={a.id}>
+                  <Td className="truncate"><Link to="/findings" search={{ q: `${inGroup} app:${a.slug}` }}>{a.name}</Link></Td>
+                  <Td align="end" className="tabular-nums">{left(a.progress)}</Td>
+                  <Td align="end" className="tabular-nums text-ink-2">{a.progress.fixed + a.progress.dismissed}</Td>
+                </Tr>
+              ))}
+            </TBody>
+          </Table>
+        </section>
+      )}
+
+      {group.query && (
+        <section className="mt-5" aria-labelledby="group-filter">
+          <h3 id="group-filter" className="m-0 mb-1 text-13 font-semibold">{t('campaign.madeFrom')}</h3>
+          <code className="block font-mono text-12 text-ink-2 [overflow-wrap:anywhere]">{group.query}</code>
+          {mayTriage && !group.closed_at && <Button className="mt-2" loading={addMutation.isPending} onClick={() => addMutation.mutate()}>{t('campaign.addNew')}</Button>}
+        </section>
+      )}
 
       <section className="mt-5" aria-labelledby="group-ticket">
         <h3 id="group-ticket" className="m-0 mb-1 text-13 font-semibold">
@@ -293,27 +399,22 @@ function GroupDetail({
         {findings.length === 0 && !detailQuery.isPending && (
           <p className="m-0 text-12 text-ink-2">No findings have been added to this group yet.</p>
         )}
-        {findings.length > 0 && (
-          <ul className="m-0 list-none p-0 text-12">
-            {findings.map((fId) => (
-              <li
-                key={fId}
-                className="flex items-center justify-between border-b border-rule py-1.5 font-mono"
-              >
-                <Link
-                  to="/findings"
-                  search={{ sel: fId }}
-                  className="truncate text-accent hover:underline"
-                >
-                  {fId}
-                </Link>
-                {mayTriage && (
+        {membersQuery.isError && <ProblemMessage problem={toProblem(membersQuery.error)} title={t('campaign.findingsFailed')} />}
+        {members.length > 0 && (
+          <ul className="m-0 list-none p-0 text-13">
+            {members.map(({ finding: f }) => (
+              <li key={f.id} className="flex items-start justify-between gap-3 border-b border-rule py-1.5">
+                <span className="min-w-0">
+                  <Link to="/findings" search={{ q: inGroup, sel: f.id }} className="block [overflow-wrap:anywhere]">{f.title}</Link>
+                  <span className="text-12 text-ink-2">{t(`state.${f.state}`, { defaultValue: f.state })}</span>
+                </span>
+                {mayTriage && !group.closed_at && (
                   <button
                     type="button"
-                    onClick={() => removeMemberMutation.mutate(fId)}
+                    onClick={() => removeMemberMutation.mutate(f.id)}
                     disabled={removeMemberMutation.isPending}
-                    className="text-12 text-critical hover:underline"
-                    aria-label={`Remove finding ${fId} from group`}
+                    className="shrink-0 text-12 text-critical hover:underline"
+                    aria-label={`Remove finding ${f.title} from group`}
                   >
                     Remove
                   </button>
@@ -322,12 +423,15 @@ function GroupDetail({
             ))}
           </ul>
         )}
+        {findings.length > 0 && <Link to="/findings" search={{ q: inGroup }} className="mt-2 inline-block text-13">{t('campaign.seeAll', { count: findings.length })}</Link>}
       </section>
 
       {problem && <ProblemMessage className="mt-3" problem={problem} title="Action failed" />}
 
       {mayManage && (
-        <div className="mt-6 border-t border-rule pt-4">
+        <div className="mt-6 flex flex-wrap gap-2 border-t border-rule pt-4">
+          <Button onClick={() => setEditing(true)}>{t('campaign.edit')}</Button>
+          <Button loading={closeMutation.isPending} onClick={() => closeMutation.mutate(!group.closed_at)}>{group.closed_at ? t('campaign.reopen') : t('campaign.close')}</Button>
           <Button
             className="text-critical hover:bg-critical/10"
             loading={deleteMutation.isPending}
@@ -341,6 +445,13 @@ function GroupDetail({
           </Button>
         </div>
       )}
+      <Dialog open={editing} onOpenChange={setEditing}>
+        {editing && (
+          <DialogContent title={t('campaign.editTitle')} description={group.name} closeLabel={t('common.close')}>
+            <CampaignForm group={group} onCancel={() => setEditing(false)} onDone={() => { setEditing(false); toast.info(t('campaign.saved')); }} />
+          </DialogContent>
+        )}
+      </Dialog>
     </article>
   );
 }

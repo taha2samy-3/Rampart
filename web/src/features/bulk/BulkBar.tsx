@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { bulkTriage, qk, toProblem } from '@/api';
 import type { BulkResult, FindingState, TriageBody } from '@/api/types';
 import { Button, Dialog, DialogClose, DialogContent, Input, ProblemMessage, Select } from '@/components';
+import { CampaignForm } from '@/features/campaigns/CampaignForm';
 import { splitTags } from '@/features/triage/EditDialog';
 import { JUSTIFICATIONS } from '@/lib/triage';
 
@@ -22,6 +23,9 @@ export function BulkBar({
   q,
   onSelectAll,
   onClear,
+  canTriage = true,
+  canCampaign = false,
+  onCampaign,
 }: {
   ids: string[];
   all: boolean;
@@ -31,9 +35,14 @@ export function BulkBar({
   q: string;
   onSelectAll: () => void;
   onClear: () => void;
+  canTriage?: boolean;
+  /** The caller may start a campaign somewhere; the server decides for the findings picked (D240). */
+  canCampaign?: boolean;
+  onCampaign?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
   const count = all ? (total ?? ids.length) : ids.length;
   return (
     <div role="region" aria-label={t('bulk.action')} className="flex flex-wrap items-center gap-2 border-t border-rule bg-chrome px-3 py-2 text-13">
@@ -44,8 +53,16 @@ export function BulkBar({
         <Button onClick={onSelectAll}>{t(totalMore ? 'bulk.selectAllMore' : 'bulk.selectAll', { count: total })}</Button>
       )}
       <span className="flex-1" />
-      <Button variant="primary" onClick={() => setOpen(true)}>{t('bulk.action')}</Button>
+      {canCampaign && <Button onClick={() => setStarting(true)}>{t('campaign.startOne')}</Button>}
+      {canTriage && <Button variant="primary" onClick={() => setOpen(true)}>{t('bulk.action')}</Button>}
       <Button onClick={onClear}>{t('bulk.clear')}</Button>
+      <Dialog open={starting} onOpenChange={setStarting}>
+        {starting && (
+          <DialogContent title={t('campaign.startTitle')} description={all ? t('campaign.fromFilter') : t('campaign.fromPicked', { count })} closeLabel={t('common.close')}>
+            <CampaignForm target={all ? { q } : { finding_ids: ids }} onCancel={() => setStarting(false)} onDone={(g) => { setStarting(false); onClear(); onCampaign?.(g.id); }} />
+          </DialogContent>
+        )}
+      </Dialog>
       <Dialog open={open} onOpenChange={setOpen}>
         {open && (
           <DialogContent

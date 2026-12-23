@@ -138,6 +138,7 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
   // Selecting for a bulk change is offered to anyone who may decide somewhere; the server decides each finding
   // by its application and reports the ones it refused (D48).
   const canTriageAny = canAnywhere('findings.triage');
+  const canCampaign = canAnywhere('groups.manage');
   // "s" sets the state of the selected finding (docs/13), unless the keystroke is for a field.
   useEffect(() => {
     if (!canTriage || !selectedRow) return;
@@ -242,6 +243,9 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
             q={q}
             onSelectAll={() => setAllMatching(true)}
             onClear={clearChecked}
+            canTriage={canTriageAny}
+            canCampaign={canCampaign}
+            onCampaign={(id) => void navigate({ to: '/workflow', search: { tab: 'groups', sel: id } })}
           />
         )}
       </section>

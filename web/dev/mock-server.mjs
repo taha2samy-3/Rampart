@@ -333,27 +333,22 @@ const HELD_CLOSES = [
   },
 ];
 
+const inDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const GROUPS = [
-  {
-    id: 'grp-001',
-    tenant_id: 't-1',
-    name: 'Remediation Sprint 42 (PCI DSS 6.2)',
-    description: 'Track critical and high SQLi and auth vulnerabilities required for Q4 audit',
-    owner: 'sara.ahmed@acme.example',
-    member_count: 5,
-    created_at: new Date(Date.now() - 5 * 86400000).toISOString(),
-    updated_at: new Date(Date.now() - 86400000).toISOString(),
-  },
-  {
-    id: 'grp-002',
-    tenant_id: 't-1',
-    name: 'Payment Gateway Hardening',
-    description: 'Resolve all open secrets and SSRF flaws in checkout and billing services',
-    owner: 'omar@acme.example',
-    member_count: 3,
-    created_at: new Date(Date.now() - 12 * 86400000).toISOString(),
-    updated_at: new Date(Date.now() - 2 * 86400000).toISOString(),
-  },
+  { id: 'grp-001', tenant_id: 't-1', name: 'Exploited vulnerabilities first', description: 'Everything in the KEV catalogue, before the audit in January.', owner: 'user:sara@acme.example', member_count: 41,
+    progress: { open: 9, in_progress: 6, fixed: 22, dismissed: 3, gone: 1 }, due_on: inDays(12), contact: 'https://chat.acme.example/kev', query: 'kev:true severity:critical,high',
+    created_at: new Date(Date.now() - 18 * 86400000).toISOString(), updated_at: new Date(Date.now() - 86400000).toISOString() },
+  { id: 'grp-002', tenant_id: 't-1', name: 'Rotate the leaked keys', description: 'Secrets found in the history of checkout and billing.', owner: 'user:omar@acme.example', member_count: 8,
+    progress: { open: 2, in_progress: 1, fixed: 5, dismissed: 0 }, due_on: inDays(-3), created_at: new Date(Date.now() - 24 * 86400000).toISOString(), updated_at: new Date(Date.now() - 2 * 86400000).toISOString() },
+  { id: 'grp-003', tenant_id: 't-1', name: 'Payment gateway hardening', description: 'Findings to fix together in the next release.', owner: 'user:omar@acme.example', member_count: 3,
+    progress: { open: 3, in_progress: 0, fixed: 0, dismissed: 0 }, ticket: { status: 'done', external_ref: 'PAY-231', url: 'https://tracker.example/PAY-231' }, created_at: new Date(Date.now() - 12 * 86400000).toISOString() },
+  { id: 'grp-004', tenant_id: 't-1', name: 'Base image upgrade', owner: 'user:sara@acme.example', member_count: 17, progress: { open: 0, in_progress: 0, fixed: 17, dismissed: 0 }, due_on: inDays(-20),
+    closed_at: new Date(Date.now() - 22 * 86400000).toISOString(), closed_by: 'user:sara@acme.example', created_at: new Date(Date.now() - 60 * 86400000).toISOString() },
+];
+const GROUP_APPS = [
+  { id: 'ga1', name: 'Checkout', slug: 'checkout', progress: { open: 6, in_progress: 3, fixed: 8, dismissed: 1 } },
+  { id: 'ga2', name: 'Billing', slug: 'billing', progress: { open: 3, in_progress: 3, fixed: 5, dismissed: 2 } },
+  { id: 'ga3', name: 'Search', slug: 'search', progress: { open: 0, in_progress: 0, fixed: 9, dismissed: 0 } },
 ];
 
 const VIEWS = [
@@ -1453,11 +1448,13 @@ const server = http.createServer((req, res) => {
     }
     if (/^\/api\/v1\/groups\/[^/]+\/ticket$/.test(p) && req.method === 'POST') return json(res, { ticket: { status: 'reserved' } }, 202);
     if (p === '/api/v1/held-closes') return json(res, { items: HELD_CLOSES });
-    if (p === '/api/v1/groups') return json(res, { groups: GROUPS });
+    if (p === '/api/v1/groups' && req.method === 'POST') return json(res, GROUPS[0], 201);
+    if (p === '/api/v1/groups') return json(res, { groups: url.searchParams.get('finding') ? GROUPS.slice(0, 1) : GROUPS });
+    if (/^\/api\/v1\/groups\/[^/]+$/.test(p) && req.method === 'PATCH') return json(res, GROUPS[0]);
     const groupMatch = /^\/api\/v1\/groups\/([^/]+)$/.exec(p);
     if (groupMatch && req.method === 'GET') {
       const group = GROUPS.find((g) => g.id === decodeURIComponent(groupMatch[1]));
-      return group ? json(res, { group, finding_ids: [] }) : problem(res, 404, 'Not found', 'No such group.');
+      return group ? json(res, { group, finding_ids: ALL.slice(0, group.member_count).map((r) => r.finding.id), applications: group.id === 'grp-001' ? GROUP_APPS : GROUP_APPS.slice(0, 1) }) : problem(res, 404, 'Not found', 'No such group.');
     }
     // Nothing configured, as on a fresh install: the screens show their empty state.
     if (req.method === 'GET') {

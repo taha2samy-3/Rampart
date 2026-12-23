@@ -13,7 +13,16 @@ import (
 
 // GroupStore defines persistence for finding groups (docs/21 §6.1).
 type GroupStore interface {
-	CreateFindingGroup(ctx context.Context, g *domain.FindingGroup) error
+	// CreateFindingGroup creates a group with its first members, or nothing.
+	CreateFindingGroup(ctx context.Context, g *domain.FindingGroup, members ...uuid.UUID) error
+	// UpdateFindingGroup changes a group. ErrNotFound when there is none.
+	UpdateFindingGroup(ctx context.Context, tenantID, id uuid.UUID, p domain.GroupPatch) error
+	// GroupProgressByApplication says how far each application is, the one with the most open findings first (D240).
+	GroupProgressByApplication(ctx context.Context, tenantID, id uuid.UUID) ([]domain.GroupApplication, error)
+	// ListGroupsOfFinding gives the groups a finding is in that are not closed.
+	ListGroupsOfFinding(ctx context.Context, tenantID, findingID uuid.UUID) ([]domain.FindingGroup, error)
+	// ApplicationsOfFindings gives the application of each finding that exists.
+	ApplicationsOfFindings(ctx context.Context, tenantID uuid.UUID, findingIDs []uuid.UUID) (map[uuid.UUID]uuid.UUID, error)
 	GetFindingGroup(ctx context.Context, tenantID, id uuid.UUID) (*domain.FindingGroup, error)
 	ListFindingGroups(ctx context.Context, tenantID uuid.UUID) ([]domain.FindingGroup, error)
 	DeleteFindingGroup(ctx context.Context, tenantID, id uuid.UUID) error
@@ -36,7 +45,7 @@ type ViewStore interface {
 }
 
 // CreateFindingGroup creates a new finding group.
-func (s *PostgresStore) CreateFindingGroup(ctx context.Context, g *domain.FindingGroup) error {
+func (s *PostgresStore) CreateFindingGroup(ctx context.Context, g *domain.FindingGroup, members ...uuid.UUID) error {
 	if g.ID == uuid.Nil {
 		g.ID = uuid.New()
 	}
@@ -44,27 +53,45 @@ func (s *PostgresStore) CreateFindingGroup(ctx context.Context, g *domain.Findin
 	g.UpdatedAt = g.CreatedAt
 
 	return s.withTenantTx(ctx, g.TenantID, func(tx pgx.Tx) error {
-		query := `INSERT INTO finding_group (id, tenant_id, name, description, owner, application_id, created_at, updated_at)
-		          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
-		_, err := tx.Exec(ctx, query, g.ID, g.TenantID, g.Name, g.Description, g.Owner, g.ApplicationID, g.CreatedAt, g.UpdatedAt)
-		return err
+		query := `INSERT INTO finding_group (id, tenant_id, name, description, owner, application_id, created_at, updated_at, due_on, contact, query)
+		          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11)`
+		if _, err := tx.Exec(ctx, query, g.ID, g.TenantID, g.Name, g.Description, g.Owner, g.ApplicationID, g.CreatedAt, g.UpdatedAt,
+			nonEmpty(g.DueOn), nonEmpty(g.Contact), nonEmpty(g.Query)); err != nil {
+			return err
+		}
+		return addMembers(ctx, tx, g.TenantID, g.ID, members)
 	})
 }
 
-// groupCols reads a group with its member count and its ticket (D90).
+// memberProgress counts the members f of a group. A duplicate is as far as the finding d that stands for it, so a policy that sets findings
+// aside does not finish a campaign.
+const memberProgress = `count(*) FILTER (WHERE coalesce(d.state, f.state) = 'open') AS open,
+	count(*) FILTER (WHERE coalesce(d.state, f.state) IN ('under_investigation', 'affected')) AS in_progress,
+	count(*) FILTER (WHERE coalesce(d.state, f.state) = 'fixed') AS fixed,
+	count(*) FILTER (WHERE coalesce(d.state, f.state) NOT IN ('open', 'under_investigation', 'affected', 'fixed')) AS dismissed
+	FROM finding_group_member m
+	JOIN finding f ON f.tenant_id = m.tenant_id AND f.id = m.finding_id
+	LEFT JOIN finding d ON d.tenant_id = f.tenant_id AND d.id = f.duplicate_of_id AND f.state = 'duplicate'`
+
+// groupCols reads a group with its member count, its progress (D240) and its ticket (D90).
 const groupCols = `g.id, g.tenant_id, g.name, COALESCE(g.description, ''), COALESCE(g.owner, ''),
 	g.created_at, g.updated_at,
 	(SELECT COUNT(*) FROM finding_group_member m WHERE m.tenant_id = g.tenant_id AND m.group_id = g.id),
 	g.application_id, g.ticket_status, g.ticket_attempts, COALESCE(g.ticket_error, ''), COALESCE(g.ticket_requested_by, ''),
-	g.ticket_id, COALESCE(t.external_ref, ''), COALESCE(t.url, '')
-	FROM finding_group g LEFT JOIN ticket t ON t.tenant_id = g.tenant_id AND t.id = g.ticket_id`
+	g.ticket_id, COALESCE(t.external_ref, ''), COALESCE(t.url, ''),
+	COALESCE(to_char(g.due_on, 'YYYY-MM-DD'), ''), COALESCE(g.contact, ''), COALESCE(g.query, ''), g.closed_at, COALESCE(g.closed_by, ''),
+	p.open, p.in_progress, p.fixed, p.dismissed
+	FROM finding_group g CROSS JOIN LATERAL (SELECT ` + memberProgress + ` WHERE m.tenant_id = g.tenant_id AND m.group_id = g.id) p
+	LEFT JOIN ticket t ON t.tenant_id = g.tenant_id AND t.id = g.ticket_id`
 
 func scanGroup(row pgx.Row) (domain.FindingGroup, error) {
 	var g domain.FindingGroup
 	var status *string
 	var tk domain.GroupTicket
 	err := row.Scan(&g.ID, &g.TenantID, &g.Name, &g.Description, &g.Owner, &g.CreatedAt, &g.UpdatedAt, &g.MemberCount,
-		&g.ApplicationID, &status, &tk.Attempts, &tk.Error, &tk.RequestedBy, &tk.TicketID, &tk.ExternalRef, &tk.URL)
+		&g.ApplicationID, &status, &tk.Attempts, &tk.Error, &tk.RequestedBy, &tk.TicketID, &tk.ExternalRef, &tk.URL,
+		&g.DueOn, &g.Contact, &g.Query, &g.ClosedAt, &g.ClosedBy, &g.Progress.Open, &g.Progress.InProgress, &g.Progress.Fixed, &g.Progress.Dismissed)
+	g.Progress.Gone = max(0, g.MemberCount-g.Progress.Open-g.Progress.InProgress-g.Progress.Fixed-g.Progress.Dismissed)
 	if err == nil && status != nil {
 		tk.Status = *status
 		g.Ticket = &tk
@@ -91,9 +118,20 @@ func (s *PostgresStore) GetFindingGroup(ctx context.Context, tenantID, id uuid.U
 
 // ListFindingGroups lists all finding groups for a tenant.
 func (s *PostgresStore) ListFindingGroups(ctx context.Context, tenantID uuid.UUID) ([]domain.FindingGroup, error) {
+	return s.findingGroups(ctx, tenantID, `TRUE ORDER BY g.created_at DESC`)
+}
+
+// ListGroupsOfFinding implements GroupStore.
+func (s *PostgresStore) ListGroupsOfFinding(ctx context.Context, tenantID, findingID uuid.UUID) ([]domain.FindingGroup, error) {
+	return s.findingGroups(ctx, tenantID, `g.closed_at IS NULL
+		AND EXISTS (SELECT 1 FROM finding_group_member x WHERE x.tenant_id = g.tenant_id AND x.group_id = g.id AND x.finding_id = $2)
+		ORDER BY g.due_on NULLS LAST, g.name`, findingID)
+}
+
+func (s *PostgresStore) findingGroups(ctx context.Context, tenantID uuid.UUID, where string, args ...any) ([]domain.FindingGroup, error) {
 	var groups []domain.FindingGroup
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+groupCols+` WHERE g.tenant_id = $1 ORDER BY g.created_at DESC`, tenantID)
+		rows, err := tx.Query(ctx, `SELECT `+groupCols+` WHERE g.tenant_id = $1 AND `+where, append([]any{tenantID}, args...)...)
 		if err != nil {
 			return err
 		}
@@ -164,16 +202,20 @@ func (s *PostgresStore) AddGroupMembers(ctx context.Context, tenantID, groupID u
 	}
 
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		query := `INSERT INTO finding_group_member (tenant_id, group_id, finding_id, added_at)
-		          VALUES ($1, $2, $3, NOW())
-		          ON CONFLICT (tenant_id, group_id, finding_id) DO NOTHING`
-		for _, fid := range findingIDs {
-			if _, err := tx.Exec(ctx, query, tenantID, groupID, fid); err != nil {
-				return fmt.Errorf("adding member %s to group %s: %w", fid, groupID, err)
-			}
-		}
-		return nil
+		return addMembers(ctx, tx, tenantID, groupID, findingIDs)
 	})
+}
+
+func addMembers(ctx context.Context, tx pgx.Tx, tenantID, groupID uuid.UUID, findingIDs []uuid.UUID) error {
+	if len(findingIDs) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO finding_group_member (tenant_id, group_id, finding_id, added_at)
+		SELECT $1, $2, id, NOW() FROM unnest($3::uuid[]) AS id
+		ON CONFLICT (tenant_id, group_id, finding_id) DO NOTHING`, tenantID, groupID, findingIDs); err != nil {
+		return fmt.Errorf("adding %d findings to group %s: %w", len(findingIDs), groupID, err)
+	}
+	return nil
 }
 
 // RemoveGroupMembers removes findings from a group.

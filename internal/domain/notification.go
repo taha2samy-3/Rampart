@@ -18,6 +18,7 @@ const (
 	NotifyFeedSync          = "feed_sync"            // a feed sync round finished, every feed well
 	NotifyFeedSyncFailed    = "feed_sync_failed"     // a feed sync round finished with at least one feed failing
 	NotifyAnalyzerError     = "analyzer_error"       // an analyzer failed on an SBOM through every retry; its findings are kept
+	NotifyCampaign          = "campaign"             // a campaign started, ends within 7 days, then within 1 day, or is late (D240)
 	NotifyAutomation        = "automation_policy"    // an automation policy matched findings and asks to tell people (D230)
 )
 

@@ -94,7 +94,8 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | `GET/POST /risk-acceptances`, `POST /risk-acceptances/{id}/approve\|reject\|revoke` | Risk acceptance workflow. `exception_ref` names the `Exception` one comes from; deciding on it needs the maintainer role on the tenant (D231) |
 | `GET /exceptions` | The exceptions of the tenant with what became of each: its status, how many findings it holds, and what stands in the way (D231) |
 | `GET/POST /risk-acceptances/{id}/proofs`, `GET /risk-acceptances/{id}/proofs/{proof}` | Proof files: multipart `file` (PDF, PNG, JPEG, text, Markdown, .eml; ≤ 10 MiB; ≤ 10); download as an attachment, audited (built, D60) |
-| `GET/POST /groups`, `POST /groups/{id}/ticket` | Finding groups and one ticket per group |
+| `GET/POST /groups`, `POST /groups/{id}/ticket` | Finding groups and one ticket per group. With `due_on` a group is a campaign; its findings are named by `finding_ids`, or by `q` for all open ones that match, at most 1000. `GET /groups?finding=` lists the groups of one finding (D240) |
+| `GET/PATCH/DELETE /groups/{id}`, `POST/DELETE /groups/{id}/members` | One group with its progress, by application too; change its name, day, owner or contact link, close it or open it again; add findings (by id, or by `q`) and take them out (D240) |
 | `POST /findings/{id}/tickets` | Create or link a ticket through a connector |
 | `GET /sla/summary`, `GET /sla/breaches` | Adherence and breach lists |
 | `GET /automation-policies`, `GET /automation-policies/matches?policy=` | The automation policies with how many findings each changed or would change, and those findings (D228) |
