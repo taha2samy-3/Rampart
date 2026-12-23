@@ -4602,3 +4602,17 @@ Only installations that read a distribution's ecosystem in the OSV feed were aff
 **Not changed.** A prefix (`cve:CVE-2024-*`) still reads the tenant's findings: it matches many of them anyway.
 
 **Tests.** `TestSearchFilters_OnPostgreSQL`: the answers, and the plan of the server's own query. With the old query the plan check fails.
+
+## D220: every published image is checked from outside (2026-12-23)
+
+**Context.** CI signs the image, attests its SBOM and its SLSA provenance, and nothing read them back. It was the last item of the security checklist without a test. A signature that nobody can verify looks the same in CI as one that everybody can.
+
+**Decision.** After the image is published, the job "Verify the published image" runs `hack/verify-image.sh` with no login. It wants:
+- a signature by this repository's `ci.yml`, at the ref that was built;
+- a CycloneDX SBOM attested by the same workflow, with more than 50 components;
+- SLSA provenance signed by the SLSA generator and not by our workflow, which names this repository and this commit;
+- another signer to be refused by the same commands.
+
+**Tried** on the image of commit `0edfea6`: it passes, with 172 components. Another commit, another repository, another ref, an unsigned image, and a tag in place of a digest are each refused.
+
+**Not covered.** The Helm chart. Its own workflow (`helm-release.yml`) signs it at a release tag, and nothing reads that signature back yet.

@@ -435,7 +435,7 @@ jobs:
         run: hack/e2e/backup-drill.sh
       - name: ShellCheck
         if: always()
-        run: shellcheck -S warning hack/e2e/backup-drill.sh hack/helm-tests/cnpg-backup.sh hack/helm-tests/operator-switch.sh
+        run: shellcheck -S warning hack/e2e/backup-drill.sh hack/helm-tests/cnpg-backup.sh hack/helm-tests/operator-switch.sh hack/verify-image.sh
 
   airgap:
     # The air-gapped profile (docs/55 H12, D196): values-airgap.yaml with the NetworkPolicy on and no HTTPS egress. The
@@ -664,3 +664,18 @@ jobs:
       registry-username: ${{ github.actor }}
     secrets:
       registry-password: ${{ secrets.GITHUB_TOKEN }}
+
+  verify-published:
+    # As someone outside: no login, only what the registry and Sigstore's public log hold (docs/16 D220).
+    name: Verify the published image
+    needs: [publish, provenance]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: sigstore/cosign-installer@v3.7.0
+      - run: hack/verify-image.sh "$IMAGE@$DIGEST" "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REF"
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
