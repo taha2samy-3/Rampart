@@ -231,6 +231,8 @@ jobs:
         env:
           MIRROR: localhost:5000
         run: hack/helm-tests/airgap-mirror.sh
+      - name: Operator switch render tests (D206)
+        run: hack/helm-tests/operator-switch.sh
       - uses: sigstore/cosign-installer@v3.7.0
       - name: Every pinned parser module is signed by its repository's CI (A18, D185)
         run: hack/verify-module-signatures.sh
@@ -415,7 +417,7 @@ jobs:
         run: hack/e2e/backup-drill.sh
       - name: ShellCheck
         if: always()
-        run: shellcheck -S warning hack/e2e/backup-drill.sh hack/helm-tests/cnpg-backup.sh
+        run: shellcheck -S warning hack/e2e/backup-drill.sh hack/helm-tests/cnpg-backup.sh hack/helm-tests/operator-switch.sh
 
   airgap:
     # The air-gapped profile (docs/55 H12, D196): values-airgap.yaml with the NetworkPolicy on and no HTTPS egress. The

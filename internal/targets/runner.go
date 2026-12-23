@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -892,7 +893,11 @@ func readSecretFile(path string) ([]byte, error) {
 func (r *Runner) operatorRESTConfig() (*rest.Config, string, error) {
 	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
 		c, err := rest.InClusterConfig()
-		return c, "in-cluster", err
+		// Every pod has the variable, but one with automountServiceAccountToken off has no token: it has no access to
+		// the API, so there is no cluster to reconcile (D206).
+		if !errors.Is(err, fs.ErrNotExist) {
+			return c, "in-cluster", err
+		}
 	}
 	if path := r.cfg.Operator.Kubeconfig; path != "" {
 		c, err := clientcmd.BuildConfigFromFlags("", path)
@@ -912,9 +917,9 @@ func (r *Runner) startOperator(ctx context.Context, st store.Store, sys *store.P
 	}
 	if rc == nil {
 		if mode == "on" {
-			return fmt.Errorf("operator.mode=on but there is no in-cluster configuration and no --kubeconfig")
+			return fmt.Errorf("operator.mode=on but there is no in-cluster configuration (not in a cluster, or no ServiceAccount token is mounted) and no --kubeconfig")
 		}
-		r.logger.Info("operator not started: not in a cluster and no --kubeconfig (operator.mode=auto)")
+		r.logger.Info("operator not started: not in a cluster, or no ServiceAccount token is mounted, and no --kubeconfig (operator.mode=auto)")
 		return nil
 	}
 	if sys == nil {

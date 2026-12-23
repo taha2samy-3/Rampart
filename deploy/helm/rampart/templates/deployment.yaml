@@ -1,3 +1,6 @@
+{{- if and (not .Values.operator.enabled) (eq .Values.operator.mode "on") }}
+{{- fail "operator.mode is on and operator.enabled is false: the pod has no access to the Kubernetes API, so the operator cannot start" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -165,7 +168,7 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             - name: RAMPART_OPERATOR_MODE
-              value: {{ .Values.operator.mode | quote }}
+              value: {{ ternary .Values.operator.mode "off" .Values.operator.enabled | quote }}
             # The operator's own identity (D1): the Lease namespace and the per-tenant secret-reader binding.
             - name: POD_NAMESPACE
               valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
