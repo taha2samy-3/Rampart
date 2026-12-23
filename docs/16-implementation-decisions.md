@@ -2971,7 +2971,7 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 - Inputs not passed: `purlBase`, `licenses`, `licenseGroups`, `direct`, `scope`, `hashes`, `supplier`, `cpe`, `latestVersion`, `distance`.
 - No trigger fires on SBOM store, policy change or metadata change.
 
-## D164: Daily component and posture counts are kept in `tenant_snapshot`; nothing writes them yet (docs/54 W8, 2026-12-07, state corrected 2026-12-22)
+## D164: Daily component and posture counts are kept in `tenant_snapshot` (docs/54 W8, 2026-12-07; written since D201)
 
 **Context.** docs/53 §3: Dependency-Track keeps metrics snapshots over time. Component counts cannot be rebuilt once retention (D159) removes old SBOMs, while finding trends can be rebuilt from `finding_event`.
 
@@ -2981,10 +2981,7 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 
 **Built (PR #11).** Migration 70 (`tenant_snapshot`), `ListSnapshots`, `GET /api/v1/snapshots`, and the Overview section.
 
-**Not built** (docs/56 P4):
-- `SaveSnapshot` has no caller, so the table and the Overview section are always empty.
-- Not applied yet: DT's rule of writing only when a count changed (docs/54 §8).
-- Missing: the direct, vulnerable and per-licence-group counts, and the per-application trend endpoint.
+**Written since D201** (2026-12-23), which also says why there is a row every day. Still missing: the direct, vulnerable and per-licence-group counts, and the per-application trend endpoint.
 
 ## D165: The UI stays in English; the Arabic locale is dropped from Phase 4 (2026-12-05)
 
@@ -4258,3 +4255,37 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 **Not verified.**
 - A logout with a real provider (Okta, Entra ID, Keycloak). The tests use a test provider and a test IdP.
 - The specification sections are cited from known content; the texts were not re-read for this entry.
+
+## D200: a CI token reaches only the gate in either header; every mutating route is walked for CSRF; the rendered database credentials are tested (2026-12-23)
+
+**Context.** The security checklist named three things no test ran. Writing the tests found one fault.
+- `ingestOnlyGuard` (D80) keeps a CI ingest token out of the query API. It looked for a token in `Authorization` only. The server also takes tokens in `X-API-Key`, and there the guard did not apply: a short-lived CI token could read its own tenant's findings, runs and exports. It could not reach another tenant.
+
+**Decision.**
+- `auth.HasToken` says whether a request carries a token, using the same function that reads it. The guard uses it, so the two cannot disagree about where a token may be.
+- `TestEveryMutatingRouteNeedsTheCSRFToken` reads every POST, PUT, PATCH and DELETE route from the source and calls it with a session, without and with the CSRF token. A new route is covered when it is written. The routes that take no session are listed in the test, each with its reason.
+- `hack/helm-tests/db-credentials.sh` renders the chart and lists which Secret keys each workload reads. The application reads `rampart_app` and `rampart_system`; the migration and maintenance jobs read `rampart_owner` and nothing else. It holds for the bundled database and for an external one.
+
+**Limits.**
+- With an external database, all four addresses are keys of one Secret. The pods get only the keys they need, but whoever can read that Secret reads all four.
+- The application holds `rampart_system`, which bypasses row-level security. That is D4's design (one binary, `-target=all`), not a separation this test proves.
+
+**Tests.** The guard test runs for both headers and failed before the fix. Disabling the CSRF check was caught on 40 routes. Four mutants of the chart were caught.
+
+## D201: the counts of the day are written for every tenant and application, one row a day (docs/54 W8, 2026-12-23)
+
+**Context.** `tenant_snapshot` and its page existed, and nothing wrote a row (docs/56 P4).
+
+**Decision.**
+- `TakeSnapshots` writes today's row (UTC) for the tenant and for each of its applications. It runs at start and every six hours, in the same round and under the same advisory lock as the compliance readings, so one replica writes. A later round the same day replaces the row: the row is the last reading of its day.
+- The numbers are the ones the screens show. Open findings and the posture score come from the functions behind the overview and the application list. Components are those of the newest SBOM of each asset and track.
+- A component is outdated when a newer version is known. The comparison is the ecosystem's own (D175), so 1.9.0 is behind 1.10.0. A package with no known latest version is not counted as outdated.
+- The tenant's row includes assets without an application, so it can be more than the sum of its applications.
+- A row is written every day, also when nothing changed. docs/54 §8 proposed Dependency-Track's rule of writing only on a change. We do not follow it: a missing day would mean either "unchanged" or "the server was down", and the reader could not tell. The cost is one small row per application per day.
+
+**Limits.**
+- A day with the server down has no row, and it is not filled in later.
+- The rows are not removed by retention. They go with their tenant or application.
+- Not built: direct, vulnerable and per-licence-group counts, and a trend on the application page.
+
+**Tests.** `internal/store/snapshot_take_test.go` (PostgreSQL, CI): the counts of a tenant and two applications, only the newest SBOM, version order, a second reading of the day, the next day, and another tenant. `internal/query/posture_snapshots_test.go`: one tenant's failure does not stop the others.

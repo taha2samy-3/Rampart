@@ -224,6 +224,8 @@ jobs:
         run: hack/helm-tests/cnpg-backup.sh
       - name: NetworkPolicy and air-gapped profile render tests (D196)
         run: hack/helm-tests/networkpolicy.sh
+      - name: Database credentials render tests (D4, D200)
+        run: hack/helm-tests/db-credentials.sh
       - uses: imjasonh/setup-crane@v0.4
       - name: Air-gap images saved and mirrored keep the pinned digests (D196)
         env:
@@ -447,7 +449,7 @@ jobs:
         run: hack/e2e/airgap.sh
       - name: ShellCheck
         if: always()
-        run: shellcheck -S warning hack/e2e/airgap.sh hack/helm-tests/networkpolicy.sh hack/helm-tests/airgap-mirror.sh hack/airgap-bundle.sh
+        run: shellcheck -S warning hack/e2e/airgap.sh hack/helm-tests/networkpolicy.sh hack/helm-tests/db-credentials.sh hack/helm-tests/airgap-mirror.sh hack/airgap-bundle.sh
 
   upgrade:
     # Upgrade and rollback across releases (docs/56 C3, D179): the last release tag, built from its own source and

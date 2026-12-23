@@ -234,7 +234,7 @@ spec:
 - **CPE is stored, never matched** (docs/53 §4: matching on CPE stays refused).
 - **Internal packages.** `Tenant.spec.internalPackages: ["pkg:maven/com.acme/*", "pkg:npm/@acme/*"]` marks components as internal (`component.internal` in W5). An internal package is never sent to a public registry (W2) or to an external analyzer such as Sonatype, so private package names do not leave the cluster. It is a field on the tenant, not a new kind, because it is one list per tenant.
 
-**W8.**
+**W8.** Status: built in part (D164, D201). The table is `tenant_snapshot`, per tenant and application and not per track, with a row every day. The list below is the original proposal.
 - A table `component_snapshot` (tenant, application, track, day) with total, direct, vulnerable, outdated, and a count per licence group.
 - Written by the maintenance job once a day, only when a count changed; otherwise the last row's `last_day` moves. This is DT's write-only-on-change rule ([src]).
 - `GET /api/v1/applications/{id}/components/trend`, and a chart on the application page drawn in the workbench's rules (D93).

@@ -1008,7 +1008,7 @@ func (a *API) ingestOnlyGuard(pattern string, h http.Handler) http.Handler {
 		var u *auth.ContextUser
 		if cu, ok := auth.FromContext(r.Context()); ok {
 			u = cu
-		} else if a.authn != nil && r.Header.Get("Authorization") != "" {
+		} else if a.authn != nil && auth.HasToken(r) {
 			u, _ = a.authn.AuthenticateRequest(r)
 		}
 		if u != nil && u.Role == auth.RoleIngest {

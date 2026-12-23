@@ -12,7 +12,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 |---|---|---|
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
-| Dependency-Track parity | W5 and W8 are skeletons (nothing calls them); W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are modelled (D173) | 4 |
+| Dependency-Track parity | W5 is a skeleton (nothing calls it); W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are modelled (D173) | 4 |
 | Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
 | P1 features (v1.0 exit) | of 20: 19 done, 1 in part (H13), 0 not working | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), with Single Logout and encryption (D199) | 7 |
@@ -49,7 +49,7 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 | W5 component policy (`ComponentPolicy`, `ClusterComponentPolicy`) | **not working** (D163): CRDs, compile check and list exist; nothing evaluates a policy, so no finding is made (docs/56 P3) |
 | W6 licence groups | done, except the `spdxLicenses` feed: a field nothing reads, so no OSI or FSF flags (docs/56 P6) |
 | W7 component identity and internal packages | done (D160); `component.internal` in CEL waits for W5 to be evaluated |
-| W8 snapshots and trends | **not working** (D164): nothing writes `tenant_snapshot`, so the Overview section is always empty (docs/56 P4) |
+| W8 snapshots and trends | done for the daily counts (D201). **Left:** direct, vulnerable and per-licence-group counts, and a trend on the application page |
 | W9 | see docs/54 |
 | Releases and tags (new, 2026-12-22) | not modelled: a tag build is ephemeral by default, and the upload cannot say it is a tag. Proposal in docs/56 §5.1, waiting for the owner |
 

@@ -27,24 +27,31 @@ func TestIngestTokenReachesOnlyTheGate(t *testing.T) {
 
 	mux := http.NewServeMux()
 	query.NewAPIWithAuth(st, enrich.NewFeedStore(), authn).RegisterRoutes(mux)
+	header := "Authorization"
 	call := func(tok, method, path, body string) int {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+tok)
+		if header == "Authorization" {
+			tok = "Bearer " + tok
+		}
+		req.Header.Set(header, tok)
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		return w.Code
 	}
 
-	for _, path := range []string{"/api/v1/findings", "/api/v1/applications", "/api/v1/risk-acceptances", "/api/v1/runs", "/api/v1/findings/export?format=csv"} {
-		if code := call(ci, http.MethodGet, path, ""); code != http.StatusForbidden {
-			t.Errorf("GET %s with an ingest token: want 403, got %d", path, code)
+	// The server takes a token in either header, so the guard must hold for both.
+	for _, header = range []string{"Authorization", "X-API-Key"} {
+		for _, path := range []string{"/api/v1/findings", "/api/v1/applications", "/api/v1/risk-acceptances", "/api/v1/runs", "/api/v1/findings/export?format=csv"} {
+			if code := call(ci, http.MethodGet, path, ""); code != http.StatusForbidden {
+				t.Errorf("GET %s with an ingest token in %s: want 403, got %d", path, header, code)
+			}
 		}
-	}
-	if code := call(ci, http.MethodPost, "/api/v1/gate", `{"context":{"commit":"abc"},"expect":["semgrep"]}`); code == http.StatusForbidden {
-		t.Error("the gate must stay open to the CI token that uploaded")
-	}
-	if code := call(viewer, http.MethodGet, "/api/v1/findings", ""); code != http.StatusOK {
-		t.Errorf("a viewer must still read findings, got %d", code)
+		if code := call(ci, http.MethodPost, "/api/v1/gate", `{"context":{"commit":"abc"},"expect":["semgrep"]}`); code == http.StatusForbidden {
+			t.Error("the gate must stay open to the CI token that uploaded")
+		}
+		if code := call(viewer, http.MethodGet, "/api/v1/findings", ""); code != http.StatusOK {
+			t.Errorf("a viewer must still read findings, got %d", code)
+		}
 	}
 }
