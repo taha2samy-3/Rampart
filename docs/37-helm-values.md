@@ -85,6 +85,13 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.image` | `ghcr.io/cloudnative-pg/postgresql:16.4` | The PostgreSQL image. |
 | `database.cnpg.podMonitor` | `false` | Sets `enablePodMonitor` on the cluster. |
 | `database.cnpg.storage.size` | `20Gi` | Volume size per instance. |
+| `database.cnpg.backup.enabled` | `false` | WAL archiving and a ScheduledBackup to an S3 bucket (H13, D183; `docs/runbooks/disaster-recovery.md`). |
+| `database.cnpg.backup.method` | `plugin` | `plugin`: the Barman Cloud plugin, which needs CloudNativePG ≥ 1.30, cert-manager and the plugin installed. `barmanObjectStore`: the in-tree way, removed in CloudNativePG 1.32. Anything else fails the render. |
+| `database.cnpg.backup.serverName` | `""` | The cluster's folder in the bucket. Empty means the cluster's name. With recovery on, it must differ from `recovery.sourceClusterName` (the render fails otherwise). |
+| `database.cnpg.backup.destinationPath`, `endpointURL` | `""` | The bucket path (`s3://…`) and an S3-compatible endpoint. `destinationPath` is required with backup or recovery. |
+| `database.cnpg.backup.retentionPolicy`, `walCompression`, `schedule` | `30d`, `gzip`, `0 0 2 * * *` | Retention (on the `ObjectStore` with the plugin), WAL compression, and the 6-field schedule of the ScheduledBackup. |
+| `database.cnpg.backup.s3Credentials.existingSecret`, `accessKeyIdKey`, `secretAccessKeyKey` | `""`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | The Secret with the bucket's keys. Required with backup or recovery. |
+| `database.cnpg.recovery.enabled`, `sourceClusterName`, `targetTime` | `false`, `""`, `""` | Bootstrap from the archive of `sourceClusterName` (required), up to `targetTime` (RFC 3339) or the latest WAL. Creates the owner's Secret as initdb does. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
 | `database.minSchemaVersion` | `75` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
 

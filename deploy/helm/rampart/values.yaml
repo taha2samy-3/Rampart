@@ -77,9 +77,15 @@ database:
     podAntiAffinityType: ""   # set to "preferred" or "required" for HA multi-node scheduling
     storage:
       size: 20Gi
-    # H13: Continuous WAL archiving and scheduled base backups via CloudNativePG barmanObjectStore.
+    # H13, D183: continuous WAL archiving and scheduled base backups to an S3 bucket.
     backup:
       enabled: false
+      # plugin: the Barman Cloud plugin (CloudNativePG 1.30 or newer, the plugin installed in the operator's namespace,
+      # and cert-manager). barmanObjectStore: the in-tree way, deprecated since CloudNativePG 1.26 and removed in 1.32.
+      method: plugin
+      # The cluster's folder in the bucket. Empty: the cluster's name. A restored cluster that archives into the same
+      # bucket needs a name of its own (the chart refuses the source's).
+      serverName: ""
       destinationPath: ""       # e.g. s3://rampart-backups/prod
       endpointURL: ""           # optional S3-compatible endpoint (MinIO, SeaweedFS, R2)
       retentionPolicy: "30d"

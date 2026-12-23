@@ -42,7 +42,7 @@ common=(--namespace "$NS" --set image.pullPolicy=Never
 
 log "Install the CloudNativePG operator"
 helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
-helm upgrade --install cnpg cnpg/cloudnative-pg --namespace cnpg-system --create-namespace --wait --timeout 5m
+helm upgrade --install cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --create-namespace --wait --timeout 5m  # pinned: operator 1.31.0 (D183)
 
 log "Install the release ($OLD_IMAGE_TAG) from its own chart"
 helm dependency update "$OLD_CHART" >/dev/null

@@ -151,3 +151,55 @@ Retention settings (docs/16 D53), shared by the server and the maintenance CronJ
 - name: RAMPART_RETENTION_SBOMS_MAX_AGE_DAYS
   value: {{ (hasKey $s "maxAgeDays" | ternary $s.maxAgeDays 400) | quote }}
 {{- end -}}
+
+{{/*
+Backups and recovery of the bundled CloudNativePG cluster (H13, D183).
+*/}}
+{{- define "rampart.cnpgBackupMethod" -}}
+{{- $m := default "plugin" .Values.database.cnpg.backup.method -}}
+{{- if not (has $m (list "plugin" "barmanObjectStore")) -}}
+{{- fail (printf "database.cnpg.backup.method must be plugin or barmanObjectStore, not %q" $m) -}}
+{{- end -}}
+{{- $m -}}
+{{- end }}
+
+{{- define "rampart.cnpgObjectStoreName" -}}
+{{- printf "%s-backup" (include "rampart.cnpgName" .) -}}
+{{- end }}
+
+{{/* The folder of this cluster in the object store: backup.serverName, or the cluster's name. */}}
+{{- define "rampart.cnpgServerName" -}}
+{{- default (include "rampart.cnpgName" .) .Values.database.cnpg.backup.serverName -}}
+{{- end }}
+
+{{/* What the in-tree barmanObjectStore and the plugin's ObjectStore share. */}}
+{{- define "rampart.cnpgObjectStoreConfig" -}}
+{{- $b := .Values.database.cnpg.backup -}}
+destinationPath: {{ required "database.cnpg.backup.destinationPath is required with backup or recovery" $b.destinationPath | quote }}
+{{- if $b.endpointURL }}
+endpointURL: {{ $b.endpointURL | quote }}
+{{- end }}
+s3Credentials:
+  accessKeyId:
+    name: {{ required "database.cnpg.backup.s3Credentials.existingSecret is required with backup or recovery" $b.s3Credentials.existingSecret | quote }}
+    key: {{ $b.s3Credentials.accessKeyIdKey | quote }}
+  secretAccessKey:
+    name: {{ $b.s3Credentials.existingSecret | quote }}
+    key: {{ $b.s3Credentials.secretAccessKeyKey | quote }}
+wal:
+  compression: {{ $b.walCompression }}
+{{- end }}
+
+{{/*
+A recovered cluster that archives must not write where its source does: CloudNativePG refuses a non-empty archive
+("Expected empty archive") and the cluster stays in "Setting up primary". Refused here instead, when the chart is rendered.
+*/}}
+{{- define "rampart.cnpgBackupGuard" -}}
+{{- $c := .Values.database.cnpg -}}
+{{- if $c.recovery.enabled -}}
+{{- $src := required "database.cnpg.recovery.sourceClusterName is required when recovery.enabled=true" $c.recovery.sourceClusterName -}}
+{{- if and $c.backup.enabled (eq (include "rampart.cnpgServerName" .) $src) -}}
+{{- fail (printf "database.cnpg.backup.serverName is %q, the recovery source: a restored cluster must archive under another name (set backup.serverName)" $src) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}

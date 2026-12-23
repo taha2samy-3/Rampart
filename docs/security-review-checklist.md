@@ -41,3 +41,4 @@ A box is ticked by the reviewer, not by us. Each item names the test that runs i
 - [ ] Run Rampart's own CI gate (`rampart gate --fail-on=high`) against our own tenant before tagging `v1.0.0`.
 - [ ] Confirm `0` open `critical` and `0` open `high` findings (unaccepted) on `main`.
 - [ ] Verify `docs/runbooks/disaster-recovery.md` CNPG backup & PITR drill completed cleanly on staging.
+  The same drill runs in CI on kind (`hack/e2e/backup-drill.sh`, D183); staging still needs its own run against the real bucket.

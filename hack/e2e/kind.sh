@@ -57,7 +57,7 @@ helm_args=(
 log "Install the CloudNativePG operator (the chart's bundled database needs it)"
 helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
 helm repo update cnpg >/dev/null
-helm upgrade --install cnpg cnpg/cloudnative-pg --namespace cnpg-system --create-namespace --wait --timeout 5m
+helm upgrade --install cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --create-namespace --wait --timeout 5m  # pinned: operator 1.31.0 (D183)
 
 log "Update chart dependencies"
 helm dependency update "$CHART"

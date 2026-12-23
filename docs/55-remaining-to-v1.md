@@ -106,7 +106,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | in part | ASVS 4.0.3 has all 14 chapters from OWASP's file (D171). CIS and SLSA were invented and are removed; **left:** CIS from the benchmark ids scanners report, SLSA from build provenance |
 | H6 | Rate limiting and per-token quotas | done | D73 |
 | H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | the bundle lists the rendered chart's pinned images, parser modules included, and is built in CI; image saving and `mirror.sh` exist but were not run; no install under the air-gap NetworkPolicy (D181, docs/56 B7) |
-| H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | CNPG templates and the runbook exist; the runbook was never run (docs/56 B6) |
+| H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests (D183). It becomes done once that CI job has passed. |
 
 Totals, of 20 (corrected 2026-12-22, after D177): done 11 (A3, A9, A10, A11, B7, C7, D4, F1, F3, F4, H6); in part 9 (A18, B4, B6, C8, F8, F9, G3, H12, H13); not working 0.
 
@@ -114,8 +114,8 @@ Totals, of 20 (corrected 2026-12-22, after D177): done 11 (A3, A9, A10, A11, B7,
 
 | Item | State | Note |
 |---|---|---|
-| Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml` (3 replicas); `values.yaml` still says keep 1 replica, and 3 replicas were never run (docs/56 C4) |
-| Backup, point-in-time recovery, tested disaster-recovery runbook | in part | not tested (H13) |
+| Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml`; the kind e2e runs 3 replicas and an operator failover (D178). Several nodes and zones are not tested. |
+| Backup, point-in-time recovery, tested disaster-recovery runbook | in part | the drill runs in CI (D183, H13) |
 | Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | in part | H12 |
 | SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); not built: Single Logout, encrypted assertions, IdP-initiated sign-in; not tried with a real IdP |
 | Integration SDK part 2 | deferred (Phase 5) | WASM parsers built; CLI / public catalogue / declarative trackers deferred per owner decision |

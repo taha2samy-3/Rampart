@@ -12,6 +12,10 @@ spec:
     {{- if .Values.database.cnpg.recovery.enabled }}
     recovery:
       source: backup-source
+      # With database and owner, CloudNativePG creates the <cluster>-app Secret after the recovery, as initdb does: the
+      # migration Job signs in as rampart_owner with it.
+      database: rampart
+      owner: rampart_owner
       {{- if .Values.database.cnpg.recovery.targetTime }}
       recoveryTarget:
         targetTime: {{ .Values.database.cnpg.recovery.targetTime | quote }}
@@ -46,39 +50,38 @@ spec:
   {{- end }}
   monitoring:
     enablePodMonitor: {{ .Values.database.cnpg.podMonitor }}
-  {{- if .Values.database.cnpg.backup.enabled }}
+  {{- include "rampart.cnpgBackupGuard" . }}
+  {{- $b := .Values.database.cnpg.backup }}
+  {{- $r := .Values.database.cnpg.recovery }}
+  {{- if and $b.enabled (eq (include "rampart.cnpgBackupMethod" .) "plugin") }}
+  # WAL archiving and base backups through the Barman Cloud plugin (D183): the object store is the ObjectStore below.
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ include "rampart.cnpgObjectStoreName" . }}
+        serverName: {{ include "rampart.cnpgServerName" . | quote }}
+  {{- else if $b.enabled }}
+  # The in-tree barmanObjectStore: deprecated since CloudNativePG 1.26 and removed in 1.32 (D183).
   backup:
-    retentionPolicy: {{ .Values.database.cnpg.backup.retentionPolicy | quote }}
+    retentionPolicy: {{ $b.retentionPolicy | quote }}
     barmanObjectStore:
-      destinationPath: {{ required "database.cnpg.backup.destinationPath is required when backup.enabled=true" .Values.database.cnpg.backup.destinationPath | quote }}
-      {{- if .Values.database.cnpg.backup.endpointURL }}
-      endpointURL: {{ .Values.database.cnpg.backup.endpointURL | quote }}
-      {{- end }}
-      wal:
-        compression: {{ .Values.database.cnpg.backup.walCompression }}
-      s3Credentials:
-        accessKeyId:
-          name: {{ required "database.cnpg.backup.s3Credentials.existingSecret is required when backup.enabled=true" .Values.database.cnpg.backup.s3Credentials.existingSecret | quote }}
-          key: {{ .Values.database.cnpg.backup.s3Credentials.accessKeyIdKey | quote }}
-        secretAccessKey:
-          name: {{ .Values.database.cnpg.backup.s3Credentials.existingSecret | quote }}
-          key: {{ .Values.database.cnpg.backup.s3Credentials.secretAccessKeyKey | quote }}
+      serverName: {{ include "rampart.cnpgServerName" . | quote }}
+      {{- include "rampart.cnpgObjectStoreConfig" . | nindent 6 }}
   {{- end }}
-  {{- if .Values.database.cnpg.recovery.enabled }}
+  {{- if $r.enabled }}
   externalClusters:
     - name: backup-source
+      {{- if eq (include "rampart.cnpgBackupMethod" .) "plugin" }}
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: {{ include "rampart.cnpgObjectStoreName" . }}
+          serverName: {{ $r.sourceClusterName | quote }}
+      {{- else }}
       barmanObjectStore:
-        serverName: {{ required "database.cnpg.recovery.sourceClusterName is required when recovery.enabled=true" .Values.database.cnpg.recovery.sourceClusterName | quote }}
-        destinationPath: {{ required "database.cnpg.backup.destinationPath is required when recovery.enabled=true" .Values.database.cnpg.backup.destinationPath | quote }}
-        {{- if .Values.database.cnpg.backup.endpointURL }}
-        endpointURL: {{ .Values.database.cnpg.backup.endpointURL | quote }}
-        {{- end }}
-        s3Credentials:
-          accessKeyId:
-            name: {{ required "database.cnpg.backup.s3Credentials.existingSecret is required when recovery.enabled=true" .Values.database.cnpg.backup.s3Credentials.existingSecret | quote }}
-            key: {{ .Values.database.cnpg.backup.s3Credentials.accessKeyIdKey | quote }}
-          secretAccessKey:
-            name: {{ .Values.database.cnpg.backup.s3Credentials.existingSecret | quote }}
-            key: {{ .Values.database.cnpg.backup.s3Credentials.secretAccessKeyKey | quote }}
+        serverName: {{ $r.sourceClusterName | quote }}
+        {{- include "rampart.cnpgObjectStoreConfig" . | nindent 8 }}
+      {{- end }}
   {{- end }}
 {{- end }}

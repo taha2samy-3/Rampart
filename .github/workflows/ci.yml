@@ -171,6 +171,8 @@ jobs:
         run: helm dependency update deploy/helm/rampart
       - name: helm lint
         run: helm lint deploy/helm/rampart
+      - name: CloudNativePG backup and recovery render tests (D183)
+        run: hack/helm-tests/cnpg-backup.sh
       - name: Air-gap bundle (every rendered image pinned, the parser modules of both delivery modes included; D181)
         run: |
           hack/airgap-bundle.sh "$RUNNER_TEMP/airgap"
@@ -320,6 +322,40 @@ jobs:
         if: always()
         run: shellcheck -S warning hack/e2e/kind.sh hack/test-modules.sh deploy/compose/init.sh
 
+  backup-drill:
+    # The backup and point-in-time recovery drill of the runbook (docs/56 B6, D183): back up through the Barman Cloud
+    # plugin to the bundled SeaweedFS, restore to a time into another release, and check what came back.
+    name: Backup and PITR drill on kind
+    needs: [test-unit, test-store, test-operator, helm, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+      - uses: azure/setup-helm@v4
+      - uses: ko-build/setup-ko@v0.8
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: rampart-backup
+      - name: Build the image into the kind node
+        run: |
+          KO_DOCKER_REPO=ko.local ko build --bare --tags drill ./cmd/rampart
+          kind load docker-image ko.local:drill --name rampart-backup
+      - name: Backup and restore drill
+        env:
+          IMAGE_REPO: ko.local
+          IMAGE_TAG: drill
+        run: hack/e2e/backup-drill.sh
+      - name: ShellCheck
+        if: always()
+        run: shellcheck -S warning hack/e2e/backup-drill.sh hack/helm-tests/cnpg-backup.sh
+
   upgrade:
     # Upgrade and rollback across releases (docs/56 C3, D179): the last release tag, built from its own source and
     # installed with its own chart, then this commit's CRDs, chart and image, then a rollback to the release.
@@ -455,7 +491,7 @@ jobs:
     # attestation (docs/15). SLSA provenance is produced by the next job.
     name: Publish & Sign
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [build, helm, e2e, upgrade]
+    needs: [build, helm, e2e, upgrade, backup-drill]
     runs-on: ubuntu-latest
     permissions:
       contents: read

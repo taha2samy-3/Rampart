@@ -3475,3 +3475,38 @@ Publishing on `main` now also waits for this job.
 - 77 operations have `{"type": "object"}` for their responses and bodies, and query parameters typed `string`. The shapes are in the handlers and not yet in the document.
 - There is still no generated client; the web uses its own fetch wrappers.
 - Query parameters read through a helper rather than `Query().Get` are not picked up.
+
+## D183: backups through the Barman Cloud plugin, a restored cluster archives under its own name, and the drill runs in CI (B6) (2026-12-23)
+
+**Context.** The chart's backups used CloudNativePG's in-tree `barmanObjectStore`. CloudNativePG's documentation on `main` (`docs/src/recovery.md`, read 2026-12-23) says this way was deprecated in 1.26 and "has been removed in CloudNativePG 1.32.0". The latest release is 1.31.0 (2026-12-10), so it still works today, and our e2e scripts installed the CloudNativePG chart without a version. Reading the templates for the drill found two more faults:
+- The PITR example in the runbook restores with backups on, into the same `destinationPath`, under the cluster's own name. CloudNativePG refuses a non-empty archive: "ERROR: WAL archive check failed for server ...: Expected empty archive" (same document, "Restoring into a Cluster with a Backup Section"), and the cluster stays in "Setting up primary".
+- `bootstrap.recovery` had no `database`/`owner`, so nothing would create the `<cluster>-app` Secret that the migration Job signs in with.
+
+The runbook also named the cluster `rampart-db`; the chart names it `<release>-rampart-postgres`.
+
+**Decision.**
+- `database.cnpg.backup.method`: `plugin` (default) or `barmanObjectStore`. With `plugin`, the chart renders an `ObjectStore` (`barmancloud.cnpg.io/v1`) and the cluster's `plugins` entry (`barman-cloud.cloudnative-pg.io`, `isWALArchiver: true`, `barmanObjectName`, `serverName`). The ScheduledBackup uses `method: plugin`, and recovery reads through an external cluster's `plugin`. These follow the plugin's documentation, v0.16.0 (`web/docs/usage.md`, `parameters.md`, `retention.md`). The `ObjectStore` leaves `serverName` empty, as those docs require. The plugin needs CloudNativePG ≥ 1.30 and cert-manager.
+- `database.cnpg.backup.serverName` (default: the cluster's name). When recovery and backup are both on, the chart refuses to render if this name equals `recovery.sourceClusterName`.
+- `bootstrap.recovery` sets `database: rampart` and `owner: rampart_owner`.
+- The CloudNativePG chart is pinned to 0.30.0 (operator 1.31.0) in `kind.sh`, `upgrade-from-tag.sh` and the drill.
+- `hack/helm-tests/cnpg-backup.sh` (CI `helm` job) renders 8 cases:
+  1. off by default;
+  2. the plugin method;
+  3. the in-tree method;
+  4. an unknown method refused;
+  5. required values;
+  6. recovery;
+  7. the archive-name guard;
+  8. a restore into another release.
+  A mutation check: without the guard, or without the recovery `owner`, it fails.
+- `hack/e2e/backup-drill.sh` (CI job "Backup and PITR drill on kind"; publishing waits for it):
+  1. installs cert-manager v1.22.0, CloudNativePG 0.30.0 and the plugin chart 0.9.0;
+  2. archives to the bundled SeaweedFS and waits for `ContinuousArchiving=True`;
+  3. creates a Tenant through the operator and a marker row, then takes a base backup;
+  4. writes a row before and a row after a recorded time T, then switches and archives the WAL;
+  5. restores to T into another release and namespace (`operator.enabled=false`);
+  6. requires rows 1 and 2 without row 3, the tenant, the same schema version, a promoted cluster, the `-app` Secret and a ready server;
+  7. requires the source to still be archiving.
+- The runbook is rewritten to match: requirements, plugin backups, the cluster's real name, and a PITR with its own `serverName`.
+
+**Not verified.** The drill had not run when this was written; the CI run on its pull request is the evidence. The in-tree method is now covered only by the render tests. A restore into the same release and namespace (replacing a cluster in place) is not drilled.
