@@ -316,10 +316,13 @@ kubectl -n "$NS" rollout status "deploy/$REL" --timeout=300s
 assert_eq "$(kubectl -n "$NS" get deploy "$REL" -o jsonpath='{.status.readyReplicas}')" "3" "ready replicas"
 lease="$(kubectl -n "$NS" get lease -o name | grep 'rampart-operator' | head -1)"
 [ -n "$lease" ] || fail "no operator Lease: leader election is off"
-holder="$(kubectl -n "$NS" get "$lease" -o jsonpath='{.spec.holderIdentity}')"
-[ -n "$holder" ] || fail "the operator Lease has no holder"
+# Right after a rollout the Lease may still name a pod of the old ReplicaSet, until a new replica takes it.
+live_holder() {
+  holder="$(kubectl -n "$NS" get "$lease" -o jsonpath='{.spec.holderIdentity}')"
+  [ -n "$holder" ] && kubectl -n "$NS" get pod "${holder%%_*}" -o jsonpath='{.status.phase}' 2>/dev/null | grep -qx Running
+}
+wait_until 120 "a running pod of this release holds the operator Lease" live_holder
 leader_pod="${holder%%_*}"
-kubectl -n "$NS" get pod "$leader_pod" >/dev/null || fail "the Lease holder '$holder' is not a pod of this release"
 kubectl -n "$NS" delete pod "$leader_pod" --wait=false
 new_holder() { h="$(kubectl -n "$NS" get "$lease" -o jsonpath='{.spec.holderIdentity}')"; [ -n "$h" ] && [ "${h%%_*}" != "$leader_pod" ]; }
 wait_until 120 "another replica takes the operator Lease" new_holder

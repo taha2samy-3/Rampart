@@ -129,7 +129,10 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		LeaderElection:          cfg.LeaderElectionNamespace != "",
 		LeaderElectionID:        "rampart-operator." + Group,
 		LeaderElectionNamespace: cfg.LeaderElectionNamespace,
-		Logger:                  slogr(cfg.Logger),
+		// A replica that stops gives the Lease up at once, so a rolling update hands over without waiting for it to
+		// expire. Safe here: every leader-only task runs in this manager, and Start returns only once they stopped.
+		LeaderElectionReleaseOnCancel: true,
+		Logger:                        slogr(cfg.Logger),
 	}
 	if cfg.SkipNameValidation {
 		skip := true
