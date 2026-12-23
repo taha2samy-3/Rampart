@@ -383,7 +383,7 @@ What a type decides:
 | **The asset it claims** (D10) | `repository` | `host` | `image` | `url` |
 | **What reports on it** | code scanners (SAST, secrets, SCA), SBOMs from CI | a host scanner or an agent: installed packages, patch level, open ports | an image scanner, an SBOM of the image | a dynamic scanner |
 | **What its page shows** | findings, SBOM, dependency graph, licences, attestations | findings, installed packages and their vulnerabilities | findings, SBOM, layers | findings by endpoint |
-| **State in the code** | buildable now (AB1, AB2) | **not buildable yet**: `AssetHost` is an enum value, but nothing in ingest creates a host asset and no parser reports host findings (AB6) | the asset type exists and image findings already resolve to it (D10); naming it by an application is a small step after AB2 | the asset type exists (D10); same |
+| **State in the code** | buildable now (AB1, AB2) | built (AB6, D207): an upload names the `hostname` | the asset type exists and image findings already resolve to it (D10); naming it by an application is a small step after AB2 | the asset type exists (D10); same |
 
 What a type does **not** decide is the score. Every type is scored from the same flat facts (`businessCriticality`, `environment`, `internetFacing`, `dataClassification`, `compensatingControls`), so a tenant has one `RiskPolicy` for all of them; a factor can read `app.type` when a tenant wants a machine to weigh differently from a repository, and the built-in policy does not. The type does decide which of the facts can mean something: a machine has no branch, so `PRODUCTION_ENV` reads `environment`, which every type has.
 
@@ -435,7 +435,7 @@ spec:
   businessCriticality: medium
   # no personal data and no WAF in front of develop: say so by saying nothing
 ---
-# The same product's database server: another kind of thing, the same facts that decide the score. Not buildable yet (AB6).
+# The same product's database server: another kind of thing, the same facts that decide the score (AB6, D207).
 apiVersion: rampart.aspm.dev/v1alpha1
 kind: Application
 metadata: {name: payments-db-01, namespace: acme-payments}

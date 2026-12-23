@@ -4395,3 +4395,23 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 - When the drill fails, it now prints Rampart's own logs, the previous container's included. They were missing, so the cause was found by reading the code.
 
 **Tests.** `TestOperatorWithoutAServiceAccountToken` (the three modes, the kubeconfig, another failure), `hack/helm-tests/operator-switch.sh` in CI, and the drill.
+
+## D207: an application can be one machine (docs/35 AB6, docs/36 section 16.1, 2026-12-23)
+
+**What was missing.** `type: machine` was refused because nothing could report to it (D171). The readers were never the gap: a scan of a host by Trivy, or an SBOM of one, is in formats that the installed parsers read. An upload had no way to say that its report is about a machine.
+
+**Decision.**
+- An upload names the machine with `hostname`: the direct and presigned uploads, `ReportIngest`, and `rampart upload --hostname` and `rampart sbom upload --hostname`. Its asset is then a `host` asset, whatever kind of finding the report holds.
+- `type: machine` with `machine.hostname` claims the uploads that name that host. The claim wins over the application the upload names, with a warning, as for a branch (D173). Between two applications that name one host, the smaller slug wins.
+- A host scanned before any application names it waits in Unassigned. It moves with its findings when the resource is applied, as D56 does for repositories.
+- A machine has one track, `default`, whatever `environment` an upload states: it has a state over time, not versions. Its runs are never ephemeral.
+- The name is lower-cased and loses a final dot. A short name and a full one stay two machines, because nothing in a report says that they are one.
+- `hostname` together with a repository, branch, ref type, commit or image is refused with 400: a report is about one thing.
+- A federated CI token may not name a machine (403). It is trusted for one repository (D80), and must not be able to close a server's findings. An API token can.
+- Migration 00087 adds `application.hostname`; the schema version is 87.
+
+**Not built.** An agent that scans hosts; a machine's address or cloud instance id as a second name; `type: image` and `type: url`.
+
+**Not verified.** No report from a real host scan was uploaded: the tests use the SARIF and Semgrep fixtures with a host name.
+
+**Tests.** `hostname_test.go`, `machine_flow_test.go` (both upload paths, refusals, the CI token), `TestMachineApplication_OnPostgreSQL`, `TestCLIUploadAboutAMachine`, and `applications_machine.test.tsx`.

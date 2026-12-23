@@ -39,7 +39,7 @@ func TestParityAPI_RegistriesComponentPoliciesAndSnapshots(t *testing.T) {
 		MemoryStore: ingest.NewMemoryStore(),
 		policies: map[string][]domain.StoredPolicyObject{
 			domain.PackageRegistryKind: {{Origin: "cluster", Name: "npm-public", Spec: json.RawMessage(`{"ecosystem":"npm","url":"https://registry.npmjs.org"}`)}},
-			componentpolicy.Kind: {{Origin: "cluster", Name: "no-gpl", Spec: json.RawMessage(`{"mode":"enforce","severity":"high","condition":"'strong-copyleft' in component.licenseGroups"}`)}},
+			componentpolicy.Kind:       {{Origin: "cluster", Name: "no-gpl", Spec: json.RawMessage(`{"mode":"enforce","severity":"high","condition":"'strong-copyleft' in component.licenseGroups"}`)}},
 		},
 		snapshots: []store.TenantSnapshot{{
 			ID: domain.NewID(), TenantID: tenantID, SnapshotDate: "2026-12-07", Critical: 1, High: 4, PostureScore: 810, ComponentsTotal: 25, ComponentsOutdated: 3,

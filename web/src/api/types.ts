@@ -218,6 +218,8 @@ export interface RunRow {
   };
   context: {
     repository?: string; branch?: string; commit?: string; image_ref?: string; image_digest?: string;
+    /** The machine the report is about, instead of a repository or an image (D207). */
+    hostname?: string;
     environment?: string; build_id?: string; pipeline_url?: string;
   };
   /** The tools in the report. */
@@ -345,6 +347,7 @@ export interface AppSummary {
   type?: string;
   repository?: string;
   branch?: string;
+  hostname?: string;
   environment?: string;
   open: Record<OpenBand, number>;
   risk_score: number;
@@ -381,10 +384,11 @@ export interface ApplicationContext {
   data_classification: string[];
   compensating_controls: string[];
   lifecycle: 'planning' | 'development' | 'production' | 'deprecated';
-  /** What the application is: "repo" (one branch of one repository) or empty (repository-wide). */
-  type?: 'repo' | '';
+  /** What the application is: "repo" (one branch of one repository), "machine" (one host) or empty (repository-wide). */
+  type?: 'repo' | 'machine' | '';
   repository?: string;
   branch?: string;
+  hostname?: string;
   /** Where it runs; empty when nobody said, and the score then gives it no environment points. */
   environment: '' | 'production' | 'staging' | 'test' | 'development';
   /** "crd": an Application resource owns it and it is read only here; "ui" or "none": it can be changed here. */

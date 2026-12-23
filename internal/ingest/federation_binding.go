@@ -107,6 +107,10 @@ func repoPath(key string) string {
 // branch being a tracked ref, D10, D22). Tokens without bindings (personal and API tokens) are left alone.
 func BindUploadContext(scopes []string, ctx *domain.UploadContext) error {
 	for _, sc := range scopes {
+		// The token speaks for one repository, not for a machine: a pipeline may not report about a host with it (D207).
+		if ctx.Hostname != "" && (strings.HasPrefix(sc, bindRepoPrefix) || strings.HasPrefix(sc, bindRefPrefix) || strings.HasPrefix(sc, bindShaPrefix)) {
+			return fmt.Errorf("%w: hostname %q, the token is for a repository; report about a machine with an API token", ErrContextMismatch, ctx.Hostname)
+		}
 		switch {
 		case strings.HasPrefix(sc, bindRepoPrefix):
 			bound := strings.TrimPrefix(sc, bindRepoPrefix)

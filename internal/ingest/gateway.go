@@ -285,6 +285,10 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 		problemJSON(w, http.StatusBadRequest, "validation", "context.ref_type must be branch or tag", "")
 		return
 	}
+	if err := req.Context.CheckHostname(); err != nil {
+		problemJSON(w, http.StatusBadRequest, "validation", "The machine of the upload is not valid", err.Error())
+		return
+	}
 	// D80: a federated token states the repository, branch and commit; the request may not state others.
 	if err := BindUploadContext(caller.Scopes, &req.Context); err != nil {
 		problemJSON(w, http.StatusForbidden, "forbidden", "The upload context does not match the CI token", err.Error())
@@ -684,6 +688,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		Commit:      get("commit"),
 		ImageRef:    get("imageRef"),
 		ImageDigest: get("imageDigest"),
+		Hostname:    get("hostname"),
 		Environment: get("environment"),
 		Service:     get("service"),
 		Version:     get("version"),
@@ -692,6 +697,10 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 	}
 	if !domain.ValidRefType(uploadCtx.RefType) {
 		problemJSON(w, http.StatusBadRequest, "validation", "refType must be branch or tag", "")
+		return
+	}
+	if err := uploadCtx.CheckHostname(); err != nil {
+		problemJSON(w, http.StatusBadRequest, "validation", "The machine of the upload is not valid", err.Error())
 		return
 	}
 	scanFinished := parseScanFinished(get("scanFinished"))
@@ -974,7 +983,11 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 	if claim != nil {
 		filedUnder = claim.App.Slug
 		if want := strings.ToLower(declaredApp); want != "" && want != "unassigned" && want != claim.App.Slug {
-			warnings = append(warnings, fmt.Sprintf("application %q was not used: repository %s at %s is named by application %q (D173)", want, uploadCtx.Repository, uploadCtx.Branch, claim.App.Slug))
+			what := fmt.Sprintf("repository %s at %s is named by application %q (D173)", uploadCtx.Repository, uploadCtx.Branch, claim.App.Slug)
+			if uploadCtx.Hostname != "" {
+				what = fmt.Sprintf("machine %s is named by application %q (D207)", uploadCtx.Hostname, claim.App.Slug)
+			}
+			warnings = append(warnings, fmt.Sprintf("application %q was not used: %s", want, what))
 		}
 	} else if scanApp != nil {
 		filedUnder = scanApp.Slug

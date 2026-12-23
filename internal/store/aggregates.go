@@ -35,7 +35,7 @@ const summaryCols = `a.id, a.slug, a.name, a.business_criticality, a.internet_fa
 	coalesce(max(f.risk_score), 0), count(f.id) FILTER (WHERE f.sla_breached_at IS NOT NULL),
 	(SELECT max(r.created_at) FROM ingest_run r WHERE r.tenant_id = a.tenant_id AND r.application_id = a.id AND r.status IN ('completed', 'completed_with_errors')),
 	(SELECT count(*) FROM asset WHERE asset.tenant_id = a.tenant_id AND asset.application_id = a.id),
-	a.type, a.repository, a.branch, a.environment,
+	a.type, a.repository, a.branch, a.hostname, a.environment,
 	coalesce((SELECT ar.tag FROM application_release ar WHERE ar.tenant_id = a.tenant_id AND ar.application_id = a.id
 		ORDER BY ar.first_seen DESC, ar.tag DESC LIMIT 1), '')`
 
@@ -43,7 +43,7 @@ func scanSummary(row pgx.Row) (domain.AppSummary, error) {
 	s := domain.AppSummary{Open: emptyBands()}
 	var c, h, m, l int
 	if err := row.Scan(&s.ID, &s.Slug, &s.Name, &s.Criticality, &s.InternetFacing, &c, &h, &m, &l, &s.RiskScore, &s.SLABreached, &s.LastScan, &s.AssetCount,
-		&s.Type, &s.Repository, &s.Branch, &s.Environment, &s.Version); err != nil {
+		&s.Type, &s.Repository, &s.Branch, &s.Hostname, &s.Environment, &s.Version); err != nil {
 		return s, err
 	}
 	s.Open["critical"], s.Open["high"], s.Open["medium"], s.Open["low"] = c, h, m, l

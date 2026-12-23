@@ -15,6 +15,8 @@ func TestMatchApplication(t *testing.T) {
 		{ID: tools, Slug: "tools", Selectors: domain.Selectors{Repositories: []domain.RepositorySelector{{URL: "https://github.com/acme/tools-*"}}}},
 		{ID: img, Slug: "api", Selectors: domain.Selectors{Images: []domain.ImageSelector{{Repository: "Registry.acme.example/shop/api:2.14.0"}}}},
 	}
+	db := uuid.New()
+	apps = append(apps, AppSelectors{ID: db, Slug: "db", Hostname: "db-01.acme.internal"}, AppSelectors{ID: uuid.New(), Slug: "db-again", Hostname: "db-01.acme.internal"})
 	cases := []struct {
 		typ  domain.AssetType
 		key  string
@@ -27,6 +29,10 @@ func TestMatchApplication(t *testing.T) {
 		{domain.AssetRepository, "https://github.com/acme-labs/x", uuid.Nil, false}, // "acme/*" does not claim "acme-labs"
 		{domain.AssetImage, "registry.acme.example/shop/api", img, true},            // the tag in the pattern is ignored
 		{domain.AssetImage, "https://github.com/acme/shop", uuid.Nil, false},        // repository selectors do not match images
+		{domain.AssetHost, "db-01.acme.internal", db, true},                         // the host name (D207); the smaller slug between two
+		{domain.AssetHost, "db-01", uuid.Nil, false},
+		{domain.AssetHost, "", uuid.Nil, false},
+		{domain.AssetRepository, "db-01.acme.internal", uuid.Nil, false},
 	}
 	for _, c := range cases {
 		got, ok := MatchApplication(apps, c.typ, c.key)

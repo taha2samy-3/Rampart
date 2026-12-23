@@ -13,7 +13,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W5 is evaluated (D202), without age; W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; releases and tags are modelled (D173) | 4 |
-| Before Phase 4 | AB6 (`machine` accepted but nothing can report to it); matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
+| Before Phase 4 | matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
 | P1 features (v1.0 exit) | of 20: 19 done, 1 in part (H13), 0 not working | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), with Single Logout and encryption (D199) | 7 |
 
@@ -51,7 +51,7 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 | W7 component identity and internal packages | done (D160); `component.internal` is read by component policies (D202) |
 | W8 snapshots and trends | done for the daily counts (D201). **Left:** direct, vulnerable and per-licence-group counts, and a trend on the application page |
 | W9 | see docs/54 |
-| Releases and tags (new, 2026-12-22) | not modelled: a tag build is ephemeral by default, and the upload cannot say it is a tag. Proposal in docs/56 §5.1, waiting for the owner |
+| Releases and tags (new, 2026-12-22) | done (D173, shown by D205) |
 
 ## 5. Left before Phase 4
 
@@ -72,7 +72,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 |---|---|---|
 | AB2: resolution by repository and branch | done, with releases and tags (D173): an application of type repo claims its branch and its `releases.tags`; tested through the gateway on the in-memory store, the SQL in CI | docs/35 |
 | AB5: UI for repository and branch on applications | done (D205); an application is still edited in its resource, not in the UI | docs/35 |
-| AB6: `type: machine` (host source, parser, asset resolution, page) | not started; `machine` is refused again (D171) | docs/35 |
+| AB6: `type: machine` (host source, parser, asset resolution, page) | done (D207): an upload names a `hostname`; not tried with a report from a real host scan | docs/35 |
 | D7: new feed sources (GHSA REST if kept, JVN, VulnCheck) | closed (D203): GitHub's advisories come through OSV, JVN is not built, VulnCheck KEV exists (D88); the `ghsa` and `jvn` keys are removed | docs/35 |
 | D8: NOTICE file and per-feed licence attribution | done (#11: `NOTICE`, feed attribution in `internal/query/feeds.go`) | docs/35 |
 | D9: source precedence for description, CVSS, CWE | done (D203): each field records its source, and the order decides | docs/35 |
@@ -139,7 +139,6 @@ Replaced on 2026-12-22 by [docs/56 §8](56-audit-2026-12-22.md): correct the doc
 - `web/README.md` says `/api/v1/openapi.json` does not exist yet; it does.
 - docs/35 says AB2 is not started, and PR #11's title says done; the code agrees with docs/35.
 - ~~`deploy/helm/rampart/values.yaml` says to keep one replica (no leader election), while `values-ha.yaml` runs three.~~ Corrected by D178; the kind e2e runs three replicas.
-- The comments at `internal/domain/application_spec.go:32` and `internal/domain/entities.go:55` say `machine` is refused; the code accepts it.
 
 ## 10. Not verified here
 

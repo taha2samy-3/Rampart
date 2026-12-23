@@ -11,6 +11,7 @@ import (
 type AppSelectors struct {
 	ID        uuid.UUID
 	Slug      string
+	Hostname  string // the machine of a machine application, as domain.NormalHostname writes it (D207); else empty
 	Selectors domain.Selectors
 }
 
@@ -23,6 +24,12 @@ func MatchApplication(apps []AppSelectors, assetType domain.AssetType, key strin
 	var best uuid.UUID
 	bestScore, bestSlug := 0, ""
 	for _, a := range apps {
+		if assetType == domain.AssetHost && a.Hostname != "" && a.Hostname == key {
+			if score := exactBonus + len(key); score > bestScore || (score == bestScore && a.Slug < bestSlug) {
+				best, bestScore, bestSlug = a.ID, score, a.Slug
+			}
+			continue
+		}
 		var patterns []string
 		switch assetType {
 		case domain.AssetRepository:

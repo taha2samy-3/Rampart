@@ -35,6 +35,8 @@ type ReportIngestSpec struct {
 	RefType    string `json:"refType,omitempty"`
 	CommitSHA  string `json:"commitSha,omitempty"`
 	ImageRef   string `json:"imageRef,omitempty"`
+	// Hostname names the machine the report is about, instead of a repository or an image (D207).
+	Hostname string `json:"hostname,omitempty"`
 	// Track is refused: the track comes from the branch and the application, as for every upload (D10, D173).
 	Track string `json:"track,omitempty"`
 	// Ephemeral: the run adds and updates findings but closes none (the upload option noClose).
@@ -72,6 +74,11 @@ func ParseReportIngestSpec(raw []byte) (ReportIngestSpec, error) {
 	if !ValidRefType(sp.RefType) {
 		return sp, fmt.Errorf("report_ingest: refType %q is not branch or tag", sp.RefType)
 	}
+	uctx := sp.UploadContext()
+	if err := uctx.CheckHostname(); err != nil {
+		return sp, fmt.Errorf("report_ingest: %w", err)
+	}
+	sp.Hostname = uctx.Hostname
 	return sp, nil
 }
 
@@ -110,7 +117,7 @@ func ReportIngestUploadKey(namespace, name string, sp ReportIngestSpec) string {
 // UploadContext is the context the run records, as an upload's would be.
 func (sp ReportIngestSpec) UploadContext() UploadContext {
 	return UploadContext{Application: sp.ApplicationSlug, Repository: strings.TrimSpace(sp.Repository), Branch: strings.TrimSpace(sp.Branch),
-		RefType: sp.RefType, Commit: strings.TrimSpace(sp.CommitSHA), ImageRef: strings.TrimSpace(sp.ImageRef)}
+		RefType: sp.RefType, Commit: strings.TrimSpace(sp.CommitSHA), ImageRef: strings.TrimSpace(sp.ImageRef), Hostname: sp.Hostname}
 }
 
 // ReportIngestState is what the server last did with a ReportIngest (D177): the run it started for the spec named by

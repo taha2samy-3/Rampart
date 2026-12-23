@@ -19,10 +19,11 @@ export function worstBand(open: Record<OpenBand, number>): OpenBand | undefined 
   return ORDER.find((b) => (open[b] ?? 0) > 0);
 }
 
-/** "main of github.com/acme/shop, production": what the application is and where it runs; "" when nobody said. */
+/** "main of github.com/acme/shop, production" or "machine db-01.acme.internal": what the application is and where it runs; "" when nobody said. */
 export function whereText(app: AppSummary, t: TFunction): string {
   const parts: string[] = [];
   if (app.repository) parts.push(app.branch ? t('apps.whereRepo', { branch: app.branch, repository: app.repository }) : app.repository);
+  if (app.hostname) parts.push(t('apps.whereMachine', { hostname: app.hostname }));
   if (app.environment) parts.push(t(`appSettings.env_${app.environment}`, { defaultValue: app.environment }));
   return parts.join(', ');
 }

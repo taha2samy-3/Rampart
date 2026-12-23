@@ -20,10 +20,11 @@ type AppSummary struct {
 	Tags           []string `json:"tags,omitempty"`
 	Criticality    string   `json:"business_criticality"`
 	InternetFacing bool     `json:"internet_facing"`
-	// What the application is and where it runs (D140): type repo has a repository and a branch.
+	// What the application is and where it runs (D140): type repo has a repository and a branch, type machine a host name.
 	Type        string `json:"type,omitempty"`
 	Repository  string `json:"repository,omitempty"`
 	Branch      string `json:"branch,omitempty"`
+	Hostname    string `json:"hostname,omitempty"`
 	Environment string `json:"environment,omitempty"`
 	// Open counts the active findings (open, under investigation, affected) by risk band.
 	Open map[string]int `json:"open"`

@@ -255,6 +255,7 @@ func runUpload(args []string) error {
 	repository := fs.String("repository", ci.Repository, "Repository, for example github.com/acme/shop")
 	imageRef := fs.String("image-ref", "", "Container image reference")
 	imageDigest := fs.String("image-digest", "", "Container image digest")
+	hostname := fs.String("hostname", "", "The machine the report is about, for a scan of a host; not with a repository, ref, commit or image")
 	environment := fs.String("environment", "", "Environment, for example production")
 	scanner := fs.String("scanner", "", "Scanner name when the report does not say")
 	format := fs.String("format", "", "Parser name (alias of --parser)")
@@ -281,6 +282,13 @@ func runUpload(args []string) error {
 		return err
 	}
 	chosenApp := firstNonEmptyCLI(*app, *application)
+	if *hostname != "" {
+		// What the CI environment says about its repository is not about the machine; what the caller wrote is refused.
+		if named := flagsGiven(fs, "repository", "branch", "track", "commit", "image-ref", "image-digest"); named != "" {
+			return fmt.Errorf("--hostname cannot be used with --%s: a report is about a machine, or about a repository or an image", named)
+		}
+		*repository, *commit = "", ""
+	}
 
 	filePath := files[0]
 	fileData, err := os.ReadFile(filePath)
@@ -293,10 +301,11 @@ func runUpload(args []string) error {
 	if *source != "" {
 		_ = w.WriteField("source", *source)
 	}
-	ref := firstNonEmptyCLI(*branch, *track, ci.Ref, "main")
-	_ = w.WriteField("branch", ref)
+	if *hostname == "" {
+		_ = w.WriteField("branch", firstNonEmptyCLI(*branch, *track, ci.Ref, "main"))
+	}
 	for k, v := range map[string]string{
-		"commit": *commit, "repository": *repository, "imageRef": *imageRef, "imageDigest": *imageDigest,
+		"commit": *commit, "repository": *repository, "imageRef": *imageRef, "imageDigest": *imageDigest, "hostname": *hostname,
 		"environment": *environment, "scanner": *scanner, "format": chosenParser, "parser": chosenParser,
 		"application": chosenApp, "app": chosenApp,
 		"buildId": *buildID, "pipelineUrl": *pipelineURL,
@@ -356,6 +365,18 @@ func runUpload(args []string) error {
 	return nil
 }
 
+// flagsGiven returns the first of names the caller wrote on the command line, or "".
+func flagsGiven(fs *flag.FlagSet, names ...string) string {
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	for _, n := range names {
+		if given[n] {
+			return n
+		}
+	}
+	return ""
+}
+
 // chooseParser is the one rule for the parser of an upload: the caller names it, or says --detect and lets the server
 // pick it from the content. The CLI never guesses: it holds no list of formats, so a parser an operator adds to the
 // server works with no change here.
@@ -400,6 +421,7 @@ func runSBOM(args []string) error {
 
 func runSBOMUpload(args []string) error {
 	fs := flag.NewFlagSet("sbom upload", flag.ContinueOnError)
+	hostname := fs.String("hostname", "", "The machine the SBOM lists the packages of, for an SBOM of a host")
 	server := fs.String("server", "", "Rampart server URL")
 	source := fs.String("source", "", "Scan source ID")
 	app := fs.String("app", "", "Application slug or name")
@@ -439,6 +461,9 @@ func runSBOMUpload(args []string) error {
 	}
 	if chosenApp := firstNonEmptyCLI(*app, *application); chosenApp != "" {
 		params.Set("application", chosenApp)
+	}
+	if *hostname != "" {
+		params.Set("hostname", *hostname)
 	}
 	if encoded := params.Encode(); encoded != "" {
 		reqURL += "?" + encoded

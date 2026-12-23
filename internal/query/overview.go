@@ -42,10 +42,11 @@ type ApplicationContext struct {
 	DataClassification   []string `json:"data_classification"`
 	CompensatingControls []string `json:"compensating_controls"`
 	Lifecycle            string   `json:"lifecycle"`
-	// What the application is and where it runs (D140). Type is "repo" or empty (repository-wide); Environment is empty when nobody said.
+	// What the application is and where it runs (D140). Type is "repo", "machine" or empty (repository-wide); Environment is empty when nobody said.
 	Type        string `json:"type,omitempty"`
 	Repository  string `json:"repository,omitempty"`
 	Branch      string `json:"branch,omitempty"`
+	Hostname    string `json:"hostname,omitempty"`
 	Environment string `json:"environment"`
 	// ManagedBy is "crd" when an Application resource owns it (read only here), else "ui" or "none".
 	ManagedBy string `json:"managed_by"`
@@ -128,7 +129,7 @@ func (a *API) handleApplicationSummary(w http.ResponseWriter, r *http.Request) {
 		page.Context = ApplicationContext{
 			BusinessCriticality: app.BusinessCriticality, InternetFacing: app.InternetFacing, Lifecycle: app.Lifecycle, ManagedBy: app.ManagedBy,
 			DataClassification: nonNilStrings(app.DataClassification), CompensatingControls: nonNilStrings(app.CompensatingControls),
-			Type: app.Type, Repository: app.Repository, Branch: app.Branch, Environment: app.Environment,
+			Type: app.Type, Repository: app.Repository, Branch: app.Branch, Hostname: app.Hostname, Environment: app.Environment,
 			Attributes: app.Attributes,
 		}
 	}

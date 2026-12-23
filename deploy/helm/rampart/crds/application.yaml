@@ -88,10 +88,10 @@ spec:
                     enum: [waf, apiGateway, mtls, privateNetwork]
                 type:
                   type: string
-                  enum: [repo]
+                  enum: [repo, machine]
                   description: >-
                     What kind of thing the application is. repo is one branch of one repository and needs repository and branch.
-                    machine is designed and not built yet, so it is refused. Left out, the application is repository-wide, as before.
+                    machine is one host and needs machine.hostname (docs/16 D207). Left out, the application is repository-wide, as before.
                 repository:
                   type: string
                   maxLength: 2048
@@ -101,6 +101,17 @@ spec:
                   maxLength: 255
                   pattern: '^[^\s*]+$'
                   description: 'The branch of a repo application: one branch, no pattern, because an application is one branch. Needs type repo.'
+                machine:
+                  type: object
+                  description: 'The host of a machine application: an upload that names this hostname belongs to it. Needs type machine.'
+                  required: [hostname]
+                  properties:
+                    hostname:
+                      type: string
+                      minLength: 1
+                      maxLength: 254
+                      pattern: '^[A-Za-z0-9_.-]+$'
+                      description: 'The name the uploads state, one machine, no pattern and no port. Letter case and a final dot do not matter; a short name and a full one are two names.'
                 releases:
                   type: object
                   description: 'The tags of the repository that are releases of this application (D173). Needs type repo. Every release is merged on one track, release: the latest one is what the inventory shows, the older ones stay in the SBOM history and in GET /api/v1/applications/{id}/releases.'

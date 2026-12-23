@@ -119,8 +119,9 @@ export function RunInspector({ run, selectedId }: { run: RunRow | undefined; sel
       <section className="mt-5" aria-labelledby="run-context">
         <h3 id="run-context" className="mb-1 text-13 font-semibold">{t('ingestion.context')}</h3>
         <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-13">
+          <Row label={t('ingestion.machine')} value={ctx.hostname} mono />
           <Row label={t('ingestion.repository')} value={ctx.repository} mono />
-          <Row label={t('ingestion.branch')} value={ctx.branch ?? run.track} mono />
+          <Row label={t('ingestion.branch')} value={ctx.hostname ? undefined : (ctx.branch ?? run.track)} mono />
           <Row label={t('ingestion.commit')} value={ctx.commit} mono />
           <Row label={t('ingestion.image')} value={ctx.image_ref ?? ctx.image_digest} mono />
           <Row label={t('ingestion.environment')} value={ctx.environment} />

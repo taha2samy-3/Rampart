@@ -52,11 +52,13 @@ type Application struct {
 	Selectors Selectors `json:"selectors"`
 	Lifecycle string    `json:"lifecycle"` // planning | development | production | deprecated
 	// Type says what kind of thing the application is: "repo" (one branch of one repository, D140) or empty for an application
-	// that is repository-wide, as before. "machine" is designed and refused until a host source exists.
+	// that is repository-wide, as before, or "machine" (one host, D207).
 	Type string `json:"type,omitempty"`
 	// Repository and Branch name a "repo" application: an application is one branch of one repository (D140).
 	Repository string `json:"repository,omitempty"`
 	Branch     string `json:"branch,omitempty"`
+	// Hostname names a "machine" application, as NormalHostname writes it: it is the key of the host asset (D207).
+	Hostname string `json:"hostname,omitempty"`
 	// ReleaseTags are the tag patterns of Repository that are releases of this application (spec.releases.tags, D173).
 	ReleaseTags []string `json:"releaseTags,omitempty"`
 	// Environment is where the application runs: production, staging, test or development, or empty when nobody said. The score reads
@@ -193,10 +195,12 @@ type UploadContext struct {
 	Branch      string `json:"branch,omitempty"`
 	// RefType says whether Branch names a branch or a tag ("branch", "tag"; empty is a branch) when Branch is a short
 	// name. A full ref (refs/tags/v1.2) says it itself (ParseRef, D173).
-	RefType      string    `json:"ref_type,omitempty"`
-	Commit       string    `json:"commit,omitempty"`
-	ImageRef     string    `json:"image_ref,omitempty"`
-	ImageDigest  string    `json:"image_digest,omitempty"`
+	RefType     string `json:"ref_type,omitempty"`
+	Commit      string `json:"commit,omitempty"`
+	ImageRef    string `json:"image_ref,omitempty"`
+	ImageDigest string `json:"image_digest,omitempty"`
+	// Hostname names the machine the report is about; it excludes the repository, ref and image fields (D207).
+	Hostname     string    `json:"hostname,omitempty"`
 	Environment  string    `json:"environment,omitempty"`
 	Service      string    `json:"service,omitempty"`
 	Version      string    `json:"version,omitempty"`

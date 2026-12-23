@@ -29,17 +29,24 @@ type ApplicationSpec struct {
 	Hierarchy       []string  `json:"hierarchy,omitempty"`
 	Selectors       Selectors `json:"selectors,omitempty"`
 	// Type is what kind of thing the application is (D140). "repo" is built: it names one branch of one repository, with
-	// Repository and Branch. "machine" is designed and refused until a host source exists. Empty is a repository-wide
-	// application, as before, and takes neither Repository nor Branch.
+	// Repository and Branch. "machine" is one host, with Machine (D207). Empty is a repository-wide application, as
+	// before, and takes none of them.
 	Type       string `json:"type,omitempty"`
 	Repository string `json:"repository,omitempty"`
 	Branch     string `json:"branch,omitempty"`
+	// Machine names the host of a "machine" application.
+	Machine *MachineSpec `json:"machine,omitempty"`
 	// Releases names the tags of Repository that are releases of this application (D173); type repo only.
 	Releases    *ReleaseSpec   `json:"releases,omitempty"`
 	Environment string         `json:"environment,omitempty"`
 	Attributes  map[string]any `json:"attributes,omitempty"`
 	// Provenance says what the application's build provenance is checked against (G3, D194).
 	Provenance *ProvenanceSpec `json:"provenance,omitempty"`
+}
+
+// MachineSpec names one machine: a server, a VM, a node.
+type MachineSpec struct {
+	Hostname string `json:"hostname"`
 }
 
 // ProvenanceSpec lists the reusable workflows the owner trusts to build the application in isolation. A build signed
@@ -72,41 +79,61 @@ func NormalSignerWorkflows(in []string) ([]string, error) {
 }
 
 // ApplicationTypes are the types an Application resource may name today.
-var ApplicationTypes = []string{"repo"}
+var ApplicationTypes = []string{"repo", "machine"}
 
 // Environments are the values of an application's environment (D140). It has no default: an application that does not
 // say is not described, and the score gives it no environment points.
 var Environments = []string{"production", "staging", "test", "development"}
 
-// validateIdentity checks type, repository, branch and environment together, and returns them normalised.
-func (s ApplicationSpec) validateIdentity() (typ, repository, branch, environment string, err error) {
-	typ = strings.ToLower(strings.TrimSpace(s.Type))
-	repository, branch = strings.TrimSpace(s.Repository), strings.TrimSpace(s.Branch)
-	switch typ {
-	case "", "repo":
-	case "machine":
-		return "", "", "", "", fmt.Errorf("type machine is designed but not built: no host source exists yet, so only type repo is accepted")
-	default:
-		return "", "", "", "", fmt.Errorf("type %q is not one of %s", s.Type, strings.Join(ApplicationTypes, ", "))
+// identity is what an application is and where it runs, checked and normalised.
+type identity struct{ typ, repository, branch, hostname, environment string }
+
+// validateIdentity checks type, the fields that name each type, and environment together.
+func (s ApplicationSpec) validateIdentity() (identity, error) {
+	id, err := s.validateType()
+	if err != nil {
+		return identity{}, err
 	}
-	if typ == "repo" {
+	id.environment = strings.ToLower(strings.TrimSpace(s.Environment))
+	if id.environment != "" && !slices.Contains(Environments, id.environment) {
+		return identity{}, fmt.Errorf("environment %q is not one of %s", s.Environment, strings.Join(Environments, ", "))
+	}
+	return id, nil
+}
+
+func (s ApplicationSpec) validateType() (identity, error) {
+	typ, repository, branch := strings.ToLower(strings.TrimSpace(s.Type)), strings.TrimSpace(s.Repository), strings.TrimSpace(s.Branch)
+	if typ != "repo" && (repository != "" || branch != "") {
+		return identity{}, fmt.Errorf("repository and branch need type repo")
+	}
+	if typ != "machine" && s.Machine != nil {
+		return identity{}, fmt.Errorf("machine needs type machine")
+	}
+	switch typ {
+	case "":
+		return identity{}, nil
+	case "repo":
 		if repository == "" || branch == "" {
-			return "", "", "", "", fmt.Errorf("type repo needs repository and branch: an application is one branch of one repository")
+			return identity{}, fmt.Errorf("type repo needs repository and branch: an application is one branch of one repository")
 		}
 		if strings.ContainsAny(repository, "* \t") {
-			return "", "", "", "", fmt.Errorf("repository %q must be one repository address, with no * and no spaces", s.Repository)
+			return identity{}, fmt.Errorf("repository %q must be one repository address, with no * and no spaces", s.Repository)
 		}
 		if strings.ContainsAny(branch, "* \t") {
-			return "", "", "", "", fmt.Errorf("branch %q must be one branch name, with no * and no spaces (an application is one branch)", s.Branch)
+			return identity{}, fmt.Errorf("branch %q must be one branch name, with no * and no spaces (an application is one branch)", s.Branch)
 		}
-	} else if repository != "" || branch != "" {
-		return "", "", "", "", fmt.Errorf("repository and branch need type repo")
+		return identity{typ: typ, repository: repository, branch: branch}, nil
+	case "machine":
+		if s.Machine == nil || strings.TrimSpace(s.Machine.Hostname) == "" {
+			return identity{}, fmt.Errorf("type machine needs machine.hostname: an application is one machine")
+		}
+		h, err := NormalHostname(s.Machine.Hostname)
+		if err != nil {
+			return identity{}, fmt.Errorf("machine.hostname: %w", err)
+		}
+		return identity{typ: typ, hostname: h}, nil
 	}
-	environment = strings.ToLower(strings.TrimSpace(s.Environment))
-	if environment != "" && !slices.Contains(Environments, environment) {
-		return "", "", "", "", fmt.Errorf("environment %q is not one of %s", s.Environment, strings.Join(Environments, ", "))
-	}
-	return typ, repository, branch, environment, nil
+	return identity{}, fmt.Errorf("type %q is not one of %s", s.Type, strings.Join(ApplicationTypes, ", "))
 }
 
 // Limits on the ownership fields; the CRD says the same.
@@ -247,13 +274,13 @@ func (s ApplicationSpec) ToApplication(id, tenantID uuid.UUID, slug string) (App
 	if err := s.Selectors.validate(); err != nil {
 		return Application{}, err
 	}
-	typ, repository, branch, environment, err := s.validateIdentity()
+	ident, err := s.validateIdentity()
 	if err != nil {
 		return Application{}, err
 	}
 	var releaseTags []string
 	if s.Releases != nil && len(s.Releases.Tags) > 0 {
-		if typ != "repo" {
+		if ident.typ != "repo" {
 			return Application{}, fmt.Errorf("releases need type repo: a release is a tag of the application's repository")
 		}
 		if err := s.Releases.validate(); err != nil {
@@ -295,7 +322,8 @@ func (s ApplicationSpec) ToApplication(id, tenantID uuid.UUID, slug string) (App
 	return Application{
 		ID: id, TenantID: tenantID, Slug: slug, Name: name, BusinessCriticality: crit, InternetFacing: s.InternetFacing,
 		Owners: s.Owners, DataClassification: classes, CompensatingControls: controls, Lifecycle: lifecycle,
-		ComplianceScope: scopes, HierarchyPath: hierarchyPath, Type: typ, Repository: repository, Branch: branch, Environment: environment,
+		ComplianceScope: scopes, HierarchyPath: hierarchyPath, Type: ident.typ, Repository: ident.repository, Branch: ident.branch,
+		Hostname: ident.hostname, Environment: ident.environment,
 		ReleaseTags: releaseTags, Attributes: s.Attributes, Team: team, OnCall: onCall, Labels: labels,
 		ProvenanceSigners: signers,
 		Selectors:         Selectors{Repositories: s.Selectors.Repositories, Images: s.Selectors.Images},

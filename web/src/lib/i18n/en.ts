@@ -394,6 +394,7 @@ export const en = {
     env_development: 'Development',
     identity: 'What it is',
     identityRepo: 'Branch {{branch}} of {{repository}}',
+    identityMachine: 'Machine {{hostname}}',
     points: '{{points}} points',
     pointsNone: 'No points',
     save: 'Save changes',
@@ -767,6 +768,7 @@ export const en = {
   },
   apps: {
     whereRepo: '{{branch}} of {{repository}}',
+    whereMachine: 'machine {{hostname}}',
     groupByRepo: 'Group by repository',
     notARepo: 'Not one branch of a repository',
     repoBranches_one: '{{count}} branch',
@@ -1293,6 +1295,7 @@ export const en = {
     pullRequest: 'pull request',
     ephemeralNote: 'From a pull request or feature branch: compared with the main branch for the CI gate, and no finding was changed.',
     scanners: 'Scanners',
+    machine: 'Machine',
     repository: 'Repository',
     branch: 'Branch',
     commit: 'Commit',

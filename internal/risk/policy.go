@@ -66,7 +66,7 @@ type VulnInput struct {
 }
 
 // AppInput: `app.criticality`, `.internet_facing`, `.data_classification`, `.compensating_controls`, `.type`, `.environment`, `.attributes`.
-// Type is "repo" or empty; Environment is production, staging, test, development or empty when nobody said (D140).
+// Type is "repo", "machine" or empty; Environment is production, staging, test, development or empty when nobody said (D140).
 // Attributes holds arbitrary dynamic enterprise metadata for custom policy rules.
 type AppInput struct {
 	Criticality          string
