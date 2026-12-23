@@ -53,6 +53,10 @@ func TestClusterScanSource_Status(t *testing.T) {
 		}
 		return st
 	}
+	pods := func(reason string, st domain.ClusterScanSourceStatus) domain.ClusterScanSourceStatus {
+		st.Running = &domain.ClusterRunningStatus{Pods: 99, Images: 7, Workloads: 4, NoTenant: 31, Reason: reason, Message: "why"}
+		return st
+	}
 	other := look("", "", "")
 	other.SpecHash = "another"
 	for name, tc := range map[string]struct {
@@ -64,6 +68,9 @@ func TestClusterScanSource_Status(t *testing.T) {
 		"all are read":         {[]domain.ClusterScanSourceStatus{look("", "", "")}, "True", "Reading", "v: 5 reports of 3 workloads, 2 reports of namespaces that belong to no tenant; a: 5 reports of 3 workloads, 2 reports of namespaces that belong to no tenant; a note"},
 		"one is not":           {[]domain.ClusterScanSourceStatus{look("", "", "NotInCluster")}, "True", "PartlyRead", "a: NotInCluster, why"},
 		"none is":              {[]domain.ClusterScanSourceStatus{look("", "Forbidden", "NotInCluster")}, "False", "Forbidden", "a: NotInCluster, why"},
+		"the pods too":         {[]domain.ClusterScanSourceStatus{pods("", look(""))}, "True", "Reading", "pods: 7 images of 4 workloads, and pods of namespaces that belong to no tenant; a note"},
+		"not the pods":         {[]domain.ClusterScanSourceStatus{pods("Forbidden", look("", ""))}, "True", "PartlyRead", "pods: Forbidden, why"},
+		"only the pods":        {[]domain.ClusterScanSourceStatus{pods("Forbidden", look(""))}, "False", "Forbidden", "pods: Forbidden, why"},
 		"it is suspended":      {[]domain.ClusterScanSourceStatus{look("Suspended")}, "False", "Suspended", "a note"},
 	} {
 		store.st = tc.st

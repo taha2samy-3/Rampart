@@ -22,6 +22,7 @@ import (
 type scannedCluster struct {
 	namespace, application string
 	deployed, reported     bool
+	pods                   []collector.Pod
 }
 
 func (c *scannedCluster) Namespaces(context.Context) (map[string]map[string]string, string, error) {
@@ -46,6 +47,15 @@ func (c *scannedCluster) Get(context.Context, collector.Resource, string, string
 		"report":{"artifact":{"repository":"library/nginx","tag":"1.16"},"scanner":{"name":"Trivy"},"vulnerabilities":[
 			{"vulnerabilityID":"CVE-2019-20367","resource":"libbsd0","installedVersion":"0.9.1-2","fixedVersion":"0.9.1-2+deb10u1","severity":"CRITICAL"},
 			{"vulnerabilityID":"CVE-2018-25009","resource":"libwebp6","installedVersion":"0.6.1-2","severity":"CRITICAL"}]}}`, c.namespace), &o)
+}
+
+func (c *scannedCluster) Pods(_ context.Context, each func(collector.Pod) error) error {
+	for _, p := range c.pods {
+		if err := each(p); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *scannedCluster) Find(_ context.Context, w domain.Workload) (collector.Object, error) {

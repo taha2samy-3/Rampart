@@ -101,8 +101,13 @@ func (s *PostgresStore) ListClusterScanSourceStatus(ctx context.Context) ([]doma
 }
 
 // DeleteClusterScanSourceStatus forgets a source whose resource was deleted. What it read stays: the same source applied again goes on
-// from there.
+// from there. What it saw running does not: nobody looks any more (D238).
 func (s *PostgresStore) DeleteClusterScanSourceStatus(ctx context.Context, name string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM cluster_scan_source_status WHERE name = $1`, name)
-	return err
+	return s.withSystemTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM running_image WHERE source = $1`, name); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM cluster_scan_source_status WHERE name = $1`, name)
+		return err
+	})
 }

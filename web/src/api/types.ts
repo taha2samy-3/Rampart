@@ -1314,6 +1314,40 @@ export interface ClusterSourceItem {
   reason?: string;
   checked_at?: string | null;
   resources: Array<{ resource: string; parser: string; reason?: string; workloads: number; reports: number; read_at?: string | null }>;
+  /** Whether the pods are read too, and why they cannot be (D238). */
+  running_images?: boolean;
+  running_reason?: string;
+}
+
+/** Where an image comes from. `verified`: a signed provenance says it; else only the upload that named the digest and the commit. */
+export interface ImageBuild {
+  verified: boolean;
+  level?: number;
+  repository?: string;
+  commit?: string;
+  ref?: string;
+  run?: string;
+  at: string;
+}
+
+/** An image that a container of a workload runs, as the cluster says (D238). */
+export interface RunningImage {
+  workload: { cluster: string; namespace?: string; apiVersion: string; kind: string; name: string };
+  container: string;
+  reference: string;
+  digest?: string;
+  pods: number;
+  source: string;
+  first_seen: string;
+  seen_at: string;
+  build?: ImageBuild;
+}
+
+export interface RunningImages {
+  items: RunningImage[];
+  /** False when nothing reads the pods: an empty list then says nothing. */
+  configured: boolean;
+  more?: boolean;
 }
 
 /** An exception (D231): the risk of every finding that a condition matches, accepted until a date. */

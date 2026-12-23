@@ -37,7 +37,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | B5 | Business context tags with weights: criticality, internet exposure, data classification (PII/PCI/PHI), compliance scope, compensating controls | P0 | Feed risk scoring and SLA |
 | B6 | Coverage view: which assets lack SAST/SCA/secrets/container scans in the last N days | P1 | |
 | B7 | SBOM inventory per artifact with dependency graph, license data | P1 | |
-| B8 | Code-to-cloud linkage: repo → image → workload via provenance, labels and image annotations | P2 | |
+| B8 | Code-to-cloud linkage: repo → image → workload via provenance, labels and image annotations | P2 | Built for the cluster Rampart runs in, from the pods, verified provenance and uploads (D238). Image annotations: not read |
 | B9 | Asset discovery connectors: GitHub/GitLab orgs, container registries, Kubernetes clusters, Backstage catalog | P2 | |
 
 ## C. Findings, dedup, lifecycle

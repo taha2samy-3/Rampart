@@ -57,6 +57,13 @@ describe('the reports read in the cluster (D236)', () => {
     expect(screen.queryByText('kubectl describe clusterscansource fine')).not.toBeInTheDocument();
   });
 
+  it('says that the pods are read too, or why they are not (D238)', async () => {
+    await open({ clusterSources: [source({ running_images: true }), source({ name: 'refused', running_images: true, running_reason: 'Forbidden', resources: [] }), source({ name: 'reports-only' })] });
+    expect(await screen.findAllByText(/^The pods are read too/)).toHaveLength(1);
+    expect(screen.getByText(/^The pods are not read.*The server is not allowed to read this\./)).toBeInTheDocument();
+    expect(screen.getByText('kubectl describe clusterscansource refused')).toBeInTheDocument();
+  });
+
   it('says that loading failed, and tries again', async () => {
     await open({ clusterSourcesFail: true });
     expect(await screen.findByText('What is read in the cluster could not be loaded')).toBeInTheDocument();

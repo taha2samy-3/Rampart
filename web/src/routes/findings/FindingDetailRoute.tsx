@@ -16,6 +16,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components';
+import { RunsIn } from '@/features/running/RunsIn';
 import { DuplicateLine } from '@/features/finding-inspector/DuplicateLine';
 import { ScannerEvidenceSection } from '@/features/finding-inspector/ScannerEvidenceSection';
 import { AcceptanceDialog } from '@/features/acceptance/AcceptanceDialog';
@@ -206,6 +207,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
         </div>
 
         <DuplicateLine finding={f} />
+        <RunsIn findingId={f.id} />
 
         {/* VEX Exploitability Statement */}
         {f.state === 'not_affected' && (

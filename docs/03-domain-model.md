@@ -43,6 +43,8 @@ Asset (typed, belongs to Application and optionally Service + Environment)
 
 Asset relations: `asset_edge(from_id, to_id, relation)` with relations `builds` (repo→image), `runs` (workload→image), `deploys_to` (image→environment), `contains` (image→package, repo→package), `serves` (workload→url), `derived_from_provenance` (edge created from a verified attestation). This is the minimal "code-to-cloud" graph.
 
+What is built of it (D238): `running_image` says which workload runs which image, and the digest leads from there to the build (`build_provenance`, or the upload that named the digest) each time it is read. Nothing writes `asset_edge`.
+
 ## 2. Vulnerability intelligence (tenant-independent, shared)
 
 **Vulnerability**: `id` (canonical: prefer CVE, else GHSA, else OSV id, else tool-local), `aliases[]` (CVE/GHSA/OSV/PYSEC/RUSTSEC/...), `summary`, `description`, `cwes[]`, `cvss[]` (`{version, vector, score, source}`), `epss` (`{score, percentile, date}`), `kev` (`{date_added, due_date, ransomware_known, required_action}`), `ssvc` (CISA ADP vector when present), `exploit_maturity` (none/poc/functional/weaponized; from feeds), `published`, `modified`, `references[]`, `affected[]` (OSV-style ranges per purl/ecosystem), `fixed_versions[]`, `source_payloads` (jsonb per feed), `updated_at`.

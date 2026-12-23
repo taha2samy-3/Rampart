@@ -9,6 +9,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/discovery/cached/memory"
@@ -113,6 +114,60 @@ func (c *Cluster) Get(ctx context.Context, r collector.Resource, namespace, name
 		return nil, missing(err)
 	}
 	return u.Object, nil
+}
+
+// pod is what is decoded of a pod. The converter reads a field by its tag only.
+type pod struct {
+	metav1.ObjectMeta `json:"metadata"`
+	Spec              struct {
+		Containers []container `json:"containers"`
+	} `json:"spec"`
+	Status struct {
+		ContainerStatuses []container `json:"containerStatuses"`
+	} `json:"status"`
+}
+
+type container struct {
+	Name    string `json:"name"`
+	Image   string `json:"image"`
+	ImageID string `json:"imageID"`
+}
+
+// Pods implements collector.Cluster. A container without an imageID has not started. Init containers have ended.
+func (c *Cluster) Pods(ctx context.Context, each func(collector.Pod) error) error {
+	opts := metav1.ListOptions{Limit: pageSize}
+	for {
+		page, err := c.objects.Resource(schema.GroupVersionResource{Version: "v1", Resource: "pods"}).List(ctx, opts)
+		if err != nil {
+			return refused(err)
+		}
+		for i := range page.Items {
+			var p pod
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(page.Items[i].Object, &p); err != nil {
+				return fmt.Errorf("pod %s/%s: %w", page.Items[i].GetNamespace(), page.Items[i].GetName(), err)
+			}
+			named := map[string]string{}
+			for _, k := range p.Spec.Containers {
+				named[k.Name] = k.Image
+			}
+			out := collector.Pod{Object: object(&metav1.PartialObjectMetadata{ObjectMeta: p.ObjectMeta})}
+			for _, k := range p.Status.ContainerStatuses {
+				if k.ImageID != "" {
+					image := named[k.Name] // what the node says is another name of it, and sometimes only an id
+					if image == "" {
+						image = k.Image
+					}
+					out.Containers = append(out.Containers, collector.Container{Name: k.Name, Image: image, ImageID: k.ImageID})
+				}
+			}
+			if err := each(out); err != nil {
+				return err
+			}
+		}
+		if opts.Continue = page.GetContinue(); opts.Continue == "" {
+			return nil
+		}
+	}
 }
 
 // Find implements collector.Cluster.

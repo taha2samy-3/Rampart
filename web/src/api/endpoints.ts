@@ -1,5 +1,5 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, DedupPolicies, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantLimits, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Person, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
+import type { AppSummary, DedupPolicies, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantLimits, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Person, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 /** The same, with the sign-in methods of one tenant: its own identity providers are listed for it only. */
@@ -305,6 +305,18 @@ export async function listApplicationReleases(id: string, signal?: AbortSignal):
 export async function listApplicationProvenance(id: string, signal?: AbortSignal): Promise<ProvenanceList> {
   const raw = await get<ProvenanceList>(`/api/v1/applications/${encodeURIComponent(id)}/provenance`, { signal });
   return { items: raw.items ?? [], configured: !!raw.configured, issuers: raw.issuers ?? [] };
+}
+
+const running = (raw: Partial<RunningImages>): RunningImages => ({ items: raw.items ?? [], configured: !!raw.configured, more: !!raw.more });
+
+/** What runs of an application in the cluster, with the build each image comes from (D238). */
+export async function listApplicationRunning(id: string, signal?: AbortSignal): Promise<RunningImages> {
+  return running(await get<Partial<RunningImages>>(`/api/v1/applications/${encodeURIComponent(id)}/running`, { signal }));
+}
+
+/** Where the image of a finding runs, or what was built from its repository (D238). */
+export async function listFindingRunning(id: string, signal?: AbortSignal): Promise<RunningImages> {
+  return running(await get<Partial<RunningImages>>(`/api/v1/findings/${encodeURIComponent(id)}/running`, { signal }));
 }
 
 /** The bundle as it was verified, for an auditor to verify again. */

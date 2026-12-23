@@ -74,6 +74,8 @@ type Cluster interface {
 	Get(ctx context.Context, r Resource, namespace, name string) (map[string]any, error)
 	// Find gives the object that a workload names. Namespace is empty in the answer for an object of the cluster.
 	Find(ctx context.Context, w domain.Workload) (Object, error)
+	// Pods gives every pod to each, without holding them all. An error of each ends it.
+	Pods(ctx context.Context, each func(Pod) error) error
 }
 
 // Report is the reports of one resource about one workload, as one upload.
@@ -117,6 +119,8 @@ type Store interface {
 	GetTenantByNamespace(ctx context.Context, namespace string) (*domain.Tenant, error)
 	GetTenantBySlug(ctx context.Context, slug string) (*domain.Tenant, error)
 	LookupApplication(ctx context.Context, tenantID uuid.UUID, slug string) (*domain.Application, error)
+	// SaveRunningImages replaces what a source saw running, of every tenant.
+	SaveRunningImages(ctx context.Context, source string, images []*domain.RunningImage) error
 }
 
 // Collector reads one cluster.
@@ -177,6 +181,15 @@ func (c *Collector) Look(ctx context.Context, name string, sp domain.ClusterScan
 	for _, g := range sp.Reports {
 		for _, res := range g.Resources {
 			st.Resources = append(st.Resources, l.resource(ctx, Resource{g.Group, g.Version, res}, g.Parser))
+		}
+	}
+	switch {
+	case sp.RunningImages:
+		st.Running = l.runningImages(ctx)
+	case previous != nil && previous.Running != nil: // it is not asked for any more
+		if err := c.Store.SaveRunningImages(ctx, name, nil); err != nil {
+			st.Running = previous.Running // the next look tries again
+			c.Log.Warn("cluster reports: forgetting what runs", "source", name, "err", err)
 		}
 	}
 	st.Message = strings.Join(slices.Sorted(maps.Keys(l.notes)), "; ")

@@ -1238,6 +1238,70 @@
         "x-schema-from": "handleListAutomationPolicies"
       }
     },
+    "/api/v1/applications/{id}/running": {
+      "get": {
+        "summary": "The images of an application that run in the cluster, by workload, each with the commit and the build it comes from (D238)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunningImagesResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "x-schema-from": "handleApplicationRunning"
+      }
+    },
+    "/api/v1/findings/{id}/running": {
+      "get": {
+        "summary": "Where the image of a finding runs, or what was built from its repository (D238)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunningImagesResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "x-schema-from": "handleFindingRunning"
+      }
+    },
     "/api/v1/dedup-policies": {
       "get": {
         "summary": "List the dedup policies of the tenant and of the cluster, which one is used, and how many findings are set aside because another tool reports the same issue (D237)",
@@ -15680,6 +15744,12 @@
               "$ref": "#/components/schemas/ClusterSourceResource"
             },
             "type": "array"
+          },
+          "running_images": {
+            "type": "boolean"
+          },
+          "running_reason": {
+            "type": "string"
           }
         },
         "required": [
@@ -15823,6 +15893,104 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/query.DedupPolicyItem"
+      },
+      "ImageBuild": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "level": {
+            "type": "integer"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "run": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "verified"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.ImageBuild"
+      },
+      "RunningImageView": {
+        "properties": {
+          "build": {
+            "$ref": "#/components/schemas/ImageBuild"
+          },
+          "container": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "first_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "pods": {
+            "type": "integer"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "seen_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/Workload"
+          }
+        },
+        "required": [
+          "container",
+          "first_seen",
+          "pods",
+          "reference",
+          "seen_at",
+          "source",
+          "workload"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.RunningImageView"
+      },
+      "RunningImagesResponse": {
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunningImageView"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured",
+          "items"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.RunningImagesResponse"
       }
     }
   }

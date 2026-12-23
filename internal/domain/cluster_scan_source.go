@@ -22,9 +22,11 @@ type ClusterScanSourceSpec struct {
 	// Cluster is the name of this cluster in the names of the workloads.
 	Cluster string `json:"cluster"`
 	// Interval is how often the reports are looked at. Default 5m.
-	Interval string                `json:"interval,omitempty"`
-	Reports  []ClusterReportGroup  `json:"reports"`
-	Tenants  []ClusterReportTenant `json:"tenants,omitempty"`
+	Interval string               `json:"interval,omitempty"`
+	Reports  []ClusterReportGroup `json:"reports,omitempty"`
+	// RunningImages reads the pods too, and keeps which workload runs which image (D238).
+	RunningImages bool                  `json:"runningImages,omitempty"`
+	Tenants       []ClusterReportTenant `json:"tenants,omitempty"`
 	// ClusterReportsTenant is the tenant that gets the reports about the cluster itself. Empty: they are not read.
 	ClusterReportsTenant string           `json:"clusterReportsTenant,omitempty"`
 	IngestionPolicy      *IngestionPolicy `json:"ingestionPolicy,omitempty"`
@@ -95,8 +97,11 @@ func ParseClusterScanSourceSpec(raw []byte) (ClusterScanSourceSpec, error) {
 			return sp, fmt.Errorf("interval: %q is not a time from %s to %s, such as 5m", sp.Interval, MinClusterScanInterval, MaxClusterScanInterval)
 		}
 	}
-	if len(sp.Reports) == 0 || len(sp.Reports) > MaxClusterReportGroups {
-		return sp, fmt.Errorf("reports: from 1 to %d entries are expected, not %d", MaxClusterReportGroups, len(sp.Reports))
+	if len(sp.Reports) == 0 && !sp.RunningImages {
+		return sp, errors.New("reports, or runningImages: true, is expected: this source would read nothing")
+	}
+	if len(sp.Reports) > MaxClusterReportGroups {
+		return sp, fmt.Errorf("reports: at most %d entries, not %d", MaxClusterReportGroups, len(sp.Reports))
 	}
 	seen := map[string]bool{}
 	for i, r := range sp.Reports {
@@ -208,6 +213,19 @@ type ClusterScanSourceStatus struct {
 	Reason    string                  `json:"reason,omitempty"`
 	Message   string                  `json:"message,omitempty"`
 	Resources []ClusterResourceStatus `json:"resources"`
+	// Running is what the look at the pods gave. Nil: the source does not read them.
+	Running *ClusterRunningStatus `json:"running,omitempty"`
+}
+
+// ClusterRunningStatus is what the last look at the pods gave.
+type ClusterRunningStatus struct {
+	Pods      int `json:"pods"`
+	Workloads int `json:"workloads"`
+	Images    int `json:"images"`
+	// NoTenant counts pods of namespaces that belong to no tenant. They are not kept.
+	NoTenant int    `json:"noTenant,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Message  string `json:"message,omitempty"`
 }
 
 // ClusterScanSourceStatusStore keeps the status of each source.

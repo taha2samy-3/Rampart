@@ -688,13 +688,27 @@ func clusterScanSourceReady(st domain.ClusterScanSourceStatus) (ready, reason, m
 		}
 		lines = append(lines, line)
 	}
+	parts := len(st.Resources)
+	if r := st.Running; r != nil {
+		parts++
+		line := fmt.Sprintf("pods: %d images of %d workloads", r.Images, r.Workloads)
+		if r.NoTenant > 0 {
+			line += ", and pods of namespaces that belong to no tenant" // how many changes all the time
+		}
+		if r.Reason != "" {
+			failed++
+			first = firstSet(first, r.Reason)
+			line = fmt.Sprintf("pods: %s, %s", r.Reason, r.Message)
+		}
+		lines = append(lines, line)
+	}
 	if st.Message != "" {
 		lines = append(lines, st.Message)
 	}
 	switch message = strings.Join(lines, "; "); {
 	case failed == 0:
 		return "True", "Reading", message
-	case failed < len(st.Resources):
+	case failed < parts:
 		return "True", "PartlyRead", message
 	}
 	return "False", first, message

@@ -151,6 +151,7 @@ spec:
       version: v1alpha2
       resources: [policyreports, clusterpolicyreports]
       parser: policyreport
+  runningImages: true            # read the pods too: which workload runs which image, and from which commit; default false
   tenants:                       # only for namespaces that no tenant owns; the first match counts
     - tenant: platform
       namespaceSelector: {matchLabels: {team: platform}}
@@ -165,7 +166,8 @@ status:
 - **Which asset.** The workload at the top of the owners: a report about a ReplicaSet is about its Deployment. The asset has the type `workload` and the key `cluster/namespace/Kind/name`. A report without an owner is about its namespace, or about the cluster.
 - **Which application.** The label `rampart.aspm.dev/application` on the workload, else on the namespace, with the application's slug. Without one, or when there is no such application, the findings are in Unassigned.
 - **When findings close.** When a new report no longer has them, as with an upload. When the workload is deleted, with the resolution `deleted_asset`. A report that is missing while its workload is there closes nothing.
-- **Deleting it** stops the reading. Its findings stay open.
+- **What runs** (`runningImages`, D238). Each look lists the pods and keeps the images of each workload, with the digest that the node pulled. An application and a finding show them with the commit they were built from. `reports` may then be left out. It needs the permission `collector.runningImages`. The workload's label names the application here too; provenance that was sent to an application, and the image's own scans, do it without a label.
+- **Deleting it** stops the reading. Its findings stay open, and what it saw running is forgotten.
 
 ### `ReportIngest`
 A declarative request to ingest one report that is **already in object storage**, created by users or GitOps. API uploads do not create this resource; they exist only as `ingest_run` rows (see [16-implementation-decisions.md](16-implementation-decisions.md) D1). The object key must lie inside the tenant's own prefix.

@@ -93,7 +93,7 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.backup.s3Credentials.existingSecret`, `accessKeyIdKey`, `secretAccessKeyKey` | `""`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | The Secret with the bucket's keys. Required with backup or recovery. |
 | `database.cnpg.recovery.enabled`, `sourceClusterName`, `targetTime` | `false`, `""`, `""` | Bootstrap from the archive of `sourceClusterName` (required), up to `targetTime` (RFC 3339) or the latest WAL. Creates the owner's Secret as initdb does. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
-| `database.minSchemaVersion` | `101` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.minSchemaVersion` | `102` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
 
 ### 3.4 `objectStorage` and `seaweedfs`
 
@@ -213,6 +213,7 @@ which tenant is said by a `ClusterScanSource` ([04-crds.md](04-crds.md)).
 |---|---|---|
 | `collector.enabled` | `false` | Creates a ClusterRole that only reads, and mounts the ServiceAccount token also when `operator.enabled` is `false`. Off by default, because it lets the server read across namespaces. |
 | `collector.reports` | `[]` | The resources that hold reports: `{group, resources}`, with `get` and `list`. For example `{group: aquasecurity.github.io, resources: [vulnerabilityreports, configauditreports]}`. The core group, groups of Kubernetes itself and `*` are refused. A `ClusterScanSource` that names a resource that is not here says `Forbidden` in its status. |
+| `collector.runningImages` | `false` | Adds `list` on pods, for a `ClusterScanSource` with `runningImages: true` (D238). Kubernetes gives the whole pod, with the environment variables written in it; the server keeps the names, the images and the owners. |
 | `collector.workloads` | pods, deployments, jobs, roles and others: see `values.yaml` | What the reports may be about, with `get` only. The server follows the owners of a report to its workload, and looks whether the workload is still there. For a kind that is not here it stops at the last name it knows, and does not close the findings when the object is deleted. Secrets are refused, and ConfigMaps are left out: Kubernetes cannot allow seeing that one exists without its content. |
 
 ### 3.9 `metrics`
@@ -375,6 +376,7 @@ Helm refuses an install whose values break the schema. It checks only these keys
 | `operator.enabled`, `operator.mode` | boolean; `auto`, `on` or `off` |
 | `operator.clusterIdentityProviderSecrets` | unique Secret names (DNS subdomain, lower case, up to 253) |
 | `collector.enabled` | boolean |
+| `collector.runningImages` | boolean |
 | `collector.reports` | `{group, resources}`: a group with a dot that is not of Kubernetes; plural names in lower case |
 | `collector.workloads` | `{group, resources}`: no `secrets`, no `*` |
 | `telemetry.logLevel`, `logFormat`, `otlpEndpoint` | `debug`/`info`/`warn`/`error`; `json`/`text`; string |

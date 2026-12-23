@@ -15,6 +15,7 @@ import { ApplicationSBOMSection } from './ApplicationSBOMSection';
 import { ApplicationAttestSection } from './ApplicationAttestSection';
 import { ApplicationReleasesSection } from './ApplicationReleasesSection';
 import { ApplicationProvenanceSection } from './ApplicationProvenanceSection';
+import { ApplicationRunningSection } from './ApplicationRunningSection';
 import { cn } from '@/lib/cn';
 import { ApplicationSettingsSection } from './ApplicationSettingsSection';
 import { ApplicationDependencyGraphSection } from './ApplicationDependencyGraphSection';
@@ -164,6 +165,8 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
               </section>
 
               <ApplicationReleasesSection app={app} />
+
+              <ApplicationRunningSection app={app} />
 
               <ComplianceSummary appId={app.id} />
 

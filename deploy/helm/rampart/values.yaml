@@ -104,7 +104,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 101
+  minSchemaVersion: 102
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -296,6 +296,8 @@ collector:
   #   - {group: aquasecurity.github.io, resources: [vulnerabilityreports, configauditreports, exposedsecretreports, rbacassessmentreports]}
   #   - {group: wgpolicyk8s.io, resources: [policyreports, clusterpolicyreports]}
   reports: []
+  # Lets the server list the pods, for a ClusterScanSource with runningImages: true. It says which workload runs which image.
+  runningImages: false
   # What the reports may be about, and the owners above it. The server gets one by name to find the workload a report belongs to, and to see
   # whether it is still there: the findings of a kind that is not listed are not closed when the object is deleted. ConfigMaps and Secrets are
   # left out on purpose, because Kubernetes cannot allow reading that one exists without its content.

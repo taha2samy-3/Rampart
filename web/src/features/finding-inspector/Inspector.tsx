@@ -9,6 +9,7 @@ import { toBand } from '@/lib/band';
 import { ComplianceSection } from './ComplianceSection';
 import { locationOf, whereText } from '@/lib/location';
 import { DuplicateLine } from './DuplicateLine';
+import { RunsIn } from '@/features/running/RunsIn';
 import { EvidenceSection } from './EvidenceSection';
 import { ScannerEvidenceSection } from './ScannerEvidenceSection';
 import { VulnerabilitySection } from './VulnerabilitySection';
@@ -147,6 +148,8 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
           <Fact label={t('findings.lastSeen')} value={absoluteDate(f.last_seen)} />
         </dl>
       </section>
+
+      <RunsIn findingId={f.id} />
 
       <EvidenceSection finding={f} />
 
