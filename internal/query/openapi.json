@@ -10123,6 +10123,12 @@
           },
           "type": {
             "type": "string"
+          },
+          "unapproved_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [

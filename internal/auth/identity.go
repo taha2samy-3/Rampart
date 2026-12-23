@@ -44,6 +44,8 @@ type SessionRecord struct {
 	ExpiresAt  time.Time // absolute lifetime
 	LastSeenAt time.Time // idle timeout
 	CreatedAt  time.Time
+	// Idle is the idle timeout of the identity provider, 0 when it sets none (D227). The server's applies too.
+	Idle time.Duration
 	// The identity provider the person signed in with, when they did (D199). It lets the provider end the session
 	// (SAML Single Logout, OIDC Back-Channel Logout) and lets logout reach the provider.
 	IdP IdPLink

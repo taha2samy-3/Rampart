@@ -61,7 +61,12 @@ export function IdentityProvidersRoute() {
                 <Td className="font-mono text-12 uppercase">{p.type}</Td>
                 <Td>{p.scope === 'cluster' ? 'Cluster' : 'Tenant'}</Td>
                 <Td className="font-mono text-12 text-ink-2">{p.issuer || p.entity_id || '—'}</Td>
-                <Td className="text-12 text-ink-2">{p.email_domains?.length ? p.email_domains.join(', ') : 'Any'}</Td>
+                <Td className="text-12 text-ink-2">
+                  {p.email_domains?.length ? p.email_domains.join(', ') : 'Any'}
+                  {!!p.unapproved_domains?.length && (
+                    <p className="text-ink">Waiting for approval: {p.unapproved_domains.join(', ')}</p>
+                  )}
+                </Td>
                 <Td className="font-mono text-12 text-ink-2">{p.saml_metadata_endpoint || '—'}</Td>
                 <Td className="text-12">{p.enabled ? 'Enabled' : 'Disabled'}</Td>
               </Tr>

@@ -1,6 +1,7 @@
 /** The one query-key factory. SSE invalidation (Phase 3) relies on these prefixes. */
 export const qk = {
   uiConfig: () => ['ui-config'] as const,
+  tenantUiConfig: (tenant: string) => ['ui-config', tenant] as const,
   session: () => ['session'] as const,
   permissions: () => ['me', 'permissions'] as const,
   tenants: () => ['me', 'tenants'] as const,

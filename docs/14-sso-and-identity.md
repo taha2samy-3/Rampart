@@ -39,10 +39,12 @@ Session rules:
 |---|---|
 | Idle timeout | 8 h |
 | Absolute lifetime | 24 h |
-| Re-validation with IdP | every 15 min via refresh token; failure or disabled user ends the session |
+| Re-validation with IdP | Designed, not built: `session.revalidateInterval` is refused (D227). A shorter `absoluteTimeout` makes people sign in at the provider again |
 | Concurrent sessions | unlimited; listable and revocable per user |
 | Refresh token storage | server side only, envelope-encrypted |
 | CSRF | `SameSite=Lax` + `X-CSRF-Token` header on mutating requests, token bound to the session |
+
+A provider can set `session.idleTimeout` and `session.absoluteTimeout`, at least `5m` each. They only shorten the limits of the server (`auth.session.*`). Changing tenant keeps the end of the session.
 
 Logout (D199). It applies to sessions made by an `IdentityProvider` or a `ClusterIdentityProvider`. A session from the static `auth.oidc` configuration ends in Rampart only.
 - `POST /auth/logout` always ends Rampart's session. It answers 204, or 200 with `{"redirectTo": "<url>"}` when the provider has a logout of its own, and the browser goes there:
@@ -74,10 +76,27 @@ Entra ID specifics: when a user is in more than 200 groups the token carries a `
 
 Just-in-time provisioning creates the user on first login, with the role that the bindings or the default role of the server configuration give. Without one the person is not let in. An `AccessBinding` raises the role of someone who is in the tenant; it does not admit someone who is not (D213). `allowedDomains` and `requireGroup` restrict who may log in at all.
 
+What a provider's settings do at each sign-in, OIDC or SAML (D227):
+
+| Setting | Effect |
+|---|---|
+| `login.emailDomains` | Only people of these domains sign in. In an `IdentityProvider`, each domain first needs the approval of a platform admin (section 4) |
+| `login.allowedDomains` | Only people with an email address in one of these domains sign in. A subdomain is another domain |
+| `login.requireGroup` | Only people in this group sign in. The name is the one the provider sends |
+| `provisioning.jit` | `false`: only people who are members of the tenant already sign in. Absent is `true` |
+| `provisioning.groupFilter` | A regular expression. Only the groups it matches give roles |
+| `provisioning.stripGroupPrefix` | Removed from those group names. Bindings use the name without it |
+| `oidc.requireEmailVerified` | Absent is `true`: an address the provider does not mark as verified is refused. Set `false` for a provider that does not send `email_verified` and whose addresses you trust |
+| `oidc.acrValues` | Sent to the provider, and the ID token's `acr` must be one of them |
+| `oidc.claims`, `saml.attributes` | The names of the claims that hold the email address, the name and the groups |
+
+A setting that Rampart cannot apply makes the resource `Ready=False` with the reason: another `pkce` than `S256`, a filter that is not a regular expression, a domain that is not a domain name, a timeout under `5m`, and `revalidateInterval`.
+
 ## 4. Multiple IdPs and tenant discovery
 
 - A platform may have `ClusterIdentityProvider`s (shared) and each tenant may have its own `IdentityProvider`s.
 - Login entry points: `/t/<tenant>/login` (tenant known → its IdPs), or `/login` with an email field that maps the domain to an IdP ("home realm discovery"). A single IdP skips the chooser.
+- **Approving a domain.** A tenant writes its own `IdentityProvider`, so it could claim any domain. Each domain of `login.emailDomains` waits in `status.domains` with `approved: false`, and the condition `DomainsApproved` names it. A platform admin sets it to `true` with `kubectl edit identityprovider <name> -n <namespace> --subresource=status`. This needs a right on `identityproviders/status`: do not give it to tenants. Without the operator, use `rampart admin approve-domain --tenant <slug> --provider <name> --domain <domain>`. A `ClusterIdentityProvider` needs no approval.
 - A user identity is `(issuer, subject)`. The same person arriving from two IdPs is two users unless an admin links them.
 - Platform admins authenticate through a `ClusterIdentityProvider` bound to the platform-admin role.
 
@@ -115,17 +134,17 @@ spec:
     claims: {email: email, name: name, groups: groups}
     requireEmailVerified: true
     pkce: S256
-    acrValues: []
+    acrValues: []                                    # for example [mfa]: the ID token's acr must be one of them
     backchannelLogout: true
   login:
-    emailDomains: [acme.com]                         # home realm discovery
+    emailDomains: [acme.com]                         # each waits for a platform admin (section 4)
     allowedDomains: [acme.com]
     requireGroup: ""                                 # optional gate
   provisioning:
     jit: true
     groupFilter: "^rampart-.*"
     stripGroupPrefix: "rampart-"
-  session: {idleTimeout: 8h, absoluteTimeout: 24h, revalidateInterval: 15m}
+  session: {idleTimeout: 4h, absoluteTimeout: 12h}   # they only shorten the limits of the server
 status:
   conditions:
     - {type: Ready, status: "True", reason: DiscoveryOK}

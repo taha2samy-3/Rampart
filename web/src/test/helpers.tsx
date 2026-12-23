@@ -59,6 +59,8 @@ export interface Scenario {
   loggedIn?: boolean;
   /** Sign-in methods ui-config reports (default: one OIDC provider). */
   methods?: { id: string; name: string; type: string }[];
+  /** The same for one tenant: what ui-config?tenant=<slug> reports. */
+  tenantMethods?: Record<string, { id: string; name: string; type: string }[]>;
   /** What POST /auth/local/login answers: 204 on success, or a problem status. */
   local?: 204 | 401 | 403 | 429;
   findings?: ReturnType<typeof finding>[] | 'error';
@@ -130,7 +132,7 @@ export interface Scenario {
   coverageStatus?: number; // an error status for /api/v1/coverage (501: the store cannot read it)
   releases?: { patterns: string[]; releases: unknown[] } | 'error'; // GET /api/v1/applications/{id}/releases (D173)
   provenance?: { items: unknown[]; configured: boolean; issuers: string[] }; // GET /api/v1/applications/{id}/provenance (D194)
-  identityProviders?: Array<{ id: string; scope: 'cluster' | 'tenant'; name: string; display_name?: string; type: 'oidc' | 'saml'; enabled: boolean; issuer?: string; entity_id?: string; metadata_url?: string; email_domains?: string[]; saml_metadata_endpoint?: string }>;
+  identityProviders?: Array<{ id: string; scope: 'cluster' | 'tenant'; name: string; display_name?: string; type: 'oidc' | 'saml'; enabled: boolean; issuer?: string; entity_id?: string; metadata_url?: string; email_domains?: string[]; unapproved_domains?: string[]; saml_metadata_endpoint?: string }>;
 }
 
 export const analyzerKey = (a: Pick<AnalyzerItem, 'kind' | 'scope' | 'namespace' | 'name'>) => [a.kind, a.scope, a.namespace ?? '', a.name].join('/');
@@ -237,7 +239,10 @@ export function mockFetch(sc: Scenario): Calls {
     const url = String(input);
     const path = url.split('?')[0]!;
     calls.push({ method: init?.method ?? 'GET', url, headers: (init?.headers ?? {}) as Record<string, string>, body: typeof init?.body === 'string' ? init.body : undefined, form: init?.body instanceof FormData ? Object.fromEntries([...init.body.entries()].filter(([, v]) => typeof v === 'string') as [string, string][]) : undefined });
-    if (path === '/api/v1/ui-config') return json({ ...CONFIG, login: { methods: sc.methods ?? CONFIG.login.methods } });
+    if (path === '/api/v1/ui-config') {
+      const own = sc.tenantMethods?.[new URL(url, 'http://x').searchParams.get('tenant') ?? ''];
+      return json({ ...CONFIG, login: { methods: own ?? sc.methods ?? CONFIG.login.methods } });
+    }
     if (path === '/auth/local/login') {
       const st = sc.local ?? 204;
       return st === 204 ? json(null, 204) : json({ type: 'u', title: 'x', status: st, detail: st === 429 ? 'Try again in 15 minutes.' : undefined, request_id: 'req_local' }, st);

@@ -1318,6 +1318,8 @@ export interface IdentityProviderSummary {
   entity_id?: string;
   metadata_url?: string;
   email_domains?: string[];
+  /** Those of email_domains a platform admin has not approved: their people are refused. */
+  unapproved_domains?: string[];
   saml_metadata_endpoint?: string;
 }
 

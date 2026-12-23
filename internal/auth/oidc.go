@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +24,9 @@ type OIDCConfig struct {
 	Scopes               []string // default: openid profile email
 	GroupsClaim          string   // default: groups
 	RequireEmailVerified bool
+	EmailClaim           string   // default: email
+	NameClaim            string   // default: name
+	AcrValues            []string // authentication contexts to ask for; the ID token's acr must be one of them (D227)
 }
 
 // Claims are the mapped identity attributes (doc 14 section 3).
@@ -57,6 +62,12 @@ func NewOIDCClient(cfg OIDCConfig) *OIDCClient {
 	}
 	if cfg.GroupsClaim == "" {
 		cfg.GroupsClaim = "groups"
+	}
+	if cfg.EmailClaim == "" {
+		cfg.EmailClaim = "email"
+	}
+	if cfg.NameClaim == "" {
+		cfg.NameClaim = "name"
 	}
 	return &OIDCClient{cfg: cfg}
 }
@@ -95,7 +106,11 @@ func (c *OIDCClient) AuthCodeURL(ctx context.Context, state, nonce, verifier str
 	if err != nil {
 		return "", err
 	}
-	return o.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), nil
+	opts := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
+	if len(c.cfg.AcrValues) > 0 {
+		opts = append(opts, oauth2.SetAuthURLParam("acr_values", strings.Join(c.cfg.AcrValues, " ")))
+	}
+	return o.AuthCodeURL(state, opts...), nil
 }
 
 // Exchange trades the code (with the PKCE verifier) and validates the ID token: signature against
@@ -125,20 +140,27 @@ func (c *OIDCClient) Exchange(ctx context.Context, code, verifier, wantNonce str
 		return nil, err
 	}
 	cl := &Claims{Issuer: idt.Issuer, Subject: idt.Subject}
-	cl.Email, _ = all["email"].(string)
+	cl.Email, _ = all[c.cfg.EmailClaim].(string)
 	cl.EmailVerified, _ = all["email_verified"].(bool)
-	cl.Name, _ = all["name"].(string)
+	cl.Name, _ = all[c.cfg.NameClaim].(string)
 	cl.Groups = stringList(all[c.cfg.GroupsClaim])
 	cl.SessionID, _ = all["sid"].(string)
 	cl.IDToken = raw
 	if c.cfg.RequireEmailVerified && cl.Email != "" && !cl.EmailVerified {
 		return nil, ErrEmailUnverified
 	}
+	// acr_values is a wish the provider may ignore (OpenID Connect Core 1.0 section 3.1.2.1), so the answer is checked.
+	if acr, _ := all["acr"].(string); len(c.cfg.AcrValues) > 0 && !slices.Contains(c.cfg.AcrValues, acr) {
+		return nil, fmt.Errorf("%w: the ID token says %q", ErrAcrNotMet, acr)
+	}
 	return cl, nil
 }
 
 // ErrEmailUnverified is returned when the IdP does not vouch for the email address.
 var ErrEmailUnverified = errors.New("email is not verified by the identity provider")
+
+// ErrAcrNotMet is returned when the person did not sign in at the provider in one of the ways oidc.acrValues asks for.
+var ErrAcrNotMet = errors.New("the sign-in does not meet oidc.acrValues")
 
 func stringList(v any) []string {
 	switch t := v.(type) {

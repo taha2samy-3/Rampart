@@ -42,16 +42,19 @@ type SecretKeyRef struct {
 
 // IdPOIDCConfig contains OpenID Connect settings.
 type IdPOIDCConfig struct {
-	Issuer               string           `json:"issuer"`
-	ClientID             string           `json:"clientId"`
-	ClientSecret         string           `json:"clientSecret,omitempty"`
-	ClientSecretRef      *SecretKeyRef    `json:"clientSecretRef,omitempty"`
-	Scopes               []string         `json:"scopes,omitempty"`
-	Claims               OIDCClaimsConfig `json:"claims,omitempty"`
-	RequireEmailVerified bool             `json:"requireEmailVerified,omitempty"`
-	PKCE                 string           `json:"pkce,omitempty"`
-	AcrValues            []string         `json:"acrValues,omitempty"`
-	BackchannelLogout    bool             `json:"backchannelLogout,omitempty"`
+	Issuer          string           `json:"issuer"`
+	ClientID        string           `json:"clientId"`
+	ClientSecret    string           `json:"clientSecret,omitempty"`
+	ClientSecretRef *SecretKeyRef    `json:"clientSecretRef,omitempty"`
+	Scopes          []string         `json:"scopes,omitempty"`
+	Claims          OIDCClaimsConfig `json:"claims,omitempty"`
+	// RequireEmailVerified: absent is true. Read it with EmailMustBeVerified.
+	RequireEmailVerified *bool `json:"requireEmailVerified,omitempty"`
+	// PKCE is always S256; the field may only say so.
+	PKCE string `json:"pkce,omitempty"`
+	// AcrValues are asked for at the sign-in, and the acr of the ID token must be one of them (D227).
+	AcrValues         []string `json:"acrValues,omitempty"`
+	BackchannelLogout bool     `json:"backchannelLogout,omitempty"`
 }
 
 // IdPSAMLConfig contains SAML 2.0 configuration.
@@ -81,7 +84,8 @@ type IdPLoginConfig struct {
 
 // IdPProvisioningConfig defines just-in-time user and group provisioning rules.
 type IdPProvisioningConfig struct {
-	JIT              bool   `json:"jit,omitempty"`
+	// JIT: absent is true. false lets in only the people who are members of the tenant already.
+	JIT              *bool  `json:"jit,omitempty"`
 	GroupFilter      string `json:"groupFilter,omitempty"`
 	StripGroupPrefix string `json:"stripGroupPrefix,omitempty"`
 }
@@ -90,7 +94,7 @@ type IdPProvisioningConfig struct {
 type IdPSessionConfig struct {
 	IdleTimeout        string `json:"idleTimeout,omitempty"`
 	AbsoluteTimeout    string `json:"absoluteTimeout,omitempty"`
-	RevalidateInterval string `json:"revalidateInterval,omitempty"`
+	RevalidateInterval string `json:"revalidateInterval,omitempty"` // designed, not built: refused (D227)
 }
 
 // DomainClaimStatus records the verification status of a corporate email domain (docs/16 D27).
@@ -163,6 +167,9 @@ func (idp *IdentityProvider) Validate() error {
 		if strings.TrimSpace(idp.Spec.OIDC.ClientID) == "" {
 			return ErrMissingClientID
 		}
+		if p := strings.TrimSpace(idp.Spec.OIDC.PKCE); p != "" && !strings.EqualFold(p, "S256") {
+			return ErrPKCEMethod
+		}
 	}
 	if t == string(IdPSAML) {
 		c := idp.Spec.SAML
@@ -173,7 +180,7 @@ func (idp *IdentityProvider) Validate() error {
 			return ErrSAMLIdPInitiated
 		}
 	}
-	return nil
+	return idp.Spec.validateSignIn()
 }
 
 // IsTenantAllowed checks if a tenant slug is permitted by a ClusterIdentityProvider (docs/16 D27).
@@ -208,22 +215,15 @@ func (idp *IdentityProvider) IsDomainApproved(emailOrDomain string) bool {
 	if len(idp.Spec.Login.EmailDomains) == 0 {
 		return true
 	}
-	// Check if this domain is declared
-	declared := false
-	for _, d := range idp.Spec.Login.EmailDomains {
-		normD := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d), "@"))
-		if strings.EqualFold(normD, clean) {
-			declared = true
-			break
-		}
-	}
-	if !declared {
+	if !listsDomain(idp.Spec.Login.EmailDomains, clean) {
 		return false
+	}
+	if idp.TenantID == nil {
+		return true // the platform admin wrote the ClusterIdentityProvider: nobody else has to approve its domains (D227)
 	}
 	// Must be in status.domains with approved == true (D27)
 	for _, d := range idp.Status.Domains {
-		normStatusD := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d.Domain), "@"))
-		if strings.EqualFold(normStatusD, clean) && d.Approved {
+		if normalDomain(d.Domain) == clean && d.Approved {
 			return true
 		}
 	}

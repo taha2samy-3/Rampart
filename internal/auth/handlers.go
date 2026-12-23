@@ -137,7 +137,6 @@ func (h *Handlers) getOrInitOIDCClient(idpObj *domain.IdentityProvider, redirect
 		h.oidcMu.RUnlock()
 
 		groupsClaim := idpObj.Spec.OIDC.Claims.Groups
-		requireEmail := idpObj.Spec.OIDC.RequireEmailVerified
 		newClient := NewOIDCClient(OIDCConfig{
 			Issuer:               idpObj.Spec.OIDC.Issuer,
 			ClientID:             idpObj.Spec.OIDC.ClientID,
@@ -145,7 +144,10 @@ func (h *Handlers) getOrInitOIDCClient(idpObj *domain.IdentityProvider, redirect
 			RedirectURL:          redirectURL,
 			Scopes:               idpObj.Spec.OIDC.Scopes,
 			GroupsClaim:          groupsClaim,
-			RequireEmailVerified: requireEmail,
+			RequireEmailVerified: idpObj.Spec.OIDC.EmailMustBeVerified(),
+			EmailClaim:           idpObj.Spec.OIDC.Claims.Email,
+			NameClaim:            idpObj.Spec.OIDC.Claims.Name,
+			AcrValues:            idpObj.Spec.OIDC.AcrValues,
 		})
 
 		h.oidcMu.Lock()
@@ -403,6 +405,10 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 			loginError(w, r, "idp_not_found")
 			return
 		}
+		if idpObj.TenantID == nil && st.Tenant != "" && !idpObj.IsTenantAllowed(st.Tenant) { // as at the login: it may have changed since
+			loginError(w, r, "no_access")
+			return
+		}
 		scheme := "http"
 		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
 			scheme = "https"
@@ -423,6 +429,10 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 		h.Logger.Warn("oidc callback", "err", err)
 		if errors.Is(err, ErrEmailUnverified) {
 			loginError(w, r, "email_unverified")
+			return
+		}
+		if errors.Is(err, ErrAcrNotMet) {
+			loginError(w, r, "acr_not_met")
 			return
 		}
 		loginError(w, r, "idp_error")
@@ -525,15 +535,15 @@ func (h *Handlers) switchTenant(w http.ResponseWriter, r *http.Request) {
 	// The new session keeps the identity provider link, so the provider can still end it and logout still reaches
 	// the provider (D199). It keeps the groups too: only people of a server-wide provider can switch (D212), and that
 	// provider's groups mean the same in every tenant.
-	var link IdPLink
-	var idToken string
-	var groups []string
-	if p, err := h.Sessions.Principal(r); err == nil && p.Session.ID == u.SessionID {
-		link = p.Session.IdP
-		idToken, _ = h.Sessions.OpenIDToken(p.Session)
-		groups = p.Session.Groups
+	p, err := h.Sessions.Principal(r)
+	if err != nil || p.Session.ID != u.SessionID {
+		problem(w, r, http.StatusUnauthorized, "unauthorized", "The session ended", "Sign in again.")
+		return
 	}
-	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, u.UserID, link, idToken, groups)
+	idToken, _ := h.Sessions.OpenIDToken(p.Session)
+	// The session keeps its end and its idle timeout: changing tenant is not a sign-in, so it gives no more time (D227).
+	limits := SessionLimits{Idle: p.Session.Idle, Absolute: p.Session.ExpiresAt.Sub(h.Sessions.now())}
+	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, u.UserID, p.Session.IdP, idToken, p.Session.Groups, limits)
 	if err != nil {
 		problem(w, r, http.StatusInternalServerError, "internal", "Cannot switch tenant", "")
 		return
@@ -983,15 +993,27 @@ func (h *Handlers) deviceToken(w http.ResponseWriter, r *http.Request) {
 }
 
 // finishLogin is the part of a sign-in that follows a verified identity, the same for OIDC and SAML (doc 14 section 2
-// step 4): the domain claim, the tenant, the person, their role and the session.
+// step 4): who the provider's settings let in, the tenant, the person, their role and the session.
 func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method string, idpObj *domain.IdentityProvider, claims Claims, tenantSlug, returnTo string) {
-	// D27: domain claim verification
-	if idpObj != nil && len(idpObj.Status.Domains) > 0 {
-		if !idpObj.IsDomainApproved(claims.Email) {
-			h.Logger.Warn("login domain claim not approved", "email", claims.Email, "idp", idpObj.Name)
-			loginErrorFor(w, r, method, "domain_unverified")
+	newMembers, idle, absolute := true, time.Duration(0), time.Duration(0)
+	if idpObj != nil { // D27, D227
+		if err := idpObj.AdmitLogin(claims.Email, claims.Groups); err != nil {
+			code := "no_access"
+			switch {
+			case errors.Is(err, domain.ErrLoginDomainUnverified):
+				code = "domain_unverified"
+			case errors.Is(err, domain.ErrLoginDomainNotAllowed):
+				code = "domain_not_allowed"
+			case errors.Is(err, domain.ErrLoginGroupRequired):
+				code = "group_required"
+			}
+			h.Logger.Warn("sign-in refused by the identity provider's settings", "idp", idpObj.Name, "subject", claims.Subject, "err", err)
+			loginErrorFor(w, r, method, code)
 			return
 		}
+		claims.Groups = idpObj.Spec.Provisioning.KeepGroups(claims.Groups)
+		newMembers = idpObj.Spec.Provisioning.CreatesMembers()
+		idle, absolute = idpObj.Spec.Session.Timeouts()
 	}
 
 	tenant, err := h.Tenants.GetTenantBySlug(r.Context(), tenantSlug)
@@ -1019,6 +1041,9 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method st
 		return
 	}
 	role := h.Policy.Resolve(claims.Email, claims.Subject, claims.Groups, existing)
+	if existing == "" && !newMembers { // provisioning.jit: false
+		role = ""
+	}
 	if role == "" {
 		loginErrorFor(w, r, method, "no_access")
 		return
@@ -1035,7 +1060,7 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method st
 	if _, dropped := SessionGroups(claims.Groups); dropped > 0 {
 		h.Logger.Warn("some groups of the sign-in are not kept; access bindings of those groups do not apply", "dropped", dropped, "groups", len(claims.Groups))
 	}
-	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, userID, link, claims.IDToken, claims.Groups)
+	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, userID, link, claims.IDToken, claims.Groups, SessionLimits{Idle: idle, Absolute: absolute})
 	if err != nil {
 		h.Logger.Error("create session", "err", err)
 		loginErrorFor(w, r, method, "internal")
