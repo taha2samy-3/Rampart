@@ -93,7 +93,7 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.backup.s3Credentials.existingSecret`, `accessKeyIdKey`, `secretAccessKeyKey` | `""`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | The Secret with the bucket's keys. Required with backup or recovery. |
 | `database.cnpg.recovery.enabled`, `sourceClusterName`, `targetTime` | `false`, `""`, `""` | Bootstrap from the archive of `sourceClusterName` (required), up to `targetTime` (RFC 3339) or the latest WAL. Creates the owner's Secret as initdb does. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
-| `database.minSchemaVersion` | `79` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.minSchemaVersion` | `80` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
 
 ### 3.4 `objectStorage` and `seaweedfs`
 
@@ -340,6 +340,17 @@ spec:
 |---|---|---|
 | `policies.enabled` | `true` | Install the `rampart-policies` chart: the risk policy, the SLA policy (profile `strictest`) and eleven compliance frameworks, as the default of every tenant (a tenant that has a policy of its own keeps it). Their risk policy reads `app.environment`, so the chart and the server move together (schema version 51). Everything else under `policies` is that chart's own values, in section 5. |
 
+### 3.14 `provenance`: SLSA build provenance
+
+CI sends each build's SLSA provenance to `PUT /api/v1/applications/{id}/provenance`. The server verifies it against these roots of trust and keeps it with the SLSA Build level they allow (docs/16 D194). The SLSA Build track framework reads it.
+
+| Key | Default | What it does |
+|---|---|---|
+| `provenance.trustedRoots` | `""` | Sigstore trusted roots, one JSON document per line, as `gh attestation trusted-root` prints them: Sigstore's public-good instance and GitHub's own. Set it with `--set-file provenance.trustedRoots=roots.jsonl`. The chart puts it in the ConfigMap `<release>-provenance-roots`, mounted at `/etc/rampart/provenance`. A change restarts the pods. Empty: uploads are refused with 503 and the SLSA controls read "not assessed". A file that cannot be read as trusted roots stops the server from starting. |
+| `provenance.existingConfigMap` | `""` | A ConfigMap you keep, with the key `trusted_root.jsonl`. It wins over `trustedRoots`. |
+
+Sigstore and GitHub add keys to these roots when they rotate. A bundle signed under a key that is not in the file does not verify, so refresh the file when that happens. The server does not fetch roots itself: it needs no egress for this, and an air-gapped cluster works the same.
+
 ## 4. `values.schema.json`
 
 Helm refuses an install whose values break the schema. It checks only these keys:
@@ -355,6 +366,7 @@ Helm refuses an install whose values break the schema. It checks only these keys
 | `auth.oidc.issuer`, `clientId`, `defaultRole`, `bindings` | strings; `""`, `viewer`, `triager` or `admin`; array |
 | `auth.bootstrapAdmin.enabled`, `username`, `keepEnabled` | boolean; non-empty string; boolean |
 | `server.publicUrl`, `policies.enabled` | string; boolean |
+| `provenance` | only `trustedRoots` and `existingConfigMap`, both strings |
 
 It does **not** forbid unknown keys. A misspelled key, or a key at the wrong level, is silently ignored. After a change, check the effect with
 `helm template` before you rely on it.

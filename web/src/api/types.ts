@@ -659,7 +659,7 @@ export interface AccessBinding { id: string; subject: string; role: Role; applic
 
 /** A compliance framework (docs/16 D52). */
 export interface Taxonomy {
-  id: string; name: string; version: string; source: string; kind: 'cwe' | 'category' | 'rule' | 'custom'; note?: string; controls: number;
+  id: string; name: string; version: string; source: string; kind: 'cwe' | 'category' | 'rule' | 'provenance' | 'custom'; note?: string; controls: number;
   /** builtin: shipped with Rampart; cluster: installed by the platform; tenant: installed by this tenant (D102). */
   origin?: 'builtin' | 'cluster' | 'tenant';
   scope?: string;
@@ -1260,4 +1260,34 @@ export interface IdentityProviderSummary {
   metadata_url?: string;
   email_domains?: string[];
   saml_metadata_endpoint?: string;
+}
+
+/** A verified SLSA build provenance (G3, D194). The level is what the server's roots of trust gave it. */
+export interface BuildProvenance {
+  id: string;
+  application_id: string;
+  bundle_sha256: string;
+  artifact_digest: string;
+  artifact_name: string;
+  level: 1 | 2 | 3;
+  level_reason: string;
+  build_type: string;
+  builder: string;
+  build_config: string;
+  source_repository: string;
+  source_digest: string;
+  source_ref: string;
+  runner_environment: string;
+  invocation: string;
+  issuer_org: string;
+  signed_at: string;
+  verified_at: string;
+  submitted_by: string;
+}
+
+export interface ProvenanceList {
+  items: BuildProvenance[];
+  /** Whether this server has trusted roots and can verify provenance. */
+  configured: boolean;
+  issuers: string[];
 }

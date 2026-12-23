@@ -42,6 +42,7 @@ const (
 // API provides HTTP handlers for the read path /api/v1 (docs/11, docs/16 D14, D16).
 type API struct {
 	ssrfAllowlist *domain.PlatformSSRFAllowlist
+	provenance    ProvenanceVerifier // roots of trust for SLSA provenance (D194); nil: not configured
 	store         store.Store
 	feeds         *enrich.FeedStore
 	feedSync      FeedSyncer
@@ -209,17 +210,20 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/assets/{id}/sbom", a.handleGetAssetSBOM)
 	routes.HandleFunc("GET /api/v1/applications/{id}/sbom", a.handleApplicationSBOM) // merged, CycloneDX or SPDX (doc 11, D95)
 	routes.HandleFunc("GET /api/v1/applications/{id}/components", a.handleApplicationComponents)
-	routes.HandleFunc("GET /api/v1/applications/{id}/sboms", a.handleApplicationSBOMs)              // the SBOMs of a track (D159)
-	routes.HandleFunc("GET /api/v1/applications/{id}/sboms/diff", a.handleApplicationSBOMDiff)      // two SBOMs compared (D159)
-	routes.HandleFunc("GET /api/v1/applications/{id}/releases", a.handleApplicationReleases)        // its releases, the latest first (D173)
-	routes.HandleFunc("GET /api/v1/applications/{id}/codeowners", a.handleGetCodeowners)            // its CODEOWNERS file (D186)
-	routes.HandleFunc("PUT /api/v1/applications/{id}/codeowners", a.handlePutCodeowners)            // CI sends it; applied at once
-	routes.HandleFunc("GET /api/v1/applications/{id}/catalog-info", a.handleGetCatalogInfo)         // its Backstage entity and owner (D193)
-	routes.HandleFunc("PUT /api/v1/applications/{id}/catalog-info", a.handlePutCatalogInfo)         // CI sends catalog-info.yaml
-	routes.HandleFunc("GET /api/v1/applications/{id}/components/history", a.handleComponentHistory) // one package over time (D159)
-	routes.HandleFunc("GET /api/v1/license-groups", a.handleListLicenseGroups)                      // D158
-	routes.HandleFunc("PATCH /api/v1/applications/{id}", a.handleUpdateApplicationContext)          // what the score knows about it (D136)
-	routes.HandleFunc("GET /api/v1/scoring", a.handleScoring)                                       // the version and what decides a score (D136)
+	routes.HandleFunc("GET /api/v1/applications/{id}/sboms", a.handleApplicationSBOMs)                      // the SBOMs of a track (D159)
+	routes.HandleFunc("GET /api/v1/applications/{id}/sboms/diff", a.handleApplicationSBOMDiff)              // two SBOMs compared (D159)
+	routes.HandleFunc("GET /api/v1/applications/{id}/releases", a.handleApplicationReleases)                // its releases, the latest first (D173)
+	routes.HandleFunc("GET /api/v1/applications/{id}/codeowners", a.handleGetCodeowners)                    // its CODEOWNERS file (D186)
+	routes.HandleFunc("PUT /api/v1/applications/{id}/codeowners", a.handlePutCodeowners)                    // CI sends it; applied at once
+	routes.HandleFunc("GET /api/v1/applications/{id}/catalog-info", a.handleGetCatalogInfo)                 // its Backstage entity and owner (D193)
+	routes.HandleFunc("PUT /api/v1/applications/{id}/catalog-info", a.handlePutCatalogInfo)                 // CI sends catalog-info.yaml
+	routes.HandleFunc("GET /api/v1/applications/{id}/provenance", a.handleListProvenance)                   // verified SLSA provenance (D194)
+	routes.HandleFunc("PUT /api/v1/applications/{id}/provenance", a.handlePutProvenance)                    // CI sends a Sigstore bundle
+	routes.HandleFunc("GET /api/v1/applications/{id}/provenance/{pid}/bundle", a.handleGetProvenanceBundle) // as verified, to verify again
+	routes.HandleFunc("GET /api/v1/applications/{id}/components/history", a.handleComponentHistory)         // one package over time (D159)
+	routes.HandleFunc("GET /api/v1/license-groups", a.handleListLicenseGroups)                              // D158
+	routes.HandleFunc("PATCH /api/v1/applications/{id}", a.handleUpdateApplicationContext)                  // what the score knows about it (D136)
+	routes.HandleFunc("GET /api/v1/scoring", a.handleScoring)                                               // the version and what decides a score (D136)
 	routes.HandleFunc("GET /api/v1/assets/{id}/sbom/graph", a.handleGetAssetSBOMGraph)
 	routes.HandleFunc("GET /api/v1/applications/{id}/sbom/graph", a.handleGetAssetSBOMGraph)
 	routes.HandleFunc("GET /api/v1/assets/{id}/sbom/path", a.handleGetAssetSBOMPath)

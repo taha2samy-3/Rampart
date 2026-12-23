@@ -5729,6 +5729,347 @@
           }
         }
       }
+    },
+    "/api/v1/applications/{id}/provenance": {
+      "get": {
+        "summary": "The application's verified SLSA build provenance, newest signature first, and whether this server can verify more (viewer) (D194)",
+        "tags": [
+          "applications"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified provenance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvenanceList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "limit is not 1 to 200",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role does not allow it on this application",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The store does not keep provenance (in-memory)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "CI sends the Sigstore bundle of an artifact's SLSA v1.0 provenance; Rampart verifies it against its roots of trust and keeps it with the level they give (maintainer) (D194)",
+        "tags": [
+          "applications"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvenanceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The same bundle was already kept for this artifact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildProvenance"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Verified and kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildProvenance"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a provenance upload",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The application's provenance.signerWorkflows cannot be used",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The bundle is 256 KiB or more",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The provenance does not verify or does not meet the application's expectations; the message says which step",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No trusted roots are configured (provenance.trustedRoots)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role does not allow it on this application",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The store does not keep provenance (in-memory)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{id}/provenance/{pid}/bundle": {
+      "get": {
+        "summary": "The bundle as it was verified, to verify again (gh attestation verify --bundle) (viewer) (D194)",
+        "tags": [
+          "applications"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Sigstore bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role does not allow it on this application",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application or provenance",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The store does not keep provenance (in-memory)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6806,6 +7147,156 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ProvenanceRequest": {
+        "type": "object",
+        "required": [
+          "bundle",
+          "artifact_digest"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "bundle": {
+            "description": "The Sigstore bundle (v0.2 or later), as an object or as a JSON string",
+            "oneOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "artifact_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-fA-F]{64}$",
+            "description": "The artifact the provenance is for"
+          }
+        }
+      },
+      "BuildProvenance": {
+        "type": "object",
+        "required": [
+          "id",
+          "application_id",
+          "bundle_sha256",
+          "artifact_digest",
+          "artifact_name",
+          "level",
+          "level_reason",
+          "build_type",
+          "builder",
+          "build_config",
+          "source_repository",
+          "source_digest",
+          "source_ref",
+          "runner_environment",
+          "invocation",
+          "issuer_org",
+          "signed_at",
+          "verified_at",
+          "submitted_by"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "application_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bundle_sha256": {
+            "type": "string"
+          },
+          "artifact_digest": {
+            "type": "string",
+            "description": "sha256:<hex>"
+          },
+          "artifact_name": {
+            "type": "string",
+            "description": "The provenance subject with that digest"
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "description": "The SLSA Build level the roots of trust give it"
+          },
+          "level_reason": {
+            "type": "string"
+          },
+          "build_type": {
+            "type": "string"
+          },
+          "builder": {
+            "type": "string",
+            "description": "The workflow that signed: the certificate's Build Signer URI"
+          },
+          "build_config": {
+            "type": "string",
+            "description": "The workflow that ran"
+          },
+          "source_repository": {
+            "type": "string"
+          },
+          "source_digest": {
+            "type": "string",
+            "description": "The commit"
+          },
+          "source_ref": {
+            "type": "string"
+          },
+          "runner_environment": {
+            "type": "string",
+            "description": "github-hosted or self-hosted"
+          },
+          "invocation": {
+            "type": "string"
+          },
+          "issuer_org": {
+            "type": "string",
+            "description": "The certificate issuer: sigstore.dev or GitHub, Inc."
+          },
+          "signed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verified_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submitted_by": {
+            "type": "string"
+          }
+        }
+      },
+      "ProvenanceList": {
+        "type": "object",
+        "required": [
+          "items",
+          "configured",
+          "issuers"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BuildProvenance"
+            }
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "Whether this server has trusted roots and can verify provenance"
+          },
+          "issuers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The certificate issuers it trusts"
           }
         }
       }

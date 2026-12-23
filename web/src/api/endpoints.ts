@@ -1,5 +1,5 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, ApplicationPage, ApplicationFreshness, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, PackageRegistryItem, ComponentPolicyItem, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary } from './types';
+import type { AppSummary, ApplicationPage, ApplicationFreshness, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, PackageRegistryItem, ComponentPolicyItem, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 
@@ -273,6 +273,16 @@ export const getComponentHistory = (id: string, purlBase: string, signal?: Abort
 export async function getApplicationSources(id: string, signal?: AbortSignal): Promise<ApplicationScanSource[]> {
   const raw = await get<ApplicationScanSourcesResponse>(`/api/v1/applications/${encodeURIComponent(id)}/sources`, { signal });
   return raw.sources ?? [];
+}
+
+export async function listApplicationProvenance(id: string, signal?: AbortSignal): Promise<ProvenanceList> {
+  const raw = await get<ProvenanceList>(`/api/v1/applications/${encodeURIComponent(id)}/provenance`, { signal });
+  return { items: raw.items ?? [], configured: !!raw.configured, issuers: raw.issuers ?? [] };
+}
+
+/** The bundle as it was verified, for an auditor to verify again. */
+export function provenanceBundleUrl(appId: string, id: string): string {
+  return `/api/v1/applications/${encodeURIComponent(appId)}/provenance/${encodeURIComponent(id)}/bundle`;
 }
 
 // --- Parsers Catalogue (docs/19 §2, docs/13 §9) ---

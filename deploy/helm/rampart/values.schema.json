@@ -18,7 +18,11 @@
         },
         "versionComparison": {
           "type": "string",
-          "enum": ["legacy", "shadow", "ecosystem"]
+          "enum": [
+            "legacy",
+            "shadow",
+            "ecosystem"
+          ]
         }
       }
     },
@@ -208,6 +212,21 @@
           "type": "boolean",
           "default": true,
           "description": "Install them as the default of every tenant."
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Roots of trust for SLSA build provenance (docs/16 D194)",
+      "properties": {
+        "trustedRoots": {
+          "type": "string",
+          "description": "Sigstore trusted roots as JSON lines, as gh attestation trusted-root prints them"
+        },
+        "existingConfigMap": {
+          "type": "string",
+          "description": "A ConfigMap with the key trusted_root.jsonl; wins over trustedRoots"
         }
       }
     }

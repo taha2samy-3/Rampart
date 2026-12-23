@@ -6,7 +6,7 @@ import { FrameworkMark, initials, markFamily } from './FrameworkMark';
 
 describe('FrameworkMark', () => {
   it('knows the families of the built-in frameworks and of the policy chart, and calls anything else custom', () => {
-    for (const [id, want] of [['owasp-top10-2021', 'owasp'], ['owasp-top10-2025', 'owasp'], ['cwe-top25', 'cwe'], ['cis-kubernetes-2.0', 'cis'], ['pci-dss-4.0.1-req6', 'pci'], ['iso27001-2022-a8', 'iso'], ['nist-ssdf-1.1', 'nist'], ['nist-800-53-r5', 'nist'], ['pci-dss-4.0.1-extended', 'pci'], ['iso-27001-2022-extended', 'iso'], ['owasp-api-top10-2023', 'owasp'], ['soc2-tsc', 'soc2'], ['hipaa-security-rule', 'hipaa'], ['gdpr-art-32', 'gdpr'], ['eu-cra-annex-i', 'cra'], ['eu-nis2-art-21', 'nis2'], ['nca-ecc-2-2024', 'nca'], ['sama-csf', 'sama'], ['acme-policy', 'custom'], ['', 'custom']] as const) {
+    for (const [id, want] of [['owasp-top10-2021', 'owasp'], ['owasp-top10-2025', 'owasp'], ['cwe-top25', 'cwe'], ['cis-kubernetes-2.0', 'cis'], ['pci-dss-4.0.1-req6', 'pci'], ['iso27001-2022-a8', 'iso'], ['nist-ssdf-1.1', 'nist'], ['nist-800-53-r5', 'nist'], ['pci-dss-4.0.1-extended', 'pci'], ['iso-27001-2022-extended', 'iso'], ['owasp-api-top10-2023', 'owasp'], ['soc2-tsc', 'soc2'], ['hipaa-security-rule', 'hipaa'], ['gdpr-art-32', 'gdpr'], ['eu-cra-annex-i', 'cra'], ['eu-nis2-art-21', 'nis2'], ['nca-ecc-2-2024', 'nca'], ['sama-csf', 'sama'], ['slsa-build-1.2', 'slsa'], ['acme-policy', 'custom'], ['', 'custom']] as const) {
       expect(markFamily(id), id).toBe(want);
     }
   });
@@ -22,14 +22,14 @@ describe('FrameworkMark', () => {
 
   it('draws one mark per family, in indigo when it ships with Rampart and teal when it was installed', () => {
     const shapes = new Set<string>();
-    for (const id of ['owasp-top10-2021', 'cwe-top25', 'cis-kubernetes-2.0', 'pci-dss-4.0.1-req6', 'iso27001-2022-a8', 'nist-ssdf-1.1', 'soc2-tsc', 'hipaa-security-rule', 'gdpr-art-32', 'eu-cra-annex-i', 'eu-nis2-art-21', 'nca-ecc-2-2024', 'sama-csf']) {
+    for (const id of ['owasp-top10-2021', 'cwe-top25', 'cis-kubernetes-2.0', 'pci-dss-4.0.1-req6', 'iso27001-2022-a8', 'nist-ssdf-1.1', 'soc2-tsc', 'hipaa-security-rule', 'gdpr-art-32', 'eu-cra-annex-i', 'eu-nis2-art-21', 'nca-ecc-2-2024', 'sama-csf', 'slsa-build-1.2']) {
       const { container, unmount } = render(<FrameworkMark id={id} name={id} origin="builtin" />);
       const path = container.querySelector('path')!;
       expect(path.getAttribute('fill')).toBe('var(--mark-back)');
       shapes.add(path.getAttribute('d')!);
       unmount();
     }
-    expect(shapes.size).toBe(13); // each family has its own silhouette
+    expect(shapes.size).toBe(14); // each family has its own silhouette
 
     const own = render(<FrameworkMark id="acme-policy" name="ACME secure coding" origin="tenant" />);
     expect(own.container.querySelector('path')!.getAttribute('fill')).toBe('var(--mark-front)');
@@ -37,7 +37,7 @@ describe('FrameworkMark', () => {
   });
 
   it('cuts the label of every family inside its shape, whatever its length', () => {
-    for (const [id, label] of [['cis-kubernetes-2.0', 'CIS'], ['soc2-tsc', 'SOC2'], ['hipaa-security-rule', 'HIPAA'], ['gdpr-art-32', 'GDPR'], ['eu-cra-annex-i', 'CRA'], ['eu-nis2-art-21', 'NIS2'], ['nca-ecc-2-2024', 'NCA'], ['sama-csf', 'SAMA']] as const) {
+    for (const [id, label] of [['cis-kubernetes-2.0', 'CIS'], ['soc2-tsc', 'SOC2'], ['hipaa-security-rule', 'HIPAA'], ['gdpr-art-32', 'GDPR'], ['eu-cra-annex-i', 'CRA'], ['eu-nis2-art-21', 'NIS2'], ['nca-ecc-2-2024', 'NCA'], ['sama-csf', 'SAMA'], ['slsa-build-1.2', 'SLSA']] as const) {
       const { container, unmount } = render(<FrameworkMark id={id} name={id} origin="cluster" />);
       expect(container.querySelector('text')!.textContent, id).toBe(label);
       expect(container.querySelector('path')!.getAttribute('fill'), id).toBe('var(--mark-front)'); // installed, so teal

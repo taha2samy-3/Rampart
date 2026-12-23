@@ -6,7 +6,7 @@ import { useState } from 'react';
  * for the ones this organisation installed. Official logos are trademarks and are not copied into the product; a
  * framework resource may name its own with logoUrl, which the server serves from its own origin (`logo`).
  */
-export type MarkFamily = 'owasp' | 'cwe' | 'cis' | 'pci' | 'iso' | 'nist' | 'soc2' | 'hipaa' | 'gdpr' | 'cra' | 'nis2' | 'nca' | 'sama' | 'custom';
+export type MarkFamily = 'owasp' | 'cwe' | 'cis' | 'pci' | 'iso' | 'nist' | 'soc2' | 'hipaa' | 'gdpr' | 'cra' | 'nis2' | 'nca' | 'sama' | 'slsa' | 'custom';
 
 /** The family of a framework id: the ones Rampart and its policy chart know by name, anything else is custom. */
 export function markFamily(id: string): MarkFamily {
@@ -23,6 +23,7 @@ export function markFamily(id: string): MarkFamily {
   if (id.startsWith('eu-nis2')) return 'nis2';
   if (id.startsWith('nca-')) return 'nca';
   if (id.startsWith('sama-')) return 'sama';
+  if (id.startsWith('slsa-')) return 'slsa';
   return 'custom';
 }
 
@@ -49,6 +50,7 @@ const SHAPE: Record<MarkFamily, { label: string; size: number; d: string }> = {
   nis2: { label: 'NIS2', size: 7.5, d: 'M16 1.5 30.5 16 16 30.5 1.5 16Z' }, // a diamond
   nca: { label: 'NCA', size: 9.5, d: 'M11 3h18v26H3V11Z' }, // a square with the top left corner cut
   sama: { label: 'SAMA', size: 7.2, d: 'M8 3h16l6 26H2Z' }, // a trapezoid
+  slsa: { label: 'SLSA', size: 7.2, d: 'M2 30V19h9V10h9V2h10v28Z' }, // steps: the levels
   custom: { label: '', size: 12.5, d: 'M3 3h26v18L21 29H3Z' }, // a square with one corner cut
 };
 

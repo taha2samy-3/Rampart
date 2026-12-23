@@ -1015,7 +1015,8 @@ func (s *PostgresStore) LookupApplication(ctx context.Context, tenantID uuid.UUI
 // applicationCols and scanApplication read every field the score and the SLA use (D40, D55).
 const applicationCols = `id, tenant_id, slug, name, coalesce(description, ''), business_criticality, internet_facing,
 	data_classification, compensating_controls, owners, selectors, lifecycle, version, created_at, coalesce(hierarchy_path, ''),
-	compliance_scope, managed_by, type, repository, branch, environment, attributes, release_tags, team, on_call, labels`
+	compliance_scope, managed_by, type, repository, branch, environment, attributes, release_tags, team, on_call, labels,
+	provenance_signers`
 
 func scanApplication(row pgx.Row, app *domain.Application) error {
 	var owners, selectors, attrs, labels []byte
@@ -1023,7 +1024,7 @@ func scanApplication(row pgx.Row, app *domain.Application) error {
 	if err := row.Scan(&app.ID, &app.TenantID, &app.Slug, &app.Name, &app.Description, &app.BusinessCriticality, &app.InternetFacing,
 		&app.DataClassification, &app.CompensatingControls, &owners, &selectors, &app.Lifecycle, &app.Version, &app.CreatedAt, &hPath,
 		&app.ComplianceScope, &app.ManagedBy, &app.Type, &app.Repository, &app.Branch, &app.Environment, &attrs, &app.ReleaseTags,
-		&app.Team, &app.OnCall, &labels); err != nil {
+		&app.Team, &app.OnCall, &labels, &app.ProvenanceSigners); err != nil {
 		return err
 	}
 	app.HierarchyPath = hPath
@@ -1577,9 +1578,9 @@ func (s *PostgresStore) SaveApplication(ctx context.Context, app domain.Applicat
 			INSERT INTO application (id, tenant_id, slug, name, description, business_criticality, internet_facing,
 			                         data_classification, compensating_controls, owners, selectors, lifecycle, version, created_at, managed_by,
 			                         hierarchy_node_id, hierarchy_path, compliance_scope, type, repository, branch, environment, attributes,
-			                         release_tags, team, on_call, labels)
+			                         release_tags, team, on_call, labels, provenance_signers)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, $13, 'crd', $14, $15, $16, $17, $18, $19, $20, $21, $22,
-			        $23, $24, $25)
+			        $23, $24, $25, $26)
 			ON CONFLICT (tenant_id, slug) DO UPDATE SET
 				name = EXCLUDED.name, description = EXCLUDED.description,
 				business_criticality = EXCLUDED.business_criticality, internet_facing = EXCLUDED.internet_facing,
@@ -1588,13 +1589,14 @@ func (s *PostgresStore) SaveApplication(ctx context.Context, app domain.Applicat
 				compliance_scope = EXCLUDED.compliance_scope, type = EXCLUDED.type, repository = EXCLUDED.repository,
 				branch = EXCLUDED.branch, environment = EXCLUDED.environment, attributes = EXCLUDED.attributes,
 				release_tags = EXCLUDED.release_tags, team = EXCLUDED.team, on_call = EXCLUDED.on_call, labels = EXCLUDED.labels,
+				provenance_signers = EXCLUDED.provenance_signers,
 				hierarchy_node_id = COALESCE(EXCLUDED.hierarchy_node_id, application.hierarchy_node_id),
 				hierarchy_path = COALESCE(EXCLUDED.hierarchy_path, application.hierarchy_path),
 				version = application.version + 1`,
 			app.ID, app.TenantID, app.Slug, app.Name, app.Description, app.BusinessCriticality, app.InternetFacing,
 			nonNil(app.DataClassification), nonNil(app.CompensatingControls), owners, selectors, app.Lifecycle, createdAt,
 			hNodeID, nonEmpty(hPath), nonNil(app.ComplianceScope), app.Type, app.Repository, app.Branch, app.Environment, attrsJSON,
-			nonNil(app.ReleaseTags), app.Team, app.OnCall, labelsJSON(app.Labels)); err != nil {
+			nonNil(app.ReleaseTags), app.Team, app.OnCall, labelsJSON(app.Labels), nonNil(app.ProvenanceSigners)); err != nil {
 			return err
 		}
 		if hPath != "" {
@@ -1678,7 +1680,7 @@ func (s *PostgresStore) findOneApplication(ctx context.Context, tenantID uuid.UU
 		SELECT id, tenant_id, hierarchy_node_id, coalesce(hierarchy_path, ''), slug, name,
 		       coalesce(description, ''), business_criticality, internet_facing, data_classification,
 		       compensating_controls, compliance_scope, selectors, lifecycle, type, repository, branch,
-		       environment, owners, tags, version, created_at, release_tags, team, on_call, labels
+		       environment, owners, tags, version, created_at, release_tags, team, on_call, labels, provenance_signers
 		FROM application
 		WHERE tenant_id = $1 AND ` + where + `
 		ORDER BY slug
@@ -1697,7 +1699,7 @@ func (s *PostgresStore) findOneApplication(ctx context.Context, tenantID uuid.UU
 				&a.ID, &a.TenantID, &a.HierarchyNodeID, &a.HierarchyPath, &a.Slug, &a.Name,
 				&a.Description, &a.BusinessCriticality, &a.InternetFacing, &a.DataClassification,
 				&a.CompensatingControls, &a.ComplianceScope, &rawSelectors, &a.Lifecycle, &a.Type, &a.Repository, &a.Branch,
-				&a.Environment, &rawOwners, &a.Tags, &a.Version, &a.CreatedAt, &a.ReleaseTags, &a.Team, &a.OnCall, &rawLabels,
+				&a.Environment, &rawOwners, &a.Tags, &a.Version, &a.CreatedAt, &a.ReleaseTags, &a.Team, &a.OnCall, &rawLabels, &a.ProvenanceSigners,
 			); err != nil {
 				return err
 			}

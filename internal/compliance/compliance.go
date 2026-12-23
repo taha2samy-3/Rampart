@@ -26,7 +26,10 @@ type Control struct {
 	MinSeverity string      `json:"minSeverity,omitempty"`
 	Evidence    []string    `json:"evidence,omitempty"` // the scan categories that must have run; see EvidenceCategories
 	Manual      bool        `json:"manual,omitempty"`   // attested by a person, not matched to findings
-	Rank        int         `json:"rank,omitempty"`
+	// BuildLevel is an SLSA Build track level (1-3): met by an application whose newest verified provenance reaches
+	// it, not by findings (G3, D194).
+	BuildLevel int `json:"buildLevel,omitempty"`
+	Rank       int `json:"rank,omitempty"`
 }
 
 // Framework is a versioned list of controls.
@@ -109,9 +112,18 @@ func (f Framework) validate() error {
 		}
 		seen[c.ID] = true
 		matches := len(c.CWEs) > 0 || len(c.Categories) > 0 || len(c.Rules) > 0
-		if c.Manual == matches {
-			// a person attests it, or findings decide it: never both, never neither (as for resources, D102)
-			return fmt.Errorf("control %s: either manual or matched to findings", c.ID)
+		kinds := 0
+		for _, k := range []bool{c.Manual, matches, c.BuildLevel != 0} {
+			if k {
+				kinds++
+			}
+		}
+		if kinds != 1 {
+			// a person attests it, findings decide it, or build provenance does: exactly one (D102, D194)
+			return fmt.Errorf("control %s: exactly one of manual, matched to findings, or a build level", c.ID)
+		}
+		if c.BuildLevel < 0 || c.BuildLevel > 3 {
+			return fmt.Errorf("control %s: build level %d is not an SLSA Build track level (1-3)", c.ID, c.BuildLevel)
 		}
 		for _, r := range c.Rules {
 			if !familyRe.MatchString(r.ScannerFamily) || !ruleRe.MatchString(r.RuleID) {

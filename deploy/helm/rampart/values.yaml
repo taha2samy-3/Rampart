@@ -104,7 +104,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 79
+  minSchemaVersion: 80
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -117,6 +117,17 @@ objectStorage:
   bucketRaw: "rampart-raw-reports"
   bucketExports: "rampart-exports"   # reserved: nothing reads it yet (the server has no export that writes to a bucket)
   usePathStyle: true
+
+# SLSA build provenance (G3, docs/16 D194). CI sends each build's provenance (PUT /api/v1/applications/{id}/provenance);
+# the server verifies it against these roots of trust and keeps it with the SLSA Build level they allow. Without roots,
+# uploads are refused with 503 and the SLSA Build track reads "not assessed".
+provenance:
+  # Sigstore trusted roots, one JSON document per line, exactly as "gh attestation trusted-root > roots.jsonl" prints
+  # them (Sigstore public-good and GitHub's own instance). Set with --set-file provenance.trustedRoots=roots.jsonl.
+  # Roots change when Sigstore or GitHub rotate keys: refresh the file then, or new bundles stop verifying.
+  trustedRoots: ""
+  # Or a ConfigMap you keep, with the key trusted_root.jsonl. Wins over trustedRoots.
+  existingConfigMap: ""
 
 # Threat intelligence feeds (docs/16 D35). KEV and EPSS are small; OSV is large (the npm and PyPI archives are hundreds of
 # megabytes each), so name only the ecosystems you use. For an air-gapped cluster, point the URLs at an internal mirror

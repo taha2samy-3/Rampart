@@ -29,6 +29,7 @@ type Config struct {
 	Retention     RetentionConfig     `json:"retention" yaml:"retention"`
 	Connectors    ConnectorsConfig    `json:"connectors" yaml:"connectors"`
 	Limits        LimitsConfig        `json:"limits" yaml:"limits"`
+	Provenance    ProvenanceConfig    `json:"provenance" yaml:"provenance"`
 }
 
 // LimitsConfig configures request rate limits and usage quotas (Milestone 3.3, Section 3.4).
@@ -211,6 +212,13 @@ type OperatorConfig struct {
 	ServiceAccount          string `json:"service_account" yaml:"serviceAccount"`
 	Namespace               string `json:"namespace" yaml:"namespace"`
 	SecretReaderClusterRole string `json:"secret_reader_cluster_role" yaml:"secretReaderClusterRole"`
+}
+
+// ProvenanceConfig holds the roots of trust for SLSA build provenance (G3, D194).
+type ProvenanceConfig struct {
+	// TrustedRootsFile holds Sigstore trusted roots as JSON lines, as "gh attestation trusted-root" prints them. Empty:
+	// provenance cannot be verified, and an upload is refused with 503.
+	TrustedRootsFile string `json:"trusted_roots_file" yaml:"trustedRootsFile"`
 }
 
 // ConnectorsConfig holds platform-level connector settings, including SSRF allowlists for internal integrations (D69).
@@ -740,6 +748,9 @@ func applyEnv(cfg *Config) {
 	}
 	if v := get("OPERATOR_MODE"); v != "" {
 		cfg.Operator.Mode = v
+	}
+	if v := get("PROVENANCE_TRUSTED_ROOTS_FILE"); v != "" {
+		cfg.Provenance.TrustedRootsFile = v
 	}
 	if v := get("CONNECTORS_SSRF_ALLOWLIST_CIDRS"); v != "" {
 		cfg.Connectors.SSRFAllowlist.CIDRs = splitList(v)

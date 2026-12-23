@@ -12,6 +12,7 @@ import { ComplianceSummary } from './ComplianceSummary';
 import { ScanCoverage } from './ScanCoverage';
 import { ApplicationSBOMSection } from './ApplicationSBOMSection';
 import { ApplicationAttestSection } from './ApplicationAttestSection';
+import { ApplicationProvenanceSection } from './ApplicationProvenanceSection';
 import { cn } from '@/lib/cn';
 import { ApplicationSettingsSection } from './ApplicationSettingsSection';
 import { ApplicationDependencyGraphSection } from './ApplicationDependencyGraphSection';
@@ -269,6 +270,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
 
             <TabsContent value="attest" forceMount className="mt-4 data-[state=inactive]:hidden focus-visible:outline-none">
               <ApplicationAttestSection app={app} />
+              <ApplicationProvenanceSection app={app} />
             </TabsContent>
 
             <TabsContent value="sources" className="mt-4 focus-visible:outline-none">

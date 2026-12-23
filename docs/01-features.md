@@ -22,7 +22,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | A12 | Upstream connectors (scheduled API pulls): SonarQube, Snyk, GitHub Code Scanning, GitLab, Wiz, Tenable, Qualys | P2 | Written as declarative sources where the API allows |
 | A16 | **Dependency-Track integration**: project discovery and mapping, findings and policy-violation pull, webhook-triggered sync, SBOM forwarding, bidirectional triage sync, FPF file parser | P1 (pull, webhook trigger, triage import, FPF) / P2 (SBOM forwarding, write-back, policy violations) | First-class; see [10-dependency-track-integration.md](10-dependency-track-integration.md) |
 | A17 | DefectDojo-compatible import API shim (`/api/v2/import-scan/`, `/reimport-scan/`) | P2 | Lets DT's DefectDojo integration and legacy CI scripts post unchanged |
-| A13 | Attestation ingestion: in-toto / SLSA provenance / cosign bundles → verified posture facts | P2 | |
+| A13 | Attestation ingestion: in-toto / SLSA provenance / cosign bundles → verified posture facts | P2 | SLSA v1.0 provenance in Sigstore bundles is built for G3 (D194): verified, kept, read as Build levels. Other in-toto predicates are not read. |
 | A14 | Reimport semantics: created / untouched / closed / reactivated, `close_old_findings`, `do_not_reactivate`, field-merge policy | P0 | DefectDojo parity plus the field updates it lacks |
 | A15 | DefectDojo migration tool (API v2 export → Rampart import) | P2 | |
 

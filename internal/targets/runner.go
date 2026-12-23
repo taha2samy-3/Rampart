@@ -33,6 +33,7 @@ import (
 	"rampart/internal/ingest"
 	"rampart/internal/integrations"
 	"rampart/internal/jobs"
+	"rampart/internal/provenance"
 	"rampart/internal/query"
 	"rampart/internal/ratelimit"
 	pkgregistry "rampart/internal/registry"
@@ -340,6 +341,16 @@ func (r *Runner) Run(ctx context.Context) error {
 	queryAPI := query.NewAPIWithAuth(storeBackend, feeds, authn)
 	queryAPI.SetSSRFAllowlist(allowlist) // the connector dry-run validation applies the same scoped allowlist (D77, D82)
 	queryAPI.SetGateway(gw)
+	if f := r.cfg.Provenance.TrustedRootsFile; f != "" {
+		v, err := loadProvenanceVerifier(f)
+		if err != nil {
+			return err
+		}
+		queryAPI.SetProvenanceVerifier(v)
+		r.logger.Info("build provenance: verifying SLSA provenance", "issuers", strings.Join(v.Issuers(), ", "))
+	} else {
+		r.logger.Info("build provenance: no trusted roots (provenance.trustedRootsFile), so uploads are refused with 503")
+	}
 	queryAPI.SetScorer(scorer)
 	queryAPI.SetAnalysisLimits(r.cfg.Analysis.MaxInFlight, r.cfg.Analysis.ManualCooldown)
 	if analysisSvc != nil {
@@ -966,4 +977,18 @@ func (r *Runner) announceFeedRound(ctx context.Context, sys *store.PostgresStore
 			_ = router.RouteInAppNotification(ctx, id, n)
 		}
 	}
+}
+
+// loadProvenanceVerifier reads the roots of trust for SLSA provenance (D194). A file that is set but cannot be used is
+// a mistake to fix, not a feature to switch off quietly: the server does not start.
+func loadProvenanceVerifier(path string) (*provenance.Verifier, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("provenance: reading trusted roots %s: %w", path, err)
+	}
+	v, err := provenance.NewVerifier(raw)
+	if err != nil {
+		return nil, fmt.Errorf("provenance: %s: %w", path, err)
+	}
+	return v, nil
 }

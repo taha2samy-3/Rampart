@@ -69,12 +69,14 @@ type Application struct {
 	Owners    []string `json:"owners,omitempty"`
 	// Team, OnCall and Labels are the ownership an Application resource states (docs/16 B4, D176): who owns it, who
 	// is paged, and free key/value labels. The coverage view reads them.
-	Team      string            `json:"team,omitempty"`
-	OnCall    string            `json:"on_call,omitempty"`
-	Labels    map[string]string `json:"labels,omitempty"`
-	Tags      []string          `json:"tags,omitempty"`
-	Version   int               `json:"version"`
-	CreatedAt time.Time         `json:"created_at"`
+	Team   string            `json:"team,omitempty"`
+	OnCall string            `json:"on_call,omitempty"`
+	Labels map[string]string `json:"labels,omitempty"`
+	// ProvenanceSigners are the reusable workflows the resource trusts to build in isolation (SLSA Build L3, D194).
+	ProvenanceSigners []string  `json:"provenance_signers,omitempty"`
+	Tags              []string  `json:"tags,omitempty"`
+	Version           int       `json:"version"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // Validate checks Application domain invariants.

@@ -38,6 +38,37 @@ type ApplicationSpec struct {
 	Releases    *ReleaseSpec   `json:"releases,omitempty"`
 	Environment string         `json:"environment,omitempty"`
 	Attributes  map[string]any `json:"attributes,omitempty"`
+	// Provenance says what the application's build provenance is checked against (G3, D194).
+	Provenance *ProvenanceSpec `json:"provenance,omitempty"`
+}
+
+// ProvenanceSpec lists the reusable workflows the owner trusts to build the application in isolation. A build signed
+// by one of them on a GitHub-hosted runner is SLSA Build L3 (D194).
+type ProvenanceSpec struct {
+	SignerWorkflows []string `json:"signerWorkflows,omitempty"`
+}
+
+// MaxSignerWorkflows bounds ProvenanceSpec.SignerWorkflows; the CRD says the same.
+const MaxSignerWorkflows = 20
+
+// SignerWorkflowRe is a signer workflow: "github.com/<owner>/<repo>/.github/workflows/<file>.yml", optionally pinned
+// to a branch or a tag with "@refs/heads/<branch>" or "@refs/tags/<tag>". An "https://" prefix is allowed and dropped.
+var SignerWorkflowRe = regexp.MustCompile(`^github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml(@refs/(heads|tags)/[A-Za-z0-9_./-]+)?$`)
+
+// NormalSignerWorkflows checks a signer workflow list and returns it without the "https://" prefix and spaces.
+func NormalSignerWorkflows(in []string) ([]string, error) {
+	if len(in) > MaxSignerWorkflows {
+		return nil, fmt.Errorf("provenance.signerWorkflows: at most %d, not %d", MaxSignerWorkflows, len(in))
+	}
+	var out []string
+	for _, w := range in {
+		t := strings.TrimPrefix(strings.TrimSpace(w), "https://")
+		if !SignerWorkflowRe.MatchString(t) || strings.Contains(t, "..") {
+			return nil, fmt.Errorf(`provenance.signerWorkflows: %q must be "github.com/<owner>/<repo>/.github/workflows/<file>.yml", optionally with "@refs/heads/<branch>" or "@refs/tags/<tag>"`, w)
+		}
+		out = append(out, t)
+	}
+	return out, nil
 }
 
 // ApplicationTypes are the types an Application resource may name today.
@@ -236,6 +267,12 @@ func (s ApplicationSpec) ToApplication(id, tenantID uuid.UUID, slug string) (App
 	if err != nil {
 		return Application{}, err
 	}
+	var signers []string
+	if s.Provenance != nil {
+		if signers, err = NormalSignerWorkflows(s.Provenance.SignerWorkflows); err != nil {
+			return Application{}, err
+		}
+	}
 	lifecycle := s.Lifecycle
 	if lifecycle == "" {
 		lifecycle = "production"
@@ -260,7 +297,8 @@ func (s ApplicationSpec) ToApplication(id, tenantID uuid.UUID, slug string) (App
 		Owners: s.Owners, DataClassification: classes, CompensatingControls: controls, Lifecycle: lifecycle,
 		ComplianceScope: scopes, HierarchyPath: hierarchyPath, Type: typ, Repository: repository, Branch: branch, Environment: environment,
 		ReleaseTags: releaseTags, Attributes: s.Attributes, Team: team, OnCall: onCall, Labels: labels,
-		Selectors: Selectors{Repositories: s.Selectors.Repositories, Images: s.Selectors.Images},
+		ProvenanceSigners: signers,
+		Selectors:         Selectors{Repositories: s.Selectors.Repositories, Images: s.Selectors.Images},
 	}, nil
 }
 

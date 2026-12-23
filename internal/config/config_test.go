@@ -266,3 +266,18 @@ func TestSBOMRetention(t *testing.T) {
 		t.Error("a negative maxAgeDays must be refused")
 	}
 }
+
+// D194: the trusted roots file comes from the environment the chart sets; none is set by default.
+func TestProvenanceTrustedRootsFile(t *testing.T) {
+	cfg, err := config.Load([]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Provenance.TrustedRootsFile != "" {
+		t.Fatalf("default: %q", cfg.Provenance.TrustedRootsFile)
+	}
+	t.Setenv("RAMPART_PROVENANCE_TRUSTED_ROOTS_FILE", "/etc/rampart/provenance/trusted_root.jsonl")
+	if cfg, err = config.Load([]string{}); err != nil || cfg.Provenance.TrustedRootsFile != "/etc/rampart/provenance/trusted_root.jsonl" {
+		t.Fatalf("env: %+v %v", cfg.Provenance, err)
+	}
+}
