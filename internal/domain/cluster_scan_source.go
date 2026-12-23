@@ -159,23 +159,6 @@ func (sp ClusterScanSourceSpec) Every() time.Duration {
 	return DefaultClusterScanInterval
 }
 
-// Workload names what a report found in a cluster is about: an object that a new version of the workload does not replace.
-type Workload struct {
-	Cluster    string `json:"cluster"`
-	Namespace  string `json:"namespace,omitempty"`
-	APIVersion string `json:"apiVersion"`
-	Kind       string `json:"kind"`
-	Name       string `json:"name"`
-}
-
-// Key is cluster/namespace/Kind/name, or cluster/Kind/name for an object of the cluster.
-func (w Workload) Key() string {
-	if w.Namespace == "" {
-		return w.Cluster + "/" + w.Kind + "/" + w.Name
-	}
-	return w.Cluster + "/" + w.Namespace + "/" + w.Kind + "/" + w.Name
-}
-
 // ClusterReportState is what was last read of the reports of one resource about one workload.
 type ClusterReportState struct {
 	TenantID uuid.UUID
