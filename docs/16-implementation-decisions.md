@@ -3623,3 +3623,33 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 - Whether GitHub matches a pattern with a trailing space or a Windows line ending exactly as this does. Lines are trimmed, and `\r` is removed.
 - Team resolution through a forge, and Backstage `catalog-info.yaml` owners, are not done (B4 stays in part for Backstage).
 - The manifest-path fallback is not in GitHub's rules: it is Rampart's (marked Ours).
+
+## D187: tenant coverage reads scans as the compliance page does, and says when it cannot (B6) (2026-12-23)
+
+**Context.** Re-reading B6 found three faults in `GET /api/v1/coverage`, which the overview's "Scan coverage gaps" list reads:
+1. It mapped `ingest_run.parser` with the built-in family map only. A parser package, a generic upload, or any family Rampart does not name counted for nothing, so the application showed every category as missing. The application page (D101) and compliance (D102) also count what the tenant knows: a parser package's declared category, and what the family found.
+2. It counted only `completed` runs. A `completed_with_errors` run scanned too, and compliance counts it.
+3. A store that cannot compute coverage answered 200 with no items. The UI then said "Every application has recent SAST, SCA, secret, and container scans", a claim no data supported. A failed request did the same. An invalid `days` silently became 30.
+
+**Decision.**
+- The store lists only the applications with their team, on-call and labels (`ListCoverageApplications`).
+- The API reads the scans with `RecentScans` and `FamilyFindingCategories`, the readers compliance uses, and maps them with `compliance.CategoriesOf` and the tenant's `familyCategories`. The three views now share one rule for "assessed".
+- A store without these readers gets 501. `days` outside 1–365, or not a whole number, gets 400.
+- The overview shows four separate states:
+  - loading;
+  - not available (501);
+  - could not be loaded (any other error);
+  - no applications.
+  "Every application is covered" appears only when applications exist and none has a gap.
+
+**Tests.**
+- `TestTenantCoverageCategories`: the built-in map, case, a parser id, the tenant's own family with `secrets` → `secret`, an unknown family that ran (last scan, no category), an application not listed, and no scans.
+- Two mutations were caught: dropping the `secrets` normalisation, and passing no tenant knowledge.
+- `TestTenantCoverageEndpoint`:
+  - the window passed to the store;
+  - categories computed, not trusted from the store;
+  - six bad `days` values refused, and the bounds 1 and 365 accepted.
+- `TestTenantCoverageNeedsAStoreThatReadsIt`: 501.
+- Five overview tests cover the list with team, all covered, no applications, 501 and 500.
+
+**Not verified.** No PostgreSQL test runs the whole endpoint; it uses `RecentScans`, which the compliance tests cover on PostgreSQL.

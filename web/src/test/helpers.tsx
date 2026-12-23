@@ -117,6 +117,7 @@ export interface Scenario {
   componentPolicies?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; mode?: 'enforce' | 'audit'; description?: string; rules?: Array<{ id: string; message?: string; when: string; severity?: string }> }; error?: string }>;
   snapshots?: Array<{ id: string; snapshot_date: string; critical: number; high: number; medium: number; low: number; info: number; posture_score: number; components_total: number; components_outdated: number; created_at: string }>;
   coverage?: Array<{ application_id: string; slug: string; name: string; team?: string; on_call?: string; covered_categories: string[]; missing_categories: string[] }>;
+  coverageStatus?: number; // an error status for /api/v1/coverage (501: the store cannot read it)
   identityProviders?: Array<{ id: string; scope: 'cluster' | 'tenant'; name: string; display_name?: string; type: 'oidc' | 'saml'; enabled: boolean; issuer?: string; entity_id?: string; metadata_url?: string; email_domains?: string[]; saml_metadata_endpoint?: string }>;
 }
 
@@ -489,6 +490,7 @@ export function mockFetch(sc: Scenario): Calls {
       return json({ configured: true, items: sc.snapshots ?? [] });
     }
     if (path === '/api/v1/coverage') {
+      if (sc.coverageStatus) return json({ type: 'unsupported', title: 'Scan coverage needs PostgreSQL', status: sc.coverageStatus, request_id: 'req_cov' }, sc.coverageStatus);
       return json({ window_days: 30, required: ['sast', 'sca', 'secret', 'container'], items: sc.coverage ?? [] });
     }
     if (path === '/api/v1/identity-providers') {

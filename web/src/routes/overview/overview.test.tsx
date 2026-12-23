@@ -152,3 +152,53 @@ describe('applications', () => {
     expect(screen.getByText('req_apps')).toBeInTheDocument();
   });
 });
+
+describe('overview: scan coverage gaps (B6)', () => {
+  const row = (id: number, missing: string[], team?: string) => ({
+    application_id: `app-${id}`, slug: `app-${id}`, name: `Application ${id}`, team,
+    covered_categories: ['container', 'sast', 'sca', 'secret'].filter((c) => !missing.includes(c)), missing_categories: missing,
+  });
+  const section = async () => (await screen.findByRole('heading', { name: 'Scan coverage gaps (last 30 days)' })).closest('section')!;
+
+  it('lists the applications with gaps, with their team, and only those', async () => {
+    mockFetch({ loggedIn: true, trend, coverage: [row(1, ['container', 'secret'], 'payments-team'), row(2, []), row(3, ['sca'])] });
+    renderApp('/overview');
+    const s = await section();
+    const items = await within(s).findAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(within(items[0]!).getByRole('link', { name: 'Application 1' })).toHaveAttribute('href', '/applications/app-1');
+    expect(within(items[0]!).getByText('payments-team')).toBeInTheDocument();
+    expect(within(items[0]!).getByText('Missing: container, secret')).toBeInTheDocument();
+    expect(within(s).queryByText('Application 2')).not.toBeInTheDocument();
+  });
+
+  it('says every application is covered only when there are applications and none has a gap', async () => {
+    mockFetch({ loggedIn: true, trend, coverage: [row(1, []), row(2, [])] });
+    renderApp('/overview');
+    expect(await within(await section()).findByText('Every application has recent SAST, SCA, secret, and container scans.')).toBeInTheDocument();
+  });
+
+  it('with no applications it does not claim they are covered', async () => {
+    mockFetch({ loggedIn: true, trend, coverage: [] });
+    renderApp('/overview');
+    const s = await section();
+    expect(await within(s).findByText('No applications yet: nothing to measure.')).toBeInTheDocument();
+    expect(within(s).queryByText(/Every application/)).not.toBeInTheDocument();
+  });
+
+  it('a server that cannot read coverage says so (501), not that all is covered', async () => {
+    mockFetch({ loggedIn: true, trend, coverageStatus: 501 });
+    renderApp('/overview');
+    const s = await section();
+    expect(await within(s).findByText('Scan coverage is not available on this server.', undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(within(s).queryByText(/Every application/)).not.toBeInTheDocument();
+  });
+
+  it('a failure is a failure, not "not available"', async () => {
+    mockFetch({ loggedIn: true, trend, coverageStatus: 500 });
+    renderApp('/overview');
+    const s = await section();
+    expect(await within(s).findByText('Scan coverage could not be loaded. Reload the page to try again.', undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(within(s).queryByText(/Every application/)).not.toBeInTheDocument();
+  });
+});

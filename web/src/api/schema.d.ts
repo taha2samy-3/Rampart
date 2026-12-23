@@ -1424,22 +1424,62 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tenant-wide scan coverage gaps by application */
+        /** Each application's scan coverage over the last N days: which of SAST, SCA, secret and container scans ran, read as the compliance page reads them (B6), with team and on-call (B4) */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    days?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description Tenant coverage summary */
+                /** @description Coverage by application */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["TenantCoverageResponse"];
+                    };
+                };
+                /** @description days is not a whole number from 1 to 365 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The store cannot read coverage (in-memory) */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
                 };
             };
         };
@@ -6399,6 +6439,29 @@ export interface components {
                 /** @description Findings whose code owners or owner changed */
                 changed?: number;
             };
+        };
+        ApplicationCoverageRow: {
+            /** Format: uuid */
+            application_id: string;
+            slug: string;
+            name: string;
+            team?: string;
+            on_call?: string;
+            labels?: {
+                [key: string]: string;
+            };
+            covered_categories: string[];
+            missing_categories: string[];
+            /**
+             * Format: date-time
+             * @description The latest completed scan of any kind in the window
+             */
+            last_scan_at?: string;
+        };
+        TenantCoverageResponse: {
+            window_days: number;
+            required: string[];
+            items: components["schemas"]["ApplicationCoverageRow"][];
         };
     };
     responses: never;

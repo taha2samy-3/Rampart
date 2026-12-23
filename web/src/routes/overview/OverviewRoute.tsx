@@ -36,10 +36,14 @@ export function OverviewRoute() {
   if (ov.isError) {
     return <div className="p-6"><ProblemMessage problem={toProblem(ov.error)} title={t('overview.loadFailed')} onRetry={() => void ov.refetch()} /></div>;
   }
-  return <Body ov={ov.data} trend={trend.data ?? []} snapshots={snapshots.data?.items ?? []} coverage={coverage.data?.items ?? []} />;
+  // Coverage that could not be read is said to be unavailable, never shown as "everything is covered".
+  const cov: CoverageState = coverage.isPending ? 'loading' : coverage.isError ? (toProblem(coverage.error).status === 501 ? 'unavailable' : 'failed') : coverage.data.items;
+  return <Body ov={ov.data} trend={trend.data ?? []} snapshots={snapshots.data?.items ?? []} coverage={cov} />;
 }
 
-function Body({ ov, trend, snapshots, coverage }: { ov: Overview; trend: TrendPoint[]; snapshots: TenantSnapshotItem[]; coverage: TenantCoverageRow[] }) {
+type CoverageState = 'loading' | 'unavailable' | 'failed' | TenantCoverageRow[];
+
+function Body({ ov, trend, snapshots, coverage }: { ov: Overview; trend: TrendPoint[]; snapshots: TenantSnapshotItem[]; coverage: CoverageState }) {
   const { t } = useTranslation();
   const open = openText(ov.open, t);
   const [now] = useState(() => Date.now()); // the clock the page was opened at
@@ -157,7 +161,13 @@ function Body({ ov, trend, snapshots, coverage }: { ov: Overview; trend: TrendPo
 
         <section className="mt-6" aria-labelledby="ov-coverage">
           <h2 id="ov-coverage" className="mb-1 text-14 font-semibold">{t('overview.coverageTitle')}</h2>
-          {coverage.filter((c) => c.missing_categories.length > 0).length === 0 ? (
+          {coverage === 'loading' ? (
+            <Skeleton className="h-3 w-72" />
+          ) : coverage === 'unavailable' || coverage === 'failed' ? (
+            <p className="m-0 text-13 text-ink-2">{t(coverage === 'unavailable' ? 'overview.coverageUnavailable' : 'overview.coverageFailed')}</p>
+          ) : coverage.length === 0 ? (
+            <p className="m-0 text-13 text-ink-2">{t('overview.coverageNoApps')}</p>
+          ) : coverage.every((c) => c.missing_categories.length === 0) ? (
             <p className="m-0 text-13 text-ink-2">{t('overview.coverageEmpty')}</p>
           ) : (
             <ul className="m-0 list-none border-t border-rule p-0 text-13">

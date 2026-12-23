@@ -43,7 +43,7 @@ func TestApplicationOwnership_OnPostgreSQL(t *testing.T) {
 			t.Fatalf("%s: %+v err=%v", name, a, err)
 		}
 	}
-	cov, err := appStore.ListTenantCoverage(ctx, tn.ID, 30)
+	cov, err := appStore.ListCoverageApplications(ctx, tn.ID)
 	if err != nil || len(cov) != 1 || cov[0].Team != "payments-team" || cov[0].OnCall != "pagerduty:payments" || cov[0].Labels["tier"] != "1" {
 		t.Fatalf("coverage: %+v err=%v", cov, err)
 	}

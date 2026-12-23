@@ -996,6 +996,9 @@ export const en = {
     snapshotOutdated: 'Outdated',
     coverageTitle: 'Scan coverage gaps (last 30 days)',
     coverageEmpty: 'Every application has recent SAST, SCA, secret, and container scans.',
+    coverageNoApps: 'No applications yet: nothing to measure.',
+    coverageUnavailable: 'Scan coverage is not available on this server.',
+    coverageFailed: 'Scan coverage could not be loaded. Reload the page to try again.',
     coverageMissing: 'Missing: {{cats}}',
   },
   proofs: {
