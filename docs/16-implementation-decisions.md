@@ -4134,3 +4134,46 @@ No CI job had installed the chart with the NetworkPolicy on, or run the save and
 - The chart's default server image, `ghcr.io/rampart-aspm/rampart`, is not published yet: CI publishes `ghcr.io/<owner>/<repo>` (D181). A bundle built now cannot save it; set `image.repository` to the published one.
 - Clusters with other CNIs (Calico, Cilium). The ipBlock rules are standard NetworkPolicy, but whether a CNI matches the Service address or the endpoint was seen only on kind.
 - A managed control plane (EKS, GKE, AKS): its EndpointSlice was not read.
+
+## D197: the finding search's cve:, rule: and path: filters use indexes, never treat a typed value as a pattern, and path: reads the location (2026-12-23)
+
+**Context.** The query SLO at 200k findings (PR #20, run 51257850160) gave these p95 times:
+- `cve:CVE-2024-10042` (10 results): 242 ms, against a 250 ms budget;
+- `rule:rules.r42` (400 results): 164 ms.
+
+Times that grow with the table and not with the result mean a scan, so at 5M both would fail. Reading the builder found three faults:
+- `cve:` compared with `ILIKE`, even for an exact id, on `finding` and on both sides of `vulnerability_alias`. A btree index serves neither. `rule:` had no index on `(tenant_id, rule_id)`.
+- Typed values went into `LIKE` patterns as they were, in `cve:`, `rule:` prefixes, `path:`, `purl:`, `asset:` and the application name. So `path:src/my_file.go` also matched `src/myXfile.go`, and `cve:CVE-2024-%` matched every 2024 CVE.
+- `path:` never matched anything. It read the `file_path` column, which nothing writes, and `location->>'path'`, which does not exist. The path is `location.code.file_path`, or `location.package.manifest_path` for a package finding.
+
+**Decision.**
+- `cve:` compares on `upper()`:
+  - an exact id with `=`;
+  - a prefix with `LIKE 'PREFIX%'`, escaped.
+  IDs keep the case the feeds give them (GHSA ids are mixed case), and people type them in any case.
+- Migration 00081 adds four indexes:
+  - `(tenant_id, rule_id)` on `finding`;
+  - `(tenant_id, upper(vulnerability_id) text_pattern_ops)` on `finding`;
+  - `upper(alias)` and `upper(vulnerability_id)` on `vulnerability_alias`, both `text_pattern_ops`.
+  `text_pattern_ops` serves both `=` and a prefix `LIKE`. It is expand-only (indexes only). Schema 81.
+- `likeEscape` escapes `\`, `%` and `_` (PostgreSQL's default `LIKE` escape is the backslash) in every value that goes into a pattern. `app:<name>` now passes two arguments: the slug as typed and the escaped name.
+- `path:` matches `location.code.file_path`, `location.package.manifest_path`, and the legacy column, as the CODEOWNERS match reads them (D186).
+
+**Tests.**
+- `sqlbuilder`:
+  - `likeEscape` on nine values;
+  - an exact `cve:` is `=` on `upper()`, never a pattern, with the id passed upper-cased;
+  - a `cve:` with `%` or `_` is not a pattern;
+  - a prefix is escaped and upper-cased;
+  - every LIKE filter escapes its value;
+  - `app:` numbers both of its arguments; every placeholder has its argument.
+  - Five mutants were caught: no escaping, `ILIKE` back on `cve:`, one index for `app:`'s two arguments, no upper-casing, an unescaped `asset:`.
+- `TestSearchFilters_OnPostgreSQL` (CI):
+  - fourteen searches on real rows: ids without case and through an alias, prefixes, `_` and `%` as characters, paths from the code location and from a package manifest, rule prefixes;
+  - another tenant's identical rows never return;
+  - with sequential scans off, the plans of the shapes the builder writes use each of the four indexes.
+- The Query SLO workflow runs on this change (it touches `internal/query` and the migrations).
+
+**Not verified.**
+- The 5M run. It is dispatched after this merges, since the nightly runs only on `main`.
+- A prefix `LIKE $n` under a generic plan. PostgreSQL may switch a prepared statement to a generic plan after five runs, and a generic plan cannot use the prefix index. The exact id, the common case, is served either way.
