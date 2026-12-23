@@ -31,7 +31,7 @@
   Every check in the code asks for a permission; a role is a set of them. A tenant puts together roles of its own with [`CustomRole`](04-crds.md) (D234).
 
   Scope = tenant, hierarchy node (inherits down), or application. Bindings come from `AccessBinding` and `ClusterAccessBinding` resources or the Access screen, and name people, tokens or groups of the identity provider (D213). Evaluated in code: a check is one permission in one place, tested, so no policy engine was added (D48; casbin was the earlier plan). Attribute checks ("owner of the finding may…") are explicit in handlers.
-- **SCIM 2.0** (P2): `/scim/v2/Users` and `/Groups`; groups map to teams; deprovisioning disables users and revokes tokens.
+- **SCIM 2.0** (built, D235): the identity provider creates, changes and switches off people, and keeps its groups, at `/scim/v2/<tenant>/<provider>`. Access bindings give roles to those groups. Somebody switched off loses their sessions, the tokens of their command line and their membership at once ([14-sso-and-identity.md](14-sso-and-identity.md) §6).
 - **Audit**: append-only `audit_event` table (partitioned by month, no UPDATE/DELETE grants), covering auth events, every mutating API call, policy actions, connector pushes, admin changes. Export API (`GET /api/v1/audit?since=`) with cursor; optional streaming to a webhook / NATS subject for SIEM.
 
 ## 3. Data protection

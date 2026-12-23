@@ -10,7 +10,7 @@
 |---|---|---|---|
 | Human login | **OpenID Connect** (Authorization Code + PKCE) | P0 | primary path |
 | Human login | **SAML 2.0** (SP-initiated; IdP-initiated optional, off by default) | P1 | for IdPs or organisations without OIDC |
-| Provisioning | **SCIM 2.0** (Users, Groups) | P2 | create, update, deactivate, group membership |
+| Provisioning | **SCIM 2.0** (Users, Groups) | P2, built (D235) | create, update, deactivate, group membership |
 | CLI login | OAuth 2.0 Device Authorization Grant (RFC 8628), fallback loopback redirect with PKCE | P0 (Phase 2, D8, D54) | `rampart login` |
 | CI pipelines | **OIDC workload federation** (GitHub Actions, GitLab CI, Azure DevOps, CircleCI, Buildkite) | P1 | no stored secret in CI |
 | In-cluster callers | Kubernetes ServiceAccount projected tokens, verified against the issuing cluster's OIDC JWKS | P1 | for `ScheduledScan` jobs and sidecars |
@@ -70,7 +70,7 @@ A person who signs in through a tenant's own `IdentityProvider` belongs to that 
 
 Roles are never taken from the IdP directly; an `AccessBinding` with `subjects: [{kind: Group, name: payments-devs}]` grants a role on a scope. This keeps authorization auditable in one place and GitOps-managed.
 
-The groups are read at the sign-in and kept with the session, so a change in the provider counts from the next sign-in. API tokens and the CLI have no groups (D213).
+The groups are read at the sign-in and kept with the session, so a change in the provider counts from the next sign-in. Groups that the provider pushes with SCIM count at once, also in sessions that are open (§6). API tokens and the CLI have no groups (D213).
 
 Entra ID specifics: when a user is in more than 200 groups the token carries a `_claim_sources` overage pointer instead of `groups`. The connector then calls Microsoft Graph `getMemberObjects` with the configured application credentials. Group ids are GUIDs; an optional display-name lookup is cached.
 
@@ -86,6 +86,7 @@ What a provider's settings do at each sign-in, OIDC or SAML (D227):
 | `provisioning.jit` | `false`: only people who are members of the tenant already sign in. Absent is `true` |
 | `provisioning.groupFilter` | A regular expression. Only the groups it matches give roles |
 | `provisioning.stripGroupPrefix` | Removed from those group names. Bindings use the name without it |
+| `provisioning.scim.tokenSecretRef` | Lets the provider manage people and groups by itself (§6). The key of a Secret with a token of at least 32 characters |
 | `oidc.requireEmailVerified` | Absent is `true`: an address the provider does not mark as verified is refused. Set `false` for a provider that does not send `email_verified` and whose addresses you trust |
 | `oidc.acrValues` | Sent to the provider, and the ID token's `acr` must be one of them |
 | `oidc.claims`, `saml.attributes` | The names of the claims that hold the email address, the name and the groups |
@@ -111,11 +112,39 @@ A setting that Rampart cannot apply makes the resource `Ready=False` with the re
 
 ## 6. SCIM 2.0
 
-- Base `/scim/v2`, bearer token per tenant (`scim` scope), rate limited.
-- Resources: `Users` (userName, name, emails, active, externalId), `Groups` (displayName, members, externalId). Supports `filter=userName eq "…"`, pagination, `PATCH` operations, `ServiceProviderConfig`, `Schemas`, `ResourceTypes`.
-- `active=false` or `DELETE`: user disabled, sessions and API tokens revoked immediately, ownership of findings kept (shown as inactive owner).
-- Group push keeps team membership current between logins; with SCIM on, the groups claim is used only for users SCIM has not provisioned.
-- Tested against Okta and Entra ID provisioning clients.
+The identity provider creates, changes and switches off people, and keeps its groups, without anybody signing in (D235).
+
+**Connecting a provider**
+
+1. Make a token of at least 32 characters, for example with `openssl rand -hex 32`, and put it in a Secret in the namespace of the `IdentityProvider`. For a `ClusterIdentityProvider` the Secret is in Rampart's namespace, and `operator.clusterIdentityProviderSecrets` of the chart has to list it.
+2. Name it in `provisioning.scim.tokenSecretRef`. The resource is not `Ready` while the token cannot be read or is shorter (`SCIMTokenTooShort`).
+3. At the provider, enter the address `https://<server>/scim/v2/<tenant>/<name of the resource>` and the token. The page "Identity providers" has the address to copy.
+4. In Okta, use "HTTP Header" with a bearer token, `userName` as the unique identifier, and turn on creating, updating and deactivating users and pushing groups. In Entra ID, use the address as the "Tenant URL".
+
+To change the token, change the Secret and then the provider. In between, its requests are refused, and providers try again.
+
+**What it does**
+
+- **Somebody who was sent may sign in**, as a viewer at least, also with `jit: false`. With `jit: false` nobody else may: this is how to let in only the people who are assigned in the provider.
+- **`active: false` ends everything at once:** the sessions, the tokens that the command line got for them, and the membership of the tenant. The next sign-in is refused with the reason. `DELETE` does the same, and they stay refused until the provider sends them again. An API token that they made for a program stays: it belongs to the tenant.
+- **A group is what was pushed.** For a group that the provider pushed, the members it sent count and not the groups claim of the sign-in. A group that it does not push still comes from the claim. A change of a group reaches open sessions at once. `groupFilter` and `stripGroupPrefix` hold for both.
+- **Who is who.** Somebody at the sign-in is matched with what was sent by the person they were matched with before, then by `externalId` or `userName` equal to the subject, then by the e-mail address. Somebody who signed in before SCIM was connected is found in the same way when they are sent.
+- **Each provider sees only what it sent**, in this tenant.
+- Taking `scim` out of the resource closes the address. What was sent is kept, and not used.
+
+**The protocol** (RFC 7643, RFC 7644)
+
+| | |
+|---|---|
+| Users | `userName`, `externalId`, `displayName`, `name`, `emails`, `active`. Other attributes are accepted and not kept, a password among them |
+| Groups | `displayName`, `externalId`, `members`: users only |
+| Requests | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`; `ServiceProviderConfig`, `Schemas`, `ResourceTypes` |
+| `filter` | `eq`, joined with `and`, on `id`, `externalId`, `displayName`; for users `userName`, `active`, `emails`; for groups `members`. Anything else is refused with `invalidFilter` |
+| Pages | `startIndex` and `count`, at most 200 in one page; `attributes`, `excludedAttributes` |
+| `PUT` | What it leaves out stays as it is; `null` or `[]` empties it |
+| Not there | bulk requests, sorting, ETags, groups in groups, `POST /.search`, `/Me` |
+
+Every change is in the audit log as `scim:<provider>`, and requests are limited for each address like those of the API. The tests send what the documentation of Okta and Entra ID shows. It has not been run against either service yet.
 
 ## 7. Configuration (CRD)
 
@@ -144,6 +173,7 @@ spec:
     jit: true
     groupFilter: "^rampart-.*"
     stripGroupPrefix: "rampart-"
+    scim: {tokenSecretRef: {name: okta-scim, key: token}}   # the provider manages people and groups (section 6)
   session: {idleTimeout: 4h, absoluteTimeout: 12h}   # they only shorten the limits of the server
 status:
   conditions:

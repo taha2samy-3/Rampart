@@ -1444,7 +1444,28 @@ const server = http.createServer((req, res) => {
       if (p === '/api/v1/exceptions') return json(res, { items: scenario === 'populated' ? EXCEPTIONS : [], configured: true });
       if (p === '/api/v1/automation-policies') return json(res, { items: scenario === 'populated' ? AUTOMATION : [], configured: true });
       if (p === '/api/v1/automation-policies/matches') return json(res, { items: automationMatches(url.searchParams.get('policy')) });
-      if (p === '/api/v1/registries' || p === '/api/v1/component-policies' || p === '/api/v1/identity-providers') {
+      if (p === '/api/v1/identity-providers') {
+        return json(res, { configured: true, items: dataMode === 'empty' ? [] : [
+          { id: 'idp-1', scope: 'tenant', name: 'okta', display_name: 'Okta', type: 'oidc', enabled: true, issuer: 'https://acme.okta.example', email_domains: ['acme.example'],
+            scim: { endpoint: '/scim/v2/acme/okta', users: 412, switched_off: 37, groups: 18, last_change: new Date(Date.now() - 42 * 60000).toISOString() } },
+          { id: 'idp-2', scope: 'cluster', name: 'corp-saml', display_name: 'Corporate SAML', type: 'saml', enabled: true, entity_id: 'https://sso.acme.example/saml/metadata', saml_metadata_endpoint: '/auth/saml/corp-saml/metadata' },
+        ] });
+      }
+      if (p === '/api/v1/people') {
+        const h = (n) => new Date(Date.now() - n * 3600000).toISOString();
+        const all = dataMode === 'empty' ? [] : [
+          { id: 'pe1', name: 'Lina Example', email: 'lina@acme.example', role: 'viewer', state: 'active', provider: 'okta', groups: ['payments-devs'], last_sign_in: h(5) },
+          { id: 'pe2', name: 'Local administrator', email: 'admin', role: 'admin', state: 'active', groups: [], last_sign_in: h(900) },
+          { id: 'pe3', name: 'Omar Example', email: 'omar@acme.example', role: 'viewer', state: 'active', provider: 'okta', groups: ['payments-devs', 'release-managers', 'security'], last_sign_in: h(26) },
+          { id: 'pe4', name: 'Sara Example', email: 'sara@acme.example', role: 'owner', state: 'active', provider: 'okta', groups: ['security'], last_sign_in: h(1) },
+          { id: 'pe5', name: 'Tarek Example', email: 'tarek@acme.example', state: 'waiting', provider: 'okta', groups: ['audit-team'] },
+          { id: 'pe6', name: 'Yara Example', email: 'yara@acme.example', state: 'off', provider: 'okta', groups: [] },
+        ];
+        const find = (url.searchParams.get('q') ?? '').toLowerCase();
+        const items = all.filter((x) => `${x.name} ${x.email}`.toLowerCase().includes(find));
+        return json(res, { items, total: items.length, next_cursor: '' });
+      }
+      if (p === '/api/v1/registries' || p === '/api/v1/component-policies') {
         return json(res, { items: [], configured: true });
       }
       if (p === '/api/v1/coverage') {

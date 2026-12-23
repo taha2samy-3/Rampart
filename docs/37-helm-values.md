@@ -202,7 +202,7 @@ Minimums are enforced: `auditDays` and `eventsDays` at least 365 (PCI DSS 10.5.1
 |---|---|---|
 | `operator.enabled` | `true` | Installs the operator's permissions (RBAC), and lets the pod use the Kubernetes API (it mounts the ServiceAccount token). `false` also switches the operator off in the server, whatever `operator.mode` says; the chart refuses it together with `mode: on`. |
 | `operator.mode` | `auto` | `auto` starts the operator when the pod runs in a cluster (or has a kubeconfig) and carries on without it otherwise. `on` refuses to start when there is no cluster configuration. `off` never starts it. The schema checks the three words. |
-| `operator.clusterIdentityProviderSecrets` | `[]` | The Secrets, in the release's namespace, that ClusterIdentityProviders name (`oidc.clientSecretRef`, `saml.spKeyPairRef`). The chart renders a Role that lets the operator `get` these Secrets by name, and no other Secret in that namespace (D1, D198). A ClusterIdentityProvider whose Secret is not listed stays `Ready=False` with `SecretNotFound`. IdentityProviders in a tenant namespace need nothing here: the operator reads Secrets there already. |
+| `operator.clusterIdentityProviderSecrets` | `[]` | The Secrets, in the release's namespace, that ClusterIdentityProviders name (`oidc.clientSecretRef`, `saml.spKeyPairRef`, `provisioning.scim.tokenSecretRef`). The chart renders a Role that lets the operator `get` these Secrets by name, and no other Secret in that namespace (D1, D198). A ClusterIdentityProvider whose Secret is not listed stays `Ready=False` with `SecretNotFound`. IdentityProviders in a tenant namespace need nothing here: the operator reads Secrets there already. |
 
 ### 3.9 `metrics`
 

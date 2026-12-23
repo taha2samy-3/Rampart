@@ -712,6 +712,18 @@ export interface RoleItem {
   error?: string;
 }
 export interface PermissionInfo { name: string; description: string; from: string; tenant_wide: boolean }
+/** Somebody of the tenant: a member (active), sent by the identity provider and not here yet (waiting), or switched off by it (off) (docs/16 D235). */
+export interface Person {
+  id: string;
+  name: string;
+  email: string;
+  /** The role in the tenant; access bindings add to it. None for somebody who is not a member. */
+  role?: string;
+  state: 'active' | 'waiting' | 'off';
+  provider?: string;
+  groups: string[];
+  last_sign_in?: string;
+}
 export interface RoleCatalogue { items: RoleItem[]; permissions: PermissionInfo[] }
 /** A role for one person, token or group on one application, on a part of the hierarchy, or on the whole tenant (D48). */
 export interface AccessBinding {
@@ -1437,6 +1449,8 @@ export interface IdentityProviderSummary {
   /** Those of email_domains a platform admin has not approved: their people are refused. */
   unapproved_domains?: string[];
   saml_metadata_endpoint?: string;
+  /** There when the provider manages people and groups by itself: its address, and what it sent to this tenant. */
+  scim?: { endpoint: string; users: number; switched_off: number; groups: number; last_change?: string };
 }
 
 /** A verified SLSA build provenance (G3, D194). The level is what the server's roots of trust gave it. */

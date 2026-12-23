@@ -72,6 +72,7 @@ describe('bootstrap sequence', () => {
     ['domain_not_allowed', /email domain may not sign in here/],
     ['domain_unverified', /not approved for this sign-in method/],
     ['group_required', /not in the group/],
+    ['deactivated', /switched your account off/],
     ['acr_not_met', /stronger sign-in/],
     ['invalid_response', /could not trust the answer/],
     ['idp_not_found', /no longer exists/],

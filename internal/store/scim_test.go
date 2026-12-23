@@ -328,9 +328,29 @@ func TestSCIM_SwitchedOffIsOut(t *testing.T) {
 	bob := e.push("bob@acme.io", true)
 	_, bobs := e.signIn("okta", "00u3", "bob@acme.io")
 
+	// A token of a scan source belongs to the pipeline, whatever it is called.
+	pipeline, source := e.h.tokenFor(auth.RoleViewer, "ann@acme.io"), uuid.New()
+	if _, err := e.h.pool.Exec(context.Background(), `INSERT INTO scan_source (id, tenant_id, name, type, scanner_family) VALUES ($1, $2, 'ci', 'upload', 'semgrep')`, source, e.h.tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.h.pool.Exec(context.Background(), `UPDATE api_token SET scan_source_id = $2 WHERE id = (SELECT id FROM api_token WHERE tenant_id = $1 AND name = 'ann@acme.io' ORDER BY created_at DESC, id DESC LIMIT 1)`, e.h.tenant, source); err != nil {
+		t.Fatal(err)
+	}
+	ci := e.caller(func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+pipeline) })
+	left := func(table string) int {
+		return e.h.count(`SELECT count(*) FROM `+table+` x JOIN app_user a ON a.id = x.user_id WHERE x.tenant_id = $1 AND a.email = 'ann@acme.io'`, e.h.tenant)
+	}
+
 	set(id, false)
 	if e.in(ann) || e.in(cli) {
 		t.Errorf("after it: session %v, token %v", e.in(ann), e.in(cli))
+	}
+	// Each on its own: a session that stayed would work again once they are back, and a membership would give an old role back.
+	if s, m := left("session"), left("tenant_member"); s != 0 || m != 0 {
+		t.Errorf("after it: %d sessions and %d memberships are left", s, m)
+	}
+	if !e.in(ci) {
+		t.Error("the token of a scan source was revoked with the person")
 	}
 	if !e.in(bobs) {
 		t.Error("somebody else was signed out")
@@ -342,14 +362,18 @@ func TestSCIM_SwitchedOffIsOut(t *testing.T) {
 		t.Errorf("with another address: %q", code)
 	}
 	set(id, true)
+	gone := ann
 	code, ann = e.signIn("okta", "00u1", "ann@acme.io")
 	if code != "" || !e.in(ann) {
 		t.Errorf("switched on: %q", code)
 	}
-	if e.in(cli) {
-		t.Error("a token that was revoked works again")
+	if e.in(cli) || e.in(gone) {
+		t.Error("what was taken away works again")
 	}
 	e.scim("DELETE", "/Users/"+id, "", 204)
+	if e.h.count(`SELECT count(*) FROM scim_user WHERE tenant_id = $1 AND id = $2 AND active`, e.h.tenant, id) != 0 {
+		t.Error("deleted, and still marked as active")
+	}
 	if e.in(ann) {
 		t.Error("deleted, and still in")
 	}
@@ -473,6 +497,13 @@ func TestSCIM_OnlyWhoWasSent(t *testing.T) {
 	e.group("staff", id)
 	if code, _ := e.signIn("okta", "00u1", "ann@acme.io"); code != "" {
 		t.Errorf("sent, and in the group: %q", code)
+	}
+	// What the provider pushed about a group it pushes counts, not what the sign-in says of it.
+	e.push("eve@acme.io", true)
+	for _, says := range []string{"staff", "STAFF"} {
+		if code, _ := e.signIn("okta", "00u7", "eve@acme.io", says); code != "group_required" {
+			t.Errorf("the sign-in says %q, and the provider did not put them in it: %q", says, code)
+		}
 	}
 	if code, _ := e.signIn("okta", "00u2", "bob@acme.io", "x"); code != "group_required" {
 		t.Errorf("claims no group: %q", code)
@@ -626,6 +657,17 @@ func TestSCIM_PagesFiltersAndRefusals(t *testing.T) {
 	} {
 		if got := page(query); !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", query, got, want)
+		}
+	}
+	// A page has a largest size, whatever is asked for. A list of another provider, so that the counts here stay as they are.
+	big := strings.Repeat("b", 40)
+	e.provider(&e.h.tenant, "big", big, nil)
+	if _, err := e.h.pool.Exec(context.Background(), `INSERT INTO scim_user (id, tenant_id, idp_id, user_name) SELECT gen_random_uuid(), $1, p.id, 'many' || n FROM identity_provider p, generate_series(1, 203) n WHERE p.tenant_id = $1 AND p.name = 'big'`, e.h.tenant); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{"": 100, "?count=1000": 200, "?count=1000&startIndex=201": 3} {
+		if code, got := e.ask(big, "GET", "/scim/v2/"+e.slug+"/big/Users"+query, ""); code != 200 || total(got) != 203 || len(got["Resources"].([]any)) != want {
+			t.Errorf("%q: %d, %v in all, want %d on the page", query, code, got["totalResults"], want)
 		}
 	}
 	for filter, want := range map[string]int{
