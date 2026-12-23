@@ -45,9 +45,10 @@ interface RawPage {
   items?: FindingRow[] | null;
   next_cursor?: string;
   total?: number;
+  total_more?: boolean;
 }
 
-/** Default sort is -score (docs/16 D16). The backend sends next_cursor and always total. */
+/** Default sort is -score (docs/16 D16). The backend sends next_cursor and total, with total_more past 10,000. */
 export async function listFindings(args: {
   q: string;
   sort: string;
@@ -63,6 +64,7 @@ export async function listFindings(args: {
     items: raw.items ?? [],
     nextCursor: raw.next_cursor ?? '',
     total: raw.total,
+    totalMore: raw.total_more ?? false,
   };
 }
 

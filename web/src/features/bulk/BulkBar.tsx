@@ -18,6 +18,7 @@ export function BulkBar({
   ids,
   all,
   total,
+  totalMore,
   q,
   onSelectAll,
   onClear,
@@ -25,6 +26,8 @@ export function BulkBar({
   ids: string[];
   all: boolean;
   total: number | undefined;
+  /** There are more than total. */
+  totalMore?: boolean;
   q: string;
   onSelectAll: () => void;
   onClear: () => void;
@@ -35,10 +38,10 @@ export function BulkBar({
   return (
     <div role="region" aria-label={t('bulk.action')} className="flex flex-wrap items-center gap-2 border-t border-rule bg-chrome px-3 py-2 text-13">
       <span aria-live="polite" className="font-medium">
-        {all ? t('bulk.allMatching', { count }) : t('bulk.selected', { count })}
+        {all ? t(totalMore ? 'bulk.allMatchingMore' : 'bulk.allMatching', { count }) : t('bulk.selected', { count })}
       </span>
       {!all && total !== undefined && total > ids.length && (
-        <Button onClick={onSelectAll}>{t('bulk.selectAll', { count: total })}</Button>
+        <Button onClick={onSelectAll}>{t(totalMore ? 'bulk.selectAllMore' : 'bulk.selectAll', { count: total })}</Button>
       )}
       <span className="flex-1" />
       <Button variant="primary" onClick={() => setOpen(true)}>{t('bulk.action')}</Button>

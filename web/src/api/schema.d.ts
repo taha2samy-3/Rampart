@@ -7938,6 +7938,7 @@ export interface components {
             items: components["schemas"]["FindingResponse"][];
             next_cursor?: string;
             total: number;
+            total_more?: boolean;
         };
         ListRunsResponse: {
             items: components["schemas"]["RunView"][];
