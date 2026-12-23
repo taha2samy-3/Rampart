@@ -46,7 +46,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 |---|---|---|---|
 | C1 | Canonical `Finding` model with `Occurrence` (per-tool raw record) | P0 | |
 | C2 | Deterministic fingerprint per scanner family; configurable `DedupPolicy` | P0 | |
-| C3 | Cross-tool correlation (same CVE+purl, same CWE+file+function) producing one finding with many occurrences | P1 (correlation groups, non-destructive) / P2 (merge) |  |
+| C3 | Cross-tool correlation (same CVE+purl, same CWE+file+function): one finding stands for what several tools report | P1 (correlation groups) / P2 (merge) | Built: groups (D24), and a `DedupPolicy` that sets the others aside as duplicates (D237) |
 | C4 | Triage state machine using OpenVEX vocabulary: `open`, `under_investigation`, `affected` (confirmed), `not_affected` (+5 justifications), `fixed`, plus `risk_accepted`, `duplicate`, `out_of_scope` | P0 | Exports losslessly to VEX |
 | C5 | Risk acceptance with owner, justification, proof, expiry, auto-reactivation, approval flow | P0 / approval P2 | |
 | C6 | False-positive memory: triage decisions persist across rescans and branches by fingerprint | P0 | Across tracks of one asset, for new findings only (D54) |

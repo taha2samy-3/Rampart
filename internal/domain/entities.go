@@ -328,7 +328,9 @@ type Finding struct {
 	// Codeowners are the code owners of the finding's file as its application's CODEOWNERS names them (D186).
 	Codeowners    []string   `json:"codeowners,omitempty"`
 	DuplicateOfID *uuid.UUID `json:"duplicate_of_id,omitempty"`
-	Tags          []string   `json:"tags,omitempty"`
+	// CrossTool says what a DedupPolicy has to do with it (D237): CrossToolAside, CrossToolApart, or nothing.
+	CrossTool string   `json:"cross_tool,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
 	// RiskAcceptanceID is set while the finding is risk_accepted through a risk acceptance (D39).
 	RiskAcceptanceID *uuid.UUID      `json:"risk_acceptance_id,omitempty"`
 	Detection        DetectionStatus `json:"detection"` // present | absent (D18)
@@ -344,6 +346,17 @@ type Finding struct {
 	CreatedAt        time.Time       `json:"created_at"`
 	UpdatedAt        time.Time       `json:"updated_at"`
 }
+
+// What a DedupPolicy has to do with a finding (D237).
+const (
+	// CrossToolAside: the policy, and not a person, made it a duplicate of what another tool reports.
+	CrossToolAside = "aside"
+	// CrossToolApart: a person took it out again, and the policy leaves it alone.
+	CrossToolApart = "apart"
+)
+
+// PutAside says whether a DedupPolicy made the finding a duplicate.
+func (f *Finding) PutAside() bool { return f.CrossTool == CrossToolAside && f.State == StateDuplicate }
 
 // Validate checks Finding domain invariants.
 func (f Finding) Validate() error {

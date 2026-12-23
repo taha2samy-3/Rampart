@@ -18,6 +18,7 @@ import (
 	"rampart/internal/domain"
 	"rampart/internal/normalize"
 	"rampart/internal/store"
+	"rampart/internal/workflow"
 )
 
 // ErrRunStale indicates that a run's scanFinished timestamp is older than the last applied scan for this scope (D13 line 204).
@@ -187,6 +188,10 @@ func (e *Engine) mergeBatch(
 
 	// Held before any finding is locked, as whoever ends one does: the acceptance first, then its findings.
 	exceptions, err := holdExceptions(ctx, st, scope.TenantID)
+	if err != nil {
+		return outcome, err
+	}
+	crossTool, err := holdCrossTool(ctx, st, scope, opts.IsEphemeral)
 	if err != nil {
 		return outcome, err
 	}
@@ -405,9 +410,19 @@ func (e *Engine) mergeBatch(
 	if err := st.RecomputeOccurrenceCounts(ctx, scope.TenantID, ids); err != nil {
 		return outcome, fmt.Errorf("ingest: recomputing occurrence counts failed: %w", err)
 	}
+	// What another tool reports already is no new issue: no policy runs on it, no ticket is asked for, and the gate does not see it (D237).
+	aside, err := e.settleCrossTool(ctx, st, scope.TenantID, crossTool, toScore, findingsToUpsert)
+	if err != nil {
+		return outcome, err
+	}
+	outcome.Fresh = slices.DeleteFunc(outcome.Fresh, func(r *domain.IngestRunResult) bool { return aside[r.FindingKey] })
+
 	// The policies run on what is stored, before a ticket is asked for: a finding that a policy decides needs none.
 	var items []automation.Item
 	for _, f := range toScore {
+		if f.PutAside() {
+			continue
+		}
 		trigger := automation.TriggerUpdated
 		if _, old := existingFindings[f.FindingKey]; !old {
 			trigger = automation.TriggerCreated
@@ -427,22 +442,8 @@ func (e *Engine) mergeBatch(
 	// Ticket-on-critical automation (docs/09, docs/16 D25, D29, D66):
 	// A critical finding reserves ticket creation in action_ledger so duplicate tickets are prevented.
 	for _, f := range findingsToUpsert {
-		if f.State.IsActive() && (f.Severity == domain.SeverityCritical || f.RiskBand == domain.SeverityCritical) {
-			reserved, err := st.ReserveAction(ctx, scope.TenantID, domain.PolicyTicketOnCriticalID, f.ID, domain.ActionCreateTicket)
-			if err == nil && reserved {
-				// The reservation is all that happens in the transaction. The call to the tracker is made afterwards by the
-				// ticket sweeper (D70): a slow tracker must not hold this transaction open, and a failed call must be
-				// tried again, which a reservation that already looks done would prevent.
-				events = append(events, &domain.FindingEvent{
-					ID:        domain.NewID(),
-					FindingID: f.ID,
-					At:        f.LastSeen,
-					Actor:     "system:policy",
-					Type:      "ticket_requested",
-					Note:      "A ticket is requested for this critical finding",
-					To:        json.RawMessage(`{"action":"create_ticket","rule":"ticket-on-critical","status":"reserved"}`),
-				})
-			}
+		if e := workflow.RequestTicket(ctx, st, scope.TenantID, f, f.LastSeen); e != nil {
+			events = append(events, e)
 		}
 	}
 
@@ -563,6 +564,11 @@ func (e *Engine) closeScope(
 		return res, err
 	}
 
+	crossTool, err := holdCrossTool(ctx, st, scope, false)
+	if err != nil {
+		return res, err
+	}
+
 	// Occurrences of this scope not seen in the current run (D13 step 1).
 	existingOccs, err := st.GetActiveScopeOccurrences(ctx, scope)
 	if err != nil {
@@ -584,6 +590,17 @@ func (e *Engine) closeScope(
 	if err != nil {
 		return res, fmt.Errorf("ingest: querying active findings failed: %w", err)
 	}
+	decided, err := st.GetDispositionedScopeFindings(ctx, scope.TenantID, scope.AssetID, scope.Track)
+	if err != nil {
+		return res, fmt.Errorf("ingest: querying decided findings failed: %w", err)
+	}
+	// What a policy put aside nobody decided: its tool closes it as it closes the rest (D237).
+	decided = slices.DeleteFunc(decided, func(f *domain.Finding) bool {
+		if f.PutAside() {
+			activeFindings = append(activeFindings, f)
+		}
+		return f.PutAside()
+	})
 	activeIDs := make([]uuid.UUID, 0, len(activeFindings))
 	for _, f := range activeFindings {
 		activeIDs = append(activeIDs, f.ID)
@@ -606,7 +623,7 @@ func (e *Engine) closeScope(
 	}
 	for _, f := range activeFindings {
 		// Only active dispositions are auto-closed (D18: not_affected/risk_accepted stay as-is).
-		if f.State != domain.StateOpen && f.State != domain.StateUnderInvestigation && f.State != domain.StateAffected {
+		if !f.State.IsActive() && !f.PutAside() {
 			continue
 		}
 		if presentCounts[f.ID]-absentByFinding[f.ID] > 0 {
@@ -623,7 +640,11 @@ func (e *Engine) closeScope(
 			continue
 		}
 		resolution := why.resolution
-		f.PreviousState = f.State // D18: restored on reactivation
+		if f.PutAside() {
+			f.CrossTool, f.DuplicateOfID, f.StateReason = "", nil, "" // it was open before that
+		} else {
+			f.PreviousState = f.State // D18: restored on reactivation
+		}
 		f.State = domain.StateFixed
 		f.Detection = domain.DetectionAbsent
 		f.Resolution = &resolution
@@ -639,10 +660,6 @@ func (e *Engine) closeScope(
 
 	// D18: a finding a person decided on is not closed when no scanner reports it any more, but it is no longer
 	// detected. Its disposition stays (an acceptance is resolved when it expires, not before).
-	decided, err := st.GetDispositionedScopeFindings(ctx, scope.TenantID, scope.AssetID, scope.Track)
-	if err != nil {
-		return res, fmt.Errorf("ingest: querying decided findings failed: %w", err)
-	}
 	decidedIDs := make([]uuid.UUID, 0, len(decided))
 	for _, f := range decided {
 		decidedIDs = append(decidedIDs, f.ID)
@@ -701,6 +718,10 @@ func (e *Engine) closeScope(
 		}
 		if err := st.RecordFindingEvents(ctx, scope.TenantID, events); err != nil {
 			return res, fmt.Errorf("ingest: recording finding events failed: %w", err)
+		}
+		// What one of the closed findings stood for is still reported by another tool (D237).
+		if _, err := e.settleCrossTool(ctx, st, scope.TenantID, crossTool, fixedFindings, nil); err != nil {
+			return res, err
 		}
 	}
 	// D12: recompute counters of every finding whose occurrences changed.

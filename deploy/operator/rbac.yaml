@@ -50,6 +50,8 @@ rules:
       - componentpolicies
       - clustercomponentpolicies
       - automationpolicies
+      - deduppolicies
+      - clusterdeduppolicies
       - exceptions
       - customroles
       - clusterautomationpolicies
@@ -77,6 +79,8 @@ rules:
       - componentpolicies/status
       - clustercomponentpolicies/status
       - automationpolicies/status
+      - deduppolicies/status
+      - clusterdeduppolicies/status
       - exceptions/status
       - customroles/status
       - clusterautomationpolicies/status
@@ -116,6 +120,8 @@ rules:
       - componentpolicies/finalizers
       - clustercomponentpolicies/finalizers
       - automationpolicies/finalizers
+      - deduppolicies/finalizers
+      - clusterdeduppolicies/finalizers
       - exceptions/finalizers
       - customroles/finalizers
       - clusterautomationpolicies/finalizers

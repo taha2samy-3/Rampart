@@ -35,6 +35,8 @@ type Operator struct {
 	clusterPkgReg  *PolicyReconciler
 	autoPolicies   *PolicyReconciler
 	clusterAutoPol *PolicyReconciler
+	dedup          *PolicyReconciler
+	clusterDedup   *PolicyReconciler
 	clusterScans   *PolicyReconciler
 	compPolicies   *PolicyReconciler
 	clusterCompPol *PolicyReconciler
@@ -80,6 +82,8 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		customRoles:    NewCustomRoleReconciler(store),
 		autoPolicies:   NewAutomationPolicyReconciler(store),
 		clusterAutoPol: NewClusterAutomationPolicyReconciler(store),
+		dedup:          NewDedupPolicyReconciler(store),
+		clusterDedup:   NewClusterDedupPolicyReconciler(store),
 		clusterScans:   NewClusterScanSourceReconciler(store),
 		compPolicies:   NewComponentPolicyReconciler(store),
 		clusterCompPol: NewClusterComponentPolicyReconciler(store),
@@ -341,6 +345,20 @@ func (op *Operator) FinalizeClusterScanSource(ctx context.Context, cr *PolicyCR)
 
 func (op *Operator) FinalizeClusterAutomationPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
 	return op.clusterAutoPol.Finalize(ctx, cr)
+}
+func (op *Operator) ReconcileDedupPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.dedup.Reconcile(ctx, cr)
+}
+
+// FinalizeDedupPolicy removes the policy; the sweep gives back what it put aside.
+func (op *Operator) FinalizeDedupPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.dedup.Finalize(ctx, cr)
+}
+func (op *Operator) ReconcileClusterDedupPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.clusterDedup.Reconcile(ctx, cr)
+}
+func (op *Operator) FinalizeClusterDedupPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.clusterDedup.Finalize(ctx, cr)
 }
 func (op *Operator) ReconcileComponentPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
 	return op.compPolicies.Reconcile(ctx, cr)

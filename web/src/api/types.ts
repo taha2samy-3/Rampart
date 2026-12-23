@@ -119,6 +119,8 @@ export interface Finding {
   justification?: string;
   impact_statement?: string;
   duplicate_of_id?: string;
+  /** `aside`: a dedup policy made it a duplicate of another tool's finding. `apart`: a person took it out again (D237). */
+  cross_tool?: string;
   tags?: string[];
   risk_acceptance_id?: string;
   /** The member who works on it (D59). */
@@ -1345,6 +1347,19 @@ export interface ExceptionItem {
   /** Why the last change of the resource was refused. What it said before stays in force. */
   error?: string;
 }
+
+/** A dedup policy (D237): it makes one issue of what several tools report about the same flaw. */
+export interface DedupPolicyItem {
+  origin: string;
+  namespace?: string;
+  name: string;
+  ref: string;
+  /** Only one policy is used: the tenant's own before the cluster's, the first by name. */
+  decides: boolean;
+  cross_tool: { enabled: boolean; categories?: string[] };
+  error?: string;
+}
+export interface DedupPolicies { items: DedupPolicyItem[]; configured: boolean; set_aside: number }
 
 /** An automation policy (D228) with what it did so far. */
 export interface AutomationPolicyItem {

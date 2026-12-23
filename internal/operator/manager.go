@@ -79,6 +79,8 @@ var (
 	gvkCustomRole              = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "CustomRole"}
 	gvkException               = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "Exception"}
 	gvkAutomationPolicy        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "AutomationPolicy"}
+	gvkDedupPolicy             = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "DedupPolicy"}
+	gvkClusterDedupPolicy      = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterDedupPolicy"}
 	gvkClusterAutomationPolicy = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterAutomationPolicy"}
 	gvkComponentPolicy         = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ComponentPolicy"}
 	gvkClusterComponentPolicy  = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterComponentPolicy"}
@@ -232,6 +234,8 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	exceptions := policyCR(gvkException, NewExceptionReconciler(cfg.Store))
 	exceptions.periodicRequeue = 5 * time.Minute // how many findings it holds, and that it ended, are not changes of the resource
 	automationPolicies := policyCR(gvkAutomationPolicy, NewAutomationPolicyReconciler(cfg.Store))
+	dedupPolicies := policyCR(gvkDedupPolicy, NewDedupPolicyReconciler(cfg.Store))
+	clusterDedupPolicies := policyCR(gvkClusterDedupPolicy, NewClusterDedupPolicyReconciler(cfg.Store))
 	clusterAutomationPolicies := policyCR(gvkClusterAutomationPolicy, NewClusterAutomationPolicyReconciler(cfg.Store))
 	clusterScanSources := policyCR(gvkClusterScanSource, NewClusterScanSourceReconciler(cfg.Store))
 	clusterScanSources.periodicRequeue = time.Minute // what the collector finds is no change of the resource
@@ -255,6 +259,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"clusteraccessbinding":    {gvkClusterAccessBinding, clusterAccessBindings},
 		"clusterlicensegroup":     {gvkClusterLicenseGroup, clusterLicenseGroups},
 		"clusterpackageregistry":  {gvkClusterPackageRegistry, clusterPackageRegistries},
+		"clusterdeduppolicy":      {gvkClusterDedupPolicy, clusterDedupPolicies},
 		"clusterautomationpolicy": {gvkClusterAutomationPolicy, clusterAutomationPolicies},
 		"clusterscansource":       {gvkClusterScanSource, clusterScanSources},
 		"clustercomponentpolicy":  {gvkClusterComponentPolicy, clusterComponentPolicies},
@@ -275,7 +280,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"complianceframework": {gvkComplianceFramework, frameworks}, "parser": {gvkParser, parsers},
 		"externalanalyzer": {gvkExternalAnalyzer, externalAnalyzers}, "sbomanalyzer": {gvkSBOMAnalyzer, sbomAnalyzers},
 		"externaltracker": {gvkExternalTracker, externalTrackers}, "tickettracker": {gvkTicketTracker, ticketTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups},
-		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "automationpolicy": {gvkAutomationPolicy, automationPolicies}, "exception": {gvkException, exceptions}, "customrole": {gvkCustomRole, customRoles}, "reportingest": {gvkReportIngest, reportIngests},
+		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "automationpolicy": {gvkAutomationPolicy, automationPolicies}, "deduppolicy": {gvkDedupPolicy, dedupPolicies}, "exception": {gvkException, exceptions}, "customrole": {gvkCustomRole, customRoles}, "reportingest": {gvkReportIngest, reportIngests},
 		"identityprovider": {gvkIdentityProvider, idps}, "accessbinding": {gvkAccessBinding, accessBindings}} {
 		gvk, when := c.gvk, gen
 		if name == "identityprovider" { // a platform admin approves a domain in the status (D227)

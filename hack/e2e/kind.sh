@@ -343,6 +343,22 @@ kubectl -n "$TEAM_NS" wait --for=condition=Ready=false automationpolicy/misspelt
 assert_contains "$(kubectl -n "$TEAM_NS" get automationpolicy misspelt -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')" "severty" "the refusal names the field"
 assert_eq "$(kubectl -n "$TEAM_NS" get automationpolicy test-code -o jsonpath='{.spec.mode}')" "simulate" "a policy that names no mode changes nothing"
 
+log "A dedup policy makes one issue of what several tools report, and one that asks for what is not there is refused (D237)"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: DedupPolicy
+metadata: {name: one-issue, namespace: $TEAM_NS}
+spec: {crossTool: {enabled: true, categories: [sca, sast]}}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterDedupPolicy
+metadata: {name: e2e-one-issue}
+spec: {crossTool: {enabled: true}}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready deduppolicy/one-issue --timeout=120s
+kubectl wait --for=condition=Ready clusterdeduppolicy/e2e-one-issue --timeout=120s
+if kubectl -n "$TEAM_NS" patch deduppolicy one-issue --type merge -p '{"spec":{"crossTool":{"categories":["secret"]}}}' 2>/dev/null; then fail "a category that no tool can be compared in was accepted"; fi
+
 log "An exception becomes a risk acceptance, and one that cannot says why (D231)"
 db() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
 db "with u as (insert into app_user (id, issuer, subject, email) values (gen_random_uuid(), 'e2e', 'risk-owner', 'risk-owner@example.com') returning id)

@@ -127,6 +127,9 @@ export const qk = {
     all: () => ['exceptions'] as const,
     list: () => ['exceptions', 'list'] as const,
   },
+  dedupPolicies: {
+    list: () => ['dedup-policies', 'list'] as const,
+  },
   automationPolicies: {
     list: () => ['automation-policies', 'list'] as const,
     matches: (ref: string) => ['automation-policies', 'matches', ref] as const,
