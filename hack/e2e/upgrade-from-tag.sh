@@ -26,23 +26,42 @@ log() { printf '\n=== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 assert_eq() { [ "$1" = "$2" ] || fail "$3: got '$1', want '$2'"; }
 
+pg() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
+
 dump() {
   echo; echo "##### diagnostics #####"
   kubectl get all,jobs -A 2>&1 | tail -60 || true
   kubectl -n "$NS" describe pods 2>&1 | tail -120 || true
   kubectl -n "$NS" logs -l "app.kubernetes.io/instance=$REL" --all-containers --tail=120 2>&1 || true
+  # A pod held in an init container: the selector above stops at the main container that has not started.
+  for p in $(kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$REL" -o name 2>/dev/null); do
+    for c in $(kubectl -n "$NS" get "$p" -o jsonpath='{.spec.initContainers[*].name}' 2>/dev/null); do
+      echo "--- $p init container $c"
+      kubectl -n "$NS" logs "$p" -c "$c" --tail=60 2>&1 || true
+      kubectl -n "$NS" logs "$p" -c "$c" --previous --tail=60 2>&1 || true
+    done
+  done
+  echo "--- migrate job"
+  kubectl -n "$NS" logs "job/$REL-migrate-1" --tail=60 2>&1 || true
+  echo "--- database roles and schema version"
+  pg "select rolname, rolcanlogin, rolbypassrls from pg_roles where rolname like 'rampart%'" 2>&1 || true
+  pg "select max(version_id) from goose_db_version where is_applied" 2>&1 || true
+  pg "select grantee, privilege_type from information_schema.role_table_grants where table_name='goose_db_version'" 2>&1 || true
   kubectl -n "$NS" get events --sort-by=.lastTimestamp 2>&1 | tail -40 || true
 }
 trap 'dump' ERR
 
-pg() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
 
 common=(--namespace "$NS" --set image.pullPolicy=Never
   --set database.cnpg.instances=1 --set database.cnpg.storage.size=1Gi --set seaweedfs.persistence.size=1Gi)
 
-log "Install the CloudNativePG operator"
+# The release runs on the CloudNativePG it was released with. v0.3.26 pinned none and so took the newest chart of
+# 2026-11-23, 0.29.2 (operator 1.30.2). It cannot start on operator 1.31: that version creates the database without
+# CONNECT for PUBLIC, and the grant to the runtime roles came after the release. So the order is the one an operator
+# of a real cluster follows: the release on its own CloudNativePG, then CloudNativePG upgraded, then Rampart.
+log "Install the CloudNativePG operator the release was released with"
 helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
-helm upgrade --install cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --create-namespace --wait --timeout 5m  # pinned: operator 1.31.0 (D183)
+helm upgrade --install cnpg cnpg/cloudnative-pg --version "${OLD_CNPG_CHART_VERSION:-0.29.2}" --namespace cnpg-system --create-namespace --wait --timeout 5m
 
 log "Install the release ($OLD_IMAGE_TAG) from its own chart"
 helm dependency update "$OLD_CHART" >/dev/null
@@ -69,6 +88,12 @@ kubectl -n "$TEAM_NS" wait --for=condition=Ready application/payments --timeout=
 app_id="$(pg "select id from application where slug='payments'")"
 [ -n "$app_id" ] || fail "the release did not store the application"
 before_session="$(kubectl -n "$NS" get secret "$REL-session" -o jsonpath='{.data.session\.key}')"
+
+log "Upgrade CloudNativePG to the version this commit pins; the release keeps running on it"
+helm upgrade cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --wait --timeout 5m  # pinned: operator 1.31.0 (D183)
+kubectl -n "$NS" wait --for=condition=Ready "clusters.postgresql.cnpg.io/$REL-postgres" --timeout=300s
+kubectl -n "$NS" rollout status "deploy/$REL" --timeout=300s
+assert_eq "$(pg "select id from application where slug='payments'")" "$app_id" "the release still reads its data on the upgraded CloudNativePG"
 
 log "Upgrade: this commit's CRDs, then its chart and image"
 kubectl apply --server-side --force-conflicts -f deploy/rampart-crds.yaml

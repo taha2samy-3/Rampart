@@ -139,10 +139,15 @@ kubectl -n "$SRC_NS" get secret backup-s3 -o json |
   python3 -c 'import json,sys; s=json.load(sys.stdin); print(json.dumps({"apiVersion":"v1","kind":"Secret","metadata":{"name":"backup-s3"},"type":"Opaque","data":s["data"]}))' |
   kubectl -n "$DST_NS" apply -f -
 # The restored release must not reconcile Tenants of its own (it would fight the source's operator over cluster
-# resources); it is here to prove that the server starts on the restored database.
+# resources); it is here to prove that the server starts on the restored database. Nor may it install the cluster-wide
+# defaults (compliance frameworks, policies, parsers, the default feed): the source release owns them in this cluster,
+# and Helm refuses to install a resource another release owns. A real recovery is into another cluster, where they
+# are installed as usual.
 helm install "$DST" "$CHART" -n "$DST_NS" "${common[@]}" \
   --set database.cnpg.recovery.enabled=true --set "database.cnpg.recovery.sourceClusterName=$CLUSTER" \
   --set "database.cnpg.recovery.targetTime=$target" --set operator.enabled=false \
+  --set policies.enabled=false --set parsers.defaultParsers.enabled=false \
+  --set sbomParsers.defaultSBOMParsers.enabled=false --set feeds.defaultMirror.enabled=false \
   --wait --wait-for-jobs --timeout 15m
 RCLUSTER="$(fullname "$DST")-postgres"
 
