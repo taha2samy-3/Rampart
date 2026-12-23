@@ -168,8 +168,15 @@ func TestFindingListPagesAndTotal(t *testing.T) {
 	}
 
 	// The next page starts at its place: its position is a condition of the index, not a filter on what was read.
-	if _, err := sysStore.Pool().Exec(ctx, `ANALYZE finding`); err != nil {
-		t.Logf("analyze: %v", err) // the owner's right; the planner has its defaults without it
+	// Only the owner may ANALYZE; for another role it is a warning and nothing happens, and the planner takes the table for a few rows.
+	ownerURL, _ := getTestPostgresURLs(t)
+	owner, err := pgx.Connect(ctx, ownerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Close(context.WithoutCancel(ctx)) }()
+	if _, err := owner.Exec(ctx, `ANALYZE finding`); err != nil {
+		t.Fatal(err)
 	}
 	for _, tc := range []struct{ q, sort, val, column string }{
 		{"", "-score", "100", "risk_score"},
