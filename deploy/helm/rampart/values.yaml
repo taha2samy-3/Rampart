@@ -14,7 +14,8 @@ topologySpreadConstraints: []
 image:
   repository: ghcr.io/rampart-aspm/rampart
   pullPolicy: IfNotPresent
-  tag: "v0.1.1"
+  # Empty: the chart's appVersion, which a release sets to its version, and CI publishes the image under it.
+  tag: ""
 
 imagePullSecrets: []
 nameOverride: ""

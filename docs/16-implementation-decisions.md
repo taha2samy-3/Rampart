@@ -3420,7 +3420,7 @@ Sessions, OIDC and SAML state, the SAML replay record and the analysis cooldown 
 **Context.** `hack/e2e/kind.sh` upgraded only to the same build; `UPGRADE_TO_IMAGE_*` was never set in CI, so no upgrade from a released version ran (docs/56 C3). Tags `v0.3.x` exist.
 
 **Decision.** A CI job `upgrade` runs `hack/e2e/upgrade-from-tag.sh` on a kind cluster:
-1. check out the last `v*` tag reachable from the commit (`git describe --tags --abbrev=0 --match 'v*'`) in a worktree, and build its image and this commit's image with ko;
+1. check out the last `v*` tag reachable from the commit (`git describe --tags --abbrev=0 --match 'v*' HEAD^`: from the parent, so a tag push does not upgrade from itself) in a worktree, and build its image and this commit's image with ko;
 2. install the tag's chart and image, create a Tenant and an Application;
 3. apply this commit's CRD bundle server-side (Helm does not upgrade `crds/`), then `helm upgrade` to this commit's chart and image;
 4. require: the schema version equals `CurrentExpectedSchemaVersion`, the Application keeps its id, the session key is kept, a new Application using a new field (`team`) becomes Ready;
@@ -3435,3 +3435,21 @@ Publishing on `main` now also waits for this job.
 - More than one release back (v0.2 → now): only the last tag is tested.
 - An upgrade with large data or while an ingest run is in progress.
 - The tag's CRDs are replaced by the commit's before the upgrade; a rollback keeps the newer CRDs, so an old operator meeting a field it does not know is covered only for `team`.
+
+## D181: the air-gap bundle lists the images of the rendered chart, and a release publishes the image its chart names (B7) (2026-12-23)
+
+**Context.** `hack/airgap-bundle.sh` wrote `images.txt` by grepping `repository:`/`image:` lines from two values files. That gave keys, not image references, and left out the parser modules (docs/56 B7). Rendering the chart to fix this found a worse gap: `values.yaml` set `image.tag: "v0.1.1"`, which beats the `appVersion` that `helm-release.yml` stamps on a release. CI published the image only under the commit SHA, and only from `main`. So a released chart asked for an image tag nobody published.
+
+**Decision.**
+- The bundle runs `helm dependency update` and `helm package`, so the OCI dependencies are inside the chart. It renders the chart with `values-airgap.yaml` and each parser profile (`values-parsers-v1.yaml`, `values-parsers-v1-init.yaml`). It collects every `image`, `reference` (image volumes) and `imageName` (CNPG), plus the module images on the init container's `fetch` lines.
+- It refuses an image without a tag or digest, or tagged `latest`. It requires parser module images in both profiles.
+- With `SAVE_IMAGES=1` it saves each image with `crane pull` and writes `mirror.sh`, which pushes them to `$MIRROR` keeping the path.
+- The `helm` CI job builds the bundle (without the images) on every pull request.
+- `image.tag` defaults to empty, so the chart's `appVersion` decides.
+- CI runs on `v*.*.*` tags. Publish also runs there and adds the version without its `v` as an image tag (`v1.0.0` → `1.0.0`, the same string `helm-release.yml` gives `--app-version`).
+
+**Not verified.**
+- `SAVE_IMAGES=1` and `mirror.sh` were not run end to end. No CI job pulls 20 images.
+- No install with the `values-airgap.yaml` NetworkPolicy runs (the kind e2e does not set it).
+- The published repository is `ghcr.io/<owner>/<repo>`. The chart's default is `ghcr.io/rampart-aspm/rampart`, so they agree only when the release runs in that organisation.
+- No release tag has gone through the new path yet.

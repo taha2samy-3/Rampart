@@ -105,7 +105,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | F9 | Declarative trackers and notifiers | in part | declarative notifiers built (D94); declarative trackers not built (moved by D98) |
 | G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | in part | ASVS 4.0.3 has all 14 chapters from OWASP's file (D171). CIS and SLSA were invented and are removed; **left:** CIS from the benchmark ids scanners report, SLSA from build provenance |
 | H6 | Rate limiting and per-token quotas | done | D73 |
-| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | `values-airgap.yaml` and `hack/airgap-bundle.sh`; the image list is grepped from values files and omits parser modules; not run (docs/56 B7) |
+| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | the bundle lists the rendered chart's pinned images, parser modules included, and is built in CI; image saving and `mirror.sh` exist but were not run; no install under the air-gap NetworkPolicy (D181, docs/56 B7) |
 | H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | CNPG templates and the runbook exist; the runbook was never run (docs/56 B6) |
 
 Totals, of 20 (corrected 2026-12-22, after D177): done 11 (A3, A9, A10, A11, B7, C7, D4, F1, F3, F4, H6); in part 9 (A18, B4, B6, C8, F8, F9, G3, H12, H13); not working 0.

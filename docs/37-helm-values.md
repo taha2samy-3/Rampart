@@ -47,7 +47,7 @@ create the Secret and the chart reads it.
 |---|---|---|
 | `replicaCount` | `1` | Pods of the Deployment. More than one is supported (D178): the operator runs under leader election, and every periodic loop takes a PostgreSQL advisory lock or a claim. `values-ha.yaml` sets 3. The schema refuses less than 1. |
 | `image.repository` | `ghcr.io/rampart-aspm/rampart` | The image of the server, of the migrate Job and of the maintenance CronJob. |
-| `image.tag` | `v0.1.1` | The tag. Empty means the chart's `appVersion`. |
+| `image.tag` | `""` | The tag. Empty means the chart's `appVersion`: a release packages the chart with its version as `appVersion` and publishes the image under that version (D181). |
 | `image.pullPolicy` | `IfNotPresent` | Pull policy of the same three. |
 | `imagePullSecrets` | `[]` | Secrets for a private registry, on the pod. |
 | `nameOverride`, `fullnameOverride` | `""` | Replace the chart name, or the whole resource name prefix, in every resource name. |
