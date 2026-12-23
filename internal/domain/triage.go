@@ -187,6 +187,9 @@ func ApplyTriage(f *Finding, req TriageRequest, actor string, now time.Time) ([]
 		if next != StateDuplicate {
 			f.DuplicateOfID = nil
 		}
+		if old == StateDuplicate && f.CrossTool == CrossToolAside {
+			f.CrossTool = CrossToolApart // the person knows better than the policy (D237)
+		}
 		if next == StateRiskAccepted {
 			f.RiskAcceptanceID = req.RiskAcceptanceID
 		} else {

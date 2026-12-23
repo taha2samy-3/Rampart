@@ -36,7 +36,7 @@ describe('Reported by', () => {
     expect(await within(section).findByText(/no longer reports it/)).toBeInTheDocument();
     expect(within(section).getByText('Grype')).toBeInTheDocument();
     expect(within(section).getByText(/also found this, as another finding \(open\)/)).toBeInTheDocument();
-    expect(within(section).getByRole('link', { name: 'Open it' })).toHaveAttribute('href', expect.stringContaining('sel=f-9'));
+    expect(within(section).getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/findings/f-9');
   });
 
   it('shows a plain line when nothing reported it', async () => {

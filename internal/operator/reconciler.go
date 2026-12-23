@@ -15,6 +15,7 @@ import (
 
 	"rampart/internal/collector"
 	"rampart/internal/config/apply"
+	"rampart/internal/crosstool"
 	"rampart/internal/domain"
 	"rampart/internal/exception"
 	"rampart/internal/risk"
@@ -705,6 +706,18 @@ func NewAutomationPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
 		parse: func(b []byte) error { _, err := automation.Parse(b); return err }}
 }
 
+// NewDedupPolicyReconciler reconciles DedupPolicy resources (D237).
+func NewDedupPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: crosstool.Kind, label: "DedupPolicy",
+		parse: func(b []byte) error { _, err := crosstool.Parse(b); return err }}
+}
+
+// NewClusterDedupPolicyReconciler reconciles ClusterDedupPolicy resources: for the tenants without a DedupPolicy of their own.
+func NewClusterDedupPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: crosstool.Kind, cluster: true, label: "ClusterDedupPolicy",
+		parse: func(b []byte) error { _, err := crosstool.Parse(b); return err }}
+}
+
 // NewExceptionReconciler reconciles Exception resources (D231). The server asks for the risk acceptance; the status says how
 // far it is.
 func NewExceptionReconciler(store apply.ConfigStore) *PolicyReconciler {
@@ -1005,6 +1018,9 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 	}
 	if r.kind == automation.Kind {
 		msg = r.label + " reconciled; it runs on the next scan, and the Policies page shows what it does"
+	}
+	if r.kind == crosstool.Kind {
+		msg = r.label + " reconciled; the findings that are there follow it within a minute, and each scan at once"
 	}
 	if r.kind == domain.LicenseGroupKind {
 		msg = r.label + " reconciled; the Licenses tab of each application reads it"

@@ -28,7 +28,10 @@ type Change struct {
 func Plan(p CrossTool, group []Member) []Change {
 	var in []Member // what the policy put aside is weighed again with the rest, as it was before
 	for _, m := range group {
-		if aside(m.Finding) || m.Finding.State.IsActive() || decided(m.Finding) {
+		if m.Finding.CrossTool == domain.CrossToolApart {
+			continue // a person said that it is an issue of its own
+		}
+		if m.Finding.PutAside() || m.Finding.State.IsActive() || decided(m.Finding) {
 			in = append(in, m)
 		} // one that is fixed, or that a person called a duplicate, stands for nothing and needs nothing
 	}
@@ -42,19 +45,16 @@ func Plan(p CrossTool, group []Member) []Change {
 		f := m.Finding
 		switch {
 		case covered && f != first.Finding && replaces(first, m, in):
-			if !aside(f) || f.DuplicateOfID == nil || *f.DuplicateOfID != first.Finding.ID {
+			if !f.PutAside() || f.DuplicateOfID == nil || *f.DuplicateOfID != first.Finding.ID {
 				id := first.Finding.ID
 				out = append(out, Change{Finding: f, Of: &id})
 			}
-		case aside(f):
+		case f.PutAside():
 			out = append(out, Change{Finding: f})
 		}
 	}
 	return out
 }
-
-// aside says whether the policy made a finding a duplicate.
-func aside(f *domain.Finding) bool { return f.CrossTool && f.State == domain.StateDuplicate }
 
 // decided says whether somebody closed a finding with a decision. It holds although the tool stopped reporting: another tool's finding
 // must not undo it.
@@ -68,7 +68,7 @@ func touched(m Member) bool {
 	if m.Ticketed || f.SeverityOverrideReason != nil || f.OwnerSource == "manual" {
 		return true
 	}
-	return !aside(f) && f.State != domain.StateOpen
+	return !f.PutAside() && f.State != domain.StateOpen
 }
 
 // before orders the members: what somebody decided, what somebody works on, the more severe, the older.
@@ -90,10 +90,12 @@ func before(a, b Member) int {
 	)
 }
 
-// replaces says whether first can stand for m: they are of two tools, nobody works on m, and m is not more severe, because a decision or a
+// replaces says whether first can stand for m. One ticket is opened for a group, so a ticket about m is no reason against it when there is one
+// about first. They are of two tools, nobody works on m, and m is not more severe, because a decision or a
 // plan made for the lesser one was not made for it.
 func replaces(first, m Member, in []Member) bool {
 	a, b := first.Finding, m.Finding
+	m.Ticketed = m.Ticketed && !first.Ticketed
 	if a.RuleScannerFamily == b.RuleScannerFamily || touched(m) || b.Severity.Rank() > a.Severity.Rank() {
 		return false
 	}

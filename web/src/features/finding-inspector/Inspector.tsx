@@ -8,6 +8,7 @@ import { BAND_LABEL, BandShape, Button, EmptyState, Kbd, ProblemMessage, ScoreBa
 import { toBand } from '@/lib/band';
 import { ComplianceSection } from './ComplianceSection';
 import { locationOf, whereText } from '@/lib/location';
+import { DuplicateLine } from './DuplicateLine';
 import { EvidenceSection } from './EvidenceSection';
 import { ScannerEvidenceSection } from './ScannerEvidenceSection';
 import { VulnerabilitySection } from './VulnerabilitySection';
@@ -35,6 +36,7 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
   const status = t('findings.statusLine', { state: t(`state.${f.state}`, { defaultValue: f.state }), band: BAND_LABEL[band].toLowerCase(), due: dueText });
   const factors = row.risk?.factors ?? [];
   const where = whereText(locationOf(f.location));
+  const reason = f.cross_tool === 'aside' ? undefined : f.state_reason; // DuplicateLine says it
 
   return (
     <article aria-label={t('findings.inspector')} className="px-4 py-3">
@@ -70,6 +72,7 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
           )}
         </div>
       )}
+      <DuplicateLine finding={f} />
       {f.risk_acceptance_id && <AcceptedLine id={f.risk_acceptance_id} />}
       {f.state === 'not_affected' && (
         <div className="mt-3 border-s-2 border-resolved ps-2.5 text-12 text-ink">
@@ -90,7 +93,7 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
           )}
         </div>
       )}
-      {(f.justification || f.impact_statement || f.state_reason || f.owner || f.codeowners?.length || f.tags?.length || f.severity_override_reason) && (
+      {(f.justification || f.impact_statement || reason || f.owner || f.codeowners?.length || f.tags?.length || f.severity_override_reason) && (
         <dl className="m-0 mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-13">
           {f.owner && <Fact label={t('triage.ownerLabel')} value={f.owner_source === 'codeowners' ? t('triage.ownerFromCodeowners', { owner: f.owner }) : f.owner} />}
           {f.codeowners && f.codeowners.length > 0 && <Fact label={t('triage.codeownersLabel')} value={f.codeowners.join(', ')} />}
@@ -98,7 +101,7 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
           {f.severity_override_reason && <Fact label={t('triage.severityOverridden')} value={f.severity_override_reason} />}
           {f.state !== 'not_affected' && f.justification && <Fact label={t('triage.justifiedAs')} value={t(`triage.justifications.${f.justification}`, { defaultValue: f.justification })} />}
           {f.state !== 'not_affected' && f.impact_statement && <Fact label={t('triage.impactLabel')} value={f.impact_statement} />}
-          {f.state_reason && <Fact label={t('triage.reasonLabel')} value={f.state_reason} />}
+          {reason && <Fact label={t('triage.reasonLabel')} value={reason} />}
         </dl>
       )}
 
@@ -205,7 +208,7 @@ function Timeline({ findingId, version }: { findingId: string; version?: number 
 }
 
 function describe(e: FindingEvent, t: TFunction): string {
-  const actor = e.actor.startsWith('user:') ? e.actor.slice(5) : e.actor.startsWith('system') ? t('triage.scanActor') : e.actor;
+  const actor = e.actor.startsWith('user:') ? e.actor.slice(5) : e.actor === 'system:dedup-policy' ? t('triage.dedupActor') : e.actor.startsWith('system') ? t('triage.scanActor') : e.actor;
   const str = (v: unknown) => (typeof v === 'string' ? v : Array.isArray(v) ? v.join(', ') : '');
   const known = ['created', 'reactivated', 'closed_by_rescan', 'closed_asset_gone', 'updated', 'recheck_needed', 'state_changed', 'severity_changed', 'tags_changed', 'justification_changed', 'note_added',
     'risk_acceptance_requested', 'risk_acceptance_approved', 'risk_acceptance_rejected', 'risk_acceptance_revoked', 'risk_acceptance_expired', 'no_longer_detected'];
@@ -267,7 +270,7 @@ function ReportedBy({ findingId, version }: { findingId: string; version?: numbe
               <p className="m-0">
                 <span className="font-semibold">{toolName(o.scanner)}</span>{' '}
                 {t('reportedBy.alsoFound', { state: t(`state.${o.state}`, { defaultValue: o.state }).toLowerCase() })}{' '}
-                <Link to="/findings" search={{ sel: o.id }} className="text-13">{t('reportedBy.open')}</Link>
+                <Link to="/findings/$id" params={{ id: o.id }} className="text-13">{t('reportedBy.open')}</Link>
               </p>
             </li>
           ))}

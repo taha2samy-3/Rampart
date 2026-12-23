@@ -287,24 +287,26 @@ spec:
 ## 3. Policies
 
 ### `DedupPolicy` / `ClusterDedupPolicy`
+Makes one issue of what several tools report about the same flaw of the same asset (D237). Without one, each tool's finding is an issue of its own, and the page of a finding names the others.
 ```yaml
-kind: DedupPolicy
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: DedupPolicy            # ClusterDedupPolicy: for the tenants without one of their own
+metadata: {name: one-issue, namespace: payments}
 spec:
-  scope: asset                         # asset (default) | application | tenant
-  families:
-    - family: semgrep
-      fingerprint: [rule_id, file_path, logical_location, snippet_hash]   # not line numbers
-    - family: trivy
-      fingerprint: [canonical_vuln_id, purl_base, manifest_path]
-    - family: "sarif:*"                 # unknown SARIF drivers
-      fingerprint: [rule_id, file_path, snippet_hash]
-  normalizers: {pathsRelativeToRepo: true, lowercaseHost: true}
   crossTool:
-    enabled: true
-    rules:
-      - name: same-cve-same-package
-        when: 'a.vulnerability_id == b.vulnerability_id && a.purl_base == b.purl_base'
+    enabled: true            # default false
+    categories: [sca, sast]  # default [sca]
 ```
+| Category | The same issue is |
+|---|---|
+| `sca` | the same vulnerability, after aliases, in the same package |
+| `sast` | the same CWE in the same file and function, when each tool found one place in it. A report that names no function is not compared |
+
+One finding stands for the group. The others become `duplicate`, with `cross_tool: aside` and the id of the first, and are not counted, ticketed or given to the CI gate. See [05-ingestion-and-dedup.md](05-ingestion-and-dedup.md) section 4.
+
+A tenant's own policy comes before the cluster's, and the first by name is used. The Policies page says which. A policy that is applied, changed or deleted reaches the findings that are there within a minute, and `enabled: false` gives back what was set aside.
+
+Not built: `scope`, `families`, `normalizers` and rules in CEL. The fields of a fingerprint are fixed ([16-implementation-decisions.md](16-implementation-decisions.md) D11), and a policy that names one of these is refused.
 
 ### `RiskPolicy` / `ClusterRiskPolicy`
 This is the shape the server accepts and runs (`internal/risk/policy.go`, D62, D63). A policy that lists `factors` replaces the whole built-in list, so a tenant restates every factor it wants to keep; omit `factors` to keep the built-in ones. Unknown fields are refused, and each `when` is compiled and probed at apply time, so a misspelled variable is an error then, not a silent `false` later. The built-in list is in [06-risk-and-sla.md](06-risk-and-sla.md) section 2 (which also lists three factors that are not built, see docs/36 section 5); a full worked example with its scores is in [36-application-context-and-scoring.md](36-application-context-and-scoring.md) section 15 and [examples/payments-scoring/](examples/payments-scoring/).
@@ -715,7 +717,8 @@ Allowed in `status`: conditions, ids, timestamps, counters by severity/band (fix
 | ScanSource | upsert row, mint ingest token Secret, schedule pulls (apiPull) | last ingest, counters, Connected | yes: disabled, tokens revoked, secret material removed (D49) |
 | ClusterScanSource | upsert the config row; the `collector` target reads the cluster | Ready: `Reading`, `PartlyRead`, or why nothing is read | no: the row is removed and the findings stay (D236) |
 | ReportIngest | enqueue parse job once per uid, mirror job state, GC on TTL | phase, stats | no |
-| DedupPolicy / RiskPolicy / SLAPolicy / RetentionPolicy | upsert policy row; enqueue recompute job when changed | evaluation counters | SLAPolicy yes: removed and due dates recomputed (D49); others no |
+| DedupPolicy / ClusterDedupPolicy | upsert policy row; a sweep brings the findings in line within a minute | Ready, or why it is refused | no: the row is removed and what it set aside comes back (D237) |
+| RiskPolicy / SLAPolicy / RetentionPolicy | upsert policy row; enqueue recompute job when changed | evaluation counters | SLAPolicy yes: removed and due dates recomputed (D49); others no |
 | Exception | upsert policy row; the server makes, changes or revokes its risk acceptance (D231) | how many findings it holds, or why it accepts nothing | no: the server revokes the acceptance within half a minute after the row is gone |
 | Policy | compile CEL (report compile errors as `Ready=False`), upsert | match counters | no |
 | Connector | validate credentials (test call), register webhooks, upsert | Connected, webhook URL | yes (deregister webhook) |

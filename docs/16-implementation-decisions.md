@@ -5116,3 +5116,30 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Migration 100** adds two tables and widens one check. A server of the old version during the update does not read them.
 
 **Tests.** `internal/collector` with a cluster in memory: owners, tenants, labels, what closes and what does not, the hour, the bound, each failure. `internal/collector/kube` against an HTTP server that answers as Kubernetes does. `internal/ingest/cluster_reports_test.go`, also with the published parser's module. The store on PostgreSQL with two tenants, and the whole way of a report there with the server's database roles (`cluster_reports_pipeline_test.go`). The operator, the API, `clusterSources.test.tsx`, `hack/helm-tests/collector.sh`, and the cluster test: a report about a ReplicaSet, the label, a report that goes, a workload that goes.
+
+## D237: one issue from several tools, without merging the findings (2026-12-23)
+
+**Context.** D24 groups the findings of different tools for display and leaves the merge for later. docs/05 planned one finding with the occurrences of all tools, the highest severity, and events to split it again. Two scanners of the same image double every count, deadline and ticket.
+
+**Decision.**
+- **Nothing is merged.** One finding stands for the group and the others are its duplicates, with a mark that a policy did it. A duplicate is already left out of counts, deadlines, tickets and the gate, so no other part had to learn a new thing. A merged finding would need an answer to which tool may close it, and a way back that recreates what was thrown away. Here each tool closes its own, and a policy that is switched off gives everything back.
+- **A policy, off by default.** `DedupPolicy` for a tenant and `ClusterDedupPolicy` for those without one. It changes counts that people report, so nobody gets it by an update.
+- **Packages by default, code when asked.** The same CVE in the same package is the same issue. The same CWE in the same function is so only most of the time: it needs the function's name, and one place from each tool.
+- **A decision stands first**, also when its tool stopped reporting. Otherwise a second scanner would open again what a person had judged.
+- **What somebody works on is never set aside**, and neither is what is more severe than the first: a plan made for a medium was not made for a critical. So a group can have two open findings for a while.
+- **A person has the last word.** A duplicate that somebody opens again is marked `apart`, and no policy takes it back.
+- **During the scan, in its transaction.** The gate of a build and the ticket of a critical finding are decided there; a later job would be too late for both. A lock for the asset and track is taken before any finding, so two tools that report at the same moment see each other's.
+- **A sweep every 30 seconds** for what no scan sees: a policy that changed, and a first finding that a person closed.
+- **What comes back asks for its ticket** when it is critical. The ticket of the first was about the one that is closed.
+
+**On the screen.** A finding that was set aside says so, links to the one that stands for it, and says how to take it out. The Policies page shows which policy is used, what it compares, and how many findings are set aside.
+
+**Not built.** `scope`, `families`, `normalizers` and CEL rules of docs/04. They change the key of every finding, need a job that moves them, and nobody asked for them. A policy that names one is refused.
+
+**Found on the way.**
+- When two identifiers of one flaw become one (D50), a finding with a decision wins over the older one. One that a policy set aside is not a decision, and is not taken for one.
+- The link from a finding to the same issue of another tool opened the list, which said "not in the loaded list" when a filter hid it. It opens the page of the finding now.
+
+**Migration 101** adds one column, two indexes and one table, and widens two checks. Its way back opens again what a policy set aside.
+
+**Tests.** `internal/crosstool`: a table, and every combination of three findings, where the result needs no second change and nothing is hidden behind something less severe. `internal/store/crosstool_test.go` on PostgreSQL: the second tool, its own closing, the first one gone, severity, tickets, people's decisions, code, the policy on and off, the cluster's policy, aliases, and three tools at the same moment. The operator, `rampart apply`, the API, `DedupPolicies.test.tsx`, and the cluster test.

@@ -144,7 +144,7 @@ const findingCols = `id, tenant_id, finding_key, dedup_scope, asset_id, applicat
 	resolved_at, coalesce(resolution, ''), reopened_count, occurrence_count, version, created_at, updated_at,
 	coalesce(justification, ''), coalesce(impact_statement, ''), duplicate_of_id, tags, risk_acceptance_id,
 	coalesce(nullif(risk_band, ''), 'low'), kev, coalesce(epss_bucket, ''), sla_start, sla_due_date, sla_breached_at, sla_paused_at, secret_verified,
-	coalesce(owner, ''), coalesce(owner_source, ''), codeowners`
+	coalesce(owner, ''), coalesce(owner_source, ''), codeowners, coalesce(cross_tool, ''), coalesce(correlation_key, '')`
 
 func scanFinding(row pgx.Row) (*domain.Finding, error) {
 	var (
@@ -163,7 +163,7 @@ func scanFinding(row pgx.Row) (*domain.Finding, error) {
 		&f.ResolvedAt, &resolution, &f.ReopenedCount, &f.OccurrenceCount, &f.Version, &f.CreatedAt, &f.UpdatedAt,
 		&f.Justification, &f.ImpactStatement, &f.DuplicateOfID, &f.Tags, &f.RiskAcceptanceID,
 		&band, &f.KEV, &f.EPSSBucket, &f.SLAStart, &f.SLADue, &f.SLABreachedAt, &f.SLAPausedAt, &f.SecretVerified,
-		&f.Owner, &f.OwnerSource, &f.Codeowners,
+		&f.Owner, &f.OwnerSource, &f.Codeowners, &f.CrossTool, &f.CorrelationKey,
 	)
 	if err != nil {
 		return nil, err
@@ -389,6 +389,9 @@ func (s *PostgresStore) UpsertFindings(ctx context.Context, tenantID uuid.UUID, 
 				sla_paused_at = EXCLUDED.sla_paused_at,
 				secret_verified = EXCLUDED.secret_verified,
 				state = EXCLUDED.state,
+				-- D237: what a policy put aside, and its tool then closed, is a duplicate no more.
+				duplicate_of_id = CASE WHEN EXCLUDED.state = 'duplicate' THEN finding.duplicate_of_id END,
+				cross_tool = CASE WHEN finding.cross_tool = 'aside' AND EXCLUDED.state <> 'duplicate' THEN NULL ELSE finding.cross_tool END,
 				previous_state = EXCLUDED.previous_state,
 				state_reason = EXCLUDED.state_reason,
 				resolved_at = EXCLUDED.resolved_at,
@@ -2286,13 +2289,14 @@ func (s *PostgresStore) UpdateFindingTriage(ctx context.Context, tenantID uuid.U
 				owner = $23,
 				-- D186: a person who changes the owner decides it; CODEOWNERS no longer replaces it.
 				owner_source = CASE WHEN owner IS DISTINCT FROM $23 THEN 'manual' ELSE owner_source END,
+				cross_tool = $24,
 				version = version + 1, updated_at = NOW()
 			WHERE tenant_id = $1 AND id = $2 AND version = $3`,
 			tenantID, f.ID, expectedVersion,
 			string(f.State), prev, reason, resolution, f.ResolvedAt,
 			just, impact, f.DuplicateOfID,
 			string(f.Severity), override, tags, f.ReopenedCount, f.RiskAcceptanceID,
-			f.RiskScore, riskBand(f), f.SLADue, f.SLAPausedAt, f.SLABreachedAt, f.SLAStart, nonEmpty(f.Owner))
+			f.RiskScore, riskBand(f), f.SLADue, f.SLAPausedAt, f.SLABreachedAt, f.SLAStart, nonEmpty(f.Owner), nonEmpty(f.CrossTool))
 		if err != nil {
 			return err
 		}

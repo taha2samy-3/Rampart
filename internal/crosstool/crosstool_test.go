@@ -30,7 +30,7 @@ func owner(m *Member)                 { m.Finding.OwnerSource = "manual" }
 func codeowner(m *Member)             { m.Finding.OwnerSource = "codeowners" }
 func aside_(of byte) opt {
 	return func(m *Member) {
-		m.Finding.State, m.Finding.PreviousState, m.Finding.CrossTool, m.Finding.DuplicateOfID = domain.StateDuplicate, domain.StateOpen, true, &uuid.UUID{15: of}
+		m.Finding.State, m.Finding.PreviousState, m.Finding.CrossTool, m.Finding.DuplicateOfID = domain.StateDuplicate, domain.StateOpen, domain.CrossToolAside, &uuid.UUID{15: of}
 	}
 }
 func function(name string) opt {
@@ -44,13 +44,13 @@ func apply(changes []Change) {
 	for _, c := range changes {
 		f := c.Finding
 		if c.Of == nil {
-			f.State, f.PreviousState, f.CrossTool, f.DuplicateOfID = f.PreviousState, "", false, nil
+			f.State, f.PreviousState, f.CrossTool, f.DuplicateOfID = f.PreviousState, "", "", nil
 			continue
 		}
-		if !f.CrossTool {
+		if f.CrossTool == "" {
 			f.PreviousState = f.State
 		}
-		f.State, f.CrossTool, f.DuplicateOfID = domain.StateDuplicate, true, c.Of
+		f.State, f.CrossTool, f.DuplicateOfID = domain.StateDuplicate, domain.CrossToolAside, c.Of
 	}
 }
 
@@ -78,9 +78,11 @@ func TestPlan(t *testing.T) {
 		{"a decision about less does not cover more", on, []Member{member(1, "trivy", state(domain.StateRiskAccepted)), member(2, "grype", severity(domain.SeverityCritical))}, nil},
 		{"what is put aside and becomes more severe than the decision comes back", on, []Member{member(1, "trivy", state(domain.StateRiskAccepted)), member(2, "grype", aside_(1), severity(domain.SeverityCritical))}, map[byte]byte{2: 0}},
 		{"a ticket: it stands, although it is newer", on, []Member{member(1, "trivy"), member(2, "grype", ticket)}, map[byte]byte{1: 2}},
+		{"one ticket about both", on, []Member{member(1, "trivy", ticket), member(2, "grype", ticket)}, map[byte]byte{2: 1}},
 		{"an owner that a person set", on, []Member{member(1, "trivy"), member(2, "grype", owner)}, map[byte]byte{1: 2}},
 		{"an owner from the file is not somebody's work", on, []Member{member(1, "trivy"), member(2, "grype", codeowner)}, map[byte]byte{2: 1}},
 		{"two that people work on", on, []Member{member(1, "trivy", ticket), member(2, "grype", state(domain.StateUnderInvestigation))}, nil},
+		{"what a person took out stays out", on, []Member{member(1, "trivy"), member(2, "grype", func(m *Member) { m.Finding.CrossTool = domain.CrossToolApart })}, nil},
 		{"a person's duplicate stays one", on, []Member{member(1, "trivy"), member(2, "grype", state(domain.StateDuplicate))}, nil},
 		{"a person's duplicate stands for nothing", on, []Member{member(1, "trivy", state(domain.StateDuplicate)), member(2, "grype")}, nil},
 		{"code: the same function", code, []Member{member(1, "semgrep", function("f")), member(2, "codeql", function("f"))}, map[byte]byte{2: 1}},
@@ -127,7 +129,7 @@ func TestPlan_NothingIsLost(t *testing.T) {
 		group := []Member{pick(1, i%n), pick(2, i/n%n), pick(3, i/n/n)}
 		worst := 0
 		for _, m := range group {
-			if m.Finding.State.IsActive() || aside(m.Finding) {
+			if m.Finding.State.IsActive() || m.Finding.PutAside() {
 				worst = max(worst, m.Finding.Severity.Rank())
 			}
 		}
@@ -137,9 +139,9 @@ func TestPlan_NothingIsLost(t *testing.T) {
 			if m.Finding.State.IsActive() || decided(m.Finding) {
 				shown = max(shown, m.Finding.Severity.Rank())
 			}
-			if aside(m.Finding) {
+			if m.Finding.PutAside() {
 				of := group[m.Finding.DuplicateOfID[15]-1].Finding
-				if aside(of) || of.State == domain.StateFixed || of.State == domain.StateDuplicate {
+				if of.PutAside() || of.State == domain.StateFixed || of.State == domain.StateDuplicate {
 					t.Fatalf("group %d: a duplicate of a finding that stands for nothing (%s)", i, of.State)
 				}
 			}
@@ -152,7 +154,7 @@ func TestPlan_NothingIsLost(t *testing.T) {
 		}
 		apply(Plan(CrossTool{}, group))
 		for _, m := range group {
-			if m.Finding.CrossTool || m.Finding.State == domain.StateDuplicate {
+			if m.Finding.CrossTool != "" || m.Finding.State == domain.StateDuplicate {
 				t.Fatalf("group %d: switched off, and still a duplicate", i)
 			}
 		}

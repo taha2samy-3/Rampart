@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { getScoring, listComponentPolicies, qk, toProblem } from '@/api';
 import { ProblemMessage, Spinner } from '@/components';
 import { AutomationPolicies } from './AutomationPolicies';
+import { DedupPolicies } from './DedupPolicies';
 import { Exceptions } from './Exceptions';
 import { BaseAndBands, FactorsTable, SlaMatrix } from '@/routes/about/ScoringTables';
 
@@ -53,6 +54,8 @@ export function PoliciesRoute() {
           <AutomationPolicies />
 
           <Exceptions />
+
+          <DedupPolicies />
 
           <section aria-labelledby="pol-comp">
             <h2 id="pol-comp" className="text-16 font-semibold">{t('policies.componentPoliciesTitle')}</h2>

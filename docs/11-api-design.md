@@ -55,7 +55,8 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | Method and path | Purpose |
 |---|---|
 | `GET /findings` | Explorer. Filters via `q`; `fields=` to trim columns; `groupBy=rule\|cve\|component\|application\|owner` returns aggregates |
-| `GET /findings/{id}` | Detail with risk factor breakdown, taxa, SLA, tickets, and `also_reported_by`: the other findings of the same correlation group (`[{id, scanner, rule_id, state}]`, at most 50; D24: display only, never merged) |
+| `GET /findings/{id}` | Detail with risk factor breakdown, taxa, SLA, tickets, and `also_reported_by`: the other findings of the same correlation group (`[{id, scanner, rule_id, state}]`, at most 50; D24). A finding that a `DedupPolicy` set aside has `cross_tool: aside` and `duplicate_of_id` (D237) |
+| `GET /dedup-policies` | The dedup policies, which one is used (`decides`), and how many findings are set aside (D237) |
 | `GET /findings/{id}/occurrences` | Per-tool evidence, newest first |
 | `GET /findings/{id}/events` | Timeline, oldest first |
 | `PATCH /findings/{id}` | Needs `triager`. Change `state` (+ `justification`, required for `not_affected`; `impactStatement`; `duplicateOf` for `duplicate`), `severity` (+ `severityReason`, required), `tags` (replace) or `addTags` / `removeTags`, `owner` (a member's e-mail, `""` clears; D59), add a `note`. `If-Match: "<version>"` or `version` in the body; 409 `conflict-version` when stale (D38). `verified` was removed (D18) |

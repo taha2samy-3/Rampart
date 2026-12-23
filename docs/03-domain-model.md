@@ -123,7 +123,7 @@ There is no separate `verified` flag: "confirmed" is the `affected` state. Wheth
 
 ## 5. Policies (config mirrored from CRDs)
 
-**DedupPolicy**: `scope`, per `scanner_family`: `fingerprint_fields[]`, `normalizers` (path relative, strip line numbers, lowercase), `cross_tool_correlation` (on/off, rules).
+**DedupPolicy**: `crossTool` (on or off, and for which categories): one finding stands for what several tools report about the same flaw (D237). The fields of a fingerprint are fixed (D11).
 
 **RiskPolicy**: `base` (severity → base points), `factors[]` (`{name, condition (CEL), weight|points}`), `bands` (score ranges → critical/high/medium/low), `recompute_on` (kev_added, epss_change_gt, asset_context_change).
 

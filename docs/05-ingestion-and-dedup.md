@@ -84,7 +84,13 @@ finding_key = sha256( tenant_id | dedup_scope_key | scanner_family_or_crosstool_
 | DAST (zap, nuclei, burp) | `rule_id` (pluginid/template-id), `normalized_url` (scheme+host+port+path, no query values), `method`, `param` | evidence, payload |
 | License | `purl_base`, `license_id` | |
 
-- **Cross-tool correlation** (after v1.0; v1 uses non-destructive correlation groups, [16-implementation-decisions.md](16-implementation-decisions.md) D24): a second key `correlation_key` computed from category-level fields only (e.g. SCA: `vulnerability_id + purl_base + asset`; SAST: `cwe + file_path + function`). Findings with the same `correlation_key` but different `scanner_family` are merged into one Finding with multiple Occurrences when `DedupPolicy.crossTool.enabled`. The earliest Finding is the survivor; severity = max; `source_count` increments. Merging is reversible (`FindingEvent: merged_into` / `split_from`).
+- **Cross-tool correlation** (D24): a second key, `correlation_key`, is computed from fields that every tool has. SCA: vulnerability, `purl_base`, asset and track. SAST: CWE, file, function, asset and track. The page of a finding names the others of its group.
+- **One issue from several tools** (D237): with a `DedupPolicy` that says so, one finding of the group stands for it and the others become duplicates of it.
+  - Which one: what a person decided about, then what somebody works on (a ticket, an owner, a severity set by hand, a state other than open), then the more severe, then the older.
+  - Never set aside: a second finding of the same tool, one that somebody works on, and one more severe than the one that stands.
+  - Each tool closes its own. When the first is closed and another tool still reports the issue, that finding is open again, scored, and asks for a ticket when it is critical.
+  - A person who changes the state of a duplicate back to open takes it out of the group for good.
+  - The findings stay as they are, so nothing is lost when the policy goes. Pull request scans compare with the tracked branch and are not affected.
 - **Tool-provided ids first**: if the tool gives a stable `ToolRecordID` (Snyk id + path, SonarQube issue key, Checkmarx similarity id) the policy can select `unique_id_from_tool` semantics (DefectDojo parity): `finding_key = sha256(tenant | scope | family | tool_record_id)`, with fallback to field fingerprint when missing (`unique_id_or_fields`).
 - Fingerprints are versioned: `finding_key_version` column; a `DedupPolicy` change triggers a background re-key job that maps old → new keys and merges collisions, with a "transition window" where both keys match (DefectDojo Pro Universal Parser idea).
 

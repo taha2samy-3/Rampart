@@ -58,7 +58,7 @@ func decided(state string) bool { return state != "open" && state != "under_inve
 type rekeyRow struct {
 	id        uuid.UUID
 	key       string
-	state     string
+	state     string // what it was before a DedupPolicy put it aside: nobody decided that (D237)
 	firstSeen time.Time
 }
 
@@ -67,7 +67,7 @@ func (s *PostgresStore) RekeyFinding(ctx context.Context, tenantID, id uuid.UUID
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		read := func(where string, arg any) (*rekeyRow, error) {
 			r := &rekeyRow{}
-			err := tx.QueryRow(ctx, `SELECT id, finding_key, state, first_seen FROM finding WHERE tenant_id = $1 AND `+where+` FOR UPDATE`, tenantID, arg).Scan(&r.id, &r.key, &r.state, &r.firstSeen)
+			err := tx.QueryRow(ctx, `SELECT id, finding_key, CASE WHEN cross_tool = 'aside' THEN coalesce(previous_state, 'open') ELSE state END, first_seen FROM finding WHERE tenant_id = $1 AND `+where+` FOR UPDATE`, tenantID, arg).Scan(&r.id, &r.key, &r.state, &r.firstSeen)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, nil
 			}

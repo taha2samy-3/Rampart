@@ -177,6 +177,11 @@ function makeFindings() {
   }).sort((a, b) => b.risk.total_score - a.risk.total_score);
 }
 const ALL = makeFindings();
+// One that a dedup policy set aside, because another tool reports the same issue (D237).
+{
+  const [first, second] = ALL.filter((r) => r.finding.category === 'sca');
+  if (second) Object.assign(second.finding, { state: 'duplicate', cross_tool: 'aside', duplicate_of_id: first.finding.id, state_reason: 'another tool reports the same issue' });
+}
 
 // Triage (docs/16 D38): the same rules as internal/domain/triage.go, enough to click through the dialog.
 const JUSTIFICATIONS = ['component_not_present', 'vulnerable_code_not_present', 'vulnerable_code_not_in_execute_path', 'vulnerable_code_cannot_be_controlled_by_adversary', 'inline_mitigations_already_exist'];
@@ -1451,6 +1456,10 @@ const server = http.createServer((req, res) => {
       if (p === '/api/v1/snapshots') return json(res, { configured: true, items: snapshots(url.searchParams) });
       if (p === '/api/v1/cluster-sources') return json(res, { items: scenario === 'populated' ? CLUSTER_SOURCES : [], configured: true });
       if (p === '/api/v1/exceptions') return json(res, { items: scenario === 'populated' ? EXCEPTIONS : [], configured: true });
+      if (p === '/api/v1/dedup-policies') return json(res, scenario === 'populated' ? { configured: true, set_aside: 37, items: [
+        { origin: 'cluster', name: 'packages-only', ref: 'cluster:packages-only', decides: false, cross_tool: { enabled: true } },
+        { origin: 'tenant', namespace: 'payments', name: 'one-issue', ref: 'payments/one-issue', decides: true, cross_tool: { enabled: true, categories: ['sca', 'sast'] } },
+      ] } : { configured: true, set_aside: 0, items: [] });
       if (p === '/api/v1/automation-policies') return json(res, { items: scenario === 'populated' ? AUTOMATION : [], configured: true });
       if (p === '/api/v1/automation-policies/matches') return json(res, { items: automationMatches(url.searchParams.get('policy')) });
       if (p === '/api/v1/identity-providers') {

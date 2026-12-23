@@ -1238,6 +1238,24 @@
         "x-schema-from": "handleListAutomationPolicies"
       }
     },
+    "/api/v1/dedup-policies": {
+      "get": {
+        "summary": "List the dedup policies of the tenant and of the cluster, which one is used, and how many findings are set aside because another tool reports the same issue (D237)",
+        "responses": {
+          "200": {
+            "description": "Dedup policy list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DedupPoliciesResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-schema-from": "handleListDedupPolicies"
+      }
+    },
     "/api/v1/exceptions": {
       "get": {
         "summary": "List the exceptions of the tenant: the risks accepted for every finding a condition matches, until a date, with what became of each (D231)",
@@ -14401,6 +14419,9 @@
           },
           "weak_fingerprint": {
             "type": "boolean"
+          },
+          "cross_tool": {
+            "type": "string"
           }
         },
         "required": [
@@ -15727,6 +15748,81 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/domain.Workload"
+      },
+      "CrossTool": {
+        "properties": {
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/crosstool.CrossTool"
+      },
+      "DedupPoliciesResponse": {
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DedupPolicyItem"
+            },
+            "type": "array"
+          },
+          "set_aside": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "configured",
+          "items",
+          "set_aside"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.DedupPoliciesResponse"
+      },
+      "DedupPolicyItem": {
+        "properties": {
+          "cross_tool": {
+            "$ref": "#/components/schemas/CrossTool"
+          },
+          "decides": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cross_tool",
+          "decides",
+          "name",
+          "origin",
+          "ref"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.DedupPolicyItem"
       }
     }
   }

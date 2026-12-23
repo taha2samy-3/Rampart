@@ -279,6 +279,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/registries", a.handleListRegistries)
 	routes.HandleFunc("GET /api/v1/component-policies", a.handleListComponentPolicies)
 	routes.HandleFunc("GET /api/v1/automation-policies", a.handleListAutomationPolicies)
+	routes.HandleFunc("GET /api/v1/dedup-policies", a.handleListDedupPolicies)
 	routes.HandleFunc("GET /api/v1/exceptions", a.handleListExceptions)
 	routes.HandleFunc("GET /api/v1/cluster-sources", a.handleListClusterSources)
 	routes.HandleFunc("GET /api/v1/automation-policies/matches", a.handleListAutomationMatches)
