@@ -6,12 +6,13 @@ import { useState } from 'react';
  * for the ones this organisation installed. Official logos are trademarks and are not copied into the product; a
  * framework resource may name its own with logoUrl, which the server serves from its own origin (`logo`).
  */
-export type MarkFamily = 'owasp' | 'cwe' | 'pci' | 'iso' | 'nist' | 'soc2' | 'hipaa' | 'gdpr' | 'cra' | 'nis2' | 'nca' | 'sama' | 'custom';
+export type MarkFamily = 'owasp' | 'cwe' | 'cis' | 'pci' | 'iso' | 'nist' | 'soc2' | 'hipaa' | 'gdpr' | 'cra' | 'nis2' | 'nca' | 'sama' | 'custom';
 
 /** The family of a framework id: the ones Rampart and its policy chart know by name, anything else is custom. */
 export function markFamily(id: string): MarkFamily {
   if (id.startsWith('owasp-')) return 'owasp';
   if (id.startsWith('cwe-')) return 'cwe';
+  if (id.startsWith('cis-')) return 'cis';
   if (id.startsWith('pci-')) return 'pci';
   if (id.startsWith('iso')) return 'iso';
   if (id.startsWith('nist-')) return 'nist';
@@ -37,6 +38,7 @@ export function initials(name: string): string {
 const SHAPE: Record<MarkFamily, { label: string; size: number; d: string }> = {
   owasp: { label: 'OW', size: 12.5, d: 'M16 2a14 14 0 1 0 0 28 14 14 0 0 0 0-28Z' }, // a disc
   cwe: { label: 'CWE', size: 9.5, d: 'M16 1.5 28.6 8.75v14.5L16 30.5 3.4 23.25V8.75Z' }, // a hexagon, point up
+  cis: { label: 'CIS', size: 9.5, d: 'M16 2 30 28H2Z' }, // a triangle, point up
   pci: { label: 'PCI', size: 10, d: 'M3 3h26v26H3Z' }, // a square
   iso: { label: 'ISO', size: 10, d: 'M10.3 2h11.4L30 10.3v11.4L21.7 30H10.3L2 21.7V10.3Z' }, // an octagon
   nist: { label: 'NIST', size: 8, d: 'M3 30V14C3 7.4 8.8 2 16 2s13 5.4 13 12v16Z' }, // an arch

@@ -659,7 +659,7 @@ export interface AccessBinding { id: string; subject: string; role: Role; applic
 
 /** A compliance framework (docs/16 D52). */
 export interface Taxonomy {
-  id: string; name: string; version: string; source: string; kind: 'cwe' | 'category' | 'custom'; note?: string; controls: number;
+  id: string; name: string; version: string; source: string; kind: 'cwe' | 'category' | 'rule' | 'custom'; note?: string; controls: number;
   /** builtin: shipped with Rampart; cluster: installed by the platform; tenant: installed by this tenant (D102). */
   origin?: 'builtin' | 'cluster' | 'tenant';
   scope?: string;
