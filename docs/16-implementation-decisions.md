@@ -4844,3 +4844,21 @@ A second error was in what did work. A token with `min_sev` had its records drop
 **Not built.** The branch a pull request is for. The upload does not say it, so a pull request for `lts` in a repository with applications for `main` and `lts` is compared with `main`. It needs a new field in the upload context, which the parsers share (D223).
 
 **Tests.** `TestBaseline_*` in `internal/ingest` and `internal/store`.
+
+## D226: a report without findings says which tool it is from (2026-12-23)
+
+**Context.** Findings are closed per tool (D13). The server read the tool from the findings, so a report without any had none, and the parser's name was used instead. For four parsers that is not the family of their findings: `sarif` (`semgrep`, `codeql`, …), `gitlab` (`gitlab-sast`, …), `dependencycheck` (`dependency-check`) and `kubebench` (`kube-bench`). The clean report closed nothing, and the last finding of the tool stayed open after it was fixed. A client could name the tool with `scanner`, on the direct path only.
+
+On a pull request the parser's id (`cluster:trivy`) was used, which no finding carries, so a clean pull request counted nothing as fixed for any parser.
+
+**Decision.**
+- `ParseContext.Scanner` receives the family of each tool whose results a report holds, also when there are none. A module is asked for it with `RAMPART_SCANNERS=1` and answers with a line `{"__scanner": "semgrep"}`. An older module does not answer, and an older server does not ask, so either can be upgraded first.
+- Each tool that is named is a scope of the run. In a report of two tools, the clean one closes its findings too.
+- A tool is not named when its scan failed (`executionSuccessful: false` in SARIF, `scan.status: failure` in GitLab), or when the report has no list of results. SARIF 2.1.0 (3.14.23) keeps an empty list for "the tool looked and found nothing".
+- `POST /ingest/v1/uploads` takes `scanner`, as the direct path does. What the client says comes first.
+- A report that names nobody keeps the parser's name as its scope.
+- A kube-bench report that is cut short fails. It was read as a clean one, which would now close everything.
+
+**Rejected.** Using the tool that the source reported before. The first report of a new tool can be clean, and it would have closed the findings of the other tool.
+
+**Tests.** `wasm/scanner_test.go` in the `parsers` repository runs the four parsers, and checks the name against the family of the findings of every sample report. `internal/ingest/named_scanner_test.go` has the scopes. `internal/store/clean_report_test.go` sends real reports of the four tools through both paths on PostgreSQL.

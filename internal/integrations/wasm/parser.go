@@ -43,6 +43,9 @@ func init() {
 // recordErrorPrefix starts the line a guest writes for a record it could not read.
 var recordErrorPrefix = []byte(`{"__record_error"`)
 
+// scannerPrefix starts the line that names a tool whose results the report holds (D226).
+var scannerPrefix = []byte(`{"__scanner"`)
+
 // WasmParserSpec defines the configuration for a WASM-based parser.
 type WasmParserSpec struct {
 	Name        string `yaml:"name"`
@@ -190,6 +193,10 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 			// stopping the report at it (docs/16 D13). Without this the guest stops at the first bad record, as before.
 			modConfig = modConfig.WithEnv("RAMPART_RECORD_ERRORS", "1")
 		}
+		if pc.Scanner != nil {
+			// A module that knows it names the tool in a `{"__scanner": "semgrep"}` line, also when there are no findings.
+			modConfig = modConfig.WithEnv("RAMPART_SCANNERS", "1")
+		}
 
 		execErrCh := make(chan error, 1)
 		go func() {
@@ -219,6 +226,16 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 				}
 				if err := json.Unmarshal(line, &env); err == nil && pc.RecordError != nil {
 					pc.RecordError(env.RecordError)
+				}
+				continue
+			}
+
+			if bytes.HasPrefix(line, scannerPrefix) {
+				var env struct {
+					Scanner string `json:"__scanner"`
+				}
+				if err := json.Unmarshal(line, &env); err == nil && env.Scanner != "" && pc.Scanner != nil {
+					pc.Scanner(env.Scanner)
 				}
 				continue
 			}
