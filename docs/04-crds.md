@@ -105,14 +105,14 @@ spec:
     applicationFrom: context.repository          # CEL over upload context
     environmentFrom: 'context.branch == "main" ? "prod" : "staging"'
   ingestionPolicy:
-    minimumSeverity: low
-    closeOldFindings: true       # reimport semantics per (asset, source, scope)
-    closeScope: asset            # asset | application
-    doNotReactivate: false
+    minimumSeverity: low         # below it: no new finding, none reopened; an existing one is refreshed, not closed (D224)
+    closeOldFindings: true       # false: what is no longer reported stays open, marked as no longer detected
+    closeScope: asset            # the only value (D224)
+    doNotReactivate: false       # true: a fixed finding stays fixed when it is reported again
     fieldMerge: scanner          # scanner | keep (which side wins for text and severity on update)
     maxClosePercent: 50          # hold the close step above this share of a scope
-    maxReportBytes: 536870912
-    acceptedFormats: [sarif, cyclonedx, spdx, openvex, generic, native]
+    maxReportBytes: 536870912    # lowers ingest.maxReportBytes for this source; cannot raise it
+    acceptedFormats: [sarif, trivy, cyclonedx]   # names of Parser resources ("sbom-" may be left out); empty: any
   trackedRefs: [main, "release/*"]   # other branches produce ephemeral runs for the CI gate only
   tokenSecretRef:                # the operator mints an ingest token into this Secret if absent
     name: github-actions-rampart-token
@@ -171,8 +171,6 @@ spec:
     environment: prod
     buildId: "4821"
     pipelineUrl: https://github.com/example/payments-api/actions/runs/4821
-  options:                             # override ScanSource.ingestionPolicy for this run
-    closeOldFindings: true
   ttlSecondsAfterFinished: 604800
 status:
   phase: Completed                     # Queued | Parsing | Merging | Enriching | Scoring | Completed | CompletedWithErrors | Failed | Stale

@@ -33,6 +33,7 @@ const (
 	ErrCodeParse             = "parse_error"
 	ErrCodeUnsupportedFormat = "unsupported_format"
 	ErrCodeFormatMismatch    = "format_mismatch"
+	ErrCodeFormatNotAccepted = "format_not_accepted" // the source's acceptedFormats does not list the parser (D224)
 	// ErrCodeVEXDocument: a VEX document is a set of decisions, not a scan report (docs/16 D47).
 	ErrCodeVEXDocument      = "vex_document"
 	ErrCodeReportTooLarge   = "report_too_large"
@@ -116,8 +117,7 @@ type ProcessParams struct {
 	IsEphemeral     bool
 	NoClose         bool            // D22: token scope no_close prevents closing missing findings
 	NoMassHold      bool            // D202: a close of any size applies, when a changed rule and not a new report caused it
-	MinSeverity     domain.Severity // D22: token scope min_sev filters findings below this threshold
-	BaselineTrack   string          // the track an ephemeral run is compared with (D10 mapping.baselineTrack, default main)
+	MinSeverity     domain.Severity // D22: token scope min_sev; the stricter of it and the source's minimumSeverity applies
 	IsSBOM          bool
 	Open            StreamSource
 }
@@ -147,10 +147,19 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 		}
 		return p.processSBOMWithFindings(ctx, pp, dr)
 	}
-	if pp.IsEphemeral {
-		return p.processEphemeral(ctx, pp)
-	}
 	run := pp.Run
+	policy, err := scopePolicy(ctx, p.store, CloseScope{TenantID: run.TenantID, ScanSourceID: run.ScanSourceID})
+	if err != nil {
+		return Result{}, err
+	}
+	pp.MinSeverity = policy.StricterSeverity(pp.MinSeverity)
+	if pp.IsEphemeral {
+		base, err := p.resolveBaseline(ctx, run, policy)
+		if err != nil {
+			return Result{}, err
+		}
+		return p.processEphemeral(ctx, pp, base)
+	}
 	parserID := pp.Parser.Descriptor().ID
 	recs := &recordErrors{}
 	parseCtx := domain.ParseContext{
@@ -162,7 +171,10 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	var stats domain.IngestStats
 	var total MergeOutcome
 	var fresh []*domain.IngestRunResult // created or reactivated by this run (D26)
-	opts := MergeOptions{FieldMerge: "scanner", ScanFinished: pp.ScanFinished, IsEphemeral: pp.IsEphemeral}
+	opts := MergeOptions{
+		FieldMerge: policy.Merge(), DoNotReactivate: !policy.Reactivates(), MinimumSeverity: pp.MinSeverity,
+		ScanFinished: pp.ScanFinished, IsEphemeral: pp.IsEphemeral,
+	}
 
 	getFam := func(family string) (*famState, error) {
 		if f, ok := fams[family]; ok {
@@ -196,6 +208,7 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 		total.Updated += out.Updated
 		total.Untouched += out.Untouched
 		total.Reactivated += out.Reactivated
+		total.SkippedMinSeverity += out.SkippedMinSeverity
 		fresh = append(fresh, out.Fresh...)
 		return nil
 	}
@@ -212,10 +225,6 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 			break
 		}
 		stats.Parsed++
-		if pp.MinSeverity.Valid() && raw.Severity.Rank() < pp.MinSeverity.Rank() {
-			stats.SkippedMinSeverity++
-			continue
-		}
 		if raw.Category == domain.CategorySecret {
 			run.HoldsSecrets = true // its raw report names the secret, so it is kept for less time (D53)
 		}
@@ -328,6 +337,7 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	}
 	stats.Created, stats.Updated, stats.Untouched, stats.Reactivated, stats.Closed =
 		total.Created, total.Updated, total.Untouched, total.Reactivated, closed
+	stats.SkippedMinSeverity = total.SkippedMinSeverity
 	stats.RecordErrors = recs.n
 	if err := p.saveRecordErrors(ctx, run, recs); err != nil {
 		return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)
@@ -850,6 +860,16 @@ func (p *Processor) processUploadedRun(ctx context.Context, run *domain.IngestRu
 	if err != nil {
 		return err
 	}
+	policy, err := scopePolicy(ctx, p.store, CloseScope{TenantID: run.TenantID, ScanSourceID: run.ScanSourceID})
+	if err != nil {
+		return err
+	}
+	if limit := policy.ReportLimit(p.maxReport); u.SizeBytes > limit {
+		return &jobs.PermanentError{Code: ErrCodeReportTooLarge, Err: fmt.Errorf("the report is %d bytes; the scan source accepts %d", u.SizeBytes, limit)}
+	}
+	if id := parser.Descriptor().ID; !policy.AcceptsFormat(id) {
+		return &jobs.PermanentError{Code: ErrCodeFormatNotAccepted, Err: errors.New(notAcceptedDetail(policy, id))}
+	}
 	run.Status = domain.RunMerging
 	_ = p.store.UpdateIngestRun(ctx, run)
 
@@ -898,6 +918,11 @@ func (p *Processor) selectParser(ctx context.Context, tenantID uuid.UUID, hint s
 	return parser, sbom.IsReader(parser), nil
 }
 
+// notAcceptedDetail says which reports the source takes, for the client or the run whose report it refused.
+func notAcceptedDetail(policy *domain.IngestionPolicy, parserID string) string {
+	return fmt.Sprintf("The scan source does not accept reports read by %q (accepted: %s).", parserID, strings.Join(policy.AcceptedFormats, ", "))
+}
+
 func scanFinishedOf(c domain.UploadContext) time.Time {
 	if !c.ScanFinished.IsZero() && !c.ScanFinished.After(time.Now()) {
 		return c.ScanFinished.UTC()
@@ -910,9 +935,8 @@ func scanFinishedOf(c domain.UploadContext) time.Time {
 // one per baseline finding the run no longer has (fixed), and changes nothing in the inventory: no finding,
 // occurrence, event or close. The CI gate reads these rows (D26). Stats: Created is new, Untouched is
 // existing, Closed is fixed.
-func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams) (Result, error) {
+func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base baseline) (Result, error) {
 	run := pp.Run
-	baseline := firstNonEmpty(pp.BaselineTrack, "main")
 	parserID := pp.Parser.Descriptor().ID
 	recs := &recordErrors{}
 	parseCtx := domain.ParseContext{TenantID: run.TenantID, ScanSourceID: run.ScanSourceID, ScannerFamily: parserID, Track: run.Track, UploadContext: run.Context, RecordError: recs.add}
@@ -969,16 +993,12 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams) (Res
 			break
 		}
 		stats.Parsed++
-		if pp.MinSeverity.Valid() && raw.Severity.Rank() < pp.MinSeverity.Rank() {
-			stats.SkippedMinSeverity++
-			continue
-		}
 		if raw.Category == domain.CategorySecret {
 			run.HoldsSecrets = true
 		}
 		family := firstNonEmpty(pp.ScannerOverride, raw.ScannerFamily, parserID)
 		fp := normalize.ComputeFingerprint(normalize.FingerprintParams{
-			TenantID: run.TenantID, AssetID: run.AssetID, ApplicationID: run.ApplicationID, Track: baseline,
+			TenantID: run.TenantID, AssetID: base.assetID, ApplicationID: run.ApplicationID, Track: base.track,
 			Scope: normalize.ScopeAsset, Family: family, Category: raw.Category, RuleID: raw.RuleID, RawFinding: raw,
 		})
 		if seen[family] == nil {
@@ -988,6 +1008,11 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams) (Res
 			continue // the same finding twice in one report counts once
 		}
 		seen[family][fp.FindingKey] = true
+		// Below the minimum: not a result of the run, but seen, so the baseline's finding is not called fixed.
+		if pp.MinSeverity.Valid() && raw.Severity.Rank() < pp.MinSeverity.Rank() {
+			stats.SkippedMinSeverity++
+			continue
+		}
 		buf = append(buf, pending{family, StagedRecord{FindingKey: fp.FindingKey, Category: raw.Category, Severity: raw.Severity, Location: raw.Location}})
 		if len(buf) >= p.batchRows {
 			if err := flush(); err != nil {
@@ -1015,7 +1040,7 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams) (Res
 			return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)
 		}
 	}
-	active, err := p.store.GetActiveScopeFindings(ctx, run.TenantID, run.AssetID, baseline)
+	active, err := p.store.GetActiveScopeFindings(ctx, run.TenantID, base.assetID, base.track)
 	if err != nil {
 		return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)
 	}

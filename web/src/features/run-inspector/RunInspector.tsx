@@ -37,6 +37,7 @@ export function RunInspector({ run, selectedId }: { run: RunRow | undefined; sel
     [t('ingestion.statUntouched'), st.untouched],
     [t('ingestion.statReactivated'), st.reactivated],
     [t('ingestion.statClosed'), st.closed],
+    [t('ingestion.statSkipped'), st.skipped_min_severity ?? 0],
     [t('ingestion.statErrors'), st.record_errors],
     [t('ingestion.statWeak'), st.weak_fingerprints],
   ];

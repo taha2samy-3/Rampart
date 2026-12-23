@@ -342,7 +342,17 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if limit := scanSrc.IngestionPolicy.ReportLimit(g.maxReportBytes); req.SizeBytes > limit { // D224
+			problemJSON(w, http.StatusRequestEntityTooLarge, "payload-too-large", "The report is larger than the scan source accepts", fmt.Sprintf("The limit of scan source %q is %d bytes.", scanSrc.Name, limit))
+			return
+		}
 		if req.FormatHint != "" {
+			if g.parsers != nil {
+				if p := g.parsers.byName(r.Context(), tenantID, req.FormatHint); p != nil && !scanSrc.IngestionPolicy.AcceptsFormat(p.Descriptor().ID) {
+					problemJSON(w, http.StatusForbidden, "forbidden", "Format not accepted by this scan source", notAcceptedDetail(scanSrc.IngestionPolicy, p.Descriptor().ID))
+					return
+				}
+			}
 			cat := g.categoryOf(r.Context(), &domain.Upload{TenantID: tenantID, FormatHint: req.FormatHint})
 			if !scanSrc.PermitsCategory(cat) {
 				problemJSON(w, http.StatusForbidden, "forbidden", "Category not permitted for this scan source",
@@ -747,6 +757,15 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		return
 	}
 
+	var policy *domain.IngestionPolicy // D224: refused before an asset, an application or a run exists
+	if scanSrc != nil {
+		policy = scanSrc.IngestionPolicy
+	}
+	if limit := policy.ReportLimit(g.maxReportBytes); int64(len(data)) > limit {
+		problemJSON(w, http.StatusRequestEntityTooLarge, "payload-too-large", "The report is larger than the scan source accepts", fmt.Sprintf("The limit is %d bytes.", limit))
+		return
+	}
+
 	headSize := 64 * 1024
 	if len(data) < headSize {
 		headSize = len(data)
@@ -783,6 +802,11 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 			"type": "https://rampart.aspm.dev/problems/format-mismatch", "title": "The report is not in the format named",
 			"status": http.StatusBadRequest, "detail": mismatchDetail(selectedParser, actual),
 		})
+		return
+	}
+
+	if id := selectedParser.Descriptor().ID; !policy.AcceptsFormat(id) {
+		problemJSON(w, http.StatusForbidden, "forbidden", "Format not accepted by this scan source", notAcceptedDetail(policy, id))
 		return
 	}
 

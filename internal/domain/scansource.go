@@ -11,15 +11,23 @@ import (
 
 // IngestionPolicy configures the ingestion and reimport behaviors for a ScanSource (docs/04, D22).
 type IngestionPolicy struct {
-	MinimumSeverity  string   `json:"minimumSeverity,omitempty"`
-	CloseOldFindings *bool    `json:"closeOldFindings,omitempty"`
-	CloseScope       string   `json:"closeScope,omitempty"`
-	DoNotReactivate  *bool    `json:"doNotReactivate,omitempty"`
-	FieldMerge       string   `json:"fieldMerge,omitempty"`
-	MaxClosePercent  *float64 `json:"maxClosePercent,omitempty"`
-	MinHeldClose     *int     `json:"minHeldClose,omitempty"`
-	MaxReportBytes   *int64   `json:"maxReportBytes,omitempty"`
-	AcceptedFormats  []string `json:"acceptedFormats,omitempty"`
+	// MinimumSeverity: a report's record below it creates no finding and reopens none. A finding that already exists is
+	// still refreshed by it, so it is never closed because its severity is low (D13, D224).
+	MinimumSeverity string `json:"minimumSeverity,omitempty"`
+	// CloseOldFindings false: a finding the source stops reporting is marked as no longer detected and stays open.
+	CloseOldFindings *bool `json:"closeOldFindings,omitempty"`
+	// CloseScope is "asset", the only scope there is (D224).
+	CloseScope string `json:"closeScope,omitempty"`
+	// DoNotReactivate: a fixed finding that is reported again stays fixed.
+	DoNotReactivate *bool `json:"doNotReactivate,omitempty"`
+	// FieldMerge says whose text and severity win when a finding is reported again: "scanner" (the default) or "keep".
+	FieldMerge      string   `json:"fieldMerge,omitempty"`
+	MaxClosePercent *float64 `json:"maxClosePercent,omitempty"`
+	MinHeldClose    *int     `json:"minHeldClose,omitempty"`
+	// MaxReportBytes lowers the platform's limit (ingest.maxReportBytes) for this source. It cannot raise it.
+	MaxReportBytes *int64 `json:"maxReportBytes,omitempty"`
+	// AcceptedFormats are the names of the parsers this source may use, as in the Parser resources. Empty: any.
+	AcceptedFormats []string `json:"acceptedFormats,omitempty"`
 	// TrackedRefs are the branches (or tags, or environments by name) whose runs change the inventory (docs/04, D10): an
 	// exact name, a prefix ending in * ("release/*", "hotfix-*"), or * for every ref. Any other ref is ephemeral and
 	// feeds only the CI gate. Empty: the defaults (main, master, default, release/*, prod, production). A pull request
@@ -29,6 +37,73 @@ type IngestionPolicy struct {
 
 // MaxTrackedRefs bounds the list, so a source cannot make every upload walk a long one.
 const MaxTrackedRefs = 50
+
+// MaxAcceptedFormats bounds the list of acceptedFormats.
+const MaxAcceptedFormats = 50
+
+// ClosesOldFindings says whether a finding this source stops reporting is closed. It is, unless the policy says no.
+func (p *IngestionPolicy) ClosesOldFindings() bool {
+	return p == nil || p.CloseOldFindings == nil || *p.CloseOldFindings
+}
+
+// Reactivates says whether a fixed finding this source reports again is opened. It is, unless the policy says no.
+func (p *IngestionPolicy) Reactivates() bool {
+	return p == nil || p.DoNotReactivate == nil || !*p.DoNotReactivate
+}
+
+// Merge is the effective fieldMerge.
+func (p *IngestionPolicy) Merge() string {
+	if p != nil && p.FieldMerge == "keep" {
+		return "keep"
+	}
+	return "scanner"
+}
+
+// StricterSeverity is the higher of the source's minimum and the one a token asks for: a client may tighten the source's
+// rule, never loosen it (D22). It is empty when neither sets one.
+func (p *IngestionPolicy) StricterSeverity(token Severity) Severity {
+	var own Severity
+	if p != nil {
+		own = Severity(p.MinimumSeverity)
+	}
+	switch {
+	case !own.Valid():
+		if token.Valid() {
+			return token
+		}
+		return ""
+	case token.Valid() && token.Rank() > own.Rank():
+		return token
+	}
+	return own
+}
+
+// ReportLimit is the smaller of the platform's limit and the source's.
+func (p *IngestionPolicy) ReportLimit(platform int64) int64 {
+	if p != nil && p.MaxReportBytes != nil && *p.MaxReportBytes > 0 && *p.MaxReportBytes < platform {
+		return *p.MaxReportBytes
+	}
+	return platform
+}
+
+// AcceptsFormat says whether a report read by the parser may enter through this source. The parser is named by its id
+// ("cluster:sbom-cyclonedx"), by the name of its resource ("sbom-cyclonedx"), or, for an SBOM reader, by its format
+// ("cyclonedx").
+func (p *IngestionPolicy) AcceptsFormat(parserID string) bool {
+	if p == nil || len(p.AcceptedFormats) == 0 {
+		return true
+	}
+	name := parserID
+	if _, after, ok := strings.Cut(parserID, ":"); ok {
+		name = after
+	}
+	for _, f := range p.AcceptedFormats {
+		if strings.EqualFold(f, parserID) || strings.EqualFold(f, name) || strings.EqualFold("sbom-"+f, name) {
+			return true
+		}
+	}
+	return false
+}
 
 // Validate checks that policy values fall within allowed ranges.
 func (p *IngestionPolicy) Validate() error {
@@ -43,6 +118,31 @@ func (p *IngestionPolicy) Validate() error {
 	if p.MinHeldClose != nil {
 		if *p.MinHeldClose < 0 {
 			return fmt.Errorf("minHeldClose must be non-negative, got %d", *p.MinHeldClose)
+		}
+	}
+	// Every setting is either applied or refused: one that is accepted and does nothing is a promise the source breaks (D224).
+	if p.MinimumSeverity != "" && !Severity(p.MinimumSeverity).Valid() {
+		return fmt.Errorf("minimumSeverity must be critical, high, medium, low or info, got %q", p.MinimumSeverity)
+	}
+	switch p.CloseScope {
+	case "", "asset":
+	case "application":
+		return errors.New("closeScope: application is not supported: a report describes one asset, so it would close what the source reported for every other asset of the application; use asset")
+	default:
+		return fmt.Errorf("closeScope must be asset, got %q", p.CloseScope)
+	}
+	if p.FieldMerge != "" && p.FieldMerge != "scanner" && p.FieldMerge != "keep" {
+		return fmt.Errorf("fieldMerge must be scanner or keep, got %q", p.FieldMerge)
+	}
+	if p.MaxReportBytes != nil && *p.MaxReportBytes <= 0 {
+		return fmt.Errorf("maxReportBytes must be positive, got %d", *p.MaxReportBytes)
+	}
+	if len(p.AcceptedFormats) > MaxAcceptedFormats {
+		return fmt.Errorf("acceptedFormats has at most %d entries, got %d", MaxAcceptedFormats, len(p.AcceptedFormats))
+	}
+	for _, f := range p.AcceptedFormats {
+		if strings.TrimSpace(f) == "" || strings.TrimSpace(f) != f {
+			return fmt.Errorf("acceptedFormats: %q is not the name of a parser", f)
 		}
 	}
 	return ValidateTrackedRefs(p.TrackedRefs)

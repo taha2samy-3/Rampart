@@ -378,6 +378,49 @@ func TestApply_Connector(t *testing.T) {
 	}
 }
 
+// D224: a setting of ingestionPolicy that cannot be applied is refused, and so is a spec that cannot be read. The error of
+// reading it was ignored, so closeOldFindings: "no" was the same as not saying anything.
+func TestApplyScanSource_RefusesAPolicyThatWouldDoNothing(t *testing.T) {
+	ctx := context.Background()
+	store := apply.NewMemoryConfigStore()
+	applier := apply.NewApplier(store)
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Tenant","metadata":{"name":"acme"},"spec":{"namespaces":["acme"]}}`)); err != nil {
+		t.Fatal(err)
+	}
+	tn, _ := store.GetTenantBySlug(ctx, "acme")
+	src := func(policy string) []byte {
+		return []byte(`{"kind":"ScanSource","metadata":{"name":"ci","namespace":"acme"},"spec":{"ingestionPolicy":` + policy + `}}`)
+	}
+	if _, err := applier.ApplyDocument(ctx, src(`{"closeOldFindings":false,"doNotReactivate":true,"fieldMerge":"keep","minimumSeverity":"high","closeScope":"asset","maxReportBytes":1000,"acceptedFormats":["sarif"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	for want, policy := range map[string]string{
+		"minimumSeverity":              `{"minimumSeverity":"severe"}`,
+		"application is not supported": `{"closeScope":"application"}`,
+		"fieldMerge":                   `{"fieldMerge":"merge"}`,
+		"maxReportBytes":               `{"maxReportBytes":0}`,
+		"acceptedFormats":              `{"acceptedFormats":[""]}`,
+		"invalid ScanSource spec":      `{"closeOldFindings":"no"}`,
+	} {
+		if _, err := applier.ApplyDocument(ctx, src(policy)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want an error with %q", policy, err, want)
+		}
+	}
+	if p := store.ScanSourcePolicy(tn.ID, "ci"); p == nil || p.ClosesOldFindings() || p.Merge() != "keep" {
+		t.Errorf("a refused change leaves the last valid policy in force: %+v", p)
+	}
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Tenant","metadata":{"name":"acme"},"spec":{"namespaces":"acme"}}`)); err == nil || !strings.Contains(err.Error(), "invalid Tenant spec") {
+		t.Errorf("a tenant's spec that cannot be read is refused: %v", err)
+	}
+	// No spec at all is still a source, or a tenant, with the defaults.
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Tenant","metadata":{"name":"bare"}}`)); err != nil {
+		t.Errorf("a tenant without a spec: %v", err)
+	}
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"ScanSource","metadata":{"name":"bare","namespace":"acme"}}`)); err != nil {
+		t.Errorf("a source without a spec: %v", err)
+	}
+}
+
 // docs/04: a ScanSource lists trackedRefs beside ingestionPolicy. It was in the design and nowhere in the code, so every
 // branch but main, master and release/* was ephemeral and its findings and SBOM never reached the inventory.
 func TestApplyScanSource_TrackedRefs(t *testing.T) {
