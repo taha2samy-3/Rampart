@@ -173,4 +173,15 @@ func TestDistributionAdvisories_OnPostgreSQL(t *testing.T) {
 	if got := in("24.04"); got != known+","+second {
 		t.Errorf("24.04 with an empty list: %q, want both", got)
 	}
+
+	// A notice about one CVE is known by that CVE. It too can cover a release that the CVE does not concern.
+	usn, ubuntu = "USN-one-"+n, "ubu-one-"+n
+	load(`{"id":"` + usn + `","upstream":["` + alone + `"],"details":"about one","modified":"2024-01-01T00:00:00Z","affected":[` +
+		release("Ubuntu:24.04:LTS", "noble", `{"id":"CVE-2097-9"}`) + `,` + release("Ubuntu:25.10", "questing", `{"id":"`+alone+`"}`) + `]}`)
+	if got := in("24.04"); got != "" {
+		t.Errorf("one CVE, 24.04: %q, want nothing", got)
+	}
+	if got := in("25.10"); got != alone {
+		t.Errorf("one CVE, 25.10: %q, want %s", got, alone)
+	}
 }

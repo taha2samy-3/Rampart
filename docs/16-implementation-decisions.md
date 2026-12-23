@@ -4794,4 +4794,4 @@ Nothing that was written was lost in either case. The test accepts up to 30 s an
 
 **To change the contract:** change it here and in `parsers`, then move the pins in `.github/parser-modules.env`. CI refuses one without the other.
 
-**Tried.** The script accepts the copies as they are. It refuses a field less, a changed function in `sbom-parsers`, a missing file, a new file and a new package.
+**Tests.** `hack/parsercontract`: the script accepts the copies as they are. It refuses a field less, a changed function in `sbom-parsers`, a missing file, a new file and a new package. `TestRawFindingReadsWhatPublishedParsersWrite` holds the JSON names, which the parsers already published depend on.
