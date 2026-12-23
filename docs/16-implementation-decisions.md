@@ -332,7 +332,7 @@ Phase 1 fields and their columns: `state`, `severity`, `risk` (band), `score` (r
 
 - The parser lives in Go (`internal/query/grammar`). The SPA has its own TypeScript implementation; both run the same shared test vectors (`grammar_cases.json`), which keeps their behaviour identical.
 - SQL is built by a small internal builder with positional arguments (no string interpolation of values). `sqlc` is used for static queries only.
-- Sort keys in Phase 1: `-score` (default), `score`, `-seen`, `-age`, `age`, `severity`. Each has a covering index that starts with `tenant_id`.
+- Sort keys in Phase 1: `-score` (default), `score`, `-seen`, `-age`, `age`, `severity`. The orders by score and by age are read from an index; `-seen`, `seen` and `severity` are not (D219).
 - Cursor: base64url of `{sort key values, id}` plus an HMAC; opaque to clients; invalid after a sort or filter change.
 
 ## D17. Small decisions (closes M9–M13, nits)
@@ -4616,3 +4616,43 @@ Only installations that read a distribution's ecosystem in the OSV feed were aff
 **Tried** on the image of commit `0edfea6`: it passes, with 172 components. Another commit, another repository, another ref, an unsigned image, and a tag in place of a digest are each refused.
 
 **Not covered.** The Helm chart. Its own workflow (`helm-release.yml`) signs it at a release tag, and nothing reads that signature back yet.
+
+## D219: a page of findings is read from an index, and the total stops at 10,000 (2026-12-23)
+
+**Context.** The query SLO was measured on 5 million findings for the first time (`perf-slo.yml`, run 51307528451, a GitHub runner with 4 cores, through the API and as `rampart_app`). Most searches were over the budget, and one took 15 seconds. The plans gave three causes:
+- PostgreSQL read every match and sorted it to give 50 rows. The indexes held the column of the filter and not the order of the page.
+- The next page was found with `score < x OR (score = x AND id < y)`, which filters what was read. It does not move to a place in an index.
+- The total counted every match, so it took as long as the page or longer.
+
+**Decision.**
+- Migration 00090 adds four indexes: by score, by application and score, by rule and score, and by first seen, each with the id last. Three older indexes that they cover are dropped. Schema 90.
+- The place of a page is a row comparison, `(risk_score, id) < (x, y)`. It is leakproof, so row-level security lets it into the index (D218).
+- The total is exact up to 10,000. After that it is 10,000 with `total_more: true`, and the screens say "More than 10,000". D28 already said this, and it was not built.
+- An application that a search names by slug or name is looked up first, and the findings are compared with its id. With the name inside the query, the planner took every application for average. It read the list of all findings from the top and dropped what belonged to others, which for a small application is almost all of it.
+
+**Measured**, p95 on 5 million findings (after: run 51319229040):
+
+| Search | Before | After |
+|---|---|---|
+| Everything, by score | 331 ms | 7 ms |
+| Open | 279 ms | 6 ms |
+| Open and critical | 1.41 s | 72 ms |
+| One application, open | 1.50 s | 14 ms |
+| A small application (200 findings) | not measured | 6 ms |
+| One rule | 11.96 s | 7 ms |
+| One CVE | 15.29 s | 7 ms |
+| Score of 900 or more, oldest first | 1.89 s | 7 ms |
+| Open, critical and high, last seen first | 4.80 s | 2.79 s |
+| Open, by severity | not measured | 5.52 s |
+| Free text | 5.89 s | 4.30 s |
+
+D28 asks for 500 ms. The run fails at 250 ms.
+
+**The last three are reported and not held to the budget.**
+- *Last seen.* Every import changes `last_seen` on every finding that it sees again. With an index on it, PostgreSQL would have to write a new entry in all the indexes of `finding` for each of those rows, where it can now leave them alone. The cost would be on every import, for an order that no screen offers. The API keeps it.
+- *Severity.* The same order is available by score, which contains the severity. No screen offers this one either.
+- *Free text* looks inside four columns of every finding. It needs another kind of index, which row-level security makes difficult: the operators of text search are not leakproof.
+
+**What changes for a client.** `total` no longer exceeds 10,000. A client that needs all the matches follows `next_cursor` or uses the export.
+
+**Tests.** `TestFindingListPagesAndTotal` on PostgreSQL: seven orders page by page against the whole list, the total at its limit and one over, the plans read as `rampart_app`, and applications by slug, by name, by shared name, negated, unknown and of another tenant.
