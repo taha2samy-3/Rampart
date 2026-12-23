@@ -2,8 +2,12 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
+
+	"sigs.k8s.io/yaml"
 )
 
 // ConnectorCatalogueEntry describes one connector type for the UI (D82). Connectors are created only as resources
@@ -23,6 +27,10 @@ type ConnectorCatalogueEntry struct {
 	// Example is a complete Connector and a Secret template with placeholders. It is checked by a test against
 	// Validate, so it always describes a resource the server accepts.
 	Example string `json:"example"`
+	// ExampleName and ExampleConfig are the example's metadata.name and its block under spec.<config_key>, read
+	// from Example, so a form starts from the same values the example shows (D190).
+	ExampleName   string         `json:"example_name"`
+	ExampleConfig map[string]any `json:"example_config"`
 }
 
 // CatalogueSecret names a secret reference inside the type's block and what the referenced Secret must hold.
@@ -222,6 +230,7 @@ func ConnectorCatalogue() []ConnectorCatalogueEntry {
 	for _, c := range connectorCatalogue {
 		e := c.entry
 		e.ConfigSchema = jsonSchemaOf(reflect.TypeOf(c.cfg))
+		e.ExampleName, e.ExampleConfig = exampleBlock(e.Example, e.ConfigKey)
 		out = append(out, e)
 	}
 	return out
@@ -261,7 +270,11 @@ func jsonSchemaOf(t reflect.Type) map[string]any {
 			if name == "" {
 				name = f.Name
 			}
-			props[name] = jsonSchemaOf(f.Type)
+			p := jsonSchemaOf(f.Type)
+			if values := enumTag(f); len(values) > 0 {
+				p["enum"] = values
+			}
+			props[name] = p
 			if !strings.Contains(opts, "omitempty") {
 				required = append(required, name)
 			}
@@ -273,4 +286,55 @@ func jsonSchemaOf(t reflect.Type) map[string]any {
 		return s
 	}
 	return map[string]any{}
+}
+
+// exampleBlock reads the Connector document of a catalogue example: its metadata.name and its spec.<key> block.
+// A test keeps every example readable, so the empty answer is only for a broken entry.
+func exampleBlock(example, key string) (string, map[string]any) {
+	doc := strings.SplitN(example, "\n---\n", 2)[0]
+	var res struct {
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+		Spec map[string]json.RawMessage `json:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(doc), &res); err != nil {
+		return "", map[string]any{}
+	}
+	block := map[string]any{}
+	if raw, ok := res.Spec[key]; ok {
+		_ = json.Unmarshal(raw, &block)
+	}
+	return res.Metadata.Name, block
+}
+
+// enumTag is the values a config field's `enum` tag allows, or nil. The same tag feeds the schema the form reads
+// and the check Validate runs, so the two cannot list different values (D190).
+func enumTag(f reflect.StructField) []string {
+	tag := f.Tag.Get("enum")
+	if tag == "" {
+		return nil
+	}
+	return strings.Split(tag, ",")
+}
+
+// checkEnum checks the value of the field of cfg whose json name is field against the field's `enum` tag. The
+// empty value is the default and is always accepted; a field without the tag accepts anything.
+func checkEnum(cfg any, field, value string) error {
+	if value == "" {
+		return nil
+	}
+	t := reflect.TypeOf(cfg)
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != field {
+			continue
+		}
+		values := enumTag(f)
+		if values == nil || slices.Contains(values, value) {
+			return nil
+		}
+		return fmt.Errorf("%s must be one of %s, got %q", field, strings.Join(values, ", "), value)
+	}
+	return nil
 }

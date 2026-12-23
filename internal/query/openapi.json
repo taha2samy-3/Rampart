@@ -2802,14 +2802,13 @@
         "tags": [
           "connectors"
         ],
-        "x-generated": "from handleConnectorCatalogue in internal/query/connectors.go; the response schema is not written yet",
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "The connector types this build supports",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/ConnectorCatalogue"
                 }
               }
             }
@@ -3779,14 +3778,13 @@
         "tags": [
           "integration-packages"
         ],
-        "x-generated": "from handleListPackages in internal/query/connectors.go; the response schema is not written yet",
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "The installed packages",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/IntegrationPackageList"
                 }
               }
             }
@@ -6317,6 +6315,191 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ApplicationCoverageRow"
+            }
+          }
+        }
+      },
+      "CatalogueSecret": {
+        "type": "object",
+        "required": [
+          "field",
+          "holds",
+          "purpose"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "The secret reference inside the type block, e.g. credentialsSecretRef or smtp.credentialsSecretRef"
+          },
+          "holds": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          }
+        }
+      },
+      "ConnectorCatalogueEntry": {
+        "type": "object",
+        "required": [
+          "type",
+          "name",
+          "kind",
+          "directions",
+          "description",
+          "config_key",
+          "config_schema",
+          "secrets",
+          "example",
+          "example_name",
+          "example_config"
+        ],
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "tracker",
+              "notifier",
+              "source"
+            ]
+          },
+          "directions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": {
+            "type": "string"
+          },
+          "config_key": {
+            "type": "string",
+            "description": "The key of the type block under spec"
+          },
+          "config_schema": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "JSON Schema of the type block, generated from the Go struct the server decodes; an enum lists the only values Validate accepts (D190)"
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueSecret"
+            }
+          },
+          "example": {
+            "type": "string",
+            "description": "A Connector and a Secret template the server accepts"
+          },
+          "example_name": {
+            "type": "string",
+            "description": "The example's metadata.name"
+          },
+          "example_config": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The example's spec.<config_key> block, the values a form starts from (D190)"
+          }
+        }
+      },
+      "ConnectorCatalogue": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorCatalogueEntry"
+            }
+          }
+        }
+      },
+      "IntegrationPackageItem": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "runtime",
+          "version",
+          "egress",
+          "secrets",
+          "config",
+          "used_by",
+          "updated_at"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "runtime": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "egress": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "config": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the config properties"
+          },
+          "config_schema": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The package's configSchema in full; absent when it declares none or does not validate (D190)"
+          },
+          "error": {
+            "type": "string"
+          },
+          "used_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "IntegrationPackageList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrationPackageItem"
             }
           }
         }

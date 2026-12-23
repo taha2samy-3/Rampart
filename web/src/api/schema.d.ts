@@ -3290,13 +3290,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Success */
+                /** @description The connector types this build supports */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["ConnectorCatalogue"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4316,13 +4316,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Success */
+                /** @description The installed packages */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["IntegrationPackageList"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -6464,6 +6464,60 @@ export interface components {
             window_days: number;
             required: string[];
             items: components["schemas"]["ApplicationCoverageRow"][];
+        };
+        CatalogueSecret: {
+            /** @description The secret reference inside the type block, e.g. credentialsSecretRef or smtp.credentialsSecretRef */
+            field: string;
+            holds: string;
+            purpose: string;
+        };
+        ConnectorCatalogueEntry: {
+            type: string;
+            name: string;
+            /** @enum {string} */
+            kind: "tracker" | "notifier" | "source";
+            directions: string[];
+            description: string;
+            /** @description The key of the type block under spec */
+            config_key: string;
+            /** @description JSON Schema of the type block, generated from the Go struct the server decodes; an enum lists the only values Validate accepts (D190) */
+            config_schema: {
+                [key: string]: unknown;
+            };
+            secrets: components["schemas"]["CatalogueSecret"][];
+            /** @description A Connector and a Secret template the server accepts */
+            example: string;
+            /** @description The example's metadata.name */
+            example_name: string;
+            /** @description The example's spec.<config_key> block, the values a form starts from (D190) */
+            example_config: {
+                [key: string]: unknown;
+            };
+        };
+        ConnectorCatalogue: {
+            items: components["schemas"]["ConnectorCatalogueEntry"][];
+        };
+        IntegrationPackageItem: {
+            name: string;
+            kind: string;
+            runtime: string;
+            version: string;
+            description?: string;
+            egress: string[];
+            secrets: string[];
+            /** @description The names of the config properties */
+            config: string[];
+            /** @description The package's configSchema in full; absent when it declares none or does not validate (D190) */
+            config_schema?: {
+                [key: string]: unknown;
+            };
+            error?: string;
+            used_by: string[];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        IntegrationPackageList: {
+            items: components["schemas"]["IntegrationPackageItem"][];
         };
     };
     responses: never;

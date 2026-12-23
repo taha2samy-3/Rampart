@@ -190,7 +190,7 @@ type EmailSMTPConfig struct {
 	Port                 int          `json:"port"`
 	CredentialsSecretRef SecretKeyRef `json:"credentialsSecretRef,omitempty"` // Keys: username, password
 	TLS                  bool         `json:"tls,omitempty"`                  // Legacy boolean (true => implicit TLS)
-	TLSMode              EmailTLSMode `json:"tlsMode,omitempty"`              // "starttls" | "implicit" | "insecure"
+	TLSMode              EmailTLSMode `json:"tlsMode,omitempty" enum:"starttls,implicit,insecure"`
 }
 
 // NotificationRoutingRule specifies filter criteria for dispatching notifications to a connector.
@@ -211,7 +211,7 @@ type EmailConnectorConfig struct {
 type WebhookConnectorConfig struct {
 	URL       string            `json:"url"`
 	SecretRef SecretKeyRef      `json:"secretRef,omitempty"` // For HMAC-SHA256 signature
-	Format    string            `json:"format,omitempty"`    // "cloudevents" | "raw"
+	Format    string            `json:"format,omitempty" enum:"cloudevents,raw"`
 	Headers   map[string]string `json:"headers,omitempty"`
 }
 
@@ -380,12 +380,18 @@ func (c *Connector) ValidateWithAllowlist(allowlist *PlatformSSRFAllowlist) erro
 		if strings.TrimSpace(c.Spec.Email.From) == "" || len(c.Spec.Email.To) == 0 {
 			return fmt.Errorf("%w: email from and at least one to recipient are required", ErrConnectorInvalid)
 		}
+		if err := checkEnum(c.Spec.Email.SMTP, "tlsMode", string(c.Spec.Email.SMTP.TLSMode)); err != nil {
+			return fmt.Errorf("%w: email.smtp.%w", ErrConnectorInvalid, err)
+		}
 	case ConnectorTypeWebhook:
 		if c.Spec.Webhook == nil {
 			return fmt.Errorf("%w: webhook config is required for webhook connector", ErrConnectorInvalid)
 		}
 		if err := ValidateConnectorURLWithAllowlist(c.Spec.Webhook.URL, allowlist); err != nil {
 			return fmt.Errorf("%w: invalid webhook url: %w", ErrConnectorInvalid, err)
+		}
+		if err := checkEnum(*c.Spec.Webhook, "format", c.Spec.Webhook.Format); err != nil {
+			return fmt.Errorf("%w: webhook.%w", ErrConnectorInvalid, err)
 		}
 		// Validate headers: check forbidden names and valid token syntax
 		for k, v := range c.Spec.Webhook.Headers {

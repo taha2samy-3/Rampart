@@ -126,3 +126,53 @@ func TestListIntegrationPackages_NoListIsEverNull(t *testing.T) {
 		t.Fatal("the parser package spec was not read, so the test did not reach the case it is for")
 	}
 }
+
+// D190: the package's configSchema is returned in full, so the connector form renders the plugin's config; a package
+// without one, or that does not validate, has none.
+func TestListIntegrationPackages_ConfigSchema(t *testing.T) {
+	ctx := context.Background()
+	st := ingest.NewMemoryStore()
+	tenant := uuid.New()
+	with := `{"kind":"notifier","runtime":"declarative","version":"1.0.0","egress":["chat.example.com"],
+	  "configSchema":{"type":"object","required":["space"],"properties":{"space":{"type":"string","description":"the room"},"mode":{"type":"string","enum":["card","text"]},"retries":{"type":"integer"}}},
+	  "send":{"request":{"url":"https://chat.example.com/{{ config.space }}"}}}`
+	without := `{"kind":"notifier","runtime":"declarative","version":"1.0.0","egress":["chat.example.com"],"send":{"request":{"url":"https://chat.example.com/x"}}}`
+	_ = st.SaveIntegrationPackage(ctx, domain.IntegrationPackageRecord{TenantID: tenant, Name: "a-with", Kind: "notifier", Runtime: "declarative", Spec: []byte(with)})
+	_ = st.SaveIntegrationPackage(ctx, domain.IntegrationPackageRecord{TenantID: tenant, Name: "b-without", Kind: "notifier", Runtime: "declarative", Spec: []byte(without)})
+	_ = st.SaveIntegrationPackage(ctx, domain.IntegrationPackageRecord{TenantID: tenant, Name: "c-broken", Kind: "notifier", Runtime: "declarative", Spec: []byte(`{"configSchema":{"type":"object"}}`), Error: "no send"})
+
+	authn := auth.NewAuthenticatorWithStore(st)
+	mux := http.NewServeMux()
+	query.NewAPIWithAuth(st, nil, authn).RegisterRoutes(mux)
+	req := httptest.NewRequest("GET", "/api/v1/integration-packages", nil)
+	req.Header.Set("Authorization", "Bearer "+authn.DefaultAdminToken(tenant))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	var out struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 200 || len(out.Items) != 3 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	byName := map[string]map[string]any{}
+	for _, it := range out.Items {
+		byName[it["name"].(string)] = it
+	}
+	cs, ok := byName["a-with"]["config_schema"].(map[string]any)
+	if !ok {
+		t.Fatalf("a-with has no config_schema: %v", byName["a-with"])
+	}
+	props := cs["properties"].(map[string]any)
+	mode := props["mode"].(map[string]any)
+	if cs["type"] != "object" || len(props) != 3 || props["space"].(map[string]any)["description"] != "the room" || len(mode["enum"].([]any)) != 2 {
+		t.Errorf("config_schema = %v", cs)
+	}
+	if req, _ := cs["required"].([]any); len(req) != 1 || req[0] != "space" {
+		t.Errorf("required = %v", cs["required"])
+	}
+	for _, n := range []string{"b-without", "c-broken"} {
+		if v, ok := byName[n]["config_schema"]; ok {
+			t.Errorf("%s has a config_schema %v", n, v)
+		}
+	}
+}

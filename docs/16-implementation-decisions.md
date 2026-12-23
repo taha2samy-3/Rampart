@@ -3749,6 +3749,91 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 - No real Redmine, Linear or YouTrack instance was called. The example's request shapes follow Redmine's REST API documentation as docs/19 wrote them, and were not re-read for this decision.
 - Status sync (polling with `get`, or webhooks) is not built for declarative trackers. Neither is a catalogue entry under Ticketing for "Installed package": the catalogue has one entry per connector type, and the plugin type's entry is filed under notifiers.
 
+## D190: connector forms generated from the config schema; one registry per integration kind; no Source contract without a source (F8) (2026-12-23)
+
+**Context.** F8 (docs/01) asks for unified `Tracker`, `Notifier` and `Source` contracts with a registry, built-ins on the same contracts, and connector forms generated from each integration's config schema. Before this decision:
+- The catalogue (D82) sent `config_schema`, but the dialog showed only the example YAML in a text box.
+- Enum fields were not in the schema, and the server did not check them. `tlsMode: implict` was read as STARTTLS, and `format: Raw` as CloudEvents, without a word.
+- A plugin connector's package `configSchema` was not sent at all. The packages API listed only the names of its properties.
+
+**Decision.**
+- **The form.** The catalogue dialog draws a form from the schema; the YAML view stays one click away.
+  - Fields by type:
+    - a string or an enum (a select);
+    - an integer (a number input);
+    - a boolean (a checkbox);
+    - a list of strings (one per line);
+    - a string map ("key: value" lines, split at the first colon);
+    - nested objects (fieldsets);
+    - anything else as JSON.
+  - A line or JSON the form cannot read is reported at the field, and the resource keeps the last valid value.
+  - The form starts from the example's own values. The server reads them from the example as `example_name` and `example_config`, so the form and the example cannot differ.
+  - Each change rewrites the YAML, and the dry run (D82) remains the authority.
+  - Strings are written double-quoted (JSON escapes are valid YAML), so `yes`, `#appsec` or `1.0` stay strings. Numbers are written bare, and lists as JSON flow.
+  - Empty optional fields are left out.
+  - The example's Secret template is kept after the Connector. The form never asks for a secret value, only for a reference to a Secret.
+- **Enums from one tag.**
+  - A config field carries `enum:"a,b"`. `jsonSchemaOf` writes it into the schema, and `Connector.Validate` checks it through `checkEnum`, so the form and the server cannot list different values.
+  - Tagged now: `email.smtp.tlsMode` (starttls, implicit, insecure) and `webhook.format` (cloudevents, raw). Empty is the default and stays accepted.
+  - A connector with any other value now reads `InvalidSpec` instead of running with a guessed mode. This follows the fail-fast rule.
+  - **Found on the way: the CRD pruned `tlsMode`.** The Connector CRD declared `host`, `port`, `credentialsSecretRef` and `tls` under `email.smtp`, but not `tlsMode`, and that object does not preserve unknown fields. The API server dropped the field before Rampart read it. `implicit` on port 587 became STARTTLS, and `insecure` was never honoured. `tlsMode` is now in the CRD with the same enum (both copies and the bundle).
+  - `TestCRDDeclaresEveryConfigField` walks every catalogue schema against the CRD and fails on any field the API server would prune, or an enum that differs from the Go tag. It found only `tlsMode`, and its own test shows it finds a missing field, a missing nested field and a differing enum. `TestConnectorCRDKeepsTLSMode` (envtest, a real kube-apiserver, in CI) applies `implicit`, reads it back, and sees `implict` refused.
+- **Plugin connectors follow their package.**
+  - `GET /api/v1/integration-packages` returns `config_schema` in full.
+  - The plugin form offers only packages that validate and are of the page's kind: trackers on Ticketing, notifiers on Notifiers. Parser packages are never offered.
+  - It then draws the chosen package's config, and one Secret reference (name and key) per secret the package reads. Choosing another package clears the old one's fields.
+  - The plugin entry is now listed on both pages. This closes D189's note that a tracker package had no form on Ticketing.
+- **The registry, per kind.** There is no single list of everything. Each kind already has its registry endpoint, and each lists built-ins and installed ones in one shape:
+  - connector types and their schemas: `/api/v1/connectors/catalogue`;
+  - installed packages: `/api/v1/integration-packages`;
+  - parsers: `/api/v1/parsers`;
+  - analyzers: `/api/v1/analyzers`;
+  - external trackers: `/api/v1/trackers`.
+
+  Built-ins and plugins share the runtime contracts:
+  - built-in Jira and GitHub, gRPC trackers (D152) and declarative trackers (D189) are all `domain.Tracker`;
+  - built-in and declarative notifiers (D94) are all `connectors.Notifier`.
+- **No `Source` contract.**
+  - D96 removed it because nothing implemented it. This is still true: no pull integration exists in v1.0. Findings enter through parsers, SBOM readers and analyzers, which have their own contracts (`ParserContract`, the reader ABI, the gRPC analyzer service).
+  - A contract with no implementation would be guessed, not derived. It is written with the first pull source: docs/19 §13 puts declarative and gRPC sources in Phase 5.
+  - F8 is therefore done for trackers, notifiers and forms. The Source part is moved to Phase 5 by this decision, not left as a gap.
+
+**Why not alternatives.**
+- **A form library driven by JSON Schema** (react-jsonschema-form and similar). The schemas are a small subset (type, properties, required, items, additionalProperties, enum, description). Some 200 lines cover it, and a library would add a large dependency and its own styling.
+- **Writing the connector from the UI.** No: connectors are resources (D82). The form writes YAML and checks it, and the user applies it.
+- **One `/api/v1/integrations` endpoint merging all kinds.** Each kind's page needs its own fields (an analyzer's last event, a parser's last run, a tracker's bound connectors). A merged list would repeat them or drop them.
+
+**Tests.**
+- Go:
+  - `TestConnectorEnumsAreValidated`: every listed value and empty pass; a typo, a case change, a space and a list are refused, with the field named.
+  - `TestCatalogueSchemaCarriesTheEnums`: the schema lists the tag's values, an untagged field has none, and every listed value validates.
+  - `TestCatalogueExampleBlock`: every entry has `example_name` and `example_config`, every example key is in the schema, and the email values are exact.
+  - `TestListIntegrationPackages_ConfigSchema`: full schema with description, enum and required; none for a package without one or one that does not validate.
+  - `TestConnectorFormOutputIsAccepted`: the two files in `internal/query/testdata/connector-form` pass the dry run and read back exactly, including a header value with a colon, a bare port and a two-item list. The same files with `Raw`, `implict` or a quoted port are refused.
+  - `TestConnectorFormQuotingKeepsStrings`: `yes`, `no`, `on`, `null`, `~`, `#appsec`, `1.0`, `0x1F`, `a: b`, a tab, quotes and backslashes, written as the form writes them, read back as the same strings.
+- Web:
+  - `schemaForm.test.ts` (15): the form writes those same two files byte for byte, so the TypeScript writer and the Go reader are tied by one fixture. It also covers each schema's control, `setAt` immutability, `parsePairs` (colon in value, no key), `prune` (keeps `false` and `0`), quoting and escaping, the Secret template and `pluginSchema`.
+  - `ConnectorCatalogueDialog.test.tsx` (9), on the rendered app:
+    - the email form starts from the example and writes port, enum, list and name into the YAML;
+    - validate posts and nothing is saved;
+    - the default enum option drops the field;
+    - a bad header line is an alert with `aria-invalid`, and the last valid value is kept;
+    - a schema without fields opens on the YAML;
+    - the plugin form offers notifier packages only, then draws the config and the Secret reference;
+    - clearing the package clears its fields;
+    - a packages error is said;
+    - on Ticketing, tracker packages only, and a note when none is installed;
+    - no password input anywhere, and axe passes.
+- Mutations, each caught:
+  - accepting any enum value;
+  - not writing the enum into the schema;
+  - not clearing on a package change;
+  - writing a map with an unreadable line.
+
+**Not verified.**
+- The form was not tried in a browser by hand. The tests render it in jsdom.
+- `credentialsSecretRef` of SMTP is shown with `key` required, because `SecretKeyRef` has no `omitempty`. The server does not require it there (the Secret's keys are fixed: username, password). The form marks more than the server needs; it does not mark less.
+
 ## D191: the runtime roles cannot name a partition of finding_event or audit_event (D4) (2026-12-23)
 
 **Found by.** `TestEveryTenantTableHasForcedRowLevelSecurity` (C5), on its first CI run. The monthly and default partitions of `finding_event` and `audit_event` have `tenant_id` and no row-level security.

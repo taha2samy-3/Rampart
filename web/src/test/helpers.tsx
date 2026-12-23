@@ -430,7 +430,8 @@ export function mockFetch(sc: Scenario): Calls {
       if (sc.packagesNull) return json({ items: [{ name: 'pip-audit', kind: 'parser', runtime: 'mapping', version: '1.0.0', egress: null, secrets: null, config: null, used_by: null, updated_at: '2026-11-16T10:00:00Z' }] });
       return json({ items: [
         { name: 'google-chat', kind: 'notifier', runtime: 'declarative', version: '1.0.0', description: 'Google Chat spaces', egress: ['chat.googleapis.com'],
-          secrets: ['webhookUrl'], config: [], used_by: ['chat-sec'], updated_at: '2026-11-16T10:00:00Z' },
+          secrets: ['webhookUrl'], config: ['space', 'style'], used_by: ['chat-sec'], updated_at: '2026-11-16T10:00:00Z',
+          config_schema: { type: 'object', required: ['space'], properties: { space: { type: 'string', description: 'The space to post in' }, style: { type: 'string', enum: ['card', 'text'] } } } },
         { name: 'acme-wasm', kind: 'parser', runtime: 'wasm', version: '0.1.0', egress: [], secrets: [], config: [], used_by: [],
           error: 'runtime "wasm": code runtimes are tier 2', updated_at: '2026-11-16T10:00:00Z' },
       ] });
@@ -445,6 +446,34 @@ export function mockFetch(sc: Scenario): Calls {
           config_key: 'slack', config_schema: { type: 'object' },
           secrets: [{ field: 'tokenSecretRef', holds: 'a bot token', purpose: 'posts messages' }],
           example: 'kind: Connector\nmetadata: {name: slack-appsec}\nspec:\n  type: slack\n' },
+        // D190: the schemas below are what the server generates (domain.ConnectorCatalogue), copied as JSON.
+        { type: 'email', name: 'Email (SMTP)', kind: 'notifier', directions: ['outbound'], description: 'Sends notifications by SMTP.',
+          config_key: 'email',
+          config_schema: { type: 'object', required: ['smtp', 'from', 'to'], properties: {
+            from: { type: 'string' },
+            smtp: { type: 'object', required: ['host', 'port'], properties: {
+              credentialsSecretRef: { type: 'object', required: ['name', 'key'], properties: { key: { type: 'string' }, name: { type: 'string' } } },
+              host: { type: 'string' }, port: { type: 'integer' }, tls: { type: 'boolean' },
+              tlsMode: { type: 'string', enum: ['starttls', 'implicit', 'insecure'] } } },
+            to: { type: 'array', items: { type: 'string' } } } },
+          secrets: [{ field: 'smtp.credentialsSecretRef', holds: 'keys username and password', purpose: 'SMTP authentication' }],
+          example: 'apiVersion: rampart.aspm.dev/v1alpha1\nkind: Connector\nmetadata: {name: email-appsec, namespace: <tenant-namespace>}\nspec:\n  type: email\n  email:\n    from: rampart@example.com\n---\napiVersion: v1\nkind: Secret\nmetadata: {name: email-appsec-smtp, namespace: <tenant-namespace>}\nstringData:\n  username: <smtp-user>\n',
+          example_name: 'email-appsec',
+          example_config: { from: 'rampart@example.com', smtp: { credentialsSecretRef: { name: 'email-appsec-smtp' }, host: 'smtp.example.com', port: 587, tlsMode: 'starttls' }, to: ['appsec@example.com'] } },
+        { type: 'webhook', name: 'Generic webhook', kind: 'notifier', directions: ['outbound'], description: 'Sends signed JSON.',
+          config_key: 'webhook',
+          config_schema: { type: 'object', required: ['url'], properties: {
+            format: { type: 'string', enum: ['cloudevents', 'raw'] }, headers: { type: 'object', additionalProperties: { type: 'string' } },
+            secretRef: { type: 'object', required: ['name', 'key'], properties: { key: { type: 'string' }, name: { type: 'string' } } }, url: { type: 'string' } } },
+          secrets: [{ field: 'secretRef', holds: 'the HMAC key', purpose: 'signs each delivery' }],
+          example: 'kind: Connector\nmetadata: {name: siem-webhook}\nspec:\n  type: webhook\n',
+          example_name: 'siem-webhook', example_config: { url: 'https://siem.example.com/rampart' } },
+        { type: 'plugin', name: 'Installed package', kind: 'notifier', directions: ['outbound'], description: 'A tool installed as data.',
+          config_key: 'plugin',
+          config_schema: { type: 'object', required: ['name'], properties: { config: { type: 'object' }, name: { type: 'string' },
+            secrets: { type: 'object', additionalProperties: { type: 'object', required: ['name', 'key'], properties: { key: { type: 'string' }, name: { type: 'string' } } } } } },
+          secrets: [], example: 'kind: Connector\nmetadata: {name: chat-sec}\nspec:\n  type: plugin\n',
+          example_name: 'chat-sec', example_config: { name: 'google-chat' } },
       ] });
     }
     if (path === '/api/v1/license-groups') {

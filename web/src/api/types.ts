@@ -890,6 +890,12 @@ export interface IntegrationPackageItem {
   egress: string[];
   secrets: string[];
   config: string[];
+  /** The package's configSchema in full; the connector form renders the plugin's config from it (D190). */
+  config_schema?: {
+    type?: string;
+    required?: string[];
+    properties?: Record<string, { type?: string; description?: string; enum?: string[] }>;
+  };
   error?: string;
   used_by: string[];
   updated_at: string;

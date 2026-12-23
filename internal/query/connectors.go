@@ -187,9 +187,12 @@ type PackageItem struct {
 	Egress      []string `json:"egress"`
 	Secrets     []string `json:"secrets"`
 	Config      []string `json:"config"`
-	Error       string   `json:"error,omitempty"`
-	UsedBy      []string `json:"used_by"`
-	UpdatedAt   string   `json:"updated_at"`
+	// ConfigSchema is the package's configSchema in full, so the connector form renders the plugin's config from it
+	// (D190). It is absent when the package declares none or does not validate.
+	ConfigSchema *declarative.ConfigSchema `json:"config_schema,omitempty"`
+	Error        string                    `json:"error,omitempty"`
+	UsedBy       []string                  `json:"used_by"`
+	UpdatedAt    string                    `json:"updated_at"`
 }
 
 // handleListPackages handles GET /api/v1/integration-packages: the tools installed in the tenant as data, what they
@@ -219,6 +222,7 @@ func (a *API) handleListPackages(w http.ResponseWriter, r *http.Request) {
 			// page called join() on null and failed to render. A list is always a list.
 			it.Description, it.Egress, it.Secrets = spec.Description, nonNil(spec.Egress), nonNil(spec.SecretNames())
 			if spec.ConfigSchema != nil {
+				it.ConfigSchema = spec.ConfigSchema
 				for k := range spec.ConfigSchema.Properties {
 					it.Config = append(it.Config, k)
 				}

@@ -1,8 +1,20 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { get, post, qk } from '@/api';
+import { get, listIntegrationPackages, post, qk } from '@/api';
 import { ProblemError } from '@/api/client';
-import { Button, Dialog, DialogContent, Spinner } from '@/components';
+import { Button, Dialog, DialogContent, Input, Spinner } from '@/components';
+import { SchemaFields } from './SchemaFields';
+import {
+  type ConfigObject,
+  type ConfigValue,
+  type JsonSchema,
+  type PluginPackage,
+  connectorYaml,
+  hasForm,
+  pluginSchema,
+  secretTemplateOf,
+  setAt,
+} from './schemaForm';
 
 /** The kinds the catalogue files a connector type under (internal/domain/connector_catalogue.go). */
 export type ConnectorKind = 'tracker' | 'notifier' | 'source';
@@ -15,9 +27,12 @@ export interface CatalogueEntry {
   directions: string[];
   description: string;
   config_key: string;
-  config_schema: Record<string, unknown>;
+  config_schema: JsonSchema;
   secrets: { field: string; holds: string; purpose: string }[];
   example: string;
+  /** The example's metadata.name and spec.<config_key> block: where the form starts (D190). */
+  example_name?: string;
+  example_config?: ConfigObject;
 }
 
 interface ValidateResult {
@@ -45,13 +60,54 @@ export function ConnectorCatalogueDialog({
   const [yaml, setYaml] = useState('');
   const [result, setResult] = useState<ValidateResult | null>(null);
   const [checking, setChecking] = useState(false);
+  const [mode, setMode] = useState<'form' | 'yaml'>('form');
+  const [name, setName] = useState('');
+  const [config, setConfig] = useState<ConfigObject>({});
   const yamlId = useId();
+  const nameId = useId();
 
   const catalogue = useQuery({
     queryKey: [...qk.connectors.all(), 'catalogue'],
     queryFn: ({ signal }) => get<{ items: CatalogueEntry[] }>('/api/v1/connectors/catalogue', { signal }),
     enabled: open,
   });
+
+  // A plugin connector's form follows the package it uses: its config schema and the secrets it reads (D190).
+  const isPlugin = selected?.type === 'plugin';
+  const packages = useQuery({
+    queryKey: qk.connectors.packages(),
+    queryFn: ({ signal }) => listIntegrationPackages(signal),
+    enabled: open && isPlugin,
+  });
+  const schema: JsonSchema | undefined = useMemo(() => {
+    if (!selected) return undefined;
+    if (!isPlugin) return selected.config_schema;
+    const all: PluginPackage[] = packages.data ?? [];
+    // a plugin connector is a tracker or a notifier, as its package is; a parser package is never a connector
+    const wanted = all.filter((p) => (kindFilter ? p.kind === kindFilter : p.kind === 'tracker' || p.kind === 'notifier'));
+    const chosen = typeof config.name === 'string' ? config.name : undefined;
+    return pluginSchema(wanted, chosen);
+  }, [selected, isPlugin, packages.data, config.name, kindFilter]);
+  const formable = hasForm(schema);
+
+  const write = (entry: CatalogueEntry, nextName: string, nextConfig: ConfigObject) =>
+    setYaml(connectorYaml({ name: nextName, type: entry.type, configKey: entry.config_key, config: nextConfig, secretTemplate: secretTemplateOf(entry.example) }));
+
+  const changeField = (path: string[], v: ConfigValue | undefined) => {
+    if (!selected) return;
+    let next = setAt(config, path, v);
+    // choosing another package clears the config and secrets of the one before
+    if (isPlugin && path.length === 1 && path[0] === 'name') next = v === undefined ? {} : { name: v };
+    setConfig(next);
+    setResult(null);
+    write(selected, name, next);
+  };
+
+  const changeName = (v: string) => {
+    setName(v);
+    setResult(null);
+    if (selected) write(selected, v, config);
+  };
 
   const close = (next: boolean) => {
     if (!next) {
@@ -63,8 +119,19 @@ export function ConnectorCatalogueDialog({
 
   const choose = (e: CatalogueEntry) => {
     setSelected(e);
-    setYaml(e.example);
     setResult(null);
+    const startName = e.example_name ?? '';
+    const startConfig = e.type === 'plugin' ? {} : (e.example_config ?? {});
+    setName(startName);
+    setConfig(startConfig);
+    // The form starts from the example's own values; a type without a form starts from the example's YAML.
+    if (hasForm(e.config_schema) || e.type === 'plugin') {
+      setMode('form');
+      write(e, startName, startConfig);
+    } else {
+      setMode('yaml');
+      setYaml(e.example);
+    }
   };
 
   const validate = async () => {
@@ -99,7 +166,8 @@ export function ConnectorCatalogueDialog({
           ) : (
             <ul className="flex flex-col divide-y divide-rule" aria-label="Connector types">
               {(catalogue.data?.items ?? [])
-                .filter((e) => !kindFilter || e.kind === kindFilter)
+                // a plugin connector is a tracker or a notifier as its package is, so its entry is on both pages
+                .filter((e) => !kindFilter || e.kind === kindFilter || e.type === 'plugin')
                 .map((e) => (
                 <li key={e.type}>
                   <button
@@ -109,7 +177,7 @@ export function ConnectorCatalogueDialog({
                   >
                     <span className="text-13 font-medium text-ink">{e.name}</span>
                     <span className="text-12 text-ink-2">
-                      {e.kind}, {(e.directions ?? []).join(' or ')}
+                      {e.type === 'plugin' ? (kindFilter ?? 'tracker or notifier') : e.kind}, {(e.directions ?? []).join(' or ')}
                     </span>
                   </button>
                 </li>
@@ -132,22 +200,57 @@ export function ConnectorCatalogueDialog({
               </p>
             </div>
 
-            <div className="flex flex-col gap-1">
-              <label htmlFor={yamlId} className="text-12 font-medium text-ink">
-                Connector resource (YAML)
-              </label>
-              <textarea
-                id={yamlId}
-                rows={14}
-                spellCheck={false}
-                value={yaml}
-                onChange={(ev) => {
-                  setYaml(ev.target.value);
-                  setResult(null);
-                }}
-                className="resize-y rounded-ctl border border-rule bg-surface px-3 py-2 font-mono text-12 text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-              />
-            </div>
+            {formable && (
+              <div role="group" aria-label="Edit as" className="flex gap-1">
+                <Button variant={mode === 'form' ? 'secondary' : 'ghost'} aria-pressed={mode === 'form'} onClick={() => setMode('form')}>
+                  Form
+                </Button>
+                <Button variant={mode === 'yaml' ? 'secondary' : 'ghost'} aria-pressed={mode === 'yaml'} onClick={() => setMode('yaml')}>
+                  YAML
+                </Button>
+              </div>
+            )}
+
+            {formable && mode === 'form' ? (
+              <div className="flex max-h-[50vh] flex-col gap-2.5 overflow-y-auto pe-1">
+                <p className="text-12 text-ink-2">
+                  The fields come from the schema the server decodes. Changing a field rewrites the YAML; edits made in the YAML view are replaced.
+                </p>
+                {isPlugin && packages.isLoading && <Spinner label="Loading packages" />}
+                {isPlugin && packages.isError && (
+                  <p role="alert" className="text-12 text-ink-2">
+                    The installed packages could not be loaded.
+                  </p>
+                )}
+                {isPlugin && packages.isSuccess && (schema?.properties?.name?.enum ?? []).length === 0 && (
+                  <p className="text-12 text-ink-2">No package of this kind is installed. Install an IntegrationPackage first.</p>
+                )}
+                <div className="flex flex-col gap-1">
+                  <label htmlFor={nameId} className="text-12 font-medium text-ink">
+                    Connector name <span className="text-ink-2">(required)</span>
+                  </label>
+                  <Input id={nameId} value={name} onChange={(e) => changeName(e.target.value)} />
+                </div>
+                <SchemaFields key={`${selected.type}:${String(config.name ?? '')}`} schema={schema!} value={config} onChange={changeField} />
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1">
+                <label htmlFor={yamlId} className="text-12 font-medium text-ink">
+                  Connector resource (YAML)
+                </label>
+                <textarea
+                  id={yamlId}
+                  rows={14}
+                  spellCheck={false}
+                  value={yaml}
+                  onChange={(ev) => {
+                    setYaml(ev.target.value);
+                    setResult(null);
+                  }}
+                  className="resize-y rounded-ctl border border-rule bg-surface px-3 py-2 font-mono text-12 text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+                />
+              </div>
+            )}
 
             {result && (
               <p role="status" className="text-13 text-ink">

@@ -14,7 +14,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W5 and W8 are skeletons (nothing calls them); W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are modelled (D173) | 4 |
 | Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
-| P1 features (v1.0 exit) | of 20: 11 done, 9 in part, 0 not working | 6 |
+| P1 features (v1.0 exit) | of 20: 16 done, 4 in part (B4 Backstage only, G3, H12, H13), 0 not working | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), without SLO or encryption | 7 |
 
 ## 2. Open pull requests
@@ -101,14 +101,14 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | F1 | Jira connector, two-way | done | D70; a container since ticketing slice 6 (#10, section 3) |
 | F3 | Notifications: Slack, Teams, email, signed webhooks, in-app | done | D69, D45 |
 | F4 | `Connector` CRD with Secrets | done | D69 |
-| F8 | Unified contracts with a registry; forms from config schemas | in part | the tracker contract returned as gRPC (D152); the catalogue dialog reads `config_schema`; the source contract was removed (D96) |
+| F8 | Unified contracts with a registry; forms from config schemas | done (D190) | built-in, gRPC (D152) and declarative (D189) trackers are `domain.Tracker`, built-in and declarative notifiers `connectors.Notifier`; each kind has its registry endpoint; the catalogue dialog draws a form from `config_schema` (enums from the tag `Validate` checks) and a plugin's form from its package's `configSchema`, the output tied to the dry run by a shared fixture. The `Source` contract moves to Phase 5 with the first pull source (D96, D190) |
 | F9 | Declarative trackers and notifiers | done | declarative notifiers (D94) and declarative trackers (D189): create, find, comment, close and check as data, through the same outbox as every tracker; status sync stays with gRPC trackers (D152) |
 | G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | in part | ASVS 4.0.3 has all 14 chapters from OWASP's file (D171). CIS and SLSA were invented and are removed; **left:** CIS from the benchmark ids scanners report, SLSA from build provenance |
 | H6 | Rate limiting and per-token quotas | done | D73 |
 | H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | the bundle lists the rendered chart's pinned images, parser modules included, and is built in CI; image saving and `mirror.sh` exist but were not run; no install under the air-gap NetworkPolicy (D181, docs/56 B7) |
 | H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests (D183). It becomes done once that CI job has passed. |
 
-Totals, of 20 (corrected 2026-12-23, after D189): done 15 (A3, A9, A10, A11, A18, B6, B7, C7, C8, D4, F1, F3, F4, F9, H6); in part 5 (B4 Backstage only, F8, G3, H12, H13); not working 0.
+Totals, of 20 (corrected 2026-12-23, after D190): done 16 (A3, A9, A10, A11, A18, B6, B7, C7, C8, D4, F1, F3, F4, F8, F9, H6); in part 4 (B4 Backstage only, G3, H12, H13); not working 0.
 
 ## 7. Phase 4 itself (docs/09)
 
