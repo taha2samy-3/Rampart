@@ -54,7 +54,7 @@ export function LoginPage({ tenant: tenantParam, search }: { tenant?: string; se
     document.title = `${t('login.title')} - ${config.product}`;
   }, [t, config.product]);
 
-  if (session) return <Navigate to={returnTo} replace />;
+  if (session) return returnTo.startsWith('/oauth/') ? <Leave to={returnTo} /> : <Navigate to={returnTo} replace />;
 
   const code = search.error ? (KNOWN.includes(search.error) ? search.error : 'default') : undefined;
   const single = sso.length === 1 ? sso[0] : undefined;
@@ -139,6 +139,12 @@ export function LoginPage({ tenant: tenantParam, search }: { tenant?: string; se
  * The break-glass local administrator (docs/16 D3). Primary only when it is the sole way in; next to
  * single sign-on it is secondary, so the view keeps one primary action.
  */
+/** The page that connects an assistant is the server's own (docs/16 D242), so the browser loads it. */
+function Leave({ to }: { to: string }) {
+  useEffect(() => navigateTo(to), [to]);
+  return null;
+}
+
 function PasswordForm({ tenant, returnTo, primary }: { tenant: string; returnTo: string; primary: boolean }) {
   const { t } = useTranslation();
   const [username, setUsername] = useState('');

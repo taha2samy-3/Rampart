@@ -445,6 +445,9 @@ func TestPostgres_LocalAdminAndAudit(t *testing.T) {
 	if _, err := sm.Principal(sreq); err != nil {
 		t.Fatalf("the session works before the change: %v", err)
 	}
+	if err := app.CreateAssistantGrant(ctx, auth.AssistantGrant{ID: uuid.New(), TenantID: a, UserID: uid, CodeHash: "c1", CodeExpiresAt: now, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
 	newHash, _ := auth.HashPassword("another-long-secret")
 	if err := app.SetLocalAdminPassword(ctx, a, "admin", newHash); err != nil {
 		t.Fatal(err)
@@ -455,6 +458,9 @@ func TestPostgres_LocalAdminAndAudit(t *testing.T) {
 	}
 	if _, err := sm.Principal(sreq); err == nil {
 		t.Fatal("a password change must end the account's existing sessions")
+	}
+	if err := sys.Pool().QueryRow(ctx, `SELECT count(*) FROM assistant_grant WHERE user_id = $1`, uid).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("a password change must disconnect the account's assistants (D242): %d left, %v", n, err)
 	}
 	if err := app.SetLocalAdminPassword(ctx, a, "nobody", newHash); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("an unknown account: %v", err)

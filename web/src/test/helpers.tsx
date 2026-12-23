@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
+import type { Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -105,6 +105,8 @@ export interface Scenario {
   customRoles?: RoleItem[] | 'error';
   /** GET /api/v1/people: one page after the other, whatever the search. */
   people?: { items: Person[]; total: number; next_cursor?: string }[] | 'error';
+  /** GET /api/v1/assistants; a DELETE takes the assistant off the list. */
+  assistants?: Assistants | 'error';
   /** The hierarchy nodes the caller holds a role on, and the nodes GET /api/v1/hierarchy lists. */
   hierarchyAccess?: Record<string, string>;
   hierarchy?: { path: string; name: string }[];
@@ -357,6 +359,16 @@ export function mockFetch(sc: Scenario): Calls {
         role: tenant, permissions: [...permissionsOf(tenant, sc), ...(sc.tenantPermissions ?? [])], applications: sc.access ?? {}, application_permissions: held(sc.access),
         hierarchies: sc.hierarchyAccess ?? {}, hierarchy_permissions: held(sc.hierarchyAccess),
       });
+    }
+    if (path === '/api/v1/assistants') {
+      if (sc.assistants === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      return json(sc.assistants ?? { everyone: false, items: [] });
+    }
+    if (path.startsWith('/api/v1/assistants/') && init?.method === 'DELETE') {
+      const id = path.split('/').pop();
+      if (sc.assistants === undefined || sc.assistants === 'error' || !sc.assistants.items.some((a) => a.id === id)) return json({ type: 'u', title: 'Assistant not found', status: 404 }, 404);
+      sc.assistants = { ...sc.assistants, items: sc.assistants.items.filter((a) => a.id !== id) };
+      return new Response(null, { status: 204 });
     }
     if (path === '/api/v1/people') {
       if (sc.people === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);

@@ -47,12 +47,11 @@ All targets are built into one binary (`rampart`) and one container image. `-tar
 | `policy` | Risk score computation, SLA deadlines, CEL policies (auto-triage, routing), roll-ups, posture score | queue depth (`policy`) | Postgres |
 | `notify` | Downstream connectors: Jira, GitHub/GitLab issues, Slack/Teams/email, webhooks; ticket status sync | queue depth (`notify`) | Postgres, external APIs |
 | `sync` | Upstream connectors: Dependency-Track (portfolio and project pulls, SBOM forwarding, triage write-back), later SonarQube, GitHub Code Scanning, Snyk. Produces `RawFinding`s for the same merge pipeline | queue depth (`dtrack-sync`, `dtrack-push`) | Postgres, S3, upstream APIs |
-| `query-api` | OpenAPI 3.1 REST for UI/CLI/MCP: queries and commands (triage, bulk, risk acceptance, admin), SSO sessions, CI gate evaluation. Never parses reports | HTTP RPS | Postgres (read replica OK), S3 (signed download links) |
+| `query-api` | OpenAPI 3.1 REST for UI/CLI, and `/mcp` for AI assistants when `mcp.enabled` is on (D242): queries and commands (triage, bulk, risk acceptance, admin), SSO sessions, CI gate evaluation. Never parses reports | HTTP RPS | Postgres (read replica OK), S3 (signed download links) |
 | `web-ui` | Static SPA (React/TS). Served by `query-api` in monolithic mode, by its own nginx/static Deployment in distributed mode | HTTP RPS | `query-api` |
 | `operator` | controller-runtime manager: reconciles all CRDs into config tables, syncs referenced Secret material (encrypted) for the other targets, writes status conditions and summaries. | 1 leader + standby | Kubernetes API, Postgres |
 | `collector` | Reads the reports that tools keep as resources in this cluster, as a `ClusterScanSource` says, and gives those that changed to the parse queue (D236). Only reads the cluster | 1 active (advisory lock) | Kubernetes API, Postgres, S3 |
 | `scheduler` | Periodic jobs: SLA sweep, risk acceptance expiry, retention, feed sync, report generation | 1 leader | Postgres |
-| `mcp` | MCP server exposing query/triage tools | optional | `query-api` |
 
 In monolithic mode `ingest-gateway`, `query-api` and `web-ui` share one HTTP listener but are mounted on different route prefixes (`/ingest/v1`, `/api/v1`, `/`). In distributed mode the Ingress routes prefixes to different Services.
 
@@ -141,7 +140,7 @@ Dependency-Track is the one upstream that is more than a report source. When it 
 
 ```
 cmd/rampart/                 single entrypoint, -target flag
-internal/targets/            wiring per target (all, write, read, ingest-gateway, parser, enrich, policy, notify, sync, query-api, web-ui, operator, collector, scheduler, mcp)
+internal/targets/            wiring per target (all, write, read, ingest-gateway, parser, enrich, policy, notify, sync, query-api, web-ui, operator, collector, scheduler)
 internal/config/apply/       resource → config rows; shared by the operator and `rampart apply`
 internal/domain/             pure domain types: Finding, Occurrence, Asset, Vulnerability, Policy, SLA, Tenant
 internal/parsers/            format detection + one package per parser (sarif, cyclonedx, spdx, openvex, trivy, grype, semgrep, ...)

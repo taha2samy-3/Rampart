@@ -24,7 +24,7 @@ const ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; connect
 	"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 
 // apiPrefixes belong to the backend: an unknown path under them is a 404, never the SPA shell.
-var apiPrefixes = []string{"/api/", "/auth/", "/ingest/", "/hooks/", "/scim/", "/compat/"}
+var apiPrefixes = []string{"/api/", "/auth/", "/ingest/", "/hooks/", "/scim/", "/compat/", "/oauth/", "/mcp", "/.well-known/"}
 
 // Handler serves hashed assets as immutable, index.html as no-cache, and falls back to index.html
 // for client-side routes so deep links such as /t/acme/findings/<id> work (doc 13 section 3).

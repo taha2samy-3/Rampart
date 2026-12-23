@@ -544,6 +544,7 @@ Available Commands:
   gate         Evaluate security gate policy against a commit or digest
   findings     Search, list, and triage security findings
   vex          Export or import VEX statements
+  mcp          Serve an AI assistant on this machine (Model Context Protocol, standard input and output)
   apply        Apply declarative tenant configurations
   migrate      Run database schema migrations
   maintenance  Execute audit and data retention maintenance tasks

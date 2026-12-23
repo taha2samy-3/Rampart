@@ -9,6 +9,8 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | `/compat/defectdojo/api/v2` (shim, after v1.0) | `ingest-gateway` | legacy pipelines, DT's DefectDojo integration | `Authorization: Token` |
 | `/auth` | `query-api` | browsers, CLI device login | session cookie, PKCE |
 | `/api/v1` | `query-api` | UI, CLI, MCP, automation | OIDC session or API token |
+| `/mcp` | `query-api` | AI assistants, when `mcp.enabled` is on (D242) | a token given for this address only |
+| `/oauth`, `/.well-known/oauth-*` | `query-api` | AI assistants that ask to be connected (D242) | the session of the person who agrees; PKCE |
 | `/scim/v2/{tenant}/{idp}` | `query-api` | IdP | the token of that provider (built, D235; [14-sso-and-identity.md](14-sso-and-identity.md) §6) |
 | `/healthz`, `/readyz`, `/metrics` | every target | platform | none / network policy |
 
@@ -118,6 +120,7 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | `GET /reports/{id}/pdf` | A report as it was sent |
 | `GET /reports/pdf?days=&application=` | A report about now, for 7 to 180 days, about one application or all of them. It is not kept. This takes the place of the planned `/report-jobs`: the file is made within the request |
 | `POST /gate` | Body `{source, context{commit\|imageDigest}, expect[], wait?, timeoutSeconds?, failOn?}`. Returns `{pass, reasons[], summary{new, fixed, existing}, blocking[], runs[]}`; fails closed; `failOn` defaults to `critical` (D37). A finding that an automation policy blocks is in `blocking[]` with `policy` and `reason` (D230). "New" is relative to the baseline track. Not built: `byBand`, `url`, `sarif` |
+| `GET /assistants`, `DELETE /assistants/{id}` | The AI assistants that are connected, and an end to one (D242). An administrator has everybody's, others their own |
 | `GET /stream` | Server-Sent Events, filtered by the caller's scope and coalesced |
 | `GET /operations/{id}` | Progress of bulk actions and exports |
 | `GET /ui-config` | Public UI configuration |

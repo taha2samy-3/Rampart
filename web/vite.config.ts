@@ -26,6 +26,7 @@ export default defineConfig({
     proxy: {
       '/api': { target: backend, changeOrigin: false },
       '/auth': { target: backend, changeOrigin: false },
+      '/oauth': { target: backend, changeOrigin: false },
       '/__mock': { target: backend, changeOrigin: false },
     },
   },
@@ -34,6 +35,7 @@ export default defineConfig({
     proxy: {
       '/api': { target: backend },
       '/auth': { target: backend },
+      '/oauth': { target: backend },
       '/__mock': { target: backend },
     },
     headers: { 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'" },

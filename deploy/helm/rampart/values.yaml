@@ -104,7 +104,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 105
+  minSchemaVersion: 106
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -128,6 +128,15 @@ provenance:
   trustedRoots: ""
   # Or a ConfigMap you keep, with the key trusted_root.jsonl. Wins over trustedRoots.
   existingConfigMap: ""
+
+# AI assistants over the Model Context Protocol (docs/16 D242). Off by default: an assistant sends what it reads to the
+# company that runs it. When it is on, each person connects their own at <server.publicUrl>/mcp, which must be https.
+# `rampart mcp`, on a person's own machine, uses the API and works either way.
+mcp:
+  enabled: false
+  # Read the document of an assistant that names itself by a URL. Turn it off where the server has no way out to the
+  # internet: assistants then register themselves with the server.
+  clientDocuments: true
 
 # Threat intelligence feeds (docs/16 D35). KEV and EPSS are small; OSV is large (the npm and PyPI archives are hundreds of
 # megabytes each), so name only the ecosystems you use. For an air-gapped cluster, point the URLs at an internal mirror

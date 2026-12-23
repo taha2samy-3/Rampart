@@ -181,7 +181,7 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 - SSVC and the timelines of CISA BOD 26-04: built, as decision tables in the `SLAPolicy` (D239).
 - Remediation campaigns: built (D240).
 - Scheduled PDF reports: built (D241).
-- MCP server.
+- MCP server: built (D242).
 - `v1beta1` CRDs with conversion webhook.
 
 ## How we work

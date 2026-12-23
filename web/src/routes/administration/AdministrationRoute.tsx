@@ -6,6 +6,7 @@ import type { AuditEntry } from '@/api/types';
 import { Button, EmptyState, Input, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { useAccess } from '@/app/useAccess';
 import { AccessSection } from './AccessSection';
+import { AssistantsSection } from './AssistantsSection';
 import { LimitsSection } from './LimitsSection';
 import { PeopleSection } from './PeopleSection';
 import { RolesSection } from './RolesSection';
@@ -109,6 +110,7 @@ export function AdministrationRoute() {
       {canAnywhere('access.manage') && <AccessSection />}
       <RolesSection />
       <LimitsSection />
+      <AssistantsSection />
       <ApiAccessSection />
     </div>
   );

@@ -691,6 +691,7 @@ const server = http.createServer((req, res) => {
       ] });
     }
     if (p === '/api/v1/access-bindings' && req.method === 'POST') { res.writeHead(201, { 'Content-Type': 'application/json' }); return res.end('{"id":"bn-new"}'); }
+    if (p.startsWith('/api/v1/assistants/') && req.method === 'DELETE') { res.writeHead(204); return res.end(); }
     if (p.startsWith('/api/v1/access-bindings/') && req.method === 'DELETE') { res.writeHead(204); return res.end(); }
     if (p === '/api/v1/audit' && req.method === 'GET') {
       const w = (n) => new Date(Date.now() - n * 3600000).toISOString();
@@ -1485,6 +1486,14 @@ const server = http.createServer((req, res) => {
           { id: 'idp-1', scope: 'tenant', name: 'okta', display_name: 'Okta', type: 'oidc', enabled: true, issuer: 'https://acme.okta.example', email_domains: ['acme.example'],
             scim: { endpoint: '/scim/v2/acme/okta', users: 412, switched_off: 37, groups: 18, last_change: new Date(Date.now() - 42 * 60000).toISOString() } },
           { id: 'idp-2', scope: 'cluster', name: 'corp-saml', display_name: 'Corporate SAML', type: 'saml', enabled: true, entity_id: 'https://sso.acme.example/saml/metadata', saml_metadata_endpoint: '/auth/saml/corp-saml/metadata' },
+        ] });
+      }
+      if (p === '/api/v1/assistants') {
+        const h = (n) => new Date(Date.now() + n * 3600000).toISOString();
+        return json(res, { url: 'https://rampart.acme.example/mcp', everyone: true, items: dataMode === 'empty' ? [] : [
+          { id: 'as1', client: 'Desktop assistant', address: 'http://127.0.0.1:43110/callback', person: 'sara@acme.example', may_write: true, created_at: h(-70), last_used_at: h(-0.2), expires_at: h(650) },
+          { id: 'as2', client: 'Team assistant', address: 'https://assistant.example/mcp/callback', person: 'omar@acme.example', may_write: false, created_at: h(-400), last_used_at: h(-30), expires_at: h(320) },
+          { id: 'as3', client: '', address: 'http://localhost:9000/cb', person: 'lina@acme.example', may_write: false, created_at: h(-1), expires_at: h(719) },
         ] });
       }
       if (p === '/api/v1/people') {

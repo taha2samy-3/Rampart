@@ -235,6 +235,7 @@ func endAccess(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID) error {
 		`UPDATE api_token t SET revoked_at = now() FROM app_user a WHERE t.tenant_id = $1 AND a.id = $2 AND t.revoked_at IS NULL AND t.scan_source_id IS NULL
 			AND (lower(t.name) = lower(a.email) OR t.name = a.subject)`,
 		`DELETE FROM session WHERE tenant_id = $1 AND user_id = $2`,
+		`DELETE FROM assistant_grant WHERE tenant_id = $1 AND user_id = $2`,
 		`DELETE FROM tenant_member WHERE tenant_id = $1 AND user_id = $2`,
 	} {
 		if _, err := tx.Exec(ctx, q, tenant, user); err != nil {
@@ -475,11 +476,20 @@ func refreshSessionGroups(ctx context.Context, tx pgx.Tx, c domain.SCIMConnectio
 	if users != nil && len(users) == 0 {
 		return nil
 	}
+	for _, table := range []string{"session", "assistant_grant"} { // an assistant acts with the groups of its person (D242)
+		if err := refreshGroups(ctx, tx, c, table, users, gone); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func refreshGroups(ctx context.Context, tx pgx.Tx, c domain.SCIMConnection, table string, users []uuid.UUID, gone []string) error {
 	type open struct {
 		id, scim uuid.UUID
 		groups   []string
 	}
-	rows, err := tx.Query(ctx, `SELECT s.id, u.id, s.idp_groups FROM session s JOIN scim_user u ON u.tenant_id = s.tenant_id AND u.user_id = s.user_id AND u.idp_id = $2 AND u.deleted_at IS NULL
+	rows, err := tx.Query(ctx, `SELECT s.id, u.id, s.idp_groups FROM `+table+` s JOIN scim_user u ON u.tenant_id = s.tenant_id AND u.user_id = s.user_id AND u.idp_id = $2 AND u.deleted_at IS NULL
 		WHERE s.tenant_id = $1 AND s.idp_id = $2 AND ($3::uuid[] IS NULL OR u.id = ANY($3)) FOR UPDATE OF s`, c.TenantID, c.IdPID, users)
 	if err != nil {
 		return err
@@ -510,7 +520,7 @@ func refreshSessionGroups(ctx context.Context, tx pgx.Tx, c domain.SCIMConnectio
 		if slices.Equal(next, o.groups) {
 			continue
 		}
-		if _, err := tx.Exec(ctx, `UPDATE session SET idp_groups = $3 WHERE tenant_id = $1 AND id = $2`, c.TenantID, o.id, nonNil(next)); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE `+table+` SET idp_groups = $3 WHERE tenant_id = $1 AND id = $2`, c.TenantID, o.id, nonNil(next)); err != nil {
 			return err
 		}
 	}

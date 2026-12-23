@@ -28,6 +28,9 @@ var noSessionRoutes = map[string]string{
 	"POST /auth/oidc/{idp}/backchannel-logout": "the provider's signed token, no cookie (D199)",
 	"POST /auth/device/code":                   "the CLI starts a device login; no session",
 	"POST /auth/device/token":                  "the CLI polls with its device code; no session",
+	"POST /oauth/register":                     "an assistant registers itself; nothing is stored (D242)",
+	"POST /oauth/token":                        "an assistant's code or refresh token is the credential (D242)",
+	"POST /oauth/revoke":                       "an assistant's token is the credential (D242)",
 	"POST /ingest/v1/t/{tenant}/token":         "the CI's OIDC token is the credential (D22)",
 	"POST /api/v1/feeds/{name}":                "a feed plugin's own token, from the file its feed names (D94)",
 	"POST /hooks/jira/{id}":                    "signed by the sender (D78)",
@@ -94,6 +97,11 @@ func TestEveryMutatingRouteNeedsTheCSRFToken(t *testing.T) {
 	api.RegisterRoutes(mux)
 	gw.RegisterRoutes(mux)
 	auth.NewHandlers(auth.HandlerDeps{Sessions: sm, Identity: st, Tenants: st, IdPs: st, Authn: authn}).RegisterRoutes(mux)
+	oauth, err := auth.NewOAuth(auth.OAuthDeps{Store: struct{ auth.AssistantStore }{}, Sessions: sm, PublicURL: "https://rampart.example"}, []byte(strings.Repeat("k", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oauth.RegisterRoutes(mux)
 
 	call := func(route string, csrf bool) *httptest.ResponseRecorder {
 		value, rec, err := sm.Create(ctx, tenant, user) // a session each: logout and tenant switch end theirs

@@ -93,7 +93,7 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.backup.s3Credentials.existingSecret`, `accessKeyIdKey`, `secretAccessKeyKey` | `""`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | The Secret with the bucket's keys. Required with backup or recovery. |
 | `database.cnpg.recovery.enabled`, `sourceClusterName`, `targetTime` | `false`, `""`, `""` | Bootstrap from the archive of `sourceClusterName` (required), up to `targetTime` (RFC 3339) or the latest WAL. Creates the owner's Secret as initdb does. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
-| `database.minSchemaVersion` | `105` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.minSchemaVersion` | `106` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
 
 ### 3.4 `objectStorage` and `seaweedfs`
 
@@ -365,6 +365,15 @@ CI sends each build's SLSA provenance to `PUT /api/v1/applications/{id}/provenan
 
 Sigstore and GitHub add keys to these roots when they rotate. A bundle signed under a key that is not in the file does not verify, so refresh the file when that happens. The server does not fetch roots itself: it needs no egress for this, and an air-gapped cluster works the same.
 
+### 3.15 `mcp`: AI assistants
+
+| Key | Default | What it does |
+|---|---|---|
+| `mcp.enabled` | `false` | Serves `/mcp`, and the page with which a person connects an assistant (D242). It is off by default because an assistant sends what it reads to the company that runs it. It needs `server.publicUrl` with https, and the chart refuses to render without it. |
+| `mcp.clientDocuments` | `true` | Reads the document of an assistant that names itself by a URL. That is a request from the server to the internet, through the same guarded client as the webhooks. Turn it off where there is no way out: assistants then register themselves. |
+
+`rampart mcp`, on a person's own machine, uses the API and works either way.
+
 ## 4. `values.schema.json`
 
 Helm refuses an install whose values break the schema. It checks only these keys:
@@ -386,6 +395,7 @@ Helm refuses an install whose values break the schema. It checks only these keys
 | `auth.bootstrapAdmin.enabled`, `username`, `keepEnabled` | boolean; non-empty string; boolean |
 | `server.publicUrl`, `policies.enabled` | string; boolean |
 | `provenance` | only `trustedRoots` and `existingConfigMap`, both strings |
+| `mcp` | only `enabled` and `clientDocuments`, both booleans |
 
 It does **not** forbid unknown keys. A misspelled key, or a key at the wrong level, is silently ignored. After a change, check the effect with
 `helm template` before you rely on it.

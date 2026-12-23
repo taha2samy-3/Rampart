@@ -106,7 +106,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | G5 | Scheduled reports via email | P2 | Built: a `ScheduledReport` resource, sent by mail with the file, or by any other notifier with a link (D241) |
 | G6 | Web UI as static SPA (React + TypeScript) consuming OpenAPI | P0 | Served separately from ingestion |
 | G7 | CLI (`rampart` cobra) for upload, gate, query | P0 | |
-| G8 | MCP server for AI assistants | P2 | |
+| G8 | MCP server for AI assistants | P2 | Built: `/mcp` on the server, off by default, where each person connects their own assistant and says whether it may change findings; and `rampart mcp` on a person's own machine (D242) |
 
 ## H. Platform and enterprise
 

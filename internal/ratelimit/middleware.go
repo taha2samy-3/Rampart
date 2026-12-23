@@ -75,6 +75,10 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 			if !m.allow(w, "scim:ip:"+ClientIP(r), m.apiRate, m.apiBurst) {
 				return
 			}
+		} else if strings.HasPrefix(path, "/oauth/") { // assistants that ask to be connected (D242)
+			if !m.allow(w, "oauth:ip:"+ClientIP(r), m.apiRate, m.apiBurst) {
+				return
+			}
 		} else if strings.HasPrefix(path, "/ingest/v1") {
 			if !m.handleIngestRateLimitAndQuota(w, r) {
 				return
@@ -90,7 +94,12 @@ func (m *Middleware) handleAPIRateLimit(w http.ResponseWriter, r *http.Request) 
 	if m.authn != nil {
 		user, _ = m.authn.AuthenticateRequest(r)
 	}
+	return m.AllowUser(w, r, user)
+}
 
+// AllowUser counts one request of a person or a token, or of an address when user is nil, and answers 429 when it is one too many. The MCP
+// endpoint calls it: what an assistant asks counts as asked by its person (D242).
+func (m *Middleware) AllowUser(w http.ResponseWriter, r *http.Request, user *auth.ContextUser) bool {
 	key := "api:ip:" + ClientIP(r)
 	rate := m.apiRate
 	burst := m.apiBurst

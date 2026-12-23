@@ -43,6 +43,7 @@ const (
 // API provides HTTP handlers for the read path /api/v1 (docs/11, docs/16 D14, D16).
 type API struct {
 	ssrfAllowlist *domain.PlatformSSRFAllowlist
+	assistantURL  string             // where assistants connect; empty when none may (D242)
 	publicURL     string             // the address of the web app, for the links in a report (D241)
 	provenance    ProvenanceVerifier // roots of trust for SLSA provenance (D194); nil: not configured
 	store         store.Store
@@ -281,7 +282,9 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/registries", a.handleListRegistries)
 	routes.HandleFunc("GET /api/v1/component-policies", a.handleListComponentPolicies)
 	routes.HandleFunc("GET /api/v1/automation-policies", a.handleListAutomationPolicies)
-	routes.HandleFunc("GET /api/v1/reports", a.handleListReports) // D241
+	routes.HandleFunc("GET /api/v1/reports", a.handleListReports)       // D241
+	routes.HandleFunc("GET /api/v1/assistants", a.handleListAssistants) // D242
+	routes.HandleFunc("DELETE /api/v1/assistants/{id}", a.handleDisconnectAssistant)
 	routes.HandleFunc("GET /api/v1/reports/pdf", a.handleMakeReport)
 	routes.HandleFunc("GET /api/v1/reports/{id}/pdf", a.handleReportFile)
 	routes.HandleFunc("GET /api/v1/dedup-policies", a.handleListDedupPolicies)

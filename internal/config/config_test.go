@@ -70,6 +70,26 @@ func TestLoadWithFlags(t *testing.T) {
 	}
 }
 
+// D242: assistants connect only where somebody turned it on. Reading their documents is on, and can be turned off.
+func TestLoad_MCP(t *testing.T) {
+	load := func() config.MCPConfig {
+		t.Helper()
+		cfg, err := config.Load(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.MCP
+	}
+	if got := load(); got != (config.MCPConfig{ClientDocuments: true}) {
+		t.Errorf("as it comes: %+v", got)
+	}
+	t.Setenv("RAMPART_MCP_ENABLED", "true")
+	t.Setenv("RAMPART_MCP_CLIENT_DOCUMENTS", "false")
+	if got := load(); got != (config.MCPConfig{Enabled: true}) {
+		t.Errorf("from the environment: %+v", got)
+	}
+}
+
 func TestLoadWithEnv(t *testing.T) {
 	t.Setenv("RAMPART_TARGET", "parser")
 	t.Setenv("RAMPART_SERVER_HTTP_ADDR", ":8088")

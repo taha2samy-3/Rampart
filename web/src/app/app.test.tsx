@@ -31,6 +31,13 @@ describe('bootstrap sequence', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('somebody who is signed in already goes on to the page of the server that connects an assistant', async () => {
+    mockFetch({ loggedIn: true });
+    const { history } = renderApp('/login?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dx');
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/oauth/authorize?client_id=x'));
+    expect(history.location.pathname).toBe('/login');
+  });
+
   it('a single identity provider skips the chooser and navigates to /auth/login', async () => {
     mockFetch({ loggedIn: false });
     renderApp('/login?return_to=%2Ffindings%3Fq%3Drisk%3Ahigh');
