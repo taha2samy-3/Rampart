@@ -104,7 +104,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 81
+  minSchemaVersion: 82
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -278,6 +278,10 @@ operator:
   # auto | on | off. auto starts the operator when the pod runs in a cluster (or has a kubeconfig) and carries on without it
   # otherwise; on refuses to start when there is no cluster configuration; off never starts it.
   mode: auto
+  # The Secrets in this release's namespace that ClusterIdentityProviders name (oidc.clientSecretRef,
+  # saml.spKeyPairRef): the operator may read these, by name, and no other Secret here (D1, D198). A
+  # ClusterIdentityProvider whose Secret is not listed stays Ready=False with SecretNotFound.
+  clusterIdentityProviderSecrets: []
 
 # Prometheus (docs/15 section 7). The ops port serves /metrics and is never routed through the ingress.
 metrics:

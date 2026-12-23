@@ -93,7 +93,7 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.backup.s3Credentials.existingSecret`, `accessKeyIdKey`, `secretAccessKeyKey` | `""`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | The Secret with the bucket's keys. Required with backup or recovery. |
 | `database.cnpg.recovery.enabled`, `sourceClusterName`, `targetTime` | `false`, `""`, `""` | Bootstrap from the archive of `sourceClusterName` (required), up to `targetTime` (RFC 3339) or the latest WAL. Creates the owner's Secret as initdb does. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
-| `database.minSchemaVersion` | `81` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.minSchemaVersion` | `82` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
 
 ### 3.4 `objectStorage` and `seaweedfs`
 
@@ -201,6 +201,7 @@ Minimums are enforced: `auditDays` and `eventsDays` at least 365 (PCI DSS 10.5.1
 |---|---|---|
 | `operator.enabled` | `true` | Installs the operator's permissions (RBAC), and lets the pod use the Kubernetes API (it mounts the ServiceAccount token). |
 | `operator.mode` | `auto` | `auto` starts the operator when the pod runs in a cluster (or has a kubeconfig) and carries on without it otherwise. `on` refuses to start when there is no cluster configuration. `off` never starts it. The schema checks the three words. |
+| `operator.clusterIdentityProviderSecrets` | `[]` | The Secrets, in the release's namespace, that ClusterIdentityProviders name (`oidc.clientSecretRef`, `saml.spKeyPairRef`). The chart renders a Role that lets the operator `get` these Secrets by name, and no other Secret in that namespace (D1, D198). A ClusterIdentityProvider whose Secret is not listed stays `Ready=False` with `SecretNotFound`. IdentityProviders in a tenant namespace need nothing here: the operator reads Secrets there already. |
 
 ### 3.9 `metrics`
 
@@ -360,6 +361,7 @@ Helm refuses an install whose values break the schema. It checks only these keys
 | `replicaCount` | integer, at least 1 |
 | `image.repository` | non-empty string; `image.tag` a string |
 | `operator.enabled`, `operator.mode` | boolean; `auto`, `on` or `off` |
+| `operator.clusterIdentityProviderSecrets` | unique Secret names (DNS subdomain, lower case, up to 253) |
 | `telemetry.logLevel`, `logFormat`, `otlpEndpoint` | `debug`/`info`/`warn`/`error`; `json`/`text`; string |
 | `database.cnpg.enabled`, `instances` | boolean; integer at least 1 |
 | `database.existingSecret`, `minSchemaVersion` | string; integer at least 15 |

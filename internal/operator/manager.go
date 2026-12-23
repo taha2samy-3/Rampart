@@ -43,6 +43,9 @@ var (
 	gvkScanSource  = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ScanSource"}
 	gvkSLAPolicy   = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "SLAPolicy"}
 	gvkConnector   = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "Connector"}
+
+	gvkIdentityProvider        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "IdentityProvider"}
+	gvkClusterIdentityProvider = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterIdentityProvider"}
 	// D62: risk policies and the cluster-wide defaults.
 	gvkRiskPolicy        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "RiskPolicy"}
 	gvkClusterRiskPolicy = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterRiskPolicy"}
@@ -151,6 +154,8 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	if cfg.PublicURL != "" {
 		op.SetPublicURL(cfg.PublicURL)
 	}
+	// A ClusterIdentityProvider's Secrets are in Rampart's own namespace (D198).
+	op.SetOwnNamespace(firstSet(cfg.ServiceAccountNamespace, cfg.LeaderElectionNamespace))
 	k := &kube{c: mgr.GetClient(), reader: mgr.GetAPIReader(), cfg: cfg, logger: logger}
 
 	tenants := &cr[TenantCR, TenantStatus]{k: k, gvk: gvkTenant, reconcile: func(ctx context.Context, c *TenantCR) (*TenantStatus, error) {
@@ -176,6 +181,14 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	connectors := &cr[ConnectorCR, ConnectorStatus]{k: k, gvk: gvkConnector, reconcile: func(ctx context.Context, c *ConnectorCR) (*ConnectorStatus, error) {
 		return op.ReconcileConnector(ctx, c)
 	}, status: func(c *ConnectorCR) *ConnectorStatus { return &c.Status }, finalize: op.FinalizeConnector,
+		periodicRequeue: 15 * time.Minute}
+
+	// Identity providers were reconciled by nothing until D198: the CRDs were installed and the resources ignored.
+	idps := &cr[IdentityProviderCR, IdentityProviderStatus]{k: k, gvk: gvkIdentityProvider, reconcile: op.ReconcileIdentityProvider,
+		status: func(c *IdentityProviderCR) *IdentityProviderStatus { return &c.Status }, finalize: op.FinalizeIdentityProvider,
+		periodicRequeue: 15 * time.Minute} // a rotated Secret is read again, as connectors do
+	clusterIdps := &cr[ClusterIdentityProviderCR, IdentityProviderStatus]{k: k, gvk: gvkClusterIdentityProvider, reconcile: op.ReconcileClusterIdentityProvider,
+		status: func(c *ClusterIdentityProviderCR) *IdentityProviderStatus { return &c.Status }, finalize: op.FinalizeClusterIdentityProvider,
 		periodicRequeue: 15 * time.Minute}
 
 	policyCR := func(gvk schema.GroupVersionKind, r *PolicyReconciler) *cr[PolicyCR, PolicyStatus] {
@@ -216,10 +229,11 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"clusterfeed": {gvkClusterFeed, clusterFeed}, "clustercomplianceframework": {gvkClusterComplianceFramework, clusterFrameworks},
 		"clusterparser": {gvkClusterParser, clusterParsers}, "clustersbomparser": {gvkClusterSBOMParser, clusterSBOMs},
 		"clusterexternalanalyzer": {gvkClusterExternalAnalyzer, clusterExternalAnalyzers}, "clustersbomanalyzer": {gvkClusterSBOMAnalyzer, clusterSBOMAnalyzers},
-		"clusterexternaltracker": {gvkClusterExternalTracker, clusterExternalTrackers},
-		"clusterlicensegroup":    {gvkClusterLicenseGroup, clusterLicenseGroups},
-		"clusterpackageregistry": {gvkClusterPackageRegistry, clusterPackageRegistries},
-		"clustercomponentpolicy": {gvkClusterComponentPolicy, clusterComponentPolicies}} {
+		"clusterexternaltracker":  {gvkClusterExternalTracker, clusterExternalTrackers},
+		"clusterlicensegroup":     {gvkClusterLicenseGroup, clusterLicenseGroups},
+		"clusterpackageregistry":  {gvkClusterPackageRegistry, clusterPackageRegistries},
+		"clustercomponentpolicy":  {gvkClusterComponentPolicy, clusterComponentPolicies},
+		"clusteridentityprovider": {gvkClusterIdentityProvider, clusterIdps}} {
 		if err := ctrl.NewControllerManagedBy(mgr).Named(name).For(newObj(c.gvk), gen).Complete(c.r); err != nil {
 			return nil, err
 		}
@@ -236,7 +250,8 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"complianceframework": {gvkComplianceFramework, frameworks}, "parser": {gvkParser, parsers},
 		"externalanalyzer": {gvkExternalAnalyzer, externalAnalyzers}, "sbomanalyzer": {gvkSBOMAnalyzer, sbomAnalyzers},
 		"externaltracker": {gvkExternalTracker, externalTrackers}, "tickettracker": {gvkTicketTracker, ticketTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups},
-		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "reportingest": {gvkReportIngest, reportIngests}} {
+		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "reportingest": {gvkReportIngest, reportIngests},
+		"identityprovider": {gvkIdentityProvider, idps}} {
 		gvk := c.gvk
 		if err := ctrl.NewControllerManagedBy(mgr).Named(name).For(newObj(gvk), gen).
 			Watches(newObj(gvkTenant), handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
@@ -489,4 +504,14 @@ func (p *apiSecretProvider) GetSecret(ctx context.Context, namespace, name, key 
 		return nil, fmt.Errorf("secret %s/%s has no key %q", namespace, name, key)
 	}
 	return v, nil
+}
+
+// firstSet is the first value that is not empty.
+func firstSet(v ...string) string {
+	for _, s := range v {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
 }

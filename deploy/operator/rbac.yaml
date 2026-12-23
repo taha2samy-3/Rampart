@@ -102,6 +102,12 @@ rules:
       - reportingests/finalizers
       - complianceframeworks/finalizers
       - clustercomplianceframeworks/finalizers
+      - identityproviders
+      - identityproviders/status
+      - identityproviders/finalizers
+      - clusteridentityproviders
+      - clusteridentityproviders/status
+      - clusteridentityproviders/finalizers
     verbs:
       - get
       - list

@@ -4177,3 +4177,47 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 **Not verified.**
 - The 5M run. It is dispatched after this merges, since the nightly runs only on `main`.
 - A prefix `LIKE $n` under a generic plan. PostgreSQL may switch a prepared statement to a generic plan after five runs, and a generic plan cannot use the prefix index. The exact id, the common case, is served either way.
+
+## D198: identity providers declared as resources are reconciled, and their Secrets are read, checked and kept sealed (2026-12-23)
+
+**Problem.**
+- The IdentityProvider and ClusterIdentityProvider CRDs were installed, but no controller was registered for them. A provider applied with `kubectl` stayed without status, and sign-in never saw it.
+- The operator's RBAC did not include the two resources, so a registered controller could not have read them.
+- `oidc.clientSecretRef` was never read. The only working path was an inline `clientSecret` in the spec, stored readable in the `spec` column.
+- `saml.spKeyPairRef` was in the CRD and ignored. There was no SP key, so no signed requests, no Single Logout and no encrypted assertions (D199 needs it).
+
+**Decision.**
+- Both controllers are registered. The namespaced one watches Tenants like the other tenant resources (D17, D20). Both requeue every 15 minutes, as connectors do, so a rotated Secret is read again. A provider that is not Ready is retried sooner by the generic controller.
+- The RBAC (`templates/rbac.yaml` and `deploy/operator/rbac.yaml`) grants both resources, their status and their finalizers. `TestOperatorRBACCoversEveryController` checks both files.
+- The operator reads the Secrets and checks them before it stores anything:
+  - `oidc.clientSecretRef`: the key's value, with a trailing CR/LF trimmed (`kubectl create secret --from-file` keeps the newline). An empty value is refused.
+  - `saml.spKeyPairRef`: a `kubernetes.io/tls` Secret (`tls.crt`, `tls.key`). The pair must match, the certificate must be valid now, and the key must be RSA with at least 2048 bits. ECDSA is refused: SAML signing and XML encryption with crewjam/saml use RSA.
+  - On any failure the provider is `Ready=False` and is not stored or updated. The reasons are `SecretNotFound`, `SecretEmpty`, `InvalidKeyPair`, `InvalidSpec`, `SecretsUnavailable` (no `auth.session.keyFile`, or the operator does not know its namespace) and `SecretSyncFailed`.
+- The values are sealed with the per-tenant cipher already used for `secret_material` (AES-256-GCM). The scope is the tenant, or `uuid.Nil` for a ClusterIdentityProvider. The name is `identity-provider/<name>`, so sealed bytes copied to another tenant or another provider do not open. They are stored in a new column, `identity_provider.sealed_secrets` (migration 00082, expand-only). Schema 82.
+  - Not in `secret_material`: its `tenant_id` is NOT NULL and references `tenant`, and a ClusterIdentityProvider has no tenant.
+- The spec stored in the database never holds a client secret. The reconciler clears `oidc.clientSecret` before it saves.
+- The server opens the sealed bytes when it loads one provider (`openingIdPStore.Get`), with the key from `auth.session.keyFile`, and fills the client secret and the SP key pair in memory. A provider whose secrets cannot be opened is an error, never a provider without its secret. Listing providers opens nothing.
+- A ClusterIdentityProvider's Secret lives in the release's namespace. The operator must not read Secrets there (D1, asserted on kind), so a Role grants `get` on the Secrets named in `operator.clusterIdentityProviderSecrets`, by name, and nothing else. A first version granted every Secret in that namespace and broke the D1 assertion. Named Secrets keep D1: the session key and the database passwords stay unreadable.
+- The CRDs describe both refs. `spKeyPairRef` requires `name` and has no `key`: the TLS Secret's keys are fixed.
+
+**Known limit.**
+- A provider written through `rampart apply` (config mode, not the operator) can still carry an inline `clientSecret`, stored in the spec as before. The operator path never stores it. Moving `apply` to sealed secrets needs the cipher in the CLI's write path. It is left for the decision review.
+
+**Tests.**
+- `internal/operator/idp_secrets_test.go`:
+  - an OIDC provider is sealed: no plaintext, the inline secret is dropped, the newline is trimmed, and the bytes do not open for another tenant, another name or the platform scope;
+  - rotation: the new value is sealed on the next reconcile;
+  - ten refusals: no secret storage, missing Secret, a Secret only in another namespace, empty value, a ref without a key, a key pair without `tls.key`, RSA 1024, ECDSA, an expired certificate, the key of another certificate;
+  - a ClusterIdentityProvider reads from the operator's namespace and is sealed with `uuid.Nil`.
+  - Six mutants were caught: no trim, no key-pair check, the tenant's scope for a cluster provider, an empty value allowed, the inline secret kept, the tenant namespace for a cluster provider.
+- `internal/auth/idp_secrets_test.go`: the store wrapper opens and fills the secrets of a tenant provider and a cluster provider, passes a provider without secrets and an unknown one through, and refuses bytes sealed for another provider, bytes sealed with another key, junk, and a sealed value that is not the secrets' JSON. Without a key, the error names `auth.session.keyFile`. Listing opens nothing. `ParseSPKeyPair` refuses junk.
+- `internal/store/idp_sealed_secrets_test.go` (PostgreSQL, CI): the column round-trips through create, get and list, for a tenant provider and a cluster provider, and approving a domain keeps it.
+- `hack/e2e/kind.sh`, on a real cluster:
+  - an OIDC provider and a SAML provider (key pair made with `openssl`) in a tenant namespace become Ready, and so does a ClusterIdentityProvider whose Secret is listed in the values;
+  - a provider with a missing Secret, and a cluster provider whose Secret is not listed, are `SecretNotFound` and are not stored;
+  - `can-i`: the listed Secret yes; an unlisted Secret and the session key no;
+  - the database has sealed bytes for the three ready providers, and neither the client secret nor a private key appears in `sealed_secrets` or `spec`. The client secret is not in the logs.
+
+**Not verified.**
+- A sign-in against a real OIDC or SAML provider with the opened secret. The kind test stops at the database; the OIDC flow tests use a test issuer, not a provider reconciled on a cluster.
+- The 15-minute requeue on a cluster. It is the setting connectors use; no test waits for it.

@@ -52,6 +52,7 @@ wait_until() { # wait_until <seconds> <description> <command...>
 helm_args=(
   --namespace "$NS" --set "image.repository=$IMAGE_REPO" --set "image.tag=$IMAGE_TAG" --set image.pullPolicy=Never
   --set database.cnpg.instances=1 --set database.cnpg.storage.size=1Gi --set seaweedfs.persistence.size=1Gi
+  --set "operator.clusterIdentityProviderSecrets={e2e-cluster-oidc}"
 )
 
 log "Install the CloudNativePG operator (the chart's bundled database needs it)"
@@ -212,6 +213,69 @@ assert_eq "$(kubectl auth can-i get secrets -n "$NS" "$as")" "no" "operator must
 assert_eq "$(kubectl auth can-i list secrets --all-namespaces "$as")" "no" "operator must not list Secrets cluster-wide"
 assert_eq "$(kubectl auth can-i delete namespaces "$as")" "no" "operator must not delete namespaces"
 assert_eq "$(kubectl auth can-i create clusterroles "$as")" "no" "operator must not create ClusterRoles"
+
+log "Identity providers read their Secrets and keep them sealed (D198)"
+IDP_SECRET="e2e-oidc-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+idp_dir="$(mktemp -d)"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=rampart-e2e-sp" \
+  -keyout "$idp_dir/tls.key" -out "$idp_dir/tls.crt" >/dev/null 2>&1 || fail "openssl could not make the SP key pair"
+kubectl -n "$TEAM_NS" create secret generic e2e-oidc --from-literal=client-secret="$IDP_SECRET" >/dev/null
+kubectl -n "$TEAM_NS" create secret tls e2e-sp --cert="$idp_dir/tls.crt" --key="$idp_dir/tls.key" >/dev/null
+kubectl -n "$NS" create secret generic e2e-cluster-oidc --from-literal=client-secret="$IDP_SECRET" >/dev/null
+kubectl -n "$NS" create secret generic e2e-cluster-unlisted --from-literal=client-secret="$IDP_SECRET" >/dev/null
+rm -rf "$idp_dir"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: IdentityProvider
+metadata: {name: corp-oidc, namespace: $TEAM_NS}
+spec:
+  type: oidc
+  oidc: {issuer: "https://idp.example.com", clientId: rampart, clientSecretRef: {name: e2e-oidc, key: client-secret}}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: IdentityProvider
+metadata: {name: corp-saml, namespace: $TEAM_NS}
+spec:
+  type: saml
+  saml: {metadataURL: "https://idp.example.com/saml/metadata", spKeyPairRef: {name: e2e-sp}}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: IdentityProvider
+metadata: {name: no-secret, namespace: $TEAM_NS}
+spec:
+  type: oidc
+  oidc: {issuer: "https://idp.example.com", clientId: rampart, clientSecretRef: {name: does-not-exist, key: client-secret}}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterIdentityProvider
+metadata: {name: e2e-cluster}
+spec:
+  type: oidc
+  oidc: {issuer: "https://idp.example.com", clientId: rampart, clientSecretRef: {name: e2e-cluster-oidc, key: client-secret}}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterIdentityProvider
+metadata: {name: e2e-cluster-unlisted}
+spec:
+  type: oidc
+  oidc: {issuer: "https://idp.example.com", clientId: rampart, clientSecretRef: {name: e2e-cluster-unlisted, key: client-secret}}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready identityprovider/corp-oidc identityprovider/corp-saml --timeout=120s
+kubectl wait --for=condition=Ready clusteridentityprovider/e2e-cluster --timeout=120s
+reason_of() { kubectl get "$@" -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'; }
+wait_until 60 "SecretNotFound for a missing Secret" bash -c "[ \"\$(kubectl -n $TEAM_NS get identityprovider no-secret -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].reason}')\" = SecretNotFound ]"
+wait_until 60 "SecretNotFound for a Secret the values do not list" bash -c "[ \"\$(kubectl get clusteridentityprovider e2e-cluster-unlisted -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].reason}')\" = SecretNotFound ]"
+assert_eq "$(reason_of -n "$TEAM_NS" identityprovider corp-oidc)" "Reconciled" "the OIDC provider's reason"
+as="--as=system:serviceaccount:$NS:$SA"
+assert_eq "$(kubectl auth can-i get secret/e2e-cluster-oidc -n "$NS" "$as")" "yes" "the operator reads a Secret the values list"
+assert_eq "$(kubectl auth can-i get secret/e2e-cluster-unlisted -n "$NS" "$as")" "no" "the operator must not read an unlisted Secret in its namespace"
+assert_eq "$(kubectl auth can-i get "secret/$REL-session" -n "$NS" "$as")" "no" "the operator must not read the session key"
+pg_idp() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
+assert_eq "$(pg_idp "select count(*) from identity_provider where name in ('corp-oidc','corp-saml','e2e-cluster') and sealed_secrets is not null")" "3" "the three ready providers are stored with sealed Secrets"
+assert_eq "$(pg_idp "select count(*) from identity_provider where name in ('no-secret','e2e-cluster-unlisted')")" "0" "a provider whose Secret cannot be read is not stored"
+assert_eq "$(pg_idp "select count(*) from identity_provider where position('$IDP_SECRET'::bytea in sealed_secrets) > 0 or spec::text like '%$IDP_SECRET%'")" "0" "no client secret is stored in plaintext"
+assert_eq "$(pg_idp "select count(*) from identity_provider where position('PRIVATE KEY'::bytea in sealed_secrets) > 0 or spec::text like '%PRIVATE KEY%'")" "0" "no SP private key is stored in plaintext"
+case "$(kubectl -n "$NS" logs "deploy/$REL" -c rampart --tail=2000)" in *"$IDP_SECRET"*) fail "the client secret is in the application log" ;; esac
 
 log "Database: roles, bindings and encrypted secret material"
 pg() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }

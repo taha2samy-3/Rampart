@@ -850,11 +850,15 @@ func (r *PolicyReconciler) Finalize(ctx context.Context, cr *PolicyCR) (*PolicyS
 
 // IdentityProviderReconciler reconciles tenant-scoped IdentityProvider custom resources (docs/04, docs/14, docs/16 D64).
 type IdentityProviderReconciler struct {
-	store apply.ConfigStore
+	store   apply.ConfigStore
+	secrets SecretProvider
+	sealer  SecretSealer
+	now     func() time.Time
 }
 
-func NewIdentityProviderReconciler(store apply.ConfigStore) *IdentityProviderReconciler {
-	return &IdentityProviderReconciler{store: store}
+// NewIdentityProviderReconciler reads the Secrets a provider names from its own namespace and seals them (D198).
+func NewIdentityProviderReconciler(store apply.ConfigStore, secrets SecretProvider, sealer SecretSealer) *IdentityProviderReconciler {
+	return &IdentityProviderReconciler{store: store, secrets: secrets, sealer: sealer, now: time.Now}
 }
 
 func (r *IdentityProviderReconciler) Reconcile(ctx context.Context, cr *IdentityProviderCR) (*IdentityProviderStatus, error) {
@@ -889,6 +893,15 @@ func (r *IdentityProviderReconciler) Reconcile(ctx context.Context, cr *Identity
 		status.SetCondition("Ready", "False", "InvalidSpec", err.Error())
 		return status, nil
 	}
+	if idp.Spec.OIDC != nil {
+		idp.Spec.OIDC.ClientSecret = "" // only ever from the Secret, sealed: never readable in the spec (D198)
+	}
+	sealed, fail := sealIdPSecrets(ctx, r.secrets, r.sealer, cr.Metadata.Namespace, tenant.ID, cr.Metadata.Name, idp.Spec, r.now())
+	if fail != nil {
+		status.SetCondition("Ready", "False", fail.reason, fail.message)
+		return status, nil
+	}
+	idp.SealedSecrets = sealed
 
 	// Preserve existing domain approvals if already present (D27)
 	existingApproved := make(map[string]domain.DomainClaimStatus)
@@ -942,11 +955,17 @@ func (r *IdentityProviderReconciler) Finalize(ctx context.Context, cr *IdentityP
 
 // ClusterIdentityProviderReconciler reconciles platform-wide ClusterIdentityProvider custom resources (docs/04, docs/14, docs/16 D64).
 type ClusterIdentityProviderReconciler struct {
-	store apply.ConfigStore
+	store     apply.ConfigStore
+	secrets   SecretProvider
+	sealer    SecretSealer
+	namespace string // Rampart's own: where a cluster-wide provider's Secrets are
+	now       func() time.Time
 }
 
-func NewClusterIdentityProviderReconciler(store apply.ConfigStore) *ClusterIdentityProviderReconciler {
-	return &ClusterIdentityProviderReconciler{store: store}
+// NewClusterIdentityProviderReconciler reads the Secrets a cluster-wide provider names from Rampart's own namespace
+// and seals them with the platform's key (D198).
+func NewClusterIdentityProviderReconciler(store apply.ConfigStore, secrets SecretProvider, sealer SecretSealer) *ClusterIdentityProviderReconciler {
+	return &ClusterIdentityProviderReconciler{store: store, secrets: secrets, sealer: sealer, now: time.Now}
 }
 
 func (r *ClusterIdentityProviderReconciler) Reconcile(ctx context.Context, cr *ClusterIdentityProviderCR) (*IdentityProviderStatus, error) {
@@ -970,6 +989,15 @@ func (r *ClusterIdentityProviderReconciler) Reconcile(ctx context.Context, cr *C
 		status.SetCondition("Ready", "False", "InvalidSpec", err.Error())
 		return status, nil
 	}
+	if idp.Spec.OIDC != nil {
+		idp.Spec.OIDC.ClientSecret = ""
+	}
+	sealed, fail := sealIdPSecrets(ctx, r.secrets, r.sealer, r.namespace, uuid.Nil, cr.Metadata.Name, idp.Spec, r.now())
+	if fail != nil {
+		status.SetCondition("Ready", "False", fail.reason, fail.message)
+		return status, nil
+	}
+	idp.SealedSecrets = sealed
 	if err := r.store.SaveIdentityProvider(ctx, nil, idp); err != nil {
 		status.SetCondition("Ready", "False", "StorageError", err.Error())
 		return status, err

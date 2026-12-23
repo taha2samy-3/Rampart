@@ -63,6 +63,9 @@ type HandlerDeps struct {
 	SAMLReplay SAMLReplayStore
 	// MetadataClient fetches SAML IdP metadata by URL; nil uses a client with a 10 s timeout.
 	MetadataClient *http.Client
+	// OpenIdPSecrets opens the secrets the operator sealed for an identity provider (D198). Without it, a provider
+	// with sealed secrets cannot be used.
+	OpenIdPSecrets IdPSecretOpener
 
 	Product string
 	Version string
@@ -90,6 +93,9 @@ func NewHandlers(d HandlerDeps) *Handlers {
 	}
 	if d.DeviceAuth == nil && d.Authn != nil {
 		d.DeviceAuth = NewDeviceAuthManager(d.Authn.store)
+	}
+	if d.IdPs != nil {
+		d.IdPs = openingIdPStore{inner: d.IdPs, open: d.OpenIdPSecrets}
 	}
 	return &Handlers{
 		HandlerDeps: d,

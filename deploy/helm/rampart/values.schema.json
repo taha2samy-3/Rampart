@@ -67,6 +67,15 @@
     "operator": {
       "type": "object",
       "properties": {
+        "clusterIdentityProviderSecrets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+            "maxLength": 253
+          },
+          "uniqueItems": true
+        },
         "enabled": {
           "type": "boolean"
         },

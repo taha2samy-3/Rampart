@@ -62,6 +62,14 @@ type IdPSAMLConfig struct {
 	NameIDFormat      string           `json:"nameIDFormat,omitempty"`
 	Attributes        OIDCClaimsConfig `json:"attributes,omitempty"`
 	AllowIdPInitiated bool             `json:"allowIdPInitiated,omitempty"`
+	// SPKeyPairRef names a kubernetes.io/tls Secret (tls.crt, tls.key) in the resource's namespace, or in Rampart's
+	// own namespace for a ClusterIdentityProvider: the service provider's key pair (D198).
+	SPKeyPairRef *SecretNameRef `json:"spKeyPairRef,omitempty"`
+}
+
+// SecretNameRef names a Kubernetes Secret whose keys are fixed by its type.
+type SecretNameRef struct {
+	Name string `json:"name"`
 }
 
 // IdPLoginConfig defines login filters and domain claims (docs/14 section 7, docs/16 D27).
@@ -136,6 +144,10 @@ type IdentityProvider struct {
 	Status      IdentityProviderStatus `json:"status"`
 	CreatedAt   time.Time              `json:"createdAt"`
 	UpdatedAt   time.Time              `json:"updatedAt"`
+	// SealedSecrets is IdPSecrets sealed by the operator (D198). It never leaves the server: not in JSON, not in the API.
+	SealedSecrets []byte `json:"-"`
+	// Secrets is SealedSecrets opened, in the sign-in code only.
+	Secrets *IdPSecrets `json:"-"`
 }
 
 // Validate checks spec validity.

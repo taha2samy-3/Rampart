@@ -693,6 +693,12 @@ func (r *Runner) buildAuthHandlers(st store.Store, authn *auth.Authenticator) (*
 	if rs, ok := st.(auth.SAMLReplayStore); ok {
 		deps.SAMLReplay = rs // the PostgreSQL store; without it SAML sign-in is refused (D172)
 	}
+	// The operator seals an identity provider's Secrets with this key; sign-in opens them with it (D198).
+	if key, kerr := readSecretFile(r.cfg.Auth.Session.KeyFile); kerr == nil {
+		if cipher, cerr := secrets.NewCipher(key); cerr == nil {
+			deps.OpenIdPSecrets = cipher.Decrypt
+		}
+	}
 	oc := r.cfg.Auth.OIDC
 	ba := r.cfg.Auth.BootstrapAdmin
 	hasOIDC := oc.Issuer != ""
