@@ -4965,3 +4965,44 @@ Changing tenant made a session with a new 24 hours, so a session could go on wit
 - The parser images are built for amd64 only.
 
 **Tests.** `internal/automation/actions_test.go` has the refusals and each case of the two actions. `internal/store/automation_actions_test.go` runs them on PostgreSQL: one message for a scan, a connector that cannot send, what a failed run left, the gate of a branch and of a pull request, a reopened finding, a deadline that passes once, and a sweep that fails. `internal/connectors/delivery_queue_test.go` has the routing.
+
+## D231: an exception accepts a risk for all that matches a condition, until a date (2026-12-23)
+
+**Context.** docs/01 E7 and docs/04 plan an `Exception` resource. A risk acceptance (D39) names findings one by one, so a new finding of the same kind needs a new request. An automation policy (D228) decides by a condition, but its decision has no end, and it may not accept a risk.
+
+**Decision.**
+- An `Exception` has a condition, a justification, an owner and an end. The condition is the one of an automation policy, with the same fields and the same limit on its cost.
+- It leads to a risk acceptance, the same row that a person's request makes. Approval, expiry, the paused deadline, the reminders before the end, proof files and the Workflow page are therefore the same code and not a second set of rules.
+- It only accepts a risk. docs/04 planned `decision: not_affected` too. That says that the vulnerability cannot be used here, which does not stop being true on a date, and an automation policy already does it.
+- It is namespaced only. Whoever runs the platform does not accept a risk in the name of a tenant.
+- The owner counts as the one who asks. Nobody can say who applied a resource through GitOps, and the owner is the person who gains from it. They must be a member of the tenant and cannot approve it, however their e-mail is written.
+- Deciding on it needs the maintainer role on the whole tenant. A maintainer of one application may decide on a person's request for the findings of that application, but an exception also takes findings that are still to come, in any application. For the same reason an exception that names no finding yet is not open to everyone.
+- One limit, `maxFindings`, guards against a condition that says more than was meant. Above it at the start, nothing is accepted. It is 100 unless the resource says otherwise, as for a request of a person, and at most 1000, because one request has to stay something an approver can look at.
+- A decision holds for what the exception says, known by a hash of the spec with its defaults. A changed spec is a new request. Findings that still match pass to the new acceptance in the same transaction, so that they do not come back to the queue when nothing has to be approved.
+- A person has the last word. A finding that someone took out is not accepted again, and a revoked or rejected exception is not asked for again until it changes.
+- A finding that no longer matches is released. The condition reads a finding as it was before it was accepted, or a condition on the state would release each finding it accepted.
+- The scan accepts and releases in the transaction of the merge, before the automation policies, so a ticket is not asked for and no policy decides what is accepted. A loop does the rest every 30 seconds for changed resources, and compares all the findings every 15 minutes for what changes without a scan, such as the age of a finding.
+- A scan holds the acceptance with a shared lock while it adds to it. Whoever revokes or ends it waits, and reads its findings again after that. Without this, a finding could stay accepted under an acceptance that had ended.
+
+**Rejected.**
+- A new decision table for exceptions: it would need its own approval, expiry, reminders and screen.
+- Checking the condition when a finding is read: the state, the deadline and the gate would have to be computed in each query, and the timeline would not show who accepted what.
+- A request for each finding that matches: an approver would click through the same reason many times.
+
+**Search.** `acceptance:<id>` finds the findings that an acceptance names. Before, an approver saw only how many there were.
+
+**Known limits.**
+- An exception that is edited while it waits for approval is a new request, and the old one stays in the list as revoked.
+- At the limit, which of the matching findings are accepted follows the order in which they came.
+
+**Tests.** `internal/exception` has the refusals, the hash and the choice between exceptions. `internal/store/exceptions_test.go` runs on PostgreSQL: what is there and what comes, the gate of a pull request, approval and who may give it, rejection, what stands in the way, the limit, a change, a deletion, a person's decision, a finding that got worse, the end, other decisions, and a revocation during a scan. `internal/operator/exception_test.go` has each status. `hack/e2e/kind.sh` runs the resource, the operator and the server together.
+
+## D232: a severity that moves alone changes the finding (2026-12-23)
+
+**Context.** A scan changes a stored finding when the hash of its content differs: the title, the description, the severity in the words of the tool, the CVSS vector and the file (D13). A SARIF rule has its score in `security-severity`, which is none of these. When a tool raised the score of a rule from 3.0 to 9.5 and changed nothing else, the finding stayed low, with the old deadline. A test of D231 found it.
+
+**Decision.** The merge also compares the severity. A severity that a person or a policy set stays (D59, D228), and so does every value when the source is set to keep them (`fieldMerge: keep`, D224).
+
+**Rejected.** Adding the severity to the hash: each stored finding would then differ from its next report, and the first scan after an upgrade would write a change for every finding there is.
+
+**Tests.** `TestRescan_ASeverityThatMovedAlone`: up, unchanged, down, and one that a person set.

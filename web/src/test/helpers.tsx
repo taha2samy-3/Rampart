@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AutomationMatch, AutomationPolicyItem, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role } from '@/api/types';
+import type { AutomationMatch, AutomationPolicyItem, ExceptionItem, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role } from '@/api/types';
 
 export const SESSION = {
   user: { id: 'u1', email: 'sara@acme.example', name: 'Sara Ahmed' },
@@ -126,6 +126,8 @@ export interface Scenario {
   ticketTrackers?: Array<{ id: string; namespace?: string; name: string; enabled: boolean; spec: { trackerRef: { scope?: string; namespace?: string; name: string }; defaultProject?: string; ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number } }; status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }> } }>;
   registries?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; ecosystem: string; url?: string; cacheValidity?: string; rateLimitPerMinute?: number }; error?: string }>;
   automationPolicies?: AutomationPolicyItem[];
+  exceptions?: ExceptionItem[];
+  exceptionsFail?: boolean;
   /** The pages of matches by the ref of the policy. */
   automationMatches?: Record<string, AutomationMatch[][]>;
   automationMatchesFail?: boolean;
@@ -546,6 +548,10 @@ export function mockFetch(sc: Scenario): Calls {
     }
     if (path === '/api/v1/registries') {
       return json({ configured: true, items: sc.registries ?? [] });
+    }
+    if (path === '/api/v1/exceptions') {
+      if (sc.exceptionsFail) return json({ title: 'Broken', status: 500 }, 500);
+      return json({ configured: true, items: sc.exceptions ?? [] });
     }
     if (path === '/api/v1/automation-policies') {
       return json({ configured: true, items: sc.automationPolicies ?? [] });

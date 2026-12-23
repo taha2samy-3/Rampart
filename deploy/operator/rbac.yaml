@@ -50,6 +50,7 @@ rules:
       - componentpolicies
       - clustercomponentpolicies
       - automationpolicies
+      - exceptions
       - clusterautomationpolicies
       - reportingests
       - connectors/status
@@ -74,6 +75,7 @@ rules:
       - componentpolicies/status
       - clustercomponentpolicies/status
       - automationpolicies/status
+      - exceptions/status
       - clusterautomationpolicies/status
       - reportingests/status
       - complianceframeworks
@@ -110,6 +112,7 @@ rules:
       - componentpolicies/finalizers
       - clustercomponentpolicies/finalizers
       - automationpolicies/finalizers
+      - exceptions/finalizers
       - clusterautomationpolicies/finalizers
       - reportingests/finalizers
       - complianceframeworks/finalizers

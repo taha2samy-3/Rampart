@@ -484,6 +484,14 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 				curIdx++
 			}
 		}
+	case "acceptance": // the findings a risk acceptance names: those it holds, or would hold once approved (D231)
+		for _, v := range term.Values {
+			if uid, err := uuid.Parse(v.Raw); err == nil {
+				orClauses = append(orClauses, fmt.Sprintf("EXISTS (SELECT 1 FROM risk_acceptance_finding l WHERE l.finding_id = finding.id AND l.tenant_id = finding.tenant_id AND l.risk_acceptance_id = $%d)", curIdx))
+				args = append(args, uid)
+				curIdx++
+			}
+		}
 	case "run":
 		for _, v := range term.Values {
 			if uid, err := uuid.Parse(v.Raw); err == nil {

@@ -84,7 +84,7 @@ Occurrences that are no longer present are deleted after the retention period. R
 
 **RiskAcceptance**: `id`, `name`, `scope` (findings[] | rule + asset selector | vulnerability + application), `decision` (accept | mitigate | transfer | avoid), `justification` (OpenVEX justification enum when `not_affected`), `impact_statement`, `owner`, `approver?`, `status` (pending | approved | rejected | expired | revoked), `proof_files[]`, `expires_at`, `on_expiry` (reactivate | notify_only), `restart_sla_on_expiry`, `created_by`, `created_at`.
 
-**Exception / Waiver**: same shape as RiskAcceptance but matched by selector at ingest time (rule, path glob, purl pattern, CVE) so new findings are born in the accepted state.
+**Exception**: a resource with a condition. It leads to one RiskAcceptance, whose `exception_ref` names it, and new findings that match are accepted in the scan that reports them (D231). `exception_state` holds the acceptance it led to, the hash of the spec that was decided, and what stands in the way.
 
 **TicketLink**: `finding_id | group_id`, `connector_id`, `external_key` (e.g. `SEC-123`), `external_url`, `external_status`, `last_synced`, `sync_direction`.
 

@@ -29,6 +29,15 @@ const AUTOMATION = [
   { origin: 'tenant', namespace: 'payments', name: 'secrets-to-platform', ref: 'payments/secrets-to-platform', in_force: false, results: NO_RESULTS, error: 'condition: undefined field categry',
     spec: { mode: 'enforce', condition: 'finding.categry == "secret"', actions: { setOwner: 'platform@acme.example' } } },
 ];
+// Exceptions (D231): one in force, one that waits, one that matches too much.
+const EXCEPTIONS = [
+  { namespace: 'payments', name: 'internal-admin', ref: 'payments/internal-admin', status: 'approved', acceptance_id: 'ra-34', findings: 14, held: 12, approver: 'user:boss@acme.example', decided_at: '2026-12-20T10:00:00Z', checked_at: '2026-12-23T09:12:00Z',
+    spec: { condition: 'finding.severity == "low" && !app.internet_facing', justification: 'The admin tools are reachable only over the VPN, and a rewrite is planned', owner: 'sara.ahmed@acme.example', expiresAt: '2027-03-01T00:00:00Z', onExpiry: 'reactivate', maxFindings: 100 } },
+  { namespace: 'payments', name: 'legacy-crypto', ref: 'payments/legacy-crypto', status: 'pending', acceptance_id: 'ra-35', findings: 3, held: 0, checked_at: '2026-12-23T09:12:00Z',
+    spec: { condition: 'finding.rule_id == "weak-hash" && finding.file.startsWith("legacy/")', justification: 'The legacy module is switched off in January', owner: 'omar@acme.example', expiresAt: '2027-01-31T00:00:00Z', onExpiry: 'notify_only', maxFindings: 20 } },
+  { namespace: 'payments', name: 'base-image', ref: 'payments/base-image', status: 'refused', findings: 0, held: 0, checked_at: '2026-12-23T09:12:00Z', problem: '412 findings match the condition, and maxFindings is 100: nothing was accepted. Narrow the condition, or raise maxFindings',
+    spec: { condition: 'finding.fixed_version == ""', justification: 'Nothing to upgrade to', owner: 'sara.ahmed@acme.example', expiresAt: '2027-02-01T00:00:00Z', onExpiry: 'reactivate', maxFindings: 100 } },
+];
 const automationMatches = (ref) => {
   const p = AUTOMATION.find((a) => a.ref === ref);
   if (!p) return [];
@@ -165,6 +174,8 @@ const eventsOf = (id) => {
   return EVENTS.get(id);
 };
 const ACCEPTANCES = [
+  { id: 'ra-35', status: 'pending', exception_ref: 'payments/legacy-crypto', justification: 'The legacy module is switched off in January', owner: 'user:omar@acme.example', requester: 'user:omar@acme.example', expires_at: '2027-01-31T00:00:00Z', on_expiry: 'notify_only', created_at: '2026-12-23T09:00:00Z', finding_ids: ['f-1', 'f-2', 'f-3'] },
+  { id: 'ra-34', status: 'approved', exception_ref: 'payments/internal-admin', justification: 'The admin tools are reachable only over the VPN, and a rewrite is planned', owner: 'user:sara.ahmed@acme.example', requester: 'user:sara.ahmed@acme.example', approver: 'user:boss@acme.example', expires_at: '2027-03-01T00:00:00Z', on_expiry: 'reactivate', created_at: '2026-12-19T09:00:00Z', decided_at: '2026-12-20T10:00:00Z', finding_ids: Array.from({ length: 14 }, (_, i) => `f-${i + 1}`) },
   { id: 'ra-31', status: 'approved', justification: 'The payments admin API is only reachable over the VPN', owner: 'user:sara.ahmed@acme.example', requester: 'user:sara.ahmed@acme.example', approver: 'user:boss@acme.example', expires_at: new Date(Date.now() + 40 * 86400000).toISOString(), on_expiry: 'reactivate', created_at: new Date(Date.now() - 5 * 86400000).toISOString(), finding_ids: ['f0000000-0000-4000-8000-000000000001', 'f0000000-0000-4000-8000-000000000002'] },
   { id: 'ra-32', status: 'pending', justification: 'Legacy crypto algorithm in staging environment undergoing migration in Q1', owner: 'user:omar@acme.example', requester: 'user:omar@acme.example', expires_at: new Date(Date.now() + 60 * 86400000).toISOString(), on_expiry: 'close', created_at: new Date(Date.now() - 2 * 86400000).toISOString(), finding_ids: ['f0000000-0000-4000-8000-000000000003'] },
   { id: 'ra-33', status: 'expired', justification: 'Temporary waiver for CVE-2023-44487 during maintenance window', owner: 'user:sara.ahmed@acme.example', requester: 'user:sara.ahmed@acme.example', approver: 'user:boss@acme.example', expires_at: new Date(Date.now() - 10 * 86400000).toISOString(), on_expiry: 'reactivate', created_at: new Date(Date.now() - 70 * 86400000).toISOString(), finding_ids: ['f0000000-0000-4000-8000-000000000004'] },
@@ -1424,6 +1435,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET') {
       if (p === '/api/v1/hierarchy') return json(res, { items: [] });
       if (p === '/api/v1/snapshots') return json(res, { configured: true, items: snapshots(url.searchParams) });
+      if (p === '/api/v1/exceptions') return json(res, { items: scenario === 'populated' ? EXCEPTIONS : [], configured: true });
       if (p === '/api/v1/automation-policies') return json(res, { items: scenario === 'populated' ? AUTOMATION : [], configured: true });
       if (p === '/api/v1/automation-policies/matches') return json(res, { items: automationMatches(url.searchParams.get('policy')) });
       if (p === '/api/v1/registries' || p === '/api/v1/component-policies' || p === '/api/v1/identity-providers') {

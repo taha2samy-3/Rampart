@@ -451,6 +451,8 @@ func (r *Runner) Run(ctx context.Context) error {
 		expiry := workflow.New(storeBackend)
 		expiry.SetScorer(scorer)
 		go workflow.RunExpirySweeper(ctx, expiry, sys, sysPool, 15*time.Minute, r.logger)
+		// An exception that is applied, changed or deleted takes effect within half a minute (D231).
+		go workflow.RunExceptionSync(ctx, expiry, sys, sysPool, 30*time.Second, r.logger)
 	}
 	// Retention (docs/16 D53): expired tenant data every interval, and, when this process holds the owner URL
 	// (the all-in-one target), the monthly event and audit partitions too. Without it, the Helm CronJob

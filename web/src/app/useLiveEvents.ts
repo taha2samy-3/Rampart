@@ -26,6 +26,7 @@ export function invalidateTopic(qc: QueryClient, topic: string) {
       break;
     case 'operations':
       inv(qk.acceptances.all());
+      inv(qk.exceptions.all());
       inv(qk.heldCloses.all());
       inv(qk.notifications());
       inv(qk.groups.all());

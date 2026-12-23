@@ -456,18 +456,43 @@ spec: {occurrencesDays: 180, rawReportsDays: 90, secretReportsDays: 7, resolvedF
 Minimums and the reasons for them are in [16](16-implementation-decisions.md) D53. Until this resource exists the same values come from the configuration (`retention.*`).
 
 ### `Exception`
-Selector-based waiver that applies at ingest time.
+
+Accepts the risk of every finding that matches a condition, until a date (D231). It is namespaced: a tenant accepts its own risks, and there is no cluster kind.
 ```yaml
+apiVersion: rampart.aspm.dev/v1alpha1
 kind: Exception
+metadata: {name: internal-admin, namespace: team-payments}
 spec:
-  match: 'finding.rule_id == "CKV_AWS_18" && asset.type == "repository" && finding.location.file.startsWith("infra/sandbox/")'
-  decision: not_affected
-  justification: inline_mitigations_already_exist
-  owner: alice@example.com
-  expiresAt: "2027-01-31T00:00:00Z"
-  onExpiry: reactivate
-status: {matchedFindings: 14, state: Active}
+  condition: finding.severity == "low" && !app.internet_facing   # the same fields as in an AutomationPolicy
+  justification: The admin tools are reachable only over the VPN # required; the approver and an auditor read it
+  # impactStatement: What could happen, and to whom
+  owner: alice@example.com            # a member of the tenant, who answers for the risk
+  expiresAt: "2027-01-31T00:00:00Z"   # required, and at most riskAcceptanceMaxDays of the tenant from now
+  onExpiry: reactivate                # or notify_only: the findings stay accepted, and people are told
+  restartSlaOnExpiry: false           # true: each deadline starts again. false: the time it was accepted is not counted
+  maxFindings: 100                    # 1 to 1000
 ```
+The server makes one risk acceptance from it ([06](06-risk-and-sla.md) section 6), within half a minute:
+
+- When the tenant asks for approval, it waits on the Workflow page. A maintainer of the whole tenant decides, because an exception also takes findings that are still to come. The owner counts as the one who asked and cannot approve it.
+- Once it is approved it accepts the active findings that match, and a scan accepts new ones as it reports them. The CI gate, also that of a pull request, does not count those as new.
+- A finding that no longer matches, for example because its severity rose, goes back to where it was. A scan does this for the findings it changes, and every 15 minutes all are compared.
+- What a person decides stays. A finding that someone reopened is not accepted again by the same exception, and one that is under another risk acceptance stays there. An exception that someone revoked or rejected stays so until its spec changes.
+- A changed spec is a new request. The old acceptance is revoked, and its findings that still match are accepted by the new one, at once or when it is approved. An edit that is refused changes nothing. Deleting the resource puts its findings back.
+- When more than `maxFindings` match at the start, nothing is accepted, because the condition says more than was meant. Later, it takes no more than that many.
+
+| `Ready` | Reason | What it means |
+|---|---|---|
+| `Unknown` | `Pending` | the server has not looked at the spec yet |
+| `Unknown` | `AwaitingApproval` | a maintainer has to decide |
+| `True` | `Approved` | the message says how many findings it holds and until when |
+| `False` | `NotAccepted` | too many findings, an owner who is not a member, or a date the tenant does not allow; tried again every 15 minutes |
+| `False` | `Rejected`, `Revoked`, `Expired` | it accepts nothing any more; the message says who decided |
+| `False` | `InvalidSpec`, `TenantNotFound` | the resource is refused |
+
+`kubectl get rex` lists them. The Policies page shows the same, and the search `acceptance:<id>` lists the findings.
+
+To decide that findings are not affected or out of scope, use an `AutomationPolicy`. Such a decision has no end date.
 
 ### ComplianceFramework and ClusterComplianceFramework
 
@@ -651,7 +676,8 @@ Allowed in `status`: conditions, ids, timestamps, counters by severity/band (fix
 | Application / HierarchyNode | upsert rows, evaluate selectors against known assets, link workloads from connected clusters | counts, risk | yes: the row is kept and orphaned (D49) |
 | ScanSource | upsert row, mint ingest token Secret, start/stop watchers (kubernetes type), schedule pulls (apiPull) | last ingest, counters, Connected | yes: disabled, tokens revoked, secret material removed (D49) |
 | ReportIngest | enqueue parse job once per uid, mirror job state, GC on TTL | phase, stats | no |
-| DedupPolicy / RiskPolicy / SLAPolicy / RetentionPolicy / Exception | upsert policy row; enqueue recompute job when changed | evaluation counters | SLAPolicy yes: removed and due dates recomputed (D49); others no |
+| DedupPolicy / RiskPolicy / SLAPolicy / RetentionPolicy | upsert policy row; enqueue recompute job when changed | evaluation counters | SLAPolicy yes: removed and due dates recomputed (D49); others no |
+| Exception | upsert policy row; the server makes, changes or revokes its risk acceptance (D231) | how many findings it holds, or why it accepts nothing | no: the server revokes the acceptance within half a minute after the row is gone |
 | Policy | compile CEL (report compile errors as `Ready=False`), upsert | match counters | no |
 | Connector | validate credentials (test call), register webhooks, upsert | Connected, webhook URL | yes (deregister webhook) |
 | ClusterFeedMirror | upsert feed config, schedule sync jobs | per-feed last sync | no |

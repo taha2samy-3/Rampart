@@ -7,24 +7,30 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"rampart/internal/domain"
-	"rampart/internal/scoring"
 	"rampart/internal/store"
 )
 
 // Service runs risk-acceptance steps against a store.
 type Service struct {
 	store  store.Store
-	scorer *scoring.Scorer // optional: it carries the SLA policy and re-scores a finding whose clock moved
+	scorer Scorer // optional
 	now    func() time.Time
 }
 
+// Scorer carries the SLA policy and re-scores a finding whose clock moved.
+type Scorer interface {
+	Policy(ctx context.Context, tenantID uuid.UUID) domain.SLAPolicy
+	ScoreBatch(ctx context.Context, tenantID, applicationID uuid.UUID, fs []*domain.Finding) error
+}
+
 // SetScorer lets the service pause and resume the SLA clock of the findings it accepts and releases.
-func (s *Service) SetScorer(sc *scoring.Scorer) { s.scorer = sc }
+func (s *Service) SetScorer(sc Scorer) { s.scorer = sc }
 
 func (s *Service) policy(ctx context.Context, tenantID uuid.UUID) domain.SLAPolicy {
 	if s.scorer != nil {
@@ -119,16 +125,25 @@ func (s *Service) Approve(ctx context.Context, tenantID, id uuid.UUID, approver 
 		if ra.Status != domain.AcceptancePending {
 			return refuse("this risk acceptance is %s, not pending", ra.Status)
 		}
-		if ra.Requester == approver {
+		if strings.EqualFold(ra.Requester, approver) { // an e-mail is the same in any case
 			return refuse("the person who asked cannot approve their own risk acceptance")
 		}
 		if err := st.SetRiskAcceptanceStatus(ctx, tenantID, id, domain.AcceptancePending, domain.AcceptanceApproved, approver, "", now); err != nil {
 			return err
 		}
 		ra.Status, ra.Approver, ra.DecidedAt = domain.AcceptanceApproved, approver, &now
+		if err := s.reread(ctx, st, ra); err != nil {
+			return err
+		}
 		applied, skipped, err := s.apply(ctx, st, ra, approver, now)
+		if err != nil {
+			return err
+		}
+		if err := s.approvedException(ctx, st, ra, skipped); err != nil {
+			return err
+		}
 		out = &Outcome{Acceptance: *ra, Applied: applied, Skipped: skipped}
-		return err
+		return nil
 	})
 	return out, err
 }
@@ -166,22 +181,30 @@ func (s *Service) Revoke(ctx context.Context, tenantID, id uuid.UUID, by, reason
 		if err != nil {
 			return err
 		}
-		from := ra.Status
-		if from != domain.AcceptancePending && from != domain.AcceptanceApproved {
-			return refuse("this risk acceptance is %s and cannot be revoked", from)
-		}
-		if err := st.SetRiskAcceptanceStatus(ctx, tenantID, id, from, domain.AcceptanceRevoked, by, reason, now); err != nil {
-			return err
-		}
-		ra.Status, ra.DecisionNote, ra.DecidedAt = domain.AcceptanceRevoked, reason, &now
-		out = &Outcome{Acceptance: *ra, Skipped: []Skipped{}}
-		if from == domain.AcceptancePending {
-			return s.note(ctx, st, ra, "risk_acceptance_revoked", by, now, reason)
-		}
-		n, err := s.release(ctx, st, ra, by, now, true, "revoked", reason)
-		out.Applied = n
+		out, err = s.revoke(ctx, st, ra, by, reason, now)
 		return err
 	})
+	return out, err
+}
+
+func (s *Service) revoke(ctx context.Context, st store.Store, ra *domain.RiskAcceptance, by, reason string, now time.Time) (*Outcome, error) {
+	from := ra.Status
+	if from != domain.AcceptancePending && from != domain.AcceptanceApproved {
+		return nil, refuse("this risk acceptance is %s and cannot be revoked", from)
+	}
+	if err := st.SetRiskAcceptanceStatus(ctx, ra.TenantID, ra.ID, from, domain.AcceptanceRevoked, by, reason, now); err != nil {
+		return nil, err
+	}
+	ra.Status, ra.DecisionNote, ra.DecidedAt = domain.AcceptanceRevoked, reason, &now
+	if err := s.reread(ctx, st, ra); err != nil {
+		return nil, err
+	}
+	out := &Outcome{Acceptance: *ra, Skipped: []Skipped{}}
+	var err error
+	if from == domain.AcceptancePending {
+		return out, s.note(ctx, st, ra, "risk_acceptance_revoked", by, now, reason)
+	}
+	out.Applied, err = s.release(ctx, st, ra, by, now, true, "revoked", reason)
 	return out, err
 }
 
@@ -200,6 +223,9 @@ func (s *Service) ExpireDue(ctx context.Context, tenantID uuid.UUID, now time.Ti
 				return err
 			}
 			ra.Status = domain.AcceptanceExpired
+			if err := s.reread(ctx, st, ra); err != nil {
+				return err
+			}
 			_, err := s.release(ctx, st, ra, "system:expiry", now, ra.OnExpiry == domain.OnExpiryReactivate, "expired", "")
 			return err
 		})
@@ -243,24 +269,32 @@ func (s *Service) apply(ctx context.Context, st store.Store, ra *domain.RiskAcce
 			skipped = append(skipped, Skipped{id, "the finding is " + string(f.State) + ", not open, under investigation or affected"})
 			continue
 		}
-		version := f.Version
-		rid := ra.ID
-		note := "risk acceptance " + ra.ID.String() + ": " + ra.Justification
-		events, err := domain.ApplyTriage(f, domain.TriageRequest{State: domain.StateRiskAccepted, Note: note, ViaRiskAcceptance: true, RiskAcceptanceID: &rid}, actor, now)
-		if err != nil {
-			return applied, skipped, err
-		}
-		events = append(events, &domain.FindingEvent{ID: domain.NewID(), FindingID: id, At: now, Actor: actor, Type: "risk_acceptance_approved", Note: ra.ID.String()})
-		if s.policy(ctx, ra.TenantID).PauseDuringRiskAcceptance && f.SLAPausedAt == nil { // docs/06 section 4
-			paused := now
-			f.SLAPausedAt = &paused
-		}
-		if err := st.UpdateFindingTriage(ctx, ra.TenantID, f, version, events); err != nil {
+		if err := s.accept(ctx, st, ra, f, actor, now); err != nil {
 			return applied, skipped, err
 		}
 		applied++
 	}
 	return applied, skipped, nil
+}
+
+// accept puts one active finding into risk_accepted under an acceptance, and stops its deadline.
+func (s *Service) accept(ctx context.Context, st store.Store, ra *domain.RiskAcceptance, f *domain.Finding, actor string, now time.Time) error {
+	version := f.Version
+	rid := ra.ID
+	note := "risk acceptance " + ra.ID.String() + ": " + ra.Justification
+	if len(note) > domain.MaxNote {
+		note = "risk acceptance " + ra.ID.String()
+	}
+	events, err := domain.ApplyTriage(f, domain.TriageRequest{State: domain.StateRiskAccepted, Note: note, ViaRiskAcceptance: true, RiskAcceptanceID: &rid}, actor, now)
+	if err != nil {
+		return err
+	}
+	events = append(events, &domain.FindingEvent{ID: domain.NewID(), FindingID: f.ID, At: now, Actor: actor, Type: "risk_acceptance_approved", Note: ra.ID.String()})
+	if s.policy(ctx, ra.TenantID).PauseDuringRiskAcceptance && f.SLAPausedAt == nil { // docs/06 section 4
+		paused := now
+		f.SLAPausedAt = &paused
+	}
+	return st.UpdateFindingTriage(ctx, ra.TenantID, f, version, events)
 }
 
 // release takes the findings still held by an acceptance out of risk_accepted (when restore is set) and records
@@ -272,23 +306,26 @@ func (s *Service) release(ctx context.Context, st store.Store, ra *domain.RiskAc
 		if err != nil || f == nil || f.State != domain.StateRiskAccepted || f.RiskAcceptanceID == nil || *f.RiskAcceptanceID != ra.ID {
 			continue
 		}
-		version := f.Version
-		var events []*domain.FindingEvent
-		if restore {
-			target := restoreTarget(f)
-			events, err = domain.ApplyTriage(f, domain.TriageRequest{State: target, Note: "risk acceptance " + why}, actor, now)
-			if err != nil {
-				return n, err
-			}
-			s.resumeSLA(ctx, f, ra, now)
-		}
-		events = append(events, &domain.FindingEvent{ID: domain.NewID(), FindingID: id, At: now, Actor: actor, Type: "risk_acceptance_" + why, Note: firstNonEmpty(note, ra.ID.String())})
-		if err := st.UpdateFindingTriage(ctx, ra.TenantID, f, version, events); err != nil {
+		if err := s.releaseOne(ctx, st, ra, f, actor, now, restore, why, note); err != nil {
 			return n, err
 		}
 		n++
 	}
 	return n, nil
+}
+
+func (s *Service) releaseOne(ctx context.Context, st store.Store, ra *domain.RiskAcceptance, f *domain.Finding, actor string, now time.Time, restore bool, why, note string) error {
+	version := f.Version
+	var events []*domain.FindingEvent
+	if restore {
+		var err error
+		if events, err = domain.ApplyTriage(f, domain.TriageRequest{State: restoreTarget(f), Note: "risk acceptance " + why}, actor, now); err != nil {
+			return err
+		}
+		s.resumeSLA(ctx, f, ra, now)
+	}
+	events = append(events, &domain.FindingEvent{ID: domain.NewID(), FindingID: f.ID, At: now, Actor: actor, Type: "risk_acceptance_" + why, Note: firstNonEmpty(note, ra.ID.String())})
+	return st.UpdateFindingTriage(ctx, ra.TenantID, f, version, events)
 }
 
 // resumeSLA restarts the clock of a finding whose acceptance ended: the time it spent accepted is not counted
@@ -358,20 +395,7 @@ func firstNonEmpty(vals ...string) string {
 // a time (an advisory lock). sys must see every tenant (rampart_system); the steps themselves run as the
 // application role through svc, one tenant per transaction.
 func RunExpirySweeper(ctx context.Context, svc *Service, sys store.Store, pool *pgxpool.Pool, interval time.Duration, log *slog.Logger) {
-	const lockKey = int64(0x52414d50_45585052) // "RAMPEXPR"
-	sweep := func() {
-		if pool != nil {
-			conn, err := pool.Acquire(ctx)
-			if err != nil {
-				return
-			}
-			defer conn.Release()
-			var got bool
-			if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&got); err != nil || !got {
-				return
-			}
-			defer func() { _, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, lockKey) }()
-		}
+	repeat(ctx, pool, 0x52414d50_45585052, interval, func() { // "RAMPEXPR"
 		now := time.Now().UTC()
 		tenants, err := sys.TenantsWithDueAcceptances(ctx, now)
 		if err != nil {
@@ -388,6 +412,25 @@ func RunExpirySweeper(ctx context.Context, svc *Service, sys store.Store, pool *
 				log.Info("risk acceptances expired", "tenant", t, "count", n)
 			}
 		}
+	})
+}
+
+// repeat runs f now and at every interval, on one replica at a time.
+func repeat(ctx context.Context, pool *pgxpool.Pool, lockKey int64, interval time.Duration, f func()) {
+	sweep := func() {
+		if pool != nil {
+			conn, err := pool.Acquire(ctx)
+			if err != nil {
+				return
+			}
+			defer conn.Release()
+			var got bool
+			if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&got); err != nil || !got {
+				return
+			}
+			defer func() { _, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, lockKey) }()
+		}
+		f()
 	}
 	sweep()
 	tick := time.NewTicker(interval)

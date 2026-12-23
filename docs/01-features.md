@@ -78,7 +78,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | E4 | CI gate API: `POST /gate` returns pass/fail with reasons for a commit/image | P0 | Built-in gate rule; `rampart gate` |
 | E5 | Runbooks: trigger → filter → actions (ticket, notify, assign, escalate) | P2, built (D228, D230) | `AutomationPolicy`: decide, assign, tag, notify, fail the gate, act on a missed deadline. Tickets keep their own rule |
 | E6 | Rego (OPA) as alternative policy language | P3 | |
-| E7 | Exceptions/waivers with scope (asset, rule, CVE) and expiry | P2 | |
+| E7 | Exceptions/waivers with scope (asset, rule, CVE) and expiry | P2, built (D231) | `Exception`: the scope is a condition, and new findings that match are accepted until the date |
 
 ## F. Remediation and integrations
 

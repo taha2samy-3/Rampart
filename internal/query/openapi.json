@@ -1260,6 +1260,39 @@
         "x-schema-from": "handleListAutomationPolicies"
       }
     },
+    "/api/v1/exceptions": {
+      "get": {
+        "summary": "List the exceptions of the tenant: the risks accepted for every finding a condition matches, until a date, with what became of each (D231)",
+        "responses": {
+          "200": {
+            "description": "Exception list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/ExceptionItem"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "configured",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-schema-from": "handleListExceptions"
+      }
+    },
     "/api/v1/automation-policies/matches": {
       "get": {
         "summary": "The findings that one automation policy matched, newest first (D228)",
@@ -14469,6 +14502,9 @@
           "tenant_id": {
             "format": "uuid",
             "type": "string"
+          },
+          "exception_ref": {
+            "type": "string"
           }
         },
         "required": [
@@ -15038,6 +15074,103 @@
         },
         "type": "object",
         "x-schema-from": "rampart/internal/automation.Notify"
+      },
+      "ExceptionItem": {
+        "properties": {
+          "acceptance_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "approver": {
+            "type": "string"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decision_note": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "integer"
+          },
+          "held": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ExceptionSpec"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "findings",
+          "held",
+          "name",
+          "namespace",
+          "ref",
+          "spec",
+          "status"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.ExceptionItem"
+      },
+      "ExceptionSpec": {
+        "properties": {
+          "condition": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "impactStatement": {
+            "type": "string"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "maxFindings": {
+            "type": "integer"
+          },
+          "onExpiry": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "restartSlaOnExpiry": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "condition",
+          "expiresAt",
+          "justification",
+          "owner"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/exception.Spec"
       }
     }
   }

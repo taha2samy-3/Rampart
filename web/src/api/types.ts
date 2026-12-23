@@ -298,6 +298,8 @@ export interface RiskAcceptance {
   created_at: string;
   decided_at?: string;
   finding_ids: string[];
+  /** The Exception it comes from, <namespace>/<name>. Absent for one that a person asked for (D231). */
+  exception_ref?: string;
 }
 export interface AcceptanceOutcome {
   acceptance: RiskAcceptance;
@@ -1247,6 +1249,38 @@ export interface PackageRegistryItem {
     cacheValidity?: string;
     rateLimitPerMinute?: number;
   };
+  error?: string;
+}
+
+/** An exception (D231): the risk of every finding that a condition matches, accepted until a date. */
+export interface ExceptionItem {
+  namespace: string;
+  name: string;
+  /** <namespace>/<name> */
+  ref: string;
+  /** That of its risk acceptance; else `waiting` for the server, `refused` with a problem, or `invalid` when no valid spec was applied. */
+  status: string;
+  spec: {
+    condition: string;
+    justification: string;
+    impactStatement?: string;
+    owner: string;
+    expiresAt: string;
+    onExpiry?: string;
+    restartSlaOnExpiry?: boolean;
+    maxFindings?: number;
+  };
+  acceptance_id?: string | null;
+  /** How many it names: it would accept them once approved, or accepted them since. */
+  findings: number;
+  /** How many it holds accepted now. */
+  held: number;
+  approver?: string;
+  decision_note?: string;
+  decided_at?: string | null;
+  checked_at?: string | null;
+  problem?: string;
+  /** Why the last change of the resource was refused. What it said before stays in force. */
   error?: string;
 }
 

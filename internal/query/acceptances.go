@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -146,8 +147,12 @@ func (a *API) decide(action string) http.HandlerFunc {
 				acceptanceProblem(w, gerr)
 				return
 			}
-			if !a.allowedOnFindings(r.Context(), tenantID, scope, auth.RoleMaintainer, ra.FindingIDs) {
-				problem(w, http.StatusForbidden, "forbidden", "Deciding this needs the maintainer role on the application of every finding it covers")
+			if !a.maintains(r.Context(), tenantID, scope, ra) {
+				detail := "Deciding this needs the maintainer role on the application of every finding it covers"
+				if ra.ExceptionRef != "" {
+					detail = "Deciding on an exception needs the maintainer role on the whole tenant: it also takes findings that are still to come"
+				}
+				problem(w, http.StatusForbidden, "forbidden", detail)
 				return
 			}
 		}
@@ -173,7 +178,7 @@ func (a *API) decide(action string) http.HandlerFunc {
 				acceptanceProblem(w, err)
 				return
 			}
-			if ra.Requester != actor && ra.Owner != actor && !a.allowedOnFindings(r.Context(), tenantID, scope, auth.RoleMaintainer, ra.FindingIDs) {
+			if !isParty(ra, actor) && !a.maintains(r.Context(), tenantID, scope, ra) {
 				problem(w, http.StatusForbidden, "forbidden", "Only a maintainer of its applications, or the person who asked for it or owns it, can revoke a risk acceptance")
 				return
 			}
@@ -247,8 +252,24 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // workflow is the risk-acceptance service, with the scorer so that the SLA clock stops and starts with it.
 func (a *API) workflow() *workflow.Service {
 	svc := workflow.New(a.store)
-	svc.SetScorer(a.scorer)
+	if a.scorer != nil {
+		svc.SetScorer(a.scorer)
+	}
 	return svc
+}
+
+// isParty says whether the caller asked for an acceptance or owns it. An e-mail is the same in any case.
+func isParty(ra *domain.RiskAcceptance, actor string) bool {
+	return strings.EqualFold(ra.Requester, actor) || strings.EqualFold(ra.Owner, actor)
+}
+
+// maintains says whether the caller is a maintainer of all that an acceptance is about: the applications of its findings, and
+// the whole tenant for one that comes from an exception, which takes any finding that matches (D231).
+func (a *API) maintains(ctx context.Context, tenantID uuid.UUID, scope roleScope, ra *domain.RiskAcceptance) bool {
+	if ra.ExceptionRef != "" {
+		return scope.tenant.Rank() >= auth.RoleMaintainer.Rank()
+	}
+	return a.allowedOnFindings(ctx, tenantID, scope, auth.RoleMaintainer, ra.FindingIDs)
 }
 
 // allowedOnFindings says whether the caller holds min on the application of every one of the findings. A finding

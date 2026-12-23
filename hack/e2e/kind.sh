@@ -316,6 +316,38 @@ kubectl -n "$TEAM_NS" wait --for=condition=Ready=false automationpolicy/misspelt
 assert_contains "$(kubectl -n "$TEAM_NS" get automationpolicy misspelt -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')" "severty" "the refusal names the field"
 assert_eq "$(kubectl -n "$TEAM_NS" get automationpolicy test-code -o jsonpath='{.spec.mode}')" "simulate" "a policy that names no mode changes nothing"
 
+log "An exception becomes a risk acceptance, and one that cannot says why (D231)"
+db() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
+db "with u as (insert into app_user (id, issuer, subject, email) values (gen_random_uuid(), 'e2e', 'risk-owner', 'risk-owner@example.com') returning id)
+  insert into tenant_member (tenant_id, user_id, role) select n.tenant_id, u.id, 'triager' from u, tenant_namespace n where n.namespace = '$TEAM_NS'" >/dev/null
+ends=$(date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ)
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: Exception
+metadata: {name: sandbox, namespace: $TEAM_NS}
+spec: {condition: 'finding.file.startsWith("sandbox/")', justification: Never deployed, owner: risk-owner@example.com, expiresAt: "$ends"}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: Exception
+metadata: {name: stranger, namespace: $TEAM_NS}
+spec: {condition: finding.kev, justification: Never deployed, owner: stranger@example.com, expiresAt: "$ends"}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: Exception
+metadata: {name: misspelt, namespace: $TEAM_NS}
+spec: {condition: 'finding.severty == "low"', justification: Never deployed, owner: risk-owner@example.com, expiresAt: "$ends"}
+YAML
+ready() { kubectl -n "$TEAM_NS" get exception "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}: {.status.conditions[?(@.type=="Ready")].message}'; }
+kubectl -n "$TEAM_NS" wait --for=condition=Ready exception/sandbox --timeout=180s
+kubectl -n "$TEAM_NS" wait --for=condition=Ready=false exception/stranger exception/misspelt --timeout=180s
+assert_contains "$(ready sandbox)" "Approved: 0 findings are accepted until" "the exception is in force"
+assert_contains "$(ready stranger)" "NotAccepted: the owner must be a member" "the owner is checked by the server"
+assert_contains "$(ready misspelt)" "severty" "the refusal names the field"
+assert_eq "$(db "select status from risk_acceptance where exception_ref = '$TEAM_NS/sandbox'")" "approved" "it is a risk acceptance"
+kubectl -n "$TEAM_NS" delete exception sandbox --timeout=60s
+for _ in $(seq 1 30); do [ "$(db "select status from risk_acceptance where exception_ref = '$TEAM_NS/sandbox'")" = revoked ] && break; sleep 3; done
+assert_eq "$(db "select status from risk_acceptance where exception_ref = '$TEAM_NS/sandbox'")" "revoked" "deleting the resource ends it"
+
 log "Database: roles, bindings and encrypted secret material"
 pg() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
 assert_eq "$(pg "select count(*) from local_admin where username='admin' and password_hash like '\$argon2id\$%'")" "1" "the local administrator is stored as an argon2id hash"
