@@ -4415,3 +4415,16 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 **Not verified.** No report from a real host scan was uploaded: the tests use the SARIF and Semgrep fixtures with a host name.
 
 **Tests.** `hostname_test.go`, `machine_flow_test.go` (both upload paths, refusals, the CI token), `TestMachineApplication_OnPostgreSQL`, `TestCLIUploadAboutAMachine`, and `applications_machine.test.tsx`.
+
+## D208: the kind jobs start with the tests, not after them (2026-12-23)
+
+**Measured** on run 51276397254: 46 minutes. `Tests - unit` took 28.7 of them, and the four kind jobs started only when it ended, at minute 30.
+
+**Decision.**
+- `Tests - unit`, `internal/ingest` and the fuzz targets are separate jobs, split into 3, 4 and 2 shards.
+- The kind jobs (e2e, backup drill, air-gapped install, upgrade) need only the chart checks and the web build, which is all they use. They run beside the Go tests.
+- Publishing still waits for every job. It now also waits for the browser and Docker Compose jobs, which it did not before.
+
+**Cost.** A commit whose unit tests fail also runs the kind jobs. GitHub's limit on concurrent jobs can make some of them queue.
+
+**Not verified.** The new total time, until the first run of this layout.

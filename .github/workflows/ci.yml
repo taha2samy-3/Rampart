@@ -350,7 +350,7 @@ jobs:
     # Installs the Helm chart and exercises the operator on a throwaway kind cluster that exists only
     # inside this job. hack/e2e/kind.sh refuses to run against anything that is not a local kind cluster.
     name: Helm and operator on kind
-    needs: [test-unit, test-ingest, fuzz, test-store, test-operator, helm, web, web-browser]
+    needs: [helm, web]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -389,7 +389,7 @@ jobs:
     # The backup and point-in-time recovery drill of the runbook (docs/56 B6, D183): back up through the Barman Cloud
     # plugin to the bundled SeaweedFS, restore to a time into another release, and check what came back.
     name: Backup and PITR drill on kind
-    needs: [test-unit, test-ingest, fuzz, test-store, test-operator, helm, web]
+    needs: [helm, web]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -423,7 +423,7 @@ jobs:
     # The air-gapped profile (docs/55 H12, D196): values-airgap.yaml with the NetworkPolicy on and no HTTPS egress. The
     # operator must still reach the Kubernetes API, the pod must reach the cluster's services and not the internet.
     name: Air-gapped install on kind
-    needs: [test-unit, test-ingest, fuzz, test-store, test-operator, helm, web]
+    needs: [helm, web]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -457,7 +457,7 @@ jobs:
     # Upgrade and rollback across releases (docs/56 C3, D179): the last release tag, built from its own source and
     # installed with its own chart, then this commit's CRDs, chart and image, then a rollback to the release.
     name: Upgrade from the last release on kind
-    needs: [test-unit, test-ingest, fuzz, test-store, test-operator, helm, web]
+    needs: [helm, web]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -588,7 +588,7 @@ jobs:
     # attestation (docs/15). SLSA provenance is produced by the next job.
     name: Publish & Sign
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [build, helm, e2e, upgrade, backup-drill, airgap]
+    needs: [build, helm, web-browser, compose, e2e, upgrade, backup-drill, airgap]
     runs-on: ubuntu-latest
     permissions:
       contents: read
