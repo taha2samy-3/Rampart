@@ -85,12 +85,13 @@ pod="$(kubectl -n "$NS" get pod -l "app.kubernetes.io/name=rampart,app.kubernete
 custom="$(mktemp)"
 printf '%s' '{"securityContext":{"runAsUser":65534,"runAsGroup":65534,"runAsNonRoot":true,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}' > "$custom"
 
-probe_n=0
-# probe <description> <shell command>: prints the exit code of the command, run in the Rampart pod.
+# probe <name> <shell command>: prints the exit code of the command, run in the Rampart pod. The name is the ephemeral
+# container's, so it must be new each time: callers run this in a subshell, where a counter would never advance, and
+# a second container of the same name is refused and leaves the first one's exit code to be read as its own.
 probe() {
-  probe_n=$((probe_n + 1))
-  local name="probe$probe_n" code=""
-  kubectl -n "$NS" debug "$pod" -c "$name" --image="$PROBE_IMAGE" --profile=general --custom="$custom" -- sh -c "$2" >/dev/null
+  local name="probe-$1" code=""
+  kubectl -n "$NS" debug "$pod" -c "$name" --image="$PROBE_IMAGE" --profile=general --custom="$custom" -- sh -c "$2" >/dev/null ||
+    fail "probe '$1' was not created"
   for _ in $(seq 1 90); do
     code="$(kubectl -n "$NS" get pod "$pod" -o jsonpath="{.status.ephemeralContainerStatuses[?(@.name==\"$name\")].state.terminated.exitCode}")"
     [ -n "$code" ] && break
@@ -110,8 +111,8 @@ assert_eq "$code" "0" "the pod reaches the object store (8333)"
 code="$(probe "api" "nc -z -w 5 $api_addr 6443")" || exit 1
 assert_eq "$code" "0" "the pod reaches the Kubernetes API at $api_addr:6443"
 for port in 443 80; do
-  code="$(probe "internet $port" "nc -z -w 5 $OUTSIDE $port")" || exit 1
-  case "$code" in ''|*[!0-9]*) fail "probe internet $port gave no exit code" ;; 0) fail "the pod reached $OUTSIDE:$port through the air-gapped policy" ;; esac
+  code="$(probe "internet-$port" "nc -z -w 5 $OUTSIDE $port")" || exit 1
+  case "$code" in ''|*[!0-9]*) fail "probe internet-$port gave no exit code" ;; 0) fail "the pod reached $OUTSIDE:$port through the air-gapped policy" ;; esac
 done
 
 log "Control: a pod outside the release reaches $OUTSIDE:443, so the refusal above is the policy's"
