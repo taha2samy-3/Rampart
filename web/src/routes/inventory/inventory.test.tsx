@@ -43,6 +43,23 @@ describe('Inventory', () => {
     expect(within(comps).getByText('express')).toBeInTheDocument();
   });
 
+  it('shows the latest version a registry reports, how far behind it is, and says so when nothing was checked', async () => {
+    mockFetch({ loggedIn: true, inventory: { components: [
+      { ...lodash, latest_version: '4.17.21', outdated: 'patch', latest_registry: 'cluster/npmjs', latest_published_at: '2026-12-20T00:00:00Z' },
+      { ...lodash, name: 'express', purl: 'pkg:npm/express@5.0.0', version: '5.0.0', latest_version: '5.0.0', outdated: 'current' },
+      { ...lodash, name: 'core', purl: 'pkg:npm/%40acme/core@1.0.0', latest_error: 'no declared registry has this package' },
+      { ...lodash, name: 'glibc', purl: 'pkg:deb/debian/glibc@2.36', type: 'deb' },
+    ] } });
+    renderApp('/inventory');
+    await userEvent.click(await screen.findByRole('tab', { name: /SBOM Packages/ }));
+    const comps = await screen.findByRole('table', { name: 'Components table' });
+    expect(within(comps).getByText('4.17.21')).toBeInTheDocument();
+    expect(within(comps).getByText('Behind (patch)').closest('[title]')?.getAttribute('title')).toBe('from cluster/npmjs, published 2026-12-20');
+    expect(within(comps).getByText('Up to date')).toBeInTheDocument();
+    expect(within(comps).getByText('Not found').getAttribute('title')).toBe('no declared registry has this package');
+    expect(within(comps).getByText('Not checked')).toBeInTheDocument();
+  });
+
   it('says when the list is cut', async () => {
     mockFetch({ loggedIn: true, inventory: { components: [lodash], total: 900, truncated: true } });
     renderApp('/inventory');

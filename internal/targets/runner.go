@@ -35,6 +35,8 @@ import (
 	"rampart/internal/jobs"
 	"rampart/internal/query"
 	"rampart/internal/ratelimit"
+	pkgregistry "rampart/internal/registry"
+	regsweep "rampart/internal/registry/sweep"
 	"rampart/internal/retention"
 	"rampart/internal/store"
 	"rampart/internal/telemetry"
@@ -355,6 +357,19 @@ func (r *Runner) Run(ctx context.Context) error {
 		} else {
 			r.logger.Warn("tickets: the ticket sweeper needs the system database role (database.systemUrl); critical findings are reserved but no ticket will be opened")
 		}
+	}
+	// Package registries (docs/54 W2, D175): the latest version of every package of the current SBOMs, asked of the
+	// registries each tenant declares, in this process, through the SSRF-guarded client scoped to the tenant. It
+	// reads every tenant's packages, so it needs the system role; a tenant that declares no registry is asked about
+	// nothing.
+	if sysStore != nil {
+		regSweeper := &regsweep.Sweeper{Store: sysStore, Secrets: secretResolver, Resolver: pkgregistry.NewResolver(), Log: r.logger,
+			Client: func(tenantID uuid.UUID) *http.Client {
+				return safeClient.HTTPClient(tenantID, domain.ConnectorTypePackageRegistry)
+			}}
+		go regsweep.Run(ctx, regSweeper, sysStore.Pool(), regsweep.Interval)
+	} else {
+		r.logger.Warn("package registries: the latest-version sweep needs the system database role (database.systemUrl); latest versions are not looked up")
 	}
 	// Live updates (D91): every replica polls live_event once for all its streams. It reads across tenants, so it
 	// needs the system role; without it /api/v1/stream answers 503 and the UI polls.

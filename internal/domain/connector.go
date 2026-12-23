@@ -108,6 +108,9 @@ const (
 	// ConnectorTypeExternalTracker delegates ticketing operations over gRPC to a containerized tracker microservice
 	// declared by ClusterExternalTracker or ExternalTracker (docs/49).
 	ConnectorTypeExternalTracker ConnectorType = "externalTracker"
+	// ConnectorTypePackageRegistry is not a Connector: it is the SSRF scope of the calls Rampart makes to the package
+	// registries a tenant declares (D175), so an allowlist can open an in-cluster registry to one tenant only.
+	ConnectorTypePackageRegistry ConnectorType = "packageRegistry"
 
 	// Deferred post-Phase 3 connector types
 	ConnectorTypeGitLab      ConnectorType = "gitlab"
@@ -339,6 +342,8 @@ func (c *Connector) ValidateWithAllowlist(allowlist *PlatformSSRFAllowlist) erro
 		return fmt.Errorf("%w: connector type %q is not supported in Phase 3 (planned for future phases)", ErrConnectorNotSupported, c.Type)
 	case ConnectorTypeJira, ConnectorTypeGitHub:
 		return fmt.Errorf("%w: built-in %q tracker was removed in Slice 6; migrate to ExternalTracker + TicketTracker", ErrConnectorNotSupported, c.Type)
+	case ConnectorTypePackageRegistry:
+		return fmt.Errorf("%w: %q is the SSRF scope of package registries, not a connector type; declare a PackageRegistry (D175)", ErrConnectorNotSupported, c.Type)
 	}
 
 	if c.Spec.Routing != nil && c.Spec.Routing.MinSeverity != "" {

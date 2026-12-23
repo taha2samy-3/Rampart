@@ -296,7 +296,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		var parse func([]byte) error
 		switch lk {
 		case "packageregistry":
-			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParsePackageRegistrySpec(b); return err }
+			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParseAppliedPackageRegistrySpec(b); return err }
 		case "componentpolicy":
 			kind, parse = domain.ComponentPolicyKind, func(b []byte) error { _, err := domain.ParseComponentPolicySpec(b); return err }
 		case "reportingest":
@@ -400,7 +400,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			kind, parse = domain.LicenseGroupKind, func(b []byte) error { _, err := domain.ParseLicenseGroupSpec(b); return err }
 		}
 		if lk == "clusterpackageregistry" {
-			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParsePackageRegistrySpec(b); return err }
+			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParseClusterPackageRegistrySpec(b); return err }
 		}
 		if lk == "clustercomponentpolicy" {
 			kind, parse = domain.ComponentPolicyKind, func(b []byte) error { _, err := domain.ParseComponentPolicySpec(b); return err }

@@ -69,7 +69,7 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		ticketTrackers: NewTicketTrackerReconciler(store, secrets, secretStore),
 		licenseGroups:  NewLicenseGroupReconciler(store),
 		clusterLicGr:   NewClusterLicenseGroupReconciler(store),
-		pkgRegistries:  NewPackageRegistryReconciler(store),
+		pkgRegistries:  NewPackageRegistryReconciler(store, secrets, secretStore),
 		clusterPkgReg:  NewClusterPackageRegistryReconciler(store),
 		compPolicies:   NewComponentPolicyReconciler(store),
 		clusterCompPol: NewClusterComponentPolicyReconciler(store),

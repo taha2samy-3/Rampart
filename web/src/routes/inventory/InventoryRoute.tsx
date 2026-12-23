@@ -32,6 +32,38 @@ interface ComponentRow {
   type: string;
   license?: string;
   vulnerabilities: number;
+  /** What the tenant's package registries report (D175); absent until a declared registry has answered. */
+  latest_version?: string;
+  latest_published_at?: string;
+  latest_registry?: string;
+  latest_error?: string;
+  /** current, major, minor, patch or behind; absent when the versions cannot be compared. */
+  outdated?: string;
+}
+
+/** The latest version cell: the version and how far behind the installed one is, or why there is none. */
+function LatestCell({ c }: { c: ComponentRow }) {
+  if (!c.latest_version) {
+    return (
+      <span className="text-12 text-ink-2" title={c.latest_error || 'No package registry is declared for this ecosystem, or none has answered yet.'}>
+        {c.latest_error ? 'Not found' : 'Not checked'}
+      </span>
+    );
+  }
+  const behind = c.outdated && c.outdated !== 'current';
+  const detail = [
+    c.latest_registry && `from ${c.latest_registry}`,
+    c.latest_published_at && `published ${c.latest_published_at.slice(0, 10)}`,
+    c.latest_error && `last check failed: ${c.latest_error}`,
+  ].filter(Boolean).join(', ');
+  return (
+    <span className="flex flex-col" title={detail || undefined}>
+      <span className="font-mono text-12 text-ink">{c.latest_version}</span>
+      <span className={`text-12 ${behind ? 'text-medium' : 'text-ink-2'}`}>
+        {c.outdated === 'current' ? 'Up to date' : c.outdated ? `Behind (${c.outdated})` : 'Not comparable'}
+      </span>
+    </span>
+  );
 }
 
 /** The package url without its version and qualifiers, which is what the purl: filter matches by prefix. */
@@ -188,6 +220,7 @@ export function InventoryRoute() {
                 <tr>
                   <Th>Package Name</Th>
                   <Th>Version</Th>
+                  <Th>Latest</Th>
                   <Th>Ecosystem</Th>
                   <Th>Application</Th>
                   <Th>Asset</Th>
@@ -206,6 +239,7 @@ export function InventoryRoute() {
                       </div>
                     </Td>
                     <Td className="font-mono text-12 text-ink-2">{c.version}</Td>
+                    <Td><LatestCell c={c} /></Td>
                     <Td className="text-12 text-ink-2 uppercase">{c.type}</Td>
                     <Td className="text-12 text-ink">{c.application_name || '—'}</Td>
                     <Td className="text-12 text-ink-2">

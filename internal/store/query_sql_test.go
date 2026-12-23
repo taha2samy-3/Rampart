@@ -185,13 +185,30 @@ func TestQueryAPI_SQLPath(t *testing.T) {
 	if first.NextCursor == "" {
 		t.Fatal("expected a next page")
 	}
-	tampered := first.NextCursor[:len(first.NextCursor)-2] + "00"
+	// Change the last hex digit of the signature to another digit. Replacing it with a fixed value left the cursor valid
+	// whenever the signature already ended with that value (1 in 256 for "00": it failed once in CI).
+	last := first.NextCursor[len(first.NextCursor)-1]
+	flip := byte('0')
+	if last == '0' {
+		flip = '1'
+	}
+	tampered := first.NextCursor[:len(first.NextCursor)-1] + string(flip)
+	// And a payload changed under the old signature: one more character in the base64 of the position.
+	dot := strings.LastIndex(first.NextCursor, ".")
+	payload := first.NextCursor[:dot]
+	swap := byte('A')
+	if payload[0] == 'A' {
+		swap = 'B'
+	}
+	tamperedPayload := string(swap) + payload[1:] + first.NextCursor[dot:]
 	for name, params := range map[string]url.Values{
-		"tampered":       {"cursor": {tampered}, "sort": {"-score"}, "q": {"state:open"}},
-		"other sort":     {"cursor": {first.NextCursor}, "sort": {"-seen"}, "q": {"state:open"}},
-		"other filter":   {"cursor": {first.NextCursor}, "sort": {"-score"}, "q": {"state:fixed"}},
-		"not a cursor":   {"cursor": {"garbage"}},
-		"another tenant": {},
+		"tampered":         {"cursor": {tampered}, "sort": {"-score"}, "q": {"state:open"}},
+		"tampered payload": {"cursor": {tamperedPayload}, "sort": {"-score"}, "q": {"state:open"}},
+		"no signature":     {"cursor": {payload}, "sort": {"-score"}, "q": {"state:open"}},
+		"other sort":       {"cursor": {first.NextCursor}, "sort": {"-seen"}, "q": {"state:open"}},
+		"other filter":     {"cursor": {first.NextCursor}, "sort": {"-score"}, "q": {"state:fixed"}},
+		"not a cursor":     {"cursor": {"garbage"}},
+		"another tenant":   {},
 	} {
 		if name == "another tenant" {
 			continue

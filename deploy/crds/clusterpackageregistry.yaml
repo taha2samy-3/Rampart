@@ -19,6 +19,7 @@ spec:
       additionalPrinterColumns:
         - {name: Ecosystem, type: string, jsonPath: .spec.ecosystem}
         - {name: URL, type: string, jsonPath: .spec.url}
+        - {name: Internal, type: boolean, jsonPath: .spec.internal}
         - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
       schema:
         openAPIV3Schema:
@@ -35,11 +36,34 @@ spec:
                 ecosystem:
                   type: string
                   enum: [npm, pypi, maven, golang, cargo, nuget, rubygems]
-                url: {type: string}
+                url:
+                  type: string
+                  description: Registry base URL. Omitted, the ecosystem's public registry. Required when internal.
+                resolutionOrder:
+                  type: integer
+                  minimum: 0
+                  default: 0
+                  description: Registries of one ecosystem are asked in this order, lower first; the first that has the package answers.
+                internal:
+                  type: boolean
+                  default: false
+                  description: >-
+                    A registry of the organisation's own packages. A package matching packages is asked of internal
+                    registries only, so its name never reaches a public registry (dependency confusion, D175).
+                packages:
+                  type: array
+                  maxItems: 100
+                  description: Package names an internal registry owns, exact or with one trailing * (for example "@acme/*", "com.acme:*").
+                  items:
+                    type: string
+                    pattern: '^[^\s*]+\*?$'
                 cacheValidity: {type: string, default: 24h}
                 rateLimitPerMinute: {type: integer, minimum: 1, default: 60}
                 credentialsSecretRef:
                   type: object
+                  description: >-
+                    Refused on a ClusterPackageRegistry: a cluster resource has no namespace to read a Secret from.
+                    Declare a PackageRegistry in the tenant's namespace for a registry that needs a password (D175).
                   properties:
                     name: {type: string}
                     key: {type: string}

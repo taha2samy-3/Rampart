@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,36 +25,6 @@ type TenantSnapshot struct {
 	ComponentsTotal    int        `json:"components_total"`
 	ComponentsOutdated int        `json:"components_outdated"`
 	CreatedAt          time.Time  `json:"created_at"`
-}
-
-// UpsertPackageMetadata stores or updates cached latest-version metadata for a package (W2/W3).
-func (s *PostgresStore) UpsertPackageMetadata(ctx context.Context, m domain.PackageMetadata) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO package_metadata (ecosystem, package_name, latest_version, published_at, fetched_at, source_registry, error)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (ecosystem, package_name)
-		DO UPDATE SET latest_version = EXCLUDED.latest_version, published_at = EXCLUDED.published_at,
-		              fetched_at = EXCLUDED.fetched_at, source_registry = EXCLUDED.source_registry, error = EXCLUDED.error`,
-		m.Ecosystem, m.PackageName, m.LatestVersion, m.PublishedAt, m.FetchedAt, m.SourceRegistry, m.Error,
-	)
-	return err
-}
-
-// GetPackageMetadata reads cached metadata for (ecosystem, packageName).
-func (s *PostgresStore) GetPackageMetadata(ctx context.Context, ecosystem, packageName string) (*domain.PackageMetadata, error) {
-	var m domain.PackageMetadata
-	err := s.pool.QueryRow(ctx, `
-		SELECT ecosystem, package_name, latest_version, published_at, fetched_at, source_registry, error
-		  FROM package_metadata WHERE ecosystem = $1 AND package_name = $2`,
-		ecosystem, packageName,
-	).Scan(&m.Ecosystem, &m.PackageName, &m.LatestVersion, &m.PublishedAt, &m.FetchedAt, &m.SourceRegistry, &m.Error)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &m, nil
 }
 
 // SaveSnapshot upserts a daily tenant or application posture snapshot (W8).

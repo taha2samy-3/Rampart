@@ -87,6 +87,32 @@ func (c *SafeClient) AllowLoopback() bool {
 	return c.cfg.AllowLoopback
 }
 
+// HTTPClient is a plain *http.Client for one tenant and scope that keeps every SSRF check of Do (the URL before
+// sending, every dialled address, redirects) without Do's response limit, for callers that read large answers
+// with their own bound (package registries, D175). Credentials are never sent across a redirect to another host.
+func (c *SafeClient) HTTPClient(tenantID uuid.UUID, connectorType domain.ConnectorType) *http.Client {
+	sc := c.Scoped(tenantID, connectorType)
+	cp := *sc.httpClient
+	cp.Transport = scopedTransport{base: sc.httpClient.Transport, allowlist: sc.effectiveAllowlist(), loopback: sc.cfg.AllowLoopback}
+	return &cp
+}
+
+type scopedTransport struct {
+	base      http.RoundTripper
+	allowlist *domain.PlatformSSRFAllowlist
+	loopback  bool
+}
+
+func (t scopedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.WithContext(context.WithValue(req.Context(), allowlistCtxKey{}, t.allowlist))
+	if !t.loopback {
+		if err := domain.ValidateOutboundURL(req.URL.String(), t.allowlist); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrSSRFDialBlocked, err)
+		}
+	}
+	return t.base.RoundTrip(req)
+}
+
 // SafeClientConfig configures SafeClient options.
 type SafeClientConfig struct {
 	AllowLoopback bool

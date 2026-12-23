@@ -1,0 +1,23 @@
+{
+ "info": {
+  "version": "1.17.0",
+  "name": "six"
+ },
+ "releases": {
+  "1.17.0": [
+   {
+    "upload_time_iso_8601": "2024-12-04T17:35:26.475808Z",
+    "filename": "six-1.17.0-py2.py3-none-any.whl"
+   },
+   {
+    "upload_time_iso_8601": "2024-12-04T17:35:28.174320Z",
+    "filename": "six-1.17.0.tar.gz"
+   }
+  ],
+  "1.15.0": [
+   {
+    "upload_time_iso_8601": "2020-05-21T08:39:26.000000Z"
+   }
+  ]
+ }
+}
