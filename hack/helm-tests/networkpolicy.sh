@@ -58,6 +58,9 @@ rules="$(np -f "$AIRGAP" --set operator.enabled=false | egress)" || fail "the ai
 grep -q '"port":6443' <<<"$rules" && fail "an API rule without the operator"
 grep -q '"port":443' <<<"$rules" && fail "a 443 rule in the air-gapped profile without the operator"
 ok "no operator, no API rule"
+rules="$(np -f "$AIRGAP" "${api[@]}" --set operator.enabled=false --set collector.enabled=true | egress)"
+grep -q '"port":6443' <<<"$rules" || fail "the collector cannot reach the Kubernetes API"
+ok "the collector has the API rule without the operator"
 
 # 8. egressExtra is appended as given (an internal mirror).
 rules="$(np -f "$AIRGAP" "${api[@]}" --set 'networkPolicy.egressExtra[0].to[0].ipBlock.cidr=10.20.0.0/16' \

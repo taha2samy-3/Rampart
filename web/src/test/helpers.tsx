@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AutomationMatch, AutomationPolicyItem, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
+import type { AutomationMatch, AutomationPolicyItem, ClusterSourceItem, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -141,6 +141,8 @@ export interface Scenario {
   registries?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; ecosystem: string; url?: string; cacheValidity?: string; rateLimitPerMinute?: number }; error?: string }>;
   automationPolicies?: AutomationPolicyItem[];
   exceptions?: ExceptionItem[];
+  clusterSources?: ClusterSourceItem[];
+  clusterSourcesFail?: boolean;
   exceptionsFail?: boolean;
   limits?: TenantLimits | 'error';
   /** The pages of matches by the ref of the policy. */
@@ -584,6 +586,10 @@ export function mockFetch(sc: Scenario): Calls {
     }
     if (path === '/api/v1/registries') {
       return json({ configured: true, items: sc.registries ?? [] });
+    }
+    if (path === '/api/v1/cluster-sources') {
+      if (sc.clusterSourcesFail) return json({ title: 'Broken', status: 500 }, 500);
+      return json({ configured: true, items: sc.clusterSources ?? [] });
     }
     if (path === '/api/v1/exceptions') {
       if (sc.exceptionsFail) return json({ title: 'Broken', status: 500 }, 500);

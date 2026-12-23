@@ -104,4 +104,12 @@ type UploadContext struct {
 	// holds the triager role or higher, empty otherwise (an ingest or CI token). The gateway always sets it from the
 	// authenticated caller and never takes it from the client (docs/51 step 1.2; /api/v1/vex requires the same role).
 	VEXDecider string `json:"vex_decider,omitempty"`
+	// ClusterReport says that the server read the report in a Kubernetes cluster, and about which object (D236). A client cannot say it.
+	ClusterReport *ClusterReportRef `json:"cluster_report,omitempty"`
+}
+
+// ClusterReportRef is what a report of a cluster is about, and the resource it was read from.
+type ClusterReportRef struct {
+	Workload Workload `json:"workload"`
+	Resource string   `json:"resource"`
 }

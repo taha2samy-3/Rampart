@@ -12,7 +12,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | A4 | SARIF 2.1.0 parser (generic, with per-tool enrichers) | P0 | Covers ~15 tools immediately |
 | A5 | CycloneDX 1.4–1.7 SBOM + VDR + VEX parser | P0 | |
 | A6 | Native parsers: Trivy, Grype, Semgrep, Gitleaks, Checkov, Nuclei, ZAP, Bandit, Dependency-Check, kube-bench, Prowler (OCSF), Snyk, SonarQube (API), GitLab report schemas, Syft | P0 (Trivy, Grype, Semgrep, Gitleaks) / P1 (rest) | Order by usage; each parser is a Go package with a conformance test fixture |
-| A7 | Kubernetes `PolicyReport` / OpenReports / Trivy Operator CRD watcher as a scan source | P2 | Separate `collector` target |
+| A7 | Reports that tools keep as Kubernetes resources (`PolicyReport`, OpenReports, Trivy Operator) as a scan source | P2 | Built for the cluster Rampart runs in: `ClusterScanSource`, target `collector` (D236). Other clusters: not built |
 | A8 | OpenVEX / CSAF VEX ingestion that updates triage state | P0 (OpenVEX, CycloneDX VEX) / P1 (CSAF) | CISA's minimum VEX requirements accept any of the three formats; D54 |
 | A9 | SPDX 2.3 SBOM parser | P1 | SPDX 3.0 later |
 | A10 | Generic JSON findings format (DefectDojo-compatible superset) | P1 | Easy migration path |

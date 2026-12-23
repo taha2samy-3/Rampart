@@ -53,6 +53,7 @@ rules:
       - exceptions
       - customroles
       - clusterautomationpolicies
+      - clusterscansources
       - reportingests
       - connectors/status
       - integrationpackages/status
@@ -79,6 +80,7 @@ rules:
       - exceptions/status
       - customroles/status
       - clusterautomationpolicies/status
+      - clusterscansources/status
       - reportingests/status
       - complianceframeworks
       - complianceframeworks/status
@@ -117,6 +119,7 @@ rules:
       - exceptions/finalizers
       - customroles/finalizers
       - clusterautomationpolicies/finalizers
+      - clusterscansources/finalizers
       - reportingests/finalizers
       - complianceframeworks/finalizers
       - clustercomplianceframeworks/finalizers

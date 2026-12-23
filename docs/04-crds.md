@@ -53,7 +53,7 @@ spec:
       - url: https://github.com/example/payments-api
     images:
       - repository: ghcr.io/example/payments-api   # exact key, or a prefix ending in * (D56)
-    workloads:                        # not built: needs a connected cluster (collector, after v1.0); refused today (D56)
+    workloads:                        # not built, and refused (D56). A label on the workload does it: see ClusterScanSource
       - cluster: prod-eu
         namespaceSelector: {matchLabels: {app.kubernetes.io/part-of: payments}}
         labelSelector: {matchLabels: {app.kubernetes.io/name: payments-api}}
@@ -131,21 +131,41 @@ spec:
   pull: {projectKeys: [payments-api]}
 ```
 
-`type: kubernetes` (agentless consumption of in-cluster reports):
+`type: kubernetes` is not built: a tenant cannot name a cluster of its own to read. The reports in the cluster Rampart runs in are read through a `ClusterScanSource`.
+
+### `ClusterScanSource`
+Reports that tools keep as resources in this cluster, such as those of the Trivy Operator or of a policy engine. Cluster-scoped, so only a platform administrator makes one: it reads across namespaces (D20, D236). Rampart knows no tool; the resource names the API and the `ClusterParser` that reads it. The server also needs the permission: `collector` in the Helm values ([37-helm-values.md](37-helm-values.md)).
+
 ```yaml
+kind: ClusterScanSource
+metadata: {name: cluster-scanners}
 spec:
-  type: kubernetes
-  cluster:
-    name: prod-eu
-    kubeconfigSecretRef: {name: prod-eu-kubeconfig}   # omit for the local cluster
-  watch:
-    policyReports: true           # wgpolicyk8s.io + openreports.io
-    trivyOperator: true           # VulnerabilityReport, ConfigAuditReport, ExposedSecretReport, SbomReport, ...
-    namespaces: {matchLabels: {rampart.aspm.dev/scan: "true"}}
+  cluster: prod-eu               # part of the name of every workload; another name is another cluster
+  interval: 5m                   # 1m to 24h; only what changed is read
+  reports:
+    - group: aquasecurity.github.io
+      version: v1alpha1
+      resources: [vulnerabilityreports, configauditreports, exposedsecretreports, rbacassessmentreports]
+      parser: trivyoperator
+    - group: wgpolicyk8s.io
+      version: v1alpha2
+      resources: [policyreports, clusterpolicyreports]
+      parser: policyreport
+  tenants:                       # only for namespaces that no tenant owns; the first match counts
+    - tenant: platform
+      namespaceSelector: {matchLabels: {team: platform}}
+  clusterReportsTenant: platform # reports about the cluster itself; without it they are not read
+  ingestionPolicy: {minimumSeverity: medium}   # as in a ScanSource, without trackedRefs
+  suspend: false                 # true: nothing is read and nothing is closed
 status:
-  conditions: [{type: Connected, status: "True"}]
-  watched: {policyReports: 1203, vulnerabilityReports: 480}
+  conditions: [{type: Ready, status: "True", reason: PartlyRead, message: "policyreports.wgpolicyk8s.io: NotInCluster ..."}]
 ```
+
+- **Whose findings.** The namespace's tenant (`Tenant.spec.namespaces`), else the first rule of `tenants`. The reports of a namespace that belongs to nobody are counted in the status and not read.
+- **Which asset.** The workload at the top of the owners: a report about a ReplicaSet is about its Deployment. The asset has the type `workload` and the key `cluster/namespace/Kind/name`. A report without an owner is about its namespace, or about the cluster.
+- **Which application.** The label `rampart.aspm.dev/application` on the workload, else on the namespace, with the application's slug. Without one, or when there is no such application, the findings are in Unassigned.
+- **When findings close.** When a new report no longer has them, as with an upload. When the workload is deleted, with the resolution `deleted_asset`. A report that is missing while its workload is there closes nothing.
+- **Deleting it** stops the reading. Its findings stay open.
 
 ### `ReportIngest`
 A declarative request to ingest one report that is **already in object storage**, created by users or GitOps. API uploads do not create this resource; they exist only as `ingest_run` rows (see [16-implementation-decisions.md](16-implementation-decisions.md) D1). The object key must lie inside the tenant's own prefix.
@@ -692,7 +712,8 @@ Allowed in `status`: conditions, ids, timestamps, counters by severity/band (fix
 |---|---|---|---|
 | Tenant | ensure namespace + labels, upsert tenant row, apply quotas | counts, tenantId | yes: refused while it has data unless `deletionPolicy: Purge` (D49) |
 | Application / HierarchyNode | upsert rows, evaluate selectors against known assets, link workloads from connected clusters | counts, risk | yes: the row is kept and orphaned (D49) |
-| ScanSource | upsert row, mint ingest token Secret, start/stop watchers (kubernetes type), schedule pulls (apiPull) | last ingest, counters, Connected | yes: disabled, tokens revoked, secret material removed (D49) |
+| ScanSource | upsert row, mint ingest token Secret, schedule pulls (apiPull) | last ingest, counters, Connected | yes: disabled, tokens revoked, secret material removed (D49) |
+| ClusterScanSource | upsert the config row; the `collector` target reads the cluster | Ready: `Reading`, `PartlyRead`, or why nothing is read | no: the row is removed and the findings stay (D236) |
 | ReportIngest | enqueue parse job once per uid, mirror job state, GC on TTL | phase, stats | no |
 | DedupPolicy / RiskPolicy / SLAPolicy / RetentionPolicy | upsert policy row; enqueue recompute job when changed | evaluation counters | SLAPolicy yes: removed and due dates recomputed (D49); others no |
 | Exception | upsert policy row; the server makes, changes or revokes its risk acceptance (D231) | how many findings it holds, or why it accepts nothing | no: the server revokes the acceptance within half a minute after the row is gone |

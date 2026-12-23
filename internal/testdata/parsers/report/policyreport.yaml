@@ -1,0 +1,20 @@
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterParser
+metadata:
+  name: policyreport
+spec:
+  category: compliance
+  runtime: wasm
+  description: Policy reports of a cluster (PolicyReport of wgpolicyk8s.io, Report of openreports.io), as Kyverno, Falco and Kubewarden write them
+  detect:
+    rules:
+    - anyOf:
+      - 'wgpolicyk8s.io/'
+      - 'openreports.io/'
+      - 'reports.x-k8s.io/'
+      weight: 90
+  source:
+    oci: ghcr.io/rampart-aspm/parsers/policyreport:v1
+  limits:
+    maxMemoryMB: 256
+    timeoutSeconds: 60

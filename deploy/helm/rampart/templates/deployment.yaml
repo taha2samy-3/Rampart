@@ -39,7 +39,7 @@ spec:
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       # D1: no Kubernetes API access unless the operator runs in this pod.
-      automountServiceAccountToken: {{ .Values.operator.enabled }}
+      automountServiceAccountToken: {{ or .Values.operator.enabled .Values.collector.enabled }}
       initContainers:
         - name: wait-for-migrations
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"

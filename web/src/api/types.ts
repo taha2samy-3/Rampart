@@ -224,6 +224,8 @@ export interface RunRow {
     /** The machine the report is about, instead of a repository or an image (D207). */
     hostname?: string;
     environment?: string; build_id?: string; pipeline_url?: string;
+    /** The server read the report in a cluster (D236): the object it is about, and the resource it was read from. */
+    cluster_report?: { workload: { cluster: string; namespace?: string; apiVersion: string; kind: string; name: string }; resource: string };
   };
   /** The tools in the report. */
   scanners: string[];
@@ -1299,6 +1301,17 @@ export interface PackageRegistryItem {
     rateLimitPerMinute?: number;
   };
   error?: string;
+}
+
+/** A ClusterScanSource (D236): reports that tools keep in the cluster, and this tenant's share of them. */
+export interface ClusterSourceItem {
+  name: string;
+  cluster: string;
+  interval: string;
+  /** Why nothing is read, such as `Forbidden`; absent while it is read. */
+  reason?: string;
+  checked_at?: string | null;
+  resources: Array<{ resource: string; parser: string; reason?: string; workloads: number; reports: number; read_at?: string | null }>;
 }
 
 /** An exception (D231): the risk of every finding that a condition matches, accepted until a date. */

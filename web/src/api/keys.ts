@@ -117,6 +117,9 @@ export const qk = {
     list: () => ['tickets', 'list'] as const,
     trackers: () => ['tickets', 'trackers'] as const,
   },
+  clusterSources: {
+    list: () => ['cluster-sources', 'list'] as const,
+  },
   registries: {
     list: () => ['registries', 'list'] as const,
   },

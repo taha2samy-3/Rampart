@@ -82,6 +82,7 @@ var (
 	gvkClusterAutomationPolicy = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterAutomationPolicy"}
 	gvkComponentPolicy         = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ComponentPolicy"}
 	gvkClusterComponentPolicy  = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterComponentPolicy"}
+	gvkClusterScanSource       = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterScanSource"}
 	gvkReportIngest            = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ReportIngest"}
 )
 
@@ -232,6 +233,8 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	exceptions.periodicRequeue = 5 * time.Minute // how many findings it holds, and that it ended, are not changes of the resource
 	automationPolicies := policyCR(gvkAutomationPolicy, NewAutomationPolicyReconciler(cfg.Store))
 	clusterAutomationPolicies := policyCR(gvkClusterAutomationPolicy, NewClusterAutomationPolicyReconciler(cfg.Store))
+	clusterScanSources := policyCR(gvkClusterScanSource, NewClusterScanSourceReconciler(cfg.Store))
+	clusterScanSources.periodicRequeue = time.Minute // what the collector finds is no change of the resource
 	componentPolicies := policyCR(gvkComponentPolicy, NewComponentPolicyReconciler(cfg.Store))
 	clusterComponentPolicies := policyCR(gvkClusterComponentPolicy, NewClusterComponentPolicyReconciler(cfg.Store))
 	reportIngests := policyCR(gvkReportIngest, NewReportIngestReconciler(cfg.Store))
@@ -253,6 +256,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"clusterlicensegroup":     {gvkClusterLicenseGroup, clusterLicenseGroups},
 		"clusterpackageregistry":  {gvkClusterPackageRegistry, clusterPackageRegistries},
 		"clusterautomationpolicy": {gvkClusterAutomationPolicy, clusterAutomationPolicies},
+		"clusterscansource":       {gvkClusterScanSource, clusterScanSources},
 		"clustercomponentpolicy":  {gvkClusterComponentPolicy, clusterComponentPolicies},
 		"clusteridentityprovider": {gvkClusterIdentityProvider, clusterIdps}} {
 		if err := ctrl.NewControllerManagedBy(mgr).Named(name).For(newObj(c.gvk), gen).Complete(c.r); err != nil {

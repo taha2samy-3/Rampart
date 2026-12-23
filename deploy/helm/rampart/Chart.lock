@@ -4,9 +4,9 @@ dependencies:
   version: 0.2.1
 - name: rampart-parsers
   repository: oci://ghcr.io/rampart-aspm/charts
-  version: 0.3.0
+  version: 0.4.0
 - name: rampart-sbom-parsers
   repository: oci://ghcr.io/rampart-aspm/charts
   version: 0.2.0
-digest: sha256:3ac6115969dd22743ce84c27f5d80f48b3c8d8140e50ff55fbb992f35b13bd17
-generated: "2026-12-23T18:32:28.187252575+02:00"
+digest: sha256:c1599b6a9a67d1226fc67761117e64c0ac1696bec0d4cff6a63939fe345af3ea
+generated: "2026-12-23T21:51:45.197913309+02:00"

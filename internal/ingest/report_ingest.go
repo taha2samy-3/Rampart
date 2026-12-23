@@ -68,18 +68,8 @@ func (g *Gateway) StartReportIngest(ctx context.Context, tenantID uuid.UUID, nam
 	}
 	// Fail fast (AGENTS.md section 1): a parser this server does not have, or whose module is not installed, makes no
 	// upload, asset or run.
-	var parser integrations.ParserContract
-	if g.parsers != nil {
-		parser = g.parsers.byName(ctx, tenantID, sp.Parser)
-	}
-	if parser == nil {
-		return uuid.Nil, &ReportIngestNotStarted{Reason: ReportIngestUnknownParser, Message: fmt.Sprintf("no parser is named %q on this server", sp.Parser), Permanent: true}
-	}
-	if mr, ok := parser.(interface{ RequiredModules() []string }); ok {
-		if names := mr.RequiredModules(); len(names) > 0 && !wasmstore.Default().Has(names...) {
-			return uuid.Nil, &ReportIngestNotStarted{Reason: ReportIngestParserUnavailable,
-				Message: fmt.Sprintf("%s needs a WASM module that is not installed here (parsers.delivery in the chart)", parser.Descriptor().ID)}
-		}
+	if _, no := g.readyParser(ctx, tenantID, sp.Parser); no != nil {
+		return uuid.Nil, no
 	}
 	size, err := g.objects.Stat(ctx, sp.ObjectKey)
 	if errors.Is(err, objectstore.ErrNotFound) {
@@ -151,6 +141,24 @@ func (g *Gateway) StartReportIngest(ctx context.Context, tenantID uuid.UUID, nam
 		_ = g.queue.EnqueueParse(ctx, jobs.ParseJobArgs{IngestRunID: runID, TenantID: tenantID})
 	}
 	return runID, nil
+}
+
+// readyParser is the parser of a name, when this server has it and its module is installed.
+func (g *Gateway) readyParser(ctx context.Context, tenantID uuid.UUID, name string) (integrations.ParserContract, *ReportIngestNotStarted) {
+	var parser integrations.ParserContract
+	if g.parsers != nil {
+		parser = g.parsers.byName(ctx, tenantID, name)
+	}
+	if parser == nil {
+		return nil, &ReportIngestNotStarted{Reason: ReportIngestUnknownParser, Message: fmt.Sprintf("no parser is named %q on this server", name), Permanent: true}
+	}
+	if mr, ok := parser.(interface{ RequiredModules() []string }); ok {
+		if names := mr.RequiredModules(); len(names) > 0 && !wasmstore.Default().Has(names...) {
+			return nil, &ReportIngestNotStarted{Reason: ReportIngestParserUnavailable,
+				Message: fmt.Sprintf("%s needs a WASM module that is not installed here (parsers.delivery in the chart)", parser.Descriptor().ID)}
+		}
+	}
+	return parser, nil
 }
 
 // objectSHA256 reads an object once and returns its SHA-256, bounded by the report limit.

@@ -404,7 +404,7 @@ Rules that follow:
 
 - Status is throttled to one write per object per 5 minutes (immediately only on condition changes). Rolling counters (`ingests24h`, `logins24h`, `evaluations24h`) are **not** written to status; they are Prometheus metrics. Status keeps conditions, ids, `lastIngest`, and open-finding counts by band.
 - The operator needs egress to connector, Dependency-Track and IdP endpoints for validation probes; the NetworkPolicy table in 15 §5 gains that row. KEDA needs a read-only database role (`rampart_keda`, `SELECT` on a queue-depth view) and a network path to PostgreSQL.
-- Watching reports in managed clusters moves out of the operator into a separate `collector` target (it has an S3 path, content-hash dedup and a per-subject debounce, and it produces ordinary ingest runs). It is deferred to after v1.0.
+- Watching reports in managed clusters moves out of the operator into a separate `collector` target (it has an S3 path, content-hash dedup and a per-subject debounce, and it produces ordinary ingest runs). It is deferred to after v1.0. (Built in D236, which looks at intervals and does not watch.)
 
 ## D22. Ingest credentials and CI federation (closes finding 11)
 
@@ -5083,3 +5083,36 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Migration 99** adds three tables and one column. A server of the old version during the update does not read them, so it does not refuse somebody who is switched off in that minute; the new one ends their session when the provider says so.
 
 **Tests.** `internal/scim`: the filter, `PATCH` and refusals, with fuzzing. `internal/store/scim_test.go` on PostgreSQL with a real sign-in: the requests of Okta and of Entra ID, switching off, somebody who was there before, groups in open sessions, two providers, two tenants, pages and each refusal. `internal/auth/scim_test.go`, the operator, `people_test.go`, `people.test.tsx`, and the cluster test.
+
+## D236: reports that tools keep in the cluster are read by the server (2026-12-23)
+
+**Context.** docs/01 (A7), docs/02 and D21 plan a `collector` target for the reports of the Trivy Operator and of policy engines. These tools write their results as Kubernetes resources, and until now somebody had to export and upload them.
+
+**Decision.**
+- **`ClusterScanSource`**, cluster-scoped, so that only a platform administrator makes one: it reads across namespaces (D20). It names API groups, resources and the parser of each. No tool is known in the code; the parsers `trivyoperator` and `policyreport` are in the parsers repository (chart 0.4.0).
+- **Whose the reports are** is decided by the namespace: the tenant that owns it, always. Rules by label are only for namespaces that nobody owns. The status counts the reports that belong to nobody.
+- **It looks at intervals and does not watch.** D21 planned a watch. A look lists the objects without their contents and compares their versions with a table, so it reads only what changed, a restart loses nothing, and a deletion that happened while the server was down is seen. A watch needs all of that as well, for the time it was not connected. The price is a delay of up to the interval, 5 minutes by default, for results of scans that run every few hours.
+- **One upload for each workload and resource.** Two versions of an image in two namespaces are two workloads. As one asset by image name, the newer one would close what the older one still has. The track is the resource's name, so a report of settings does not close vulnerabilities.
+- **The workload is the top of the owners.** The Trivy Operator writes about ReplicaSets, and each new version of a Deployment has another one. The server writes the workload's name into the report before the parser sees it, over whatever is there. Somebody who may write a report in one namespace can so not write about another.
+- **A missing report fixes nothing.** Scanners delete reports when they expire. Findings close when a new report no longer has them, or when the workload is not in the cluster any more (`deleted_asset`, which existed and was never used). When the server may not read the kind, when a list fails, when the source is suspended, or when the cluster is another one than before (the UID of `kube-system`), nothing closes.
+- **Fewer reports than before are believed after an hour.** A workload with three containers has three reports, which are written one after the other.
+- **No share of closed findings holds back a deleted workload.** The guard (`maxClosePercent`) is against a report that is broken. Here the server has asked the cluster and got "not found". `closeOldFindings: false` is still respected.
+- **The runs do not count with the tenant's uploads of an hour (D233).** Nobody chose their number. A look starts at most 200, and the rest wait for the next one, a minute later. The size limits of the tenant and of the source hold.
+- **An upload cannot say that it comes from the cluster.** The field `cluster_report` is refused in the API and in a `ReportIngest`.
+- **The permission is a value of the chart**, `collector`, off by default. It is a role that only reads. Secrets cannot be put in it, and ConfigMaps are not in the default: Kubernetes cannot allow seeing that one exists without its content.
+
+**On the screen.** Ingestion, "From the cluster": each source, each resource, how many workloads and reports of this tenant were read, and why not when they were not. A tenant sees its own numbers. The totals of the cluster and the messages, which can name other tenants, are only in the status of the resource.
+
+**Not built.**
+- Other clusters through a kubeconfig, and a tenant's own `ScanSource` of type `kubernetes`. Upload from CI works for those.
+- `Application.selectors.workloads`. The label `rampart.aspm.dev/application` on the workload or its namespace does it.
+- A run whose parsing fails is not started again until the report changes.
+- Deleting a `ClusterScanSource` leaves its findings open. Made again with the same names, it goes on where it was.
+
+**Not verified.** No real Trivy Operator or Kyverno has been read. The cluster test uses the Trivy Operator's API and a report in its documented form.
+
+**Found on the way.** Deleting a cluster-wide resource that moves no score, such as a parser, scored every application again. The network policy allowed the Kubernetes API only with the operator; the collector has it now too.
+
+**Migration 100** adds two tables and widens one check. A server of the old version during the update does not read them.
+
+**Tests.** `internal/collector` with a cluster in memory: owners, tenants, labels, what closes and what does not, the hour, the bound, each failure. `internal/collector/kube` against an HTTP server that answers as Kubernetes does. `internal/ingest/cluster_reports_test.go`, also with the published parser's module. The store on PostgreSQL with two tenants, the operator, the API, `clusterSources.test.tsx`, `hack/helm-tests/collector.sh`, and the cluster test: a report about a ReplicaSet, the label, a report that goes, a workload that goes.

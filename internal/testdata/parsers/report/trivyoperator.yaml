@@ -1,0 +1,18 @@
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterParser
+metadata:
+  name: trivyoperator
+spec:
+  category: sca
+  runtime: wasm
+  description: Trivy Operator reports of a cluster (vulnerabilities, exposed secrets, configuration, RBAC and infrastructure checks)
+  detect:
+    rules:
+    - anyOf:
+      - 'aquasecurity.github.io/'
+      weight: 90
+  source:
+    oci: ghcr.io/rampart-aspm/parsers/trivyoperator:v1
+  limits:
+    maxMemoryMB: 256
+    timeoutSeconds: 60

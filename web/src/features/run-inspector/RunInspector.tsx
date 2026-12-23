@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { getRun, qk } from '@/api';
 import type { RunRow, RunStatus } from '@/api/types';
 import { EmptyState } from '@/components';
-import { absoluteDate, absoluteDateTime } from '@/lib/format';
+import { absoluteDate, absoluteDateTime, workloadText } from '@/lib/format';
 import { useAccess } from '@/app/useAccess';
 
 /** The steps of one run, in order (docs/16: queued, parsing, merging, enriching, scoring, completed). */
@@ -121,8 +121,10 @@ export function RunInspector({ run, selectedId }: { run: RunRow | undefined; sel
         <h3 id="run-context" className="mb-1 text-13 font-semibold">{t('ingestion.context')}</h3>
         <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-13">
           <Row label={t('ingestion.machine')} value={ctx.hostname} mono />
+          <Row label={t('ingestion.workload')} value={ctx.cluster_report && workloadText(ctx.cluster_report.workload)} mono />
+          <Row label={t('ingestion.clusterResource')} value={ctx.cluster_report?.resource} mono />
           <Row label={t('ingestion.repository')} value={ctx.repository} mono />
-          <Row label={t('ingestion.branch')} value={ctx.hostname ? undefined : (ctx.branch ?? run.track)} mono />
+          <Row label={t('ingestion.branch')} value={ctx.hostname || ctx.cluster_report ? undefined : (ctx.branch ?? run.track)} mono />
           <Row label={t('ingestion.commit')} value={ctx.commit} mono />
           <Row label={t('ingestion.image')} value={ctx.image_ref ?? ctx.image_digest} mono />
           <Row label={t('ingestion.environment')} value={ctx.environment} />

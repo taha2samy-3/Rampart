@@ -393,7 +393,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("tickettracker.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
 
-	case "clusterriskpolicy", "clusterslapolicy", "clusterfeedmirror", "clusterfeed", "clustercomplianceframework", "clusterparser", "clustersbomparser", "clusterexternalanalyzer", "clustersbomanalyzer", "clusterexternaltracker", "clusterlicensegroup", "clusteraccessbinding", "clusterpackageregistry", "clustercomponentpolicy", "clusterautomationpolicy":
+	case "clusterriskpolicy", "clusterslapolicy", "clusterfeedmirror", "clusterfeed", "clustercomplianceframework", "clusterparser", "clustersbomparser", "clusterexternalanalyzer", "clustersbomanalyzer", "clusterexternaltracker", "clusterlicensegroup", "clusteraccessbinding", "clusterpackageregistry", "clustercomponentpolicy", "clusterautomationpolicy", "clusterscansource":
 		kind, parse := "risk", func(b []byte) error { _, err := risk.ParseRiskPolicySpec(b); return err }
 		if lk == "clustercomplianceframework" { // D102: a framework every tenant sees
 			name := header.Metadata.Name
@@ -426,6 +426,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		if lk == "clusterpackageregistry" {
 			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParseClusterPackageRegistrySpec(b); return err }
+		}
+		if lk == "clusterscansource" { // D236
+			kind, parse = domain.ClusterScanSourceKind, func(b []byte) error { _, err := domain.ParseClusterScanSourceSpec(b); return err }
 		}
 		if lk == "clusterautomationpolicy" { // D228
 			kind, parse = automation.Kind, func(b []byte) error { _, err := automation.Parse(b); return err }

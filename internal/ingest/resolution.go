@@ -19,6 +19,9 @@ func DetermineAssetType(category domain.FindingCategory, uctx domain.UploadConte
 	if uctx.Hostname != "" {
 		return domain.AssetHost
 	}
+	if uctx.ClusterReport != nil { // about what runs, not about its image: two namespaces may run two versions of one (D236)
+		return domain.AssetWorkload
+	}
 	switch category {
 	case domain.CategorySAST, domain.CategorySecret, domain.CategoryIaC, domain.CategoryLicense:
 		return domain.AssetRepository
@@ -76,6 +79,9 @@ func DeriveAssetKey(assetType domain.AssetType, uctx domain.UploadContext) strin
 		return uctx.Hostname // checked and normalised when the upload came in (UploadContext.CheckHostname)
 
 	case domain.AssetWorkload:
+		if uctx.ClusterReport != nil {
+			return uctx.ClusterReport.Workload.Key()
+		}
 		svc := strings.TrimSpace(uctx.Service)
 		if svc == "" {
 			svc = "default-workload"
@@ -262,6 +268,9 @@ const hostTrack = "default"
 func ResolveTrack(uctx domain.UploadContext) string {
 	if uctx.Hostname != "" {
 		return hostTrack
+	}
+	if uctx.ClusterReport != nil {
+		return uctx.ClusterReport.Resource // each resource says only its own findings are gone
 	}
 	if env := strings.TrimSpace(uctx.Environment); env != "" {
 		return env

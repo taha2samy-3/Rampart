@@ -173,7 +173,7 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 - Generic CEL policy engine with simulate mode; `Policy`, `Exception`, `DedupPolicy`, `RetentionPolicy`, `HierarchyNode` CRDs.
 - Distributed mode with KEDA; NATS event bus; Valkey; optional ClickHouse or OpenSearch read store.
 - Dropped (D229): Dependency-Track forwarding and write-back, the DefectDojo-compatible API and the migration tool.
-- `collector` target for PolicyReport, OpenReports and Trivy Operator reports; `ClusterScanSource`.
+- Reports of tools in the cluster: the `collector` target and `ClusterScanSource` are built (D236). Not built: other clusters through a kubeconfig, and workload selectors on an `Application`.
 - Cross-tool merge; attestation verification (in-toto, SLSA, cosign) and code-to-cloud edges.
 - Tenant quotas (D233), custom roles (D234), SCIM and the list of people (D235) are built. What a tenant does by itself is what these and its own resources give; creating a tenant stays with the platform (D235).
 - Dropped (D229): API sources for SonarQube, GitHub Code Scanning, GitLab and Snyk, gRPC source plugins, and the Python and TypeScript SDKs. Their reports are uploaded in a standard format.

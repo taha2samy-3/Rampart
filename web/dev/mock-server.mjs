@@ -34,6 +34,14 @@ const AUTOMATION = [
     spec: { mode: 'enforce', condition: 'finding.categry == "secret"', actions: { setOwner: 'platform@acme.example' } } },
 ];
 // Exceptions (D231): one in force, one that waits, one that matches too much.
+const CLUSTER_SOURCES = [
+  { name: 'cluster-scanners', cluster: 'prod-eu', interval: '5m0s', checked_at: new Date(Date.now() - 140e3).toISOString(), resources: [
+    { resource: 'vulnerabilityreports.aquasecurity.github.io', parser: 'trivyoperator', workloads: 18, reports: 27, read_at: new Date(Date.now() - 52 * 60e3).toISOString() },
+    { resource: 'configauditreports.aquasecurity.github.io', parser: 'trivyoperator', workloads: 18, reports: 18, read_at: new Date(Date.now() - 26 * 3600e3).toISOString() },
+    { resource: 'policyreports.wgpolicyk8s.io', parser: 'policyreport', workloads: 0, reports: 0, reason: 'NotInCluster' },
+  ] },
+];
+
 const EXCEPTIONS = [
   { namespace: 'payments', name: 'internal-admin', ref: 'payments/internal-admin', status: 'approved', acceptance_id: 'ra-34', findings: 14, held: 12, approver: 'user:boss@acme.example', decided_at: '2026-12-20T10:00:00Z', checked_at: '2026-12-23T09:12:00Z',
     spec: { condition: 'finding.severity == "low" && !app.internet_facing', justification: 'The admin tools are reachable only over the VPN, and a rewrite is planned', owner: 'sara.ahmed@acme.example', expiresAt: '2027-03-01T00:00:00Z', onExpiry: 'reactivate', maxFindings: 100 } },
@@ -1441,6 +1449,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET') {
       if (p === '/api/v1/hierarchy') return json(res, { items: [] });
       if (p === '/api/v1/snapshots') return json(res, { configured: true, items: snapshots(url.searchParams) });
+      if (p === '/api/v1/cluster-sources') return json(res, { items: scenario === 'populated' ? CLUSTER_SOURCES : [], configured: true });
       if (p === '/api/v1/exceptions') return json(res, { items: scenario === 'populated' ? EXCEPTIONS : [], configured: true });
       if (p === '/api/v1/automation-policies') return json(res, { items: scenario === 'populated' ? AUTOMATION : [], configured: true });
       if (p === '/api/v1/automation-policies/matches') return json(res, { items: automationMatches(url.searchParams.get('policy')) });

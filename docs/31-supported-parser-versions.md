@@ -1,6 +1,6 @@
 # 31. Supported Parsers and Format Versions Specification
 
-This document defines the supported schemas, vendor tool versions, CLI generation flags, and format detection signatures for all 21 Rampart parsers.
+This document defines the supported schemas, vendor tool versions, CLI generation flags, and format detection signatures of the parsers. The README of the parsers repository is the newer list; it also has `sonarqube`.
 
 Following the **"All Come In Front Door"** architectural principle (docs/29, D127), every parser is deployed as a `ClusterParser` or `Parser` Custom Resource without hardcoded version constraints or family duplication.
 
@@ -31,6 +31,8 @@ Following the **"All Come In Front Door"** architectural principle (docs/29, D12
 | 19 | **`zap`** | `lua` | DAST | OWASP ZAP 2.x JSON Report | `*zap*.json` \| `site`, `@programName: ZAP` |
 | 20 | **`nuclei`** | `lua` | DAST | ProjectDiscovery Nuclei JSONL (v2, v3) | `*nuclei*.json*` \| `template-id`, `info` |
 | 21 | **`genericjson`**| `lua` | Generic | Rampart Generic v1 / DefectDojo Generic | `*generic*.json` \| `findings`, `rampart-generic` |
+| 22 | **`trivyoperator`** | `wasm` | SCA / IaC / Secret | Trivy Operator resources of `aquasecurity.github.io/v1alpha1` | read in the cluster (D236) \| `aquasecurity.github.io/` |
+| 23 | **`policyreport`** | `wasm` | Compliance | `PolicyReport` of `wgpolicyk8s.io`, `Report` of `openreports.io` | read in the cluster (D236) \| `wgpolicyk8s.io/`, `openreports.io/` |
 
 ---
 

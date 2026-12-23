@@ -133,12 +133,16 @@ Guarantees:
 
 ## 8. Kubernetes report consumption
 
-`ScanSource.type=kubernetes` watchers convert in place:
-- `PolicyReport`/`ClusterPolicyReport`/`Report`: each `results[]` with `result in (fail, warn, error)` → RawFinding (category `compliance`/`iac`, `rule_id = policy/rule`, `resource_key` from `resources[]`/`scope`, severity from `severity`, `properties` into evidence). `pass` results update a `control_status` table (for compliance coverage) but do not create findings.
-- Trivy `VulnerabilityReport`: `report.vulnerabilities[]` → SCA findings on asset `image` (digest from `report.artifact.digest`) linked to the owning workload via ownerRef.
-- `ConfigAuditReport`, `ExposedSecretReport`, `RbacAssessmentReport`, `InfraAssessmentReport`: → iac/secret/compliance findings on the workload asset.
-- `SbomReport`: → SBOM inventory for the image.
-- Each watch event becomes an `IngestRun` with `format: k8s/<kind>`; reimport-close is scoped to the report's subject so a deleted report (workload gone) closes its findings with `resolution = deleted_asset`.
+A `ClusterScanSource` names resources of the cluster that hold reports, and the parser of each (D236). The server looks at them every few minutes:
+
+1. It lists each resource without the contents, and finds the workload of each report through the owners (Pod, ReplicaSet, Deployment).
+2. The reports of one resource about one workload are one upload, a Kubernetes `List`. The run has the workload as its asset and the resource's name as its track, so vulnerabilities and settings of one workload do not close each other.
+3. What has the versions it had at the last look is not read. What was read and says the same starts no run.
+4. The run is an ordinary one: parser, deduplication, closing of what is no longer reported, scoring.
+
+**What closes findings.** A new report that no longer has them (`fixed`), and a workload that is no longer in the cluster (`deleted_asset`). A missing report is neither: scanners delete a report when it expires and write it again after the next scan. For the same reason, fewer reports than before are believed only after an hour.
+
+What a parser makes of each kind of report is in the README of the parsers repository.
 
 ## 9. CI gate
 

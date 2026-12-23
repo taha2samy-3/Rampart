@@ -89,7 +89,7 @@ func loadTransitions(ctx context.Context, tx pgx.Tx, tenantID, appID uuid.UUID) 
 	rows, err := tx.Query(ctx, `
 		SELECT raw.finding_id, raw.at, raw.kind, raw.ret, raw.first_seen FROM (
 			SELECT e.finding_id, e.at,
-			       CASE WHEN e.type IN ('closed_by_rescan', 'risk_acceptance_approved') THEN 'close'
+			       CASE WHEN e.type IN ('closed_by_rescan', 'closed_asset_gone', 'risk_acceptance_approved') THEN 'close'
 			            WHEN e.type IN ('reactivated', 'risk_acceptance_expired', 'risk_acceptance_revoked') THEN 'open'
 			            WHEN e.type = 'state_changed' AND (e."to" #>> '{}') IN ('open', 'under_investigation', 'affected') THEN 'open'
 			            WHEN e.type = 'state_changed' AND (e."to" #>> '{}') IN ('fixed', 'not_affected', 'risk_accepted', 'out_of_scope', 'duplicate') THEN 'close'
