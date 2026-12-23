@@ -18,13 +18,11 @@ import (
 // api is the part of a Kubernetes API that is read.
 type api struct {
 	t      *testing.T
-	seen   []string
 	kind   map[string]bool // kinds of apps/v1 that are served
 	noPods bool
 }
 
 func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	a.seen = append(a.seen, r.Method+" "+r.URL.Path)
 	if r.Method != http.MethodGet {
 		a.t.Errorf("%s %s: the collector only reads", r.Method, r.URL.Path)
 	}
