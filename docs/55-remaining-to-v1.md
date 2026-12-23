@@ -77,7 +77,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | D8: NOTICE file and per-feed licence attribution | done (#11: `NOTICE`, feed attribution in `internal/query/feeds.go`) | docs/35 |
 | D9: source precedence for description, CVSS, CWE | done (D203): each field records its source, and the order decides | docs/35 |
 | E1: matcher corpus (15 to 20 real SBOMs) compared with Grype, Trivy and osv-scanner | not started; it is also the evidence W1's switch needs | docs/35 |
-| Parser modules: one shared module for the domain types and the fingerprint, with a golden test in each parser repository | open (docs/34 F32) | docs/35 |
+| Parser modules: the code that the parsers share with the server | done (D223): five files, compared in CI. The other copies, the fingerprint among them, had no user and are deleted | docs/35 |
 | 1.2: a CI token's VEX as requests a triager approves | deferred post-v1.0 (D166) | docs/51 |
 | 1.5: `ClusterAdvisorySource` and the sweeper | done (D168): deleted, and Refresh honours `ClusterFeed` `egress: deny` | docs/51 |
 | Generated API client (G6) | **done (D209).** Every registered `/api/v1` operation is in `openapi.json` (D182). Its response schemas are written from the Go types the handlers send, the TypeScript types from the document, and CI fails when either is stale or when a screen reads what the API does not send. Request schemas are still written by hand. | docs/01 G6, docs/13 |

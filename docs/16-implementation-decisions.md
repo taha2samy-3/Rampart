@@ -2384,7 +2384,7 @@ Following the migration from monolithic hardcoded parsers to dynamic Kubernetes 
 3. **Where a document gives no data, the reader gives none.** A reader does not make up edges. The one inference that exists is made once, by the graph view, and is marked (D132).
 4. **The sibling repositories** were brought level, uncommitted: `sbom-parsers` has `sbom-cyclonedx` and `sbom-spdx` as in this tree (the VDR option, nested components, the relationship types, SPDX refusing a document that is not SPDX), the new `sbom-syft` (Syft is an SBOM reader there, not a finding parser; the old `syft` module is removed), their YAML specs with `options`, and the README; `parsers` has the per-record error protocol (`RAMPART_RECORD_ERRORS`, four lines in each of the 13 `main.go`). The import paths are rewritten; the `.wasm` files are rebuilt from the same sources.
 
-**Still open.** The `pkg/` copies of the domain and the fingerprint in the two repositories can drift from this tree (docs/34 F32): one shared module and a fingerprint golden test in each repository are not done.
+**Closed by D223.** The `pkg/` copies of the domain and the fingerprint in the two repositories could drift from this tree (docs/34 F32).
 
 ## D134: the feed scheduler keeps syncing: per-feed due checks, retry, and no stop on a panic (2026-11-18)
 
@@ -4616,3 +4616,22 @@ Only installations that read a distribution's ecosystem in the OSV feed were aff
 **Tried** on the image of commit `0edfea6`: it passes, with 172 components. Another commit, another repository, another ref, an unsigned image, and a tag in place of a digest are each refused.
 
 **Not covered.** The Helm chart. Its own workflow (`helm-release.yml`) signs it at a release tag, and nothing reads that signature back yet.
+
+## D223: the parsers share five files with the server, and CI compares them (2026-12-23)
+
+**Context.** The two parser repositories carried copies of `internal/domain` and `internal/normalize`, the finding key among them (docs/34 F32). They had drifted: `application_spec.go` by 193 lines, `entities.go` by about 80. docs/34 asked for one shared module and a golden test of the finding key in each repository.
+
+**What was found.** Almost nothing in the copies had a user.
+- The server computes the finding key itself, from what a parser emits. The parsers' copy was called by tests only, which asked that the key was not empty. A golden test would have guarded code that never runs.
+- The SBOM readers use one function, `CanonicalPURL`.
+
+**Decision.**
+- The copies without a user are deleted: about 1,400 lines in `parsers` and 3,400 in `sbom-parsers`.
+- What a parser is given and what it emits is one file, `internal/domain/contract.go`. The parsers have the same file, and `enums.go`, `id.go`, `location.go` and `normalize.go`. The SBOM readers have `normalize.go` only.
+- `hack/parser-contract.sh` compares them, apart from the import path. It runs wherever CI builds the parser modules. It also refuses a file in those packages that it does not compare, so a new copy cannot come in unseen.
+
+**Why not a module that all three import.** The server would depend on a parser repository, or a fourth repository would be needed, with a release for every new field. For five files that seldom change, a comparison gives the same guarantee.
+
+**To change the contract:** change it here and in `parsers`, then move the pins in `.github/parser-modules.env`. CI refuses one without the other.
+
+**Tried.** The script accepts the copies as they are. It refuses a field less, a changed function in `sbom-parsers`, a missing file, a new file and a new package.

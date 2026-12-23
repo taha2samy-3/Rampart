@@ -23,6 +23,9 @@ runs:
         repository: ${{ steps.pins.outputs.sbom }}
         ref: ${{ steps.pins.outputs.sbom_ref }}
         path: .cache/src/sbom-parsers
+    - name: The files that the parsers share with this repository are the same
+      shell: bash
+      run: hack/parser-contract.sh .cache/src/parsers .cache/src/sbom-parsers
     - name: Build the modules
       shell: bash
       run: echo "RAMPART_WASM_DIR=$(hack/test-modules.sh .cache/src/parsers .cache/src/sbom-parsers)" >> "$GITHUB_ENV"
