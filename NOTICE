@@ -67,3 +67,11 @@ Third-party material embedded in Rampart
   The CIS Benchmarks are published by the Center for Internet Security,
   Inc.; Rampart ships kube-bench's wording, not CIS's documents. The file is
   derived (one control per check) by hack/compliance/cis_kubebench.py.
+
+- Red Hat Text and Red Hat Display (internal/report/fonts/RedHat*.ttf), the
+  fonts of the PDF reports, under the SIL Open Font License 1.1. The licence
+  and the copyright line are in internal/report/fonts/RedHat-OFL.txt.
+
+- DejaVu Sans Condensed (internal/report/fonts/DejaVuSansCondensed*.ttf), for
+  letters that Red Hat Text does not have, under the Bitstream Vera and Arev
+  licences. They are in internal/report/fonts/DejaVu-LICENSE.txt.

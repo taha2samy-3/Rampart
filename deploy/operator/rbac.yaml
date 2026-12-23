@@ -51,6 +51,7 @@ rules:
       - clustercomponentpolicies
       - automationpolicies
       - deduppolicies
+      - scheduledreports
       - clusterdeduppolicies
       - exceptions
       - customroles
@@ -80,6 +81,7 @@ rules:
       - clustercomponentpolicies/status
       - automationpolicies/status
       - deduppolicies/status
+      - scheduledreports/status
       - clusterdeduppolicies/status
       - exceptions/status
       - customroles/status
@@ -121,6 +123,7 @@ rules:
       - clustercomponentpolicies/finalizers
       - automationpolicies/finalizers
       - deduppolicies/finalizers
+      - scheduledreports/finalizers
       - clusterdeduppolicies/finalizers
       - exceptions/finalizers
       - customroles/finalizers

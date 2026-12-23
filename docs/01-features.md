@@ -102,8 +102,8 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | G1 | Findings explorer: fast filtering, saved views, column config | P0 (explorer) / P1 (saved views) | |
 | G2 | Dashboards: posture score, severity trend, MTTR, SLA adherence, coverage, top risks | P0 (overview) / P1 (full set) | |
 | G3 | Compliance mapping views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | P1 | Data-driven taxonomies |
-| G4 | Exports: CSV, JSON, PDF; SBOM (CycloneDX/SPDX); VEX (OpenVEX/CycloneDX); OCSF 2007 | P1 (CSV, JSON, SBOM, VEX, OCSF) / P2 (PDF) | |
-| G5 | Scheduled reports via email | P2 | |
+| G4 | Exports: CSV, JSON, PDF; SBOM (CycloneDX/SPDX); VEX (OpenVEX/CycloneDX); OCSF 2007 | P1 (CSV, JSON, SBOM, VEX, OCSF) / P2 (PDF) | PDF built: a report about one application or all of them, from the Reports page (D241) |
+| G5 | Scheduled reports via email | P2 | Built: a `ScheduledReport` resource, sent by mail with the file, or by any other notifier with a link (D241) |
 | G6 | Web UI as static SPA (React + TypeScript) consuming OpenAPI | P0 | Served separately from ingestion |
 | G7 | CLI (`rampart` cobra) for upload, gate, query | P0 | |
 | G8 | MCP server for AI assistants | P2 | |

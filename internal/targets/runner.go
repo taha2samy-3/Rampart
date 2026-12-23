@@ -353,6 +353,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	queryAPI := query.NewAPIWithAuth(storeBackend, feeds, authn)
 	queryAPI.SetSSRFAllowlist(allowlist) // the connector dry-run validation applies the same scoped allowlist (D77, D82)
 	queryAPI.SetGateway(gw)
+	queryAPI.SetPublicURL(r.cfg.Server.PublicURL)
 	queryAPI.SetPlatformLimits(query.PlatformLimits{
 		UploadsPerHour: int64(r.cfg.Limits.IngestPerHour), ReportBytes: r.cfg.Ingest.MaxReportBytes, RequestsPerSecond: r.cfg.Limits.APIPerSecond,
 	})
@@ -468,6 +469,10 @@ func (r *Runner) Run(ctx context.Context) error {
 		go workflow.RunExceptionSync(ctx, expiry, sys, sysPool, 30*time.Second, r.logger)
 		// So does a DedupPolicy, and a person's decision about a finding that stands for others (D237).
 		go workflow.RunCrossToolSync(ctx, expiry, sys, sysPool, 30*time.Second, r.logger)
+		// The reports that a ScheduledReport asks for, within a minute of their time (D241).
+		if rst, ok := storeBackend.(workflow.ReportStore); ok {
+			go workflow.RunReports(ctx, workflow.NewReports(rst, notifRouter, r.cfg.Server.PublicURL, r.logger), sys, sysPool, time.Minute, r.logger)
+		}
 	}
 	// Retention (docs/16 D53): expired tenant data every interval, and, when this process holds the owner URL
 	// (the all-in-one target), the monthly event and audit partitions too. Without it, the Helm CronJob

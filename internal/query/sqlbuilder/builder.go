@@ -437,7 +437,7 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 	case "sla":
 		for _, v := range term.Values {
 			if strings.EqualFold(v.Raw, "breached") {
-				orClauses = append(orClauses, "sla_due_date IS NOT NULL AND sla_due_date < NOW() AND state IN ('open', 'affected')")
+				orClauses = append(orClauses, "sla_due_date IS NOT NULL AND sla_due_date < NOW() AND sla_paused_at IS NULL AND state IN ('open', 'under_investigation', 'affected')")
 			} else if strings.HasPrefix(v.Raw, "due:") {
 				dStr := strings.TrimPrefix(v.Raw, "due:")
 				if dur, err := parseDurationStr(dStr); err == nil {

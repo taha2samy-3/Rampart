@@ -421,6 +421,32 @@ kubectl -n "$TEAM_NS" patch accessbinding auditors --type merge -p '{"spec":{"su
 kubectl -n "$TEAM_NS" wait --for=condition=Ready accessbinding/auditors --timeout=120s
 assert_eq "$(binding)" "Reconciled" "the binding holds once the role is there"
 
+log "A report on a schedule: one that comes every minute is refused (D241)"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ScheduledReport
+metadata: {name: monthly, namespace: $TEAM_NS}
+spec: {schedule: "0 7 1 * *", connectors: [ciso-mail]}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ScheduledReport
+metadata: {name: too-often, namespace: $TEAM_NS}
+spec: {schedule: "* 7 1 * *", connectors: [ciso-mail]}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready scheduledreport/monthly --timeout=120s
+kubectl -n "$TEAM_NS" wait --for=condition=Ready=false scheduledreport/too-often --timeout=120s
+assert_eq "$(kubectl -n "$TEAM_NS" get scheduledreport monthly -o jsonpath='{.spec.days}')" "30" "it looks back 30 days unless it says otherwise"
+assert_contains "$(kubectl -n "$TEAM_NS" get scheduledreport too-often -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')" "more than once a day" "the refusal says why"
+if kubectl -n "$TEAM_NS" apply -f - 2>/dev/null <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ScheduledReport
+metadata: {name: nobody}
+spec: {schedule: "@weekly", connectors: []}
+YAML
+then fail "a report that nobody gets was accepted"; fi
+for _ in $(seq 1 40); do [ "$(db "select count(*) from report_schedule where source = '$TEAM_NS/monthly'")" = 1 ] && break; sleep 3; done
+assert_eq "$(db "select string_agg(source, ',') from report_schedule")" "$TEAM_NS/monthly" "the server counts from now on, and only for the one in force"
+
 log "Reports that a tool keeps in the cluster become findings, and end with their workload (D236)"
 kubectl apply -f - <<YAML
 apiVersion: apiextensions.k8s.io/v1

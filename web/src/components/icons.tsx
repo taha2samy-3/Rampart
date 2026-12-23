@@ -77,6 +77,10 @@ export const IconWorkflow = (p: P) => (
 export const IconCompliance = (p: P) => (
   <svg {...base(p)}><rect x="3" y="2" width="10" height="12" /><path d="m5.5 6 1 1 2-2M5.5 10.5h5" /></svg>
 );
+/** A page with a chart on it. */
+export const IconReports = (p: P) => (
+  <svg {...base(p)}><path d="M3.5 2h6L12.5 5v9h-9Z" /><path d="M6 11.5v-2M8 11.5v-4M10 11.5V9" /></svg>
+);
 export const IconIngestion = (p: P) => (
   <svg {...base(p)}><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11" /></svg>
 );

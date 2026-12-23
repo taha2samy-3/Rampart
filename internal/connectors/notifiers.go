@@ -10,10 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/smtp"
+	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
@@ -42,6 +45,16 @@ type NotificationMessage struct {
 	Fields      map[string]string `json:"fields,omitempty"`
 	IsDigest    bool              `json:"isDigest,omitempty"`
 	DigestCount int               `json:"digestCount,omitempty"`
+	// ReportID is the report that the message is about (D241). A notifier that can send a file is given it when the message goes out, so
+	// the queue holds the id and not the file.
+	ReportID string `json:"reportId,omitempty"`
+	File     *File  `json:"-"`
+}
+
+// File is what goes with a message.
+type File struct {
+	Name, ContentType string
+	Content           []byte
 }
 
 // Notifier is the common dispatch interface for outbound notifications.
@@ -424,6 +437,12 @@ func (e *EmailNotifier) Send(ctx context.Context, msg NotificationMessage) error
 		msg.Title, strings.ToUpper(msg.Severity), msg.AppName, msg.URL, cleanSummary)
 
 	msgBytes := []byte(mimeHeader + body)
+	if msg.ReportID != "" {
+		var err error
+		if msgBytes, err = reportMail(cleanFrom, cleanTo, msg); err != nil {
+			return err
+		}
+	}
 
 	return sendSMTPGuarded(ctx, e.smtpConfig.Host, e.smtpConfig.Port, e.smtpConfig.TLS, e.smtpConfig.TLSMode, e.auth, cleanFrom, cleanToList, msgBytes, e.allowlist)
 }
@@ -556,4 +575,53 @@ func NewNotificationMessage(tenantID, appName, title, summary, severity, url, fi
 		FindingID: findingID,
 		Timestamp: time.Now().UTC(),
 	}
+}
+
+// reportMail is a mail about a report: what it is in the text, and the file with it.
+func reportMail(from, to string, msg NotificationMessage) ([]byte, error) {
+	var parts bytes.Buffer
+	w := multipart.NewWriter(&parts)
+	text, err := w.CreatePart(textproto.MIMEHeader{"Content-Type": {"text/plain; charset=utf-8"}, "Content-Transfer-Encoding": {"base64"}})
+	if err != nil {
+		return nil, err
+	}
+	body := msg.Title + "\n\n" + msg.Summary
+	if msg.URL != "" {
+		body += "\n\n" + msg.URL
+	}
+	if err := writeBase64(text, []byte(body+"\n")); err != nil {
+		return nil, err
+	}
+	if f := msg.File; f != nil {
+		file, err := w.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {f.ContentType},
+			"Content-Transfer-Encoding": {"base64"},
+			"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": f.Name})},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := writeBase64(file, f.Content); err != nil {
+			return nil, err
+		}
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	head := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=%q\r\n\r\n",
+		from, to, mime.QEncoding.Encode("utf-8", cleanEmailHeader(msg.Title)), msg.Timestamp.UTC().Format(time.RFC1123Z), w.Boundary())
+	return append([]byte(head), parts.Bytes()...), nil
+}
+
+// writeBase64 writes lines of 76 characters: a mail line may not be longer than 998 (RFC 5322 section 2.1.1, RFC 2045 section 6.8).
+func writeBase64(w io.Writer, b []byte) error {
+	s := base64.StdEncoding.EncodeToString(b)
+	for len(s) > 0 {
+		n := min(len(s), 76)
+		if _, err := io.WriteString(w, s[:n]+"\r\n"); err != nil {
+			return err
+		}
+		s = s[n:]
+	}
+	return nil
 }

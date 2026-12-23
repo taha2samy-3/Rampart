@@ -571,3 +571,20 @@ func (c *Connector) WebhookSecretStorageKey() string {
 	}
 	return ConnectorWebhookSecretStorageKey(c.Name, ref.Key)
 }
+
+// IsNotifier says whether the connector sends messages to people: a tracker does not.
+func (c *Connector) IsNotifier() bool {
+	switch c.Type {
+	case ConnectorTypeSlack:
+		return c.Spec.Slack != nil
+	case ConnectorTypeTeams:
+		return c.Spec.Teams != nil
+	case ConnectorTypeWebhook:
+		return c.Spec.Webhook != nil
+	case ConnectorTypeEmail:
+		return c.Spec.Email != nil
+	case ConnectorTypePlugin:
+		return c.Spec.Plugin != nil
+	}
+	return false
+}

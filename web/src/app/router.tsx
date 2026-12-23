@@ -14,6 +14,7 @@ import type { WorkflowSearch } from '@/routes/workflow/WorkflowRoute';
 import type { AcceptanceStatus } from '@/api/types';
 import { NotBuilt } from '@/routes/NotBuilt';
 import { PoliciesRoute } from '@/routes/policies/PoliciesRoute';
+import { ReportsRoute } from '@/routes/reports/ReportsRoute';
 import { ParsersRoute, type ParsersSearch } from '@/routes/parsers/ParsersRoute';
 import { Bootstrap } from './Bootstrap';
 import { ErrorView } from './ErrorBoundary';
@@ -206,6 +207,7 @@ const complianceRoute = createRoute({
   },
 });
 
+const reportsRoute = createRoute({ getParentRoute: () => appRoute, path: '/reports', component: ReportsRoute });
 const policiesRoute = createRoute({ getParentRoute: () => appRoute, path: '/policies', component: PoliciesRoute });
 const aboutRoute = createRoute({ getParentRoute: () => appRoute, path: '/about', component: AboutRoute });
 const feedsRoute = createRoute({ getParentRoute: () => appRoute, path: '/feeds', component: FeedsRoute });
@@ -242,7 +244,7 @@ const vulnerabilityRoute = createRoute({
   },
 });
 
-const BUILT = new Set(['parsers', 'policies', 'findings', 'ingestion', 'workflow', 'overview', 'applications', 'administration', 'compliance', 'feeds', 'ticketing', 'notifiers', 'inventory', 'vulnerabilities']);
+const BUILT = new Set(['reports', 'parsers', 'policies', 'findings', 'ingestion', 'workflow', 'overview', 'applications', 'administration', 'compliance', 'feeds', 'ticketing', 'notifiers', 'inventory', 'vulnerabilities']);
 const placeholderRoutes = NAV_ITEMS.filter((n) => !BUILT.has(n.id)).map((item) =>
   createRoute({ getParentRoute: () => appRoute, path: item.path, component: () => <NotBuilt item={item} /> }),
 );
@@ -270,6 +272,7 @@ const routeTree = rootRoute.addChildren([
     complianceRoute,
     aboutRoute,
     policiesRoute,
+    reportsRoute,
     feedsRoute,
     ticketingRoute,
     notifiersRoute,

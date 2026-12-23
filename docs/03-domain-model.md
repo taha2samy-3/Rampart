@@ -84,6 +84,8 @@ Occurrences that are no longer present are deleted after the retention period. R
 
 **FindingGroup**: `id`, `name`, `group_by` (component | rule | file | cve | manual), `key`, `application_id`, `finding_ids[]`, `ticket_links[]`, and for a campaign `due_on`, `contact`, `query` (what it was made from), `closed_at`, `closed_by` (D240).
 
+**Report**: `id`, `source` (the ScheduledReport, namespace/name), `title`, `due_at`, `period_from`, `period_to`, `applications[]`, `connectors[]`, the PDF as it was sent, and `error` when it could not be made or not everybody could get it. The last 24 of each schedule are kept (D241).
+
 **RiskAcceptance**: `id`, `name`, `scope` (findings[] | rule + asset selector | vulnerability + application), `decision` (accept | mitigate | transfer | avoid), `justification` (OpenVEX justification enum when `not_affected`), `impact_statement`, `owner`, `approver?`, `status` (pending | approved | rejected | expired | revoked), `proof_files[]`, `expires_at`, `on_expiry` (reactivate | notify_only), `restart_sla_on_expiry`, `created_by`, `created_at`.
 
 **Exception**: a resource with a condition. It leads to one RiskAcceptance, whose `exception_ref` names it, and new findings that match are accepted in the scan that reports them (D231). `exception_state` holds the acceptance it led to, the hash of the spec that was decided, and what stands in the way.

@@ -726,6 +726,21 @@ A `ClusterAccessBinding` gives built-in roles only: a `CustomRole` belongs to on
 
 What a resource grants is worked out at each request, so an edit or a deletion takes effect at the next one. The Access screen shows it with the name of the resource and does not remove it (D213).
 
+### `ScheduledReport`
+```yaml
+kind: ScheduledReport
+metadata: {name: monthly, namespace: team-payments}
+spec:
+  title: Monthly security report     # the default is "Security report"
+  schedule: "0 7 1 * *"              # five fields, in UTC, or @weekly, @monthly...; at most once a day
+  days: 30                           # how far it looks back: 7 to 180
+  applications: [Payments API]       # by name; leave it out for all of them
+  connectors: [ciso-mail]            # an email connector sends the file, the others a link to it
+  # suspend: true
+```
+
+A PDF about what is open, what changed and what is late (D241). What is wrong with a spec is said in `Ready`. An application or a connector that is not there is said on the Reports page, because it may come or go after the resource was applied.
+
 ## 6. Status and summaries: what may be written back
 
 Allowed in `status`: conditions, ids, timestamps, counters by severity/band (fixed cardinality), last error string (truncated), URLs. **Not allowed**: lists of findings, per-finding anything, unbounded arrays. The operator writes status via server-side apply with field manager `rampart-operator`.
@@ -753,4 +768,5 @@ Allowed in `status`: conditions, ids, timestamps, counters by severity/band (fix
 | ClusterFeedMirror | upsert feed config, schedule sync jobs | per-feed last sync | no |
 | AccessBinding / ClusterAccessBinding | store the resource; the roles are worked out from it at each request (D213) | `Ready` | no: a deletion ends the roles at the next request |
 | CustomRole | store the resource; the bindings that name it are worked out at each request (D234) | `Ready` | no: a deletion ends what it gave at the next request |
+| ScheduledReport | store the resource; the server makes the report when it is due (D241) | `Ready` | no: the schedule ends, and the reports that were sent stay |
 | ScheduledScan | create CronJob with sidecar uploader | lastScheduleTime | yes |

@@ -1463,6 +1463,17 @@ const server = http.createServer((req, res) => {
       if (/^\/api\/v1\/(applications|findings)\/[^/]+\/running$/.test(p)) return json(res, scenario === 'populated' ? { items: p.includes('/findings/') ? RUNNING.slice(0, 1) : RUNNING, configured: true } : { items: [], configured: false });
       if (p === '/api/v1/cluster-sources') return json(res, { items: scenario === 'populated' ? CLUSTER_SOURCES : [], configured: true });
       if (p === '/api/v1/exceptions') return json(res, { items: scenario === 'populated' ? EXCEPTIONS : [], configured: true });
+      if (p === '/api/v1/reports') return json(res, scenario === 'populated' ? {
+        schedules: [
+          { namespace: 'acme', name: 'monthly', title: 'Monthly security report', schedule: '0 7 1 * *', days: 30, connectors: ['ciso-mail', 'security-slack'], next: '2027-01-01T07:00:00Z' },
+          { namespace: 'acme', name: 'payments', title: 'Payments, every week', schedule: '0 6 * * 1', days: 7, applications: ['Payments API', 'Web shop'], connectors: ['ciso-mail'], next: '2026-12-28T06:00:00Z' },
+          { namespace: 'acme', name: 'board', title: 'For the board', schedule: '@yearly', days: 180, connectors: ['ciso-mail'], suspended: true },
+        ],
+        items: [
+          { id: '01a2a51d-0484-720d-a740-000000000001', source: 'acme/payments', title: 'Payments, every week', due_at: '2026-12-21T06:00:00Z', from: '2026-12-14T06:00:10Z', to: '2026-12-21T06:00:10Z', applications: ['Payments API', 'Web shop'], connectors: ['ciso-mail'], size: 48211, created_at: '2026-12-21T06:00:10Z' },
+          { id: '01a2a51d-0484-720d-a740-000000000002', source: 'acme/payments', title: 'Payments, every week', due_at: '2026-12-14T06:00:00Z', from: '2026-12-07T06:00:10Z', to: '2026-12-14T06:00:10Z', applications: ['Payments API', 'Web shop'], connectors: ['ciso-mail'], size: 0, error: 'there is no application Web shop', created_at: '2026-12-14T06:00:10Z' },
+          { id: '01a2a51d-0484-720d-a740-000000000003', source: 'acme/monthly', title: 'Monthly security report', due_at: '2026-12-01T07:00:00Z', from: '2026-11-01T07:00:20Z', to: '2026-12-01T07:00:20Z', connectors: ['ciso-mail', 'security-slack'], size: 57464, error: 'no connector that sends messages is named security-slack', created_at: '2026-12-01T07:00:20Z' },
+        ] } : { schedules: [], items: [] });
       if (p === '/api/v1/dedup-policies') return json(res, scenario === 'populated' ? { configured: true, set_aside: 37, items: [
         { origin: 'cluster', name: 'packages-only', ref: 'cluster:packages-only', decides: false, cross_tool: { enabled: true } },
         { origin: 'tenant', namespace: 'payments', name: 'one-issue', ref: 'payments/one-issue', decides: true, cross_tool: { enabled: true, categories: ['sca', 'sast'] } },

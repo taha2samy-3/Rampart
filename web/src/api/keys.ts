@@ -130,6 +130,9 @@ export const qk = {
     all: () => ['exceptions'] as const,
     list: () => ['exceptions', 'list'] as const,
   },
+  reports: {
+    list: () => ['reports', 'list'] as const,
+  },
   dedupPolicies: {
     list: () => ['dedup-policies', 'list'] as const,
   },

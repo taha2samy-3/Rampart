@@ -1,7 +1,7 @@
 import type { ComponentType, SVGProps } from 'react';
 import {
   IconAdmin, IconApplications, IconCompliance, IconFeeds, IconFindings, IconIngestion, IconInventory,
-  IconNotifiers, IconOverview, IconParsers, IconPolicies, IconTicketing, IconVulnerabilities, IconWorkflow,
+  IconNotifiers, IconOverview, IconParsers, IconPolicies, IconReports, IconTicketing, IconVulnerabilities, IconWorkflow,
 } from '@/components/icons';
 
 export interface NavItem {
@@ -21,6 +21,7 @@ export const NAV_GROUPS: NavItem[][] = [
     { id: 'applications', path: '/applications', icon: IconApplications, phase: 2, what: 'Application pages with findings, assets and coverage.' },
     { id: 'inventory', path: '/inventory', icon: IconInventory, phase: 3, what: 'Assets and components; the asset graph follows in Phase 4.' },
     { id: 'vulnerabilities', path: '/vulnerabilities', icon: IconVulnerabilities, phase: 3, what: 'Vulnerabilities by CVE with tenant-wide impact.' },
+    { id: 'reports', path: '/reports', icon: IconReports, phase: 5, what: 'A security report as a PDF: now, or on a schedule by mail.' },
   ],
   [
     { id: 'workflow', path: '/workflow', icon: IconWorkflow, phase: 2, what: 'Triage, risk acceptance and your assigned work; tickets follow in Phase 3.' },
