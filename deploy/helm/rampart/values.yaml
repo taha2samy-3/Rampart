@@ -347,7 +347,7 @@ affinity: {}
 
 # Parsers (docs/29 "All come in front door", D141). Rampart's server knows no parser by name: each one reaches it as a
 # ClusterParser or ClusterSBOMParser resource. The defaults are two charts this chart depends on, both on:
-#   rampart-parsers       (alias `parsers`)     16 report parsers: 12 WASM and 4 Lua
+#   rampart-parsers       (alias `parsers`)     17 report parsers: 13 WASM and 4 Lua
 #   rampart-sbom-parsers  (alias `sbomParsers`)  4 SBOM readers (CycloneDX, SPDX, Syft, OpenVEX)
 # What follows holds their switches, and how the WASM modules they run reach the pod.
 parsers:
