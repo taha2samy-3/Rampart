@@ -108,6 +108,12 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | done | the bundle lists the rendered chart's pinned images and is built in CI (D181). The saved images keep their digests through `mirror.sh` to a registry (tested in CI). The profile denies feed egress, and its NetworkPolicy opens nothing to the internet. CI installs it on kind, where the operator reaches the API and the pod cannot reach the internet (D196) |
 | H13 | Backups and PITR via CNPG; disaster recovery runbook | done (D183) | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests. It passed on 2026-12-23 (run 51286136194). |
 
+**Rows that this table left out (found 2026-12-23).** docs/01 has 13 more rows with a P1 part next to a P0 or P2 one: A6, A8, A16, C3, D3, F2, F10, G1, G2, G4, H2, H9, H11. They were searched for in the code, not tried.
+- A8: reading CSAF VEX is **not built**. The export answers that it is not, and no reader accepts it.
+- A16 no longer applies: the integration with Dependency-Track was removed (D129, D156), and its work is done inside Rampart.
+- F10: the command line of the SDK and the public catalogue are in Phase 5 by the owner's decision (section 7).
+- The others have code. Each is to be checked in the review of the decisions.
+
 Totals, of 20 (corrected 2026-12-23, after D196): done 19 (A3, A9, A10, A11, A18, B4, B6, B7, C7, C8, D4, F1, F3, F4, F8, F9, G3, H6, H12); in part 1 (H13); not working 0.
 
 ## 7. Phase 4 itself (docs/09)
