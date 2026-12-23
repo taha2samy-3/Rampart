@@ -131,7 +131,7 @@ stringData:
 	{ConnectorCatalogueEntry{
 		Type: ConnectorTypePlugin, Name: "Installed package", Kind: "notifier", ConfigKey: "plugin",
 		Directions:  []ConnectorDirection{DirectionOutbound},
-		Description: "Any tool described by an IntegrationPackage installed in this namespace: a request template, the secrets it needs and the hosts it may reach. A new tool needs no Rampart release (docs/19 §6, D94). This version runs declarative notifiers.",
+		Description: "Any tool described by an IntegrationPackage installed in this namespace: a request template, the secrets it needs and the hosts it may reach. A new tool needs no Rampart release (docs/19 §6, D94). This version runs declarative notifiers, and declarative trackers (D189), which the Ticketing page lists.",
 		Secrets:     []CatalogueSecret{{Field: "secrets.<name>", Holds: "each secret the package declares", Purpose: "read by the package's templates as {{ secrets.<name> }}"}},
 		Example: `apiVersion: rampart.aspm.dev/v1alpha1
 kind: Connector

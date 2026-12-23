@@ -3688,6 +3688,67 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 
 **Not verified.** Mentions do not go out by e-mail or chat: the notifiers (D94) send tenant events to channels, not messages to people. No mention autocomplete in the note field.
 
+## D189: a tracker described as data; one request per ticket operation, read back with CEL (F9) (2026-12-23)
+
+**Context.**
+- F9 asks for declarative trackers and notifiers. Notifiers were built (D94).
+- Trackers were refused by name with "replaced by gRPC tracker containers" (D152). That gives two-way sync, but a team must build and run a container for each tool.
+- docs/19 §6 places a declarative tracker in tier 1: data a tenant administrator installs, for a tool that needs a few HTTP calls. docs/09 Phase 3 lists it.
+
+**Decision.**
+- **`kind: tracker`, `runtime: declarative`.** It uses the same `IntegrationPackage`, `configSchema`, `secrets` and `egress` as a notifier. A `tracker` block holds up to five operations:
+  - `create` is required, and its `result.key` names the ticket;
+  - `find`, `comment`, `close` and `check` are optional.
+  
+  Each operation is a templated request with a CEL `expect` on the status. `create` and `find` read the ticket from the answer with CEL `result.key` and `result.url`, over `status`, `body` (decoded JSON, else text) and `config`.
+- **One open `tracker` field in the CRD**, checked by the operator like `send`. docs/19 §6 sketches top-level `create`/`update`/`get`; a block keeps the tracker's fields apart from a parser's. `update` is named `comment`, which is what Rampart does with it. `get` (status polling) is not built.
+- **Each operation reads only what it needs.**
+  - `create` reads `issue.*`: the fields of the gRPC `IssuePayload`, with Rampart's link, label and project.
+  - `find` reads `issue.label`.
+  - `comment` reads `ref.key` and `comment.text`.
+  - `close` reads `ref.key`.
+  - `check` reads only config and secrets.
+  
+  A placeholder outside these lists is refused at install, and text from findings or comments is refused in a header.
+- **Values in a URL are encoded.** `issue`, `ref` and `comment` values are percent-encoded to RFC 3986's unreserved set where they land in a URL, and a value that is `.` or `..` has its dots encoded. A ticket key or label therefore cannot add a segment, a query, a fragment or a host. `config` and `secrets` are written as given, because they hold the base URL.
+- **Same path as every tracker.**
+  - `DefaultTrackerResolver` picks a `plugin` connector whose package is a tracker, under the existing rule: the one connector with `ticketing.onCritical`. A notifier plugin is neither picked nor counted.
+  - The outbox's retries, hourly cap (`MaxPerHour`), idempotency record and fatal-error rule apply unchanged. A status that fails `expect` is a `domain.TrackerError`, so 400/401/403/404/422 stop retries.
+  - The connector list files a plugin connector by its package's kind, so a tracker appears on Ticketing.
+- **What is not declared says so.**
+  - Missing `comment`, `close` or `check` returns `ErrNotDeclared`. The caller logs it, and a ticket that could not be closed stays open in Rampart.
+  - Missing `find` reports no ticket, and the outbox's own record prevents a second one.
+  - The connector reads `Connected=Unknown` ("not probed; the first ticket tests it"), as a notifier plugin does.
+- **Fixed on the way.** docs/25 said built-in Jira and GitHub trackers were the alternative (removed in Slice 6), and listed gRPC trackers as not built (D152 built them).
+
+**Why not alternatives.**
+- Only gRPC: a container per tool is too much for a tool that needs two calls, and a tenant cannot install one (tier 2).
+- A filter language in templates (docs/19's `| host`, `| map`): D94 kept templates logic-free. Anything computed belongs in CEL, which is bounded by a cost limit.
+
+**Tests.**
+- `TestDeclarativeTrackerLifecycle`: docs/19's Redmine example creates, finds, finds none, comments, closes and checks. It covers the exact methods, URLs, headers and bodies, and a title with quotes and braces escaped into its JSON string.
+- `TestDeclarativeTrackerEscapesValuesInTheURL`: path traversal, query, fragment, `@host`, `..`, a space and non-ASCII in a key; a label cannot add a query parameter.
+- `TestDeclarativeTrackerAnswers`:
+  - 422/401 are fatal, 500 and an unexpected 200 are retried;
+  - a missing id, a non-JSON answer to a JSON expression, a number as key and an empty key are refused;
+  - a `javascript:` URL is dropped;
+  - a plain-text answer is readable, and an answer over 4 MiB is refused.
+- `TestDeclarativeTrackerRefusesBeforeSending`: an undeclared host, http, a lookalike host and a userinfo trick each send nothing; a missing secret and a notifier spec are refused.
+- `TestDeclarativeTrackerUndeclaredOperations` and `TestDeclarativeTrackerParseRefusals` (21 refusals). `FuzzEscapeComponent` checks that only unreserved characters and `%XX` remain, that no output is a dot segment, and that the input round-trips.
+- `TestDocs25TrackerExampleInstalls`: the docs/25 example installs, its connector config validates, and it opens a ticket.
+- `TestPluginTrackerResolvesAndOpensATicket` (connectors, a real HTTP server):
+  - it is resolved and opens a ticket with the auth header, the per-application project, the label and the deep link;
+  - a notifier plugin is not counted;
+  - two trackers with `onCritical` are refused;
+  - a package that stopped validating is an error.
+- The operator test installs a tracker package, accepts its connector, syncs its secret, and refuses a tracker without `create`.
+- `TestConnectorsAPI_PluginKindFollowsThePackage`.
+- Mutations, each caught: rendering URLs without encoding, ignoring `expect`, skipping the egress check, and counting a notifier plugin as a tracker.
+
+**Not verified.**
+- No real Redmine, Linear or YouTrack instance was called. The example's request shapes follow Redmine's REST API documentation as docs/19 wrote them, and were not re-read for this decision.
+- Status sync (polling with `get`, or webhooks) is not built for declarative trackers. Neither is a catalogue entry under Ticketing for "Installed package": the catalogue has one entry per connector type, and the plugin type's entry is filed under notifiers.
+
 ## D191: the runtime roles cannot name a partition of finding_event or audit_event (D4) (2026-12-23)
 
 **Found by.** `TestEveryTenantTableHasForcedRowLevelSecurity` (C5), on its first CI run. The monthly and default partitions of `finding_event` and `audit_event` have `tenant_id` and no row-level security.

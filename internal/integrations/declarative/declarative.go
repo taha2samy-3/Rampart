@@ -1,7 +1,7 @@
 // Package declarative runs tier-1 integrations: an IntegrationPackage that describes an outbound tool as data, an
 // HTTP request with templates, so a new tool is installed without a release (docs/19 §6, docs/23 §6.6, docs/16
-// D94). This version runs declarative notifiers and validates parser mappings (D98); trackers, sources and code
-// runtimes are refused by name.
+// D94). This version runs declarative notifiers and trackers (D189) and validates parser mappings (D98); sources
+// and code runtimes are refused by name.
 package declarative
 
 import (
@@ -25,16 +25,17 @@ import (
 // ErrInvalid wraps every refusal of a package or of a connector's use of it.
 var ErrInvalid = errors.New("integration package")
 
-// Spec is IntegrationPackage.spec for a declarative notifier.
+// Spec is IntegrationPackage.spec for a declarative notifier or tracker.
 type Spec struct {
-	Kind         string          `json:"kind"`    // notifier
+	Kind         string          `json:"kind"`    // notifier | tracker
 	Runtime      string          `json:"runtime"` // declarative
 	Version      string          `json:"version"`
 	Description  string          `json:"description,omitempty"`
 	ConfigSchema *ConfigSchema   `json:"configSchema,omitempty"`
 	Secrets      []SecretDecl    `json:"secrets,omitempty"`
 	Egress       []string        `json:"egress"`
-	Send         *SendSpec       `json:"send,omitempty"`
+	Send         *SendSpec       `json:"send,omitempty"`    // a notifier's one request
+	Tracker      *TrackerSpec    `json:"tracker,omitempty"` // a tracker's requests (D189)
 	Raw          json.RawMessage `json:"-"`
 }
 
@@ -68,7 +69,7 @@ type SendSpec struct {
 
 // RequestSpec is a templated HTTP request.
 type RequestSpec struct {
-	Method  string            `json:"method,omitempty"` // POST (default) | PUT | PATCH
+	Method  string            `json:"method,omitempty"` // POST (default) | PUT | PATCH; a tracker may also GET and DELETE
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers,omitempty"`
 	JSON    json.RawMessage   `json:"json,omitempty"`
@@ -89,7 +90,6 @@ var MessageFields = []string{"title", "summary", "severity", "url", "appName", "
 
 // notBuilt names what doc 19 describes and this version refuses, with what to do instead.
 var notBuilt = map[string]string{
-	"tracker":     "declarative trackers are replaced by gRPC tracker containers; use ClusterExternalTracker or ExternalTracker with a Connector of type externalTracker",
 	"source":      "declarative sources are not built yet",
 	"wasm":        "code runtimes (wasm) are tier 2 and need a ClusterIntegrationPackage, which is not built",
 	"grpc":        "code runtimes (grpc) are tier 2 and need a ClusterIntegrationPackage, which is not built",
@@ -211,8 +211,8 @@ func (s *Spec) validate() error {
 	if why := notBuilt[s.Kind]; why != "" {
 		return bad("kind %q: %s", s.Kind, why)
 	}
-	if s.Kind != "notifier" {
-		return bad("kind %q: use notifier or parser", s.Kind)
+	if s.Kind != "notifier" && s.Kind != "tracker" {
+		return bad("kind %q: use notifier, tracker or parser", s.Kind)
 	}
 	if why, known := notBuilt[s.Runtime]; known && why != "" {
 		return bad("runtime %q: %s", s.Runtime, why)
@@ -261,6 +261,16 @@ func (s *Spec) validate() error {
 			return bad("egress %q: a host name, or *.domain; no addresses, ports or templates", h)
 		}
 	}
+	t := templates{config: config, secrets: secrets}
+	if s.Kind == "tracker" {
+		if s.Send != nil {
+			return bad("send is for a notifier; a tracker declares tracker.create and the rest")
+		}
+		return s.validateTracker(t)
+	}
+	if s.Tracker != nil {
+		return bad("tracker is for kind tracker; a notifier declares send")
+	}
 	if s.Send == nil || strings.TrimSpace(s.Send.Request.URL) == "" {
 		return bad("send.request.url is required")
 	}
@@ -269,71 +279,109 @@ func (s *Spec) validate() error {
 	default:
 		return bad("send.request.method %q: POST, PUT or PATCH", s.Send.Request.Method)
 	}
-	if len(s.Send.Request.JSON) > 0 && s.Send.Request.Body != "" {
-		return bad("send.request: json or body, not both")
+	t.reads = map[string][]string{"message": MessageFields}
+	t.textRoots = []string{"message"}
+	if err := t.checkRequest("send.request", s.Send.Request); err != nil {
+		return err
 	}
-	// Every placeholder must name something that exists: a typo is refused at install, not found at 3 a.m.
-	check := func(where, text string) error {
-		if text == "" {
-			return nil
-		}
-		matched := placeRe.FindAllStringSubmatchIndex(text, -1)
-		if len(anyBrace.FindAllStringIndex(text, -1)) != len(matched) {
-			return bad("%s: a template is {{ message.x }}, {{ config.x }} or {{ secrets.x }}, with no filters or logic", where)
-		}
-		for _, m := range placeRe.FindAllStringSubmatch(text, -1) {
-			root, field := m[1], m[2]
-			switch root {
-			case "message":
-				if !contains(MessageFields, field) {
-					return bad("%s: message.%s does not exist (%s)", where, field, strings.Join(MessageFields, ", "))
-				}
-			case "config":
-				if !config[field] {
-					return bad("%s: config.%s is not in configSchema", where, field)
-				}
-			case "secrets":
-				if !secrets[field] {
-					return bad("%s: secrets.%s is not declared in secrets", where, field)
-				}
-			default:
-				return bad("%s: %q is not readable; templates read message, config and secrets", where, root)
-			}
-		}
+	if _, err := compileExpect(s.Send.Expect); err != nil {
+		return bad("send.expect: %v", err)
+	}
+	return nil
+}
+
+// templates checks the placeholders of one request: each must name something that exists, so a typo is refused at
+// install, not found at 3 a.m.
+type templates struct {
+	config, secrets map[string]bool
+	reads           map[string][]string // the other roots this request may read, and their fields
+	textRoots       []string            // roots that carry text from findings or messages: never in a header
+}
+
+func (t templates) check(where, text string) error {
+	bad := func(f string, a ...any) error { return fmt.Errorf("%w: "+f, append([]any{ErrInvalid}, a...)...) }
+	if text == "" {
 		return nil
 	}
-	if err := check("send.request.url", s.Send.Request.URL); err != nil {
+	matched := placeRe.FindAllStringSubmatchIndex(text, -1)
+	if len(anyBrace.FindAllStringIndex(text, -1)) != len(matched) {
+		return bad("%s: a template is {{ root.field }} (config, secrets%s), with no filters or logic", where, t.rootList())
+	}
+	for _, m := range placeRe.FindAllStringSubmatch(text, -1) {
+		root, field := m[1], m[2]
+		switch root {
+		case "config":
+			if !t.config[field] {
+				return bad("%s: config.%s is not in configSchema", where, field)
+			}
+		case "secrets":
+			if !t.secrets[field] {
+				return bad("%s: secrets.%s is not declared in secrets", where, field)
+			}
+		default:
+			fields, ok := t.reads[root]
+			if !ok {
+				return bad("%s: %q is not readable here; this request reads config, secrets%s", where, root, t.rootList())
+			}
+			if !contains(fields, field) {
+				return bad("%s: %s.%s does not exist (%s)", where, root, field, strings.Join(fields, ", "))
+			}
+		}
+	}
+	return nil
+}
+
+func (t templates) rootList() string {
+	roots := make([]string, 0, len(t.reads))
+	for r := range t.reads {
+		roots = append(roots, r)
+	}
+	sort.Strings(roots)
+	out := ""
+	for _, r := range roots {
+		out += ", " + r
+	}
+	return out
+}
+
+// checkRequest checks every template of a request: the url, the headers (which never carry text from findings), the
+// body, and every string of the JSON body.
+func (t templates) checkRequest(where string, r RequestSpec) error {
+	bad := func(f string, a ...any) error { return fmt.Errorf("%w: "+f, append([]any{ErrInvalid}, a...)...) }
+	if len(r.JSON) > 0 && r.Body != "" {
+		return bad("%s: json or body, not both", where)
+	}
+	if err := t.check(where+".url", r.URL); err != nil {
 		return err
 	}
-	for k, v := range s.Send.Request.Headers {
-		if err := check("send.request.headers."+k, v); err != nil {
+	for k, v := range r.Headers {
+		if err := t.check(where+".headers."+k, v); err != nil {
 			return err
 		}
-		if strings.Contains(v, "{{") && strings.Contains(v, "message.") {
-			return bad("send.request.headers.%s: a header cannot carry message text", k)
+		for _, root := range t.textRoots {
+			if strings.Contains(v, "{{") && regexp.MustCompile(`\{\{\s*`+root+`\.`).MatchString(v) {
+				return bad("%s.headers.%s: a header cannot carry %s text", where, k, root)
+			}
 		}
 	}
-	if err := check("send.request.body", s.Send.Request.Body); err != nil {
+	if err := t.check(where+".body", r.Body); err != nil {
 		return err
 	}
-	if len(s.Send.Request.JSON) > 0 {
+	if len(r.JSON) > 0 {
 		var v any
-		if err := json.Unmarshal(s.Send.Request.JSON, &v); err != nil {
-			return bad("send.request.json: %v", err)
+		if err := json.Unmarshal(r.JSON, &v); err != nil {
+			return bad("%s.json: %v", where, err)
 		}
 		var walkErr error
 		walkStrings(v, func(str string) string {
 			if walkErr == nil {
-				walkErr = check("send.request.json", str)
+				walkErr = t.check(where+".json", str)
 			}
 			return str
 		})
 		if walkErr != nil {
 			return walkErr
 		}
-	}
-	if _, err := compileExpect(s.Send.Expect); err != nil {
-		return bad("send.expect: %v", err)
 	}
 	return nil
 }
@@ -425,6 +473,7 @@ type Values struct {
 	Message map[string]string
 	Config  map[string]any
 	Secrets map[string]string
+	Other   map[string]map[string]string // a tracker's issue, ref and comment (D189)
 }
 
 func (v Values) lookup(root, field string) string {
@@ -440,8 +489,40 @@ func (v Values) lookup(root, field string) string {
 		}
 	case "secrets":
 		return v.Secrets[field]
+	default:
+		return v.Other[root][field]
 	}
 	return ""
+}
+
+// renderURL renders a url: config and secrets as written (they hold the base url), everything else percent-encoded
+// as one path or query component, so it cannot add a segment, a query, a fragment or another host (D189).
+func (v Values) renderURL(s string) string {
+	return placeRe.ReplaceAllStringFunc(s, func(m string) string {
+		p := placeRe.FindStringSubmatch(m)
+		val := v.lookup(p[1], p[2])
+		if p[1] == "config" || p[1] == "secrets" {
+			return val
+		}
+		return escapeComponent(val)
+	})
+}
+
+// escapeComponent percent-encodes all but RFC 3986's unreserved characters, and a value that is a dot segment.
+func escapeComponent(s string) string {
+	if s == "." || s == ".." {
+		return strings.Repeat("%2E", len(s)) // a dot segment would climb the path
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
 }
 
 func (v Values) render(s string) string {

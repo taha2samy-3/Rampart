@@ -3,6 +3,7 @@ package operator_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"rampart/internal/config/apply"
@@ -46,14 +47,41 @@ func TestIntegrationPackageAndPluginConnector(t *testing.T) {
 	if b := secStore.secrets[tn.ID.String()+":connector:chat-sec:webhookUrl"]; string(b) != "https://chat.googleapis.com/v1/spaces/x" {
 		t.Fatalf("the declared secret is synced under its name: %q", b)
 	}
-	for why, cr := range map[string]*operator.ConnectorCR{
-		"UnknownIntegration": conn("a", "no-such", nil),
-		"PackageInvalid":     conn("b", "runs-code", nil),
-		"InvalidSpec":        conn("c", "google-chat", nil), // the declared secret is missing
+	// D189: a tracker package installs, and a plugin connector may name it; it is not claimed to be connected.
+	trackerSpec := map[string]any{}
+	_ = json.Unmarshal([]byte(`{"kind":"tracker","runtime":"declarative","version":"1.0.0","secrets":[{"name":"apiKey"}],"egress":["redmine.acme.example"],
+		"tracker":{"create":{"request":{"url":"https://redmine.acme.example/issues.json","headers":{"X-Redmine-API-Key":"{{ secrets.apiKey }}"},
+		"json":{"issue":{"subject":"{{ issue.title }}"}}},"result":{"key":"string(body.issue.id)"}}}}`), &trackerSpec)
+	if st, err := op.ReconcileIntegrationPackage(ctx, &operator.PolicyCR{Metadata: operator.Metadata{Name: "redmine", Namespace: "acme-ns", Generation: 1}, Spec: trackerSpec}); err != nil || st.GetCondition("Ready").Status != "True" {
+		t.Fatalf("tracker package: %+v %v", st, err)
+	}
+	secrets.Secrets["acme-ns/redmine:key"] = []byte("k-1")
+	tk, err := op.ReconcileConnector(ctx, conn("redmine-sec", "redmine", map[string]domain.SecretKeyRef{"apiKey": {Name: "redmine", Key: "key"}}))
+	if err != nil || tk.GetCondition("Ready").Status != "True" || tk.GetCondition("Connected").Status != "Unknown" || !strings.Contains(tk.GetCondition("Connected").Message, "tracker") {
+		t.Fatalf("tracker plugin connector: %+v %v", tk.Conditions, err)
+	}
+	if b := secStore.secrets[tn.ID.String()+":connector:redmine-sec:apiKey"]; string(b) != "k-1" {
+		t.Fatalf("the tracker's secret is synced: %q", b)
+	}
+	// A tracker without create does not install, and a connector naming it is refused.
+	noCreate := map[string]any{"kind": "tracker", "runtime": "declarative", "version": "1.0.0", "egress": []any{"a.example"}, "tracker": map[string]any{}}
+	if st, _ := op.ReconcileIntegrationPackage(ctx, &operator.PolicyCR{Metadata: operator.Metadata{Name: "no-create", Namespace: "acme-ns"}, Spec: noCreate}); st.GetCondition("Ready").Reason != "InvalidSpec" {
+		t.Fatalf("a tracker without create: %+v", st.Conditions)
+	}
+
+	for _, c := range []struct {
+		why string
+		cr  *operator.ConnectorCR
+	}{
+		{"PackageInvalid", conn("d", "no-create", nil)}, // a tracker without create
+		{"UnknownIntegration", conn("a", "no-such", nil)},
+		{"PackageInvalid", conn("b", "runs-code", nil)},
+		{"InvalidSpec", conn("c", "google-chat", nil)}, // the declared secret is missing
+		{"InvalidSpec", conn("e", "redmine", nil)},     // the tracker's declared secret is missing
 	} {
-		st, _ := op.ReconcileConnector(ctx, cr)
-		if c := st.GetCondition("Ready"); c.Status != "False" || c.Reason != why {
-			t.Errorf("%s: %+v", why, c)
+		st, _ := op.ReconcileConnector(ctx, c.cr)
+		if got := st.GetCondition("Ready"); got.Status != "False" || got.Reason != c.why {
+			t.Errorf("%s (%s): %+v", c.why, c.cr.Metadata.Name, got)
 		}
 	}
 }

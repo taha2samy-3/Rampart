@@ -1,14 +1,15 @@
 # 25. Integration contracts: adding a tool without a Rampart release
 
-This document is for someone who wants Rampart to talk to a tool it does not know yet. It covers the three ways that work today, with no change to Rampart's code:
+This document is for someone who wants Rampart to talk to a tool it does not know yet. It covers the ways that work today, with no change to Rampart's code:
 
 1. **A notifier described as data.** You write an `IntegrationPackage`: the request to send, the secrets it needs, and the hosts it may reach.
+   **A tracker described as data** works the same way, with one request per ticket operation (§5).
 2. **A report format described as data.** You write an `IntegrationPackage` that says how to recognise the report and how each record maps to a finding.
 3. **A vulnerability database as a feed plugin.** You run a container that fetches the database and posts it to Rampart in one documented format.
 
 For a scanner whose output you can reshape yourself, there is a fourth way with no package at all: write the Generic JSON format (§4).
 
-The design behind them is in docs/19 (tiers), docs/23 §6 (the plugin design) and docs/16 D89, D94 and D98 (the decisions and their reasons).
+The design behind them is in docs/19 (tiers), docs/23 §6 (the plugin design) and docs/16 D89, D94, D98 and D189 (the decisions and their reasons).
 
 ## 1. Notifier package
 
@@ -57,7 +58,7 @@ Apply them with `kubectl apply` or `rampart apply -f`. The package shows under *
 
 | Field | Meaning |
 |---|---|
-| `kind` | `notifier`. A parser is §2. `tracker` and `source` are refused by name: their declarative engines are not built yet. |
+| `kind` | `notifier`. A parser is §2, a tracker §5. `source` is refused by name: its declarative engine is not built yet. |
 | `runtime` | `declarative`. `wasm` and `grpc` are code; they are tier 2 and are refused in a tenant namespace. |
 | `version` | A semantic version, such as `1.0.0`. |
 | `secrets` | The secrets the package needs, by name. The connector must supply every one, and no other. Each is stored as `connector:<connector>:<name>`. |
@@ -251,11 +252,109 @@ A tool with no parser can write this format and upload it with `--format generic
 
 Only `title` is required. It is a superset of DefectDojo's Generic Findings Import, so those files load unchanged. Every field, and how a missing category is inferred, is in the package comment of `internal/parsers/genericjson`.
 
-## 5. Not built yet
+## 5. Tracker package
+
+A tracker opens a ticket for a finding, and can find it again, comment on it, close it and check its credentials. Each operation is one request, written like a notifier's `send`. The package below is docs/19 §6's Redmine example in this form; `internal/integrations/declarative/tracker_test.go` runs it.
+
+### What you write
+
+```yaml
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: IntegrationPackage
+metadata: {name: redmine, namespace: team-payments}
+spec:
+  kind: tracker
+  runtime: declarative
+  version: 1.0.0
+  configSchema:
+    type: object
+    required: [url, projectId]
+    properties: {url: {type: string}, projectId: {type: integer}, closedStatusId: {type: integer}}
+  secrets: [{name: apiKey}]
+  egress: [redmine.acme.example]
+  tracker:
+    create:
+      request:
+        method: POST
+        url: "{{ config.url }}/issues.json"
+        headers: {X-Redmine-API-Key: "{{ secrets.apiKey }}"}
+        json: {issue: {project_id: "{{ config.projectId }}", subject: "{{ issue.title }}", description: "{{ issue.body }}\n\n{{ issue.url }}\n{{ issue.label }}"}}
+      expect: "status == 201"
+      result:
+        key: "string(body.issue.id)"
+        url: "config.url + '/issues/' + string(body.issue.id)"
+    find:
+      request:
+        method: GET
+        url: "{{ config.url }}/issues.json?subject=~{{ issue.label }}"
+        headers: {X-Redmine-API-Key: "{{ secrets.apiKey }}"}
+      result:
+        key: "size(body.issues) > 0 ? string(body.issues[0].id) : ''"
+    comment:
+      request:
+        method: PUT
+        url: "{{ config.url }}/issues/{{ ref.key }}.json"
+        headers: {X-Redmine-API-Key: "{{ secrets.apiKey }}"}
+        json: {issue: {notes: "{{ comment.text }}"}}
+    close:
+      request:
+        method: PUT
+        url: "{{ config.url }}/issues/{{ ref.key }}.json"
+        headers: {X-Redmine-API-Key: "{{ secrets.apiKey }}"}
+        json: {issue: {status_id: "{{ config.closedStatusId }}"}}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: Connector
+metadata: {name: redmine-sec, namespace: team-payments}
+spec:
+  type: plugin
+  plugin:
+    name: redmine
+    config: {url: "https://redmine.acme.example", projectId: 7, closedStatusId: 5}
+    secrets:
+      apiKey: {name: redmine-sec, key: apiKey}
+  ticketing: {onCritical: true, project: SEC}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: redmine-sec, namespace: team-payments}
+stringData:
+  apiKey: <your Redmine API key>
+```
+
+The connector appears on the **Ticketing** page. As for every tracker, the one connector with `ticketing.onCritical` gets the tickets, and the outbox does the retries, the hourly cap and the record of which finding has which ticket.
+
+### Fields
+
+`kind`, `runtime`, `version`, `secrets`, `configSchema` and `egress` are as in §1. Instead of `send`, a tracker has `tracker`:
+
+| Operation | Required | Reads | Result |
+|---|---|---|---|
+| `create` | yes | `issue.*` | `key` (required) and `url` |
+| `find` | no | `issue.label` | `key` and `url`; an empty key means no ticket carries the label |
+| `comment` | no | `ref.key`, `comment.text` | none |
+| `close` | no | `ref.key` | none |
+| `check` | no | nothing beyond config and secrets | none |
+
+Each operation has `request` (`method`: GET, POST, PUT, PATCH or DELETE; `url`; `headers`; `json` or `body`, never on GET or DELETE), and an optional `expect` (CEL on `status`, default 2xx). `result.key` and `result.url` are CEL expressions over `status`, `body` (the answer, decoded when it is JSON, else its text) and `config`, and must give strings.
+
+`issue` has `id`, `kind`, `title`, `body`, `severity`, `riskBand`, `riskScore`, `ruleId`, `scanner`, `vulnerabilityId`, `location`, `purl`, `appName`, `project` (from the connector's ticketing policy), `url` (the finding in Rampart) and `label` (Rampart's label for the finding, which `find` searches for).
+
+### What Rampart guarantees
+
+Everything in §1, and:
+- **Values in a URL are encoded.** `issue.*`, `ref.key` and `comment.text` are percent-encoded where they land in a URL, so a ticket key or a label cannot add a path segment, a query, a fragment or a host. `config` and `secrets` are written as given: they hold the base URL.
+- **Text from findings stays out of headers.** `issue.*` and `comment.text` are refused in a header.
+- **An unexpected answer is an error.** A status that fails `expect` is a tracker error: a 400, 401, 403, 404 or 422 stops retries, and other statuses are retried. A result that is not a string, an empty key on `create`, or an answer over 4 MiB is an error, never a ticket. A `url` that is not an http or https address is dropped.
+- **An operation you leave out says so.** Without `comment`, `close` or `check`, those calls fail with "the tracker does not declare this operation", and a ticket that could not be closed stays open in Rampart. Without `find`, Rampart relies on its own record of the finding's ticket.
+- **Connection status.** A declarative tracker is not probed; its connector reads "Not checked yet" until its first ticket.
+
+## 6. Not built yet
 
 | Not built | Instead |
 |---|---|
-| Declarative trackers and sources (Phase 4, D98) | Built-in trackers (Jira, GitHub), the Dependency-Track source; a notifier package or the webhook connector for a tool that only needs to be told |
-| Code plugins (WebAssembly parsers, gRPC sources, trackers and notifiers) and `ClusterIntegrationPackage` with signature verification | Tier 2, a later phase (docs/19 §7, docs/23 §6.6) |
+| Declarative sources (D98) | The Dependency-Track source; a parser package or Generic JSON for a tool whose reports you can upload |
+| Status sync for a declarative tracker (polling or webhooks) | A gRPC tracker container (`ExternalTracker`, D152) for two-way sync |
+| Code plugins for parsers (WebAssembly) and notifiers, and `ClusterIntegrationPackage` with signature verification | gRPC trackers and analyzers are built (D152, D143); the rest is tier 2, a later phase (docs/19 §7, docs/23 §6.6) |
 | Packages pulled from an OCI registry | Packages are applied as resources |
 | A push feed in OSV format | Pull it from a URL |

@@ -1310,9 +1310,9 @@ func (r *ConnectorReconciler) reconcilePlugin(ctx context.Context, cr *Connector
 	if err != nil {
 		return fail("PackageInvalid", err.Error())
 	}
-	if spec.Kind != "notifier" {
+	if spec.Kind != "notifier" && spec.Kind != "tracker" {
 		// A parser package is used by uploads, not by a connector (D98).
-		return fail("InvalidSpec", fmt.Sprintf("IntegrationPackage %q is a %s; a connector of type plugin names a notifier", rec.Name, spec.Kind))
+		return fail("InvalidSpec", fmt.Sprintf("IntegrationPackage %q is a %s; a connector of type plugin names a notifier or a tracker", rec.Name, spec.Kind))
 	}
 	if _, err := spec.ValidateConfig(conn.Spec.Plugin.Config); err != nil {
 		return fail("InvalidSpec", err.Error())
@@ -1342,7 +1342,12 @@ func (r *ConnectorReconciler) reconcilePlugin(ctx context.Context, cr *Connector
 		}
 	}
 	status.ObservedGeneration = cr.Metadata.Generation
-	status.SetCondition("Connected", "Unknown", "NotProbed", "A declarative notifier has no check request; the first delivery tests it")
+	if spec.Kind == "tracker" {
+		// D189: the first ticket tests it. Not probed here, so it is not claimed to be connected.
+		status.SetCondition("Connected", "Unknown", "NotProbed", "A declarative tracker is not probed; the first ticket tests it")
+	} else {
+		status.SetCondition("Connected", "Unknown", "NotProbed", "A declarative notifier has no check request; the first delivery tests it")
+	}
 	status.SetCondition("Ready", "True", "Reconciled", fmt.Sprintf("uses %s %s", rec.Name, rec.Version))
 	conn.Status = domain.ConnectorStatus{ObservedGeneration: status.ObservedGeneration}
 	for _, c := range status.Conditions {

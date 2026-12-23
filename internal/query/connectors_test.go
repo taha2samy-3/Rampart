@@ -17,6 +17,44 @@ import (
 )
 
 // D82: connectors are read, described and validated through the API, never created; no secret value is accepted.
+// D189: a plugin connector is filed by its package's kind: a tracker package's connector on Ticketing, a notifier
+// package's on Notifiers, and one whose package is missing under the catalogue's kind for the plugin type.
+func TestConnectorsAPI_PluginKindFollowsThePackage(t *testing.T) {
+	st := ingest.NewMemoryStore()
+	authn := auth.NewAuthenticatorWithStore(st)
+	tenantID := domain.NewID()
+	tok := auth.FormatToken(tenantID, "viewer_token_for_plugin_kinds")
+	authn.RegisterToken(tok, &auth.TokenRecord{ID: domain.NewID(), TenantID: tenantID, Subject: "reader", Role: auth.RoleViewer, CreatedAt: time.Now().UTC()})
+	ctx := context.Background()
+	for name, kind := range map[string]string{"redmine": "tracker", "google-chat": "notifier"} {
+		if err := st.SaveIntegrationPackage(ctx, domain.IntegrationPackageRecord{TenantID: tenantID, Name: name, Kind: kind, Runtime: "declarative", Version: "1.0.0", Spec: []byte(`{}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for conn, pkg := range map[string]string{"tickets": "redmine", "chat": "google-chat", "orphan": "no-such"} {
+		_ = st.SaveConnector(ctx, tenantID, domain.Connector{Name: conn, Type: domain.ConnectorTypePlugin, Spec: domain.ConnectorSpec{
+			Type: domain.ConnectorTypePlugin, Plugin: &domain.PluginConnectorConfig{Name: pkg}}})
+	}
+	mux := http.NewServeMux()
+	query.NewAPIWithAuth(st, enrich.NewFeedStore(), authn).RegisterRoutes(mux)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/connectors", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	var out struct {
+		Items []struct{ Name, Kind string }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK || len(out.Items) != 3 {
+		t.Fatalf("list: %d %s", w.Code, w.Body.String())
+	}
+	want := map[string]string{"tickets": "tracker", "chat": "notifier", "orphan": domain.ConnectorKindOf(domain.ConnectorTypePlugin)}
+	for _, it := range out.Items {
+		if it.Kind != want[it.Name] {
+			t.Errorf("%s: kind %q, want %q", it.Name, it.Kind, want[it.Name])
+		}
+	}
+}
+
 func TestConnectorsAPI_ReadDescribeValidate(t *testing.T) {
 	st := ingest.NewMemoryStore()
 	authn := auth.NewAuthenticatorWithStore(st)
