@@ -14,6 +14,18 @@ type User struct {
 	Subject string
 	Email   string
 	Name    string
+	// Tenant owns the identity provider that vouches for the person; zero for a provider of the whole server (D212).
+	Tenant uuid.UUID
+}
+
+// IssuerKey is the issuer the person is stored under. A tenant chooses its own identity providers, and a SAML
+// provider names itself: its entity id is whatever its metadata says. So what a tenant's provider says of a person
+// holds in that tenant only, and never meets a person that another tenant's or the server's provider vouches for.
+func (u User) IssuerKey() string {
+	if u.Tenant == uuid.Nil {
+		return u.Issuer
+	}
+	return "tenant:" + u.Tenant.String() + "|" + u.Issuer
 }
 
 // TenantRef is a tenant a person may switch to.

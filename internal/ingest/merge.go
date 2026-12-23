@@ -2162,7 +2162,7 @@ type memMember struct {
 func (m *MemoryStore) UpsertUser(ctx context.Context, u auth.User) (uuid.UUID, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := u.Issuer + "\x1f" + u.Subject
+	key := u.IssuerKey() + "\x1f" + u.Subject
 	if id, ok := m.userIDs[key]; ok {
 		cp := u
 		cp.ID = id
@@ -2172,6 +2172,13 @@ func (m *MemoryStore) UpsertUser(ctx context.Context, u auth.User) (uuid.UUID, e
 	u.ID = domain.NewID()
 	m.userIDs[key] = u.ID
 	m.users[u.ID] = u
+	if u.Tenant != uuid.Nil && u.Issuer != auth.LocalIssuer { // as the PostgreSQL store does (D212)
+		if old, ok := m.userIDs[u.Issuer+"\x1f"+u.Subject]; ok {
+			if mm, member := m.members[u.Tenant.String()+":"+old.String()]; member {
+				m.members[u.Tenant.String()+":"+u.ID.String()] = mm
+			}
+		}
+	}
 	return u.ID, nil
 }
 
