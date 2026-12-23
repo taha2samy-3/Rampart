@@ -28,6 +28,7 @@ type PolicyStore interface {
 	ListPoliciesByKind(ctx context.Context, tenantID uuid.UUID, kind string) ([]domain.StoredPolicyObject, error)
 	GetApplication(ctx context.Context, tenantID, id uuid.UUID) (*domain.Application, error)
 	LatestPackages(ctx context.Context, tenantID, sbomID uuid.UUID) (map[string]registry.Known, error)
+	VersionDates(ctx context.Context, tenantID, sbomID uuid.UUID) (map[store.PackageVersion]time.Time, error)
 	ListDuePolicySBOMs(ctx context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, digest string, completedBefore, failedBefore time.Time, limit int) ([]uuid.UUID, error)
 	EvaluatedPolicies(ctx context.Context, tenantID uuid.UUID) ([]domain.AnalyzerRef, error)
 	ForgetPolicy(ctx context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, digest string) (bool, error)
@@ -244,7 +245,18 @@ func (s *Service) runPolicy(ctx context.Context, args jobs.AnalyzeSBOMArgs, atte
 		if err != nil {
 			return fail("policy", fmt.Errorf("reading the latest versions: %w", err))
 		}
-		if found, err = violations(policy, ref, comps, facts, latest, risk.AppInputOf(app)); err != nil {
+		dates, err := s.policies.VersionDates(ctx, args.TenantID, sbom.ID)
+		if err != nil {
+			return fail("policy", fmt.Errorf("reading the dates of the versions: %w", err))
+		}
+		ages := func(c domain.SBOMComponent) int64 {
+			at, ok := dates[store.PackageVersion{PurlBase: c.PurlBase, Version: c.Version}]
+			if !ok {
+				return componentpolicy.UnknownAge
+			}
+			return max(0, int64(s.now().Sub(at)/(24*time.Hour)))
+		}
+		if found, err = violations(policy, ref, comps, facts, latest, ages, risk.AppInputOf(app)); err != nil {
 			maxAttempts = attempt // the same condition on the same component fails the same way
 			return &jobs.PermanentError{Code: "policy_error", Err: fail("policy", err)}
 		}
@@ -275,7 +287,7 @@ func (s *Service) runPolicy(ctx context.Context, args jobs.AnalyzeSBOMArgs, atte
 }
 
 // violations returns a finding for every component the policy matches.
-func violations(p *componentpolicy.Policy, ref domain.AnalyzerRef, comps []domain.SBOMComponent, facts policyFacts, latest map[string]registry.Known, app risk.AppInput) ([]domain.RawFinding, error) {
+func violations(p *componentpolicy.Policy, ref domain.AnalyzerRef, comps []domain.SBOMComponent, facts policyFacts, latest map[string]registry.Known, ages func(domain.SBOMComponent) int64, app risk.AppInput) ([]domain.RawFinding, error) {
 	internal := domain.NewInternalMatcher(facts.internal)
 	severity := p.Spec.EffectiveSeverity()
 	title := p.Spec.Title
@@ -291,6 +303,7 @@ func violations(p *componentpolicy.Policy, ref domain.AnalyzerRef, comps []domai
 			License: strings.Join(c.Licenses, ", "), Licenses: lic.IDs, LicenseExpression: lic.Expression, LicenseGroups: lic.Groups(facts.groups),
 			Direct: c.Direct, Scope: c.Scope, Hashes: c.Hashes, Supplier: c.Supplier, CPE: c.CPE, Internal: internal.Internal(c),
 			LatestVersion: known.Latest, Outdated: registry.Outdated(known.Ecosystem, c.Version, known.Latest),
+			AgeDays: ages(c),
 		}
 		hit, err := p.Match(in, app)
 		if err != nil {

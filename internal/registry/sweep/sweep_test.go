@@ -23,6 +23,8 @@ type fakeStore struct {
 	policies    map[uuid.UUID][]domain.StoredPolicyObject
 	packages    map[uuid.UUID][]string
 	saved       map[string]store.PackageLatest
+	undated     []store.PackageVersion
+	dates       map[store.PackageVersion]store.VersionPublished
 	types       []string
 	internal    []string
 	internalErr error
@@ -54,6 +56,21 @@ func (f *fakeStore) StalePackages(_ context.Context, t uuid.UUID, types []string
 
 func (f *fakeStore) SavePackageLatest(_ context.Context, t uuid.UUID, p store.PackageLatest) error {
 	f.saved[t.String()+" "+p.PurlBase] = p
+	return nil
+}
+
+func (f *fakeStore) UndatedVersions(_ context.Context, _ uuid.UUID, types []string, _ time.Time, _ int) ([]store.PackageVersion, error) {
+	f.types = types
+	return f.undated, nil
+}
+
+func (f *fakeStore) SaveVersionsPublished(_ context.Context, _ uuid.UUID, rows []store.VersionPublished) error {
+	if f.dates == nil {
+		f.dates = map[store.PackageVersion]store.VersionPublished{}
+	}
+	for _, r := range rows {
+		f.dates[r.PackageVersion] = r
+	}
 	return nil
 }
 
@@ -211,5 +228,65 @@ func TestSweep_InternalListUnreadableAsksNothing(t *testing.T) {
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	if _, err := s.Tenant(context.Background(), tn); err == nil || hit || len(st.saved) != 0 {
 		t.Fatalf("expected an error and no request: err=%v hit=%v saved=%v", err, hit, st.saved)
+	}
+}
+
+// The dates of the installed versions (D222): one request for the versions of an npm package, a date once known has no next try, a
+// failure is tried again after an hour, a version without a date when the cache expires, and an internal name stays inside.
+func TestSweep_WhenTheInstalledVersionsWerePublished(t *testing.T) {
+	var mu sync.Mutex
+	var hits []string
+	public := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits = append(hits, r.URL.EscapedPath())
+		mu.Unlock()
+		switch r.URL.EscapedPath() {
+		case "/lodash":
+			_, _ = io.WriteString(w, `{"time":{"4.17.20":"2020-08-13T16:53:54.152Z","4.17.21":"2021-02-20T15:42:16.891Z"}}`)
+		case "/broken":
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer public.Close()
+	tn := uuid.New()
+	v := func(name, version string) store.PackageVersion {
+		return store.PackageVersion{PurlBase: "pkg:npm/" + name, Version: version}
+	}
+	st := &fakeStore{
+		policies: map[uuid.UUID][]domain.StoredPolicyObject{tn: {policy("cluster", "", "npmjs", map[string]any{"ecosystem": "npm", "url": public.URL, "cacheValidity": "12h", "rateLimitPerMinute": 6000})}},
+		saved:    map[string]store.PackageLatest{},
+		undated:  []store.PackageVersion{v("acme-billing", "1.0.0"), v("broken", "1.0.0"), v("lodash", "4.17.20"), v("lodash", "4.17.21"), v("lodash", "9.9.9"), v("missing", "1.0.0")},
+		internal: []string{"pkg:npm/acme-billing"},
+	}
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	s := &Sweeper{Store: st, Resolver: registry.NewResolver(), Client: func(uuid.UUID) *http.Client { return public.Client() },
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	if n, err := s.Tenant(context.Background(), tn); err != nil || n != 6 {
+		t.Fatalf("asked about %d, %v", n, err)
+	}
+	if got := strings.Join(hits, " "); got != "/broken /lodash /missing" {
+		t.Errorf("one request for each package, and none for an internal one: %s", got)
+	}
+	for ver, want := range map[store.PackageVersion]struct {
+		date, err string
+		next      time.Duration
+	}{
+		v("lodash", "4.17.20"):     {"2020-08-13", "", 12 * time.Hour},
+		v("lodash", "4.17.21"):     {"2021-02-20", "", 12 * time.Hour},
+		v("lodash", "9.9.9"):       {"", "", 12 * time.Hour},
+		v("missing", "1.0.0"):      {"", "", 12 * time.Hour},
+		v("broken", "1.0.0"):       {"", "HTTP 502", time.Hour},
+		v("acme-billing", "1.0.0"): {"", "no npm registry may be asked", time.Hour},
+	} {
+		got, ok := st.dates[ver]
+		date := ""
+		if got.PublishedAt != nil {
+			date = got.PublishedAt.Format("2006-01-02")
+		}
+		if !ok || date != want.date || (want.err == "") != (got.Error == "") || !strings.Contains(got.Error, want.err) || !got.ExpiresAt.Equal(now.Add(want.next)) {
+			t.Errorf("%v: %+v, want %+v", ver, got, want)
+		}
 	}
 }

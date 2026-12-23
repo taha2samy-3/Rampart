@@ -52,6 +52,9 @@ type InventoryComponent struct {
 	Application           string    `json:"application_name,omitempty"`
 	Vulnerabilities       int       `json:"vulnerabilities"` // open vulnerabilities of this package on this asset; not licence or policy findings
 
+	// PublishedAt is when the installed version was published, as the registries say it (docs/54 W3, D222); absent when none has said.
+	PublishedAt *time.Time `json:"published_at,omitempty"`
+
 	// The latest version the tenant's package registries report (docs/54 W2/W3, D175). Empty when no registry was
 	// asked yet, none is declared for the ecosystem, or none has the package; LatestError says why the last attempt
 	// failed (the last good answer is kept). Outdated is current, major, minor, patch or behind; empty when unknown.
@@ -216,10 +219,11 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 			       COALESCE(comp.cpe, ''), COALESCE(comp.supplier, ''), comp.authors, COALESCE(comp.publisher, ''),
 			       COALESCE(comp.copyright, ''), COALESCE(comp.component_type, ''), comp.external_refs,
 			       COALESCE(pl.latest_version, ''), pl.published_at, COALESCE(pl.registry, ''), pl.fetched_at, COALESCE(pl.error, ''),
-			       COALESCE(pl.ecosystem, '')
+			       COALESCE(pl.ecosystem, ''), pv.published_at
 			FROM comp
 			JOIN asset a ON a.id = comp.asset_id AND a.tenant_id = $1
 			LEFT JOIN package_latest pl ON pl.tenant_id = $1 AND pl.purl_base = comp.purl_base
+			LEFT JOIN package_version_published pv ON pv.tenant_id = $1 AND pv.purl_base = comp.purl_base AND pv.version = comp.version
 			LEFT JOIN application app ON app.id = a.application_id AND app.tenant_id = $1
 			LEFT JOIN vc ON vc.asset_id = comp.asset_id AND vc.track = comp.track AND vc.pb = comp.purl_base
 			ORDER BY COALESCE(vc.n, 0) DESC, comp.name, comp.version, comp.track
@@ -235,7 +239,7 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 			var ecosystem string
 			if err := rows.Scan(&c.Name, &c.Version, &c.Purl, &licenses, &c.Direct, &c.AssetID, &c.Track, &c.Asset, &c.Application, &c.Vulnerabilities,
 				&c.CPE, &c.Supplier, &c.Authors, &c.Publisher, &c.Copyright, &c.ComponentType, &refsJSON,
-				&c.LatestVersion, &c.LatestPublishedAt, &c.LatestRegistry, &c.LatestFetchedAt, &c.LatestError, &ecosystem); err != nil {
+				&c.LatestVersion, &c.LatestPublishedAt, &c.LatestRegistry, &c.LatestFetchedAt, &c.LatestError, &ecosystem, &c.PublishedAt); err != nil {
 				return err
 			}
 			c.Outdated = registry.Outdated(ecosystem, c.Version, c.LatestVersion)

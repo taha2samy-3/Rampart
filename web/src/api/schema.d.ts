@@ -7890,6 +7890,8 @@ export interface components {
             type: string;
             version: string;
             vulnerabilities: number;
+            /** Format: date-time */
+            published_at?: string;
         };
         Item: {
             error?: string;

@@ -204,8 +204,10 @@ const maxBody = 16 << 20
 
 // fetcher makes one registry's requests, with its credentials.
 type fetcher struct {
-	http *http.Client
-	reg  Registry
+	http         *http.Client
+	reg          Registry
+	wait         func(context.Context) error // the registry's rate limit, for a client that makes several requests
+	registration string                      // NuGet: where the registrations are, once the service index was read
 }
 
 // base is the registry's URL without a trailing slash.
@@ -213,7 +215,17 @@ func (f *fetcher) base() string { return strings.TrimRight(f.reg.URL, "/") }
 
 // get fetches url and returns the body of a 200 answer. 404 and 410 are ErrNotFound.
 func (f *fetcher) get(ctx context.Context, url, accept string) ([]byte, http.Header, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	return f.request(ctx, http.MethodGet, url, accept)
+}
+
+// head asks for the headers of url only.
+func (f *fetcher) head(ctx context.Context, url string) (http.Header, error) {
+	_, h, err := f.request(ctx, http.MethodHead, url, "")
+	return h, err
+}
+
+func (f *fetcher) request(ctx context.Context, method, url, accept string) ([]byte, http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -237,7 +249,7 @@ func (f *fetcher) get(ctx context.Context, url, accept string) ([]byte, http.Hea
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return nil, nil, ErrNotFound
 	case resp.StatusCode != http.StatusOK:
-		return nil, nil, fmt.Errorf("GET %s: HTTP %d", redact(url), resp.StatusCode)
+		return nil, nil, fmt.Errorf("%s %s: HTTP %d", method, redact(url), resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {

@@ -3281,7 +3281,7 @@ The tenant column follows docs/54 §3, which required row-level security.
 - Mutation checks: dropping the internal rule, or the tenant's internal list, makes the sweep test fail.
 
 **Not built.**
-- The installed version's publish date, so a component's age (docs/54 `package_version_metadata`).
+- The installed version's publish date, so a component's age: built later (D222).
 - A "Check now" action.
 - Hash comparison (integrity).
 - The 6 other ecosystems.
@@ -4673,3 +4673,38 @@ D28 asks for 500 ms. The run fails at 250 ms.
 **Not built.** Counts per track, which the plan proposed: the rows are per application (D201).
 
 **Tests.** `TestSnapshotComponentCounts_OnPostgreSQL` holds the counts against the inventory and the graph, with two versions of a package, a fixed finding, a finding of another track, and a licence and a policy finding. `TestParityAPI` has the limits, and `components_trend.test.tsx` the chart: a day without the count, a day without a row, the keyboard, and accessibility.
+
+## D222: the age of a component is the age of the version that is installed (docs/54 W3, 2026-12-23)
+
+**Context.** D175 stores the latest version and its date. The age of what is installed was missing, and component policies (D202) could not ask for it. Dependency-Track compares the `published` date of its repository record, which is kept per package and not per version, so its age is most likely that of the latest version (docs/53 §10).
+
+**Decision.**
+- The age is that of the installed version. A component that has not been updated for four years is old, also when its project released something yesterday.
+- The registries that a tenant declares are asked, with the rules of D175: the order, the credentials, the rate limit, and an internal package only of internal registries. The sweep asks about at most 200 versions per tenant per round, apart from its 200 packages.
+- Where the date comes from:
+
+| Ecosystem | Request | Field |
+|---|---|---|
+| npm | `/<name>` | `time`, for all the versions in one answer |
+| PyPI | `/pypi/<name>/<version>/json` | the earliest upload of its files |
+| Maven | `HEAD` of the POM | `Last-Modified` |
+| Go | `/@v/<version>.info` | `Time`, which is the time of the commit |
+| Cargo | `/api/v1/crates/<name>/<version>` | `created_at` |
+| NuGet | the registration leaf, found through the service index | `published`; the year 1900 means unlisted and is not used |
+| RubyGems | `/api/v2/rubygems/<name>/versions/<version>.json` | `version_created_at` |
+
+- The dates are in `package_version_published`, per tenant and under row-level security (migration 00092, schema 92). A date is asked for once, because it does not change. A version without one is asked about again when the cache expires, and after an hour when the request failed.
+- The inventory shows the age under the version, and nothing when it is not known. The API has `published_at`.
+- A component policy has `component.ageDays`, in whole days. It is `-1` when unknown, so "older than" is never true of an unknown age. A condition for versions that are too new has to say `component.ageDays >= 0` as well. docs/04 has both.
+
+**Limits.**
+- npm gives dates only in its full document, which is 11 MB for `@types/node`. The limit of an answer is 16 MB. A larger one is recorded as an error.
+- A NuGet registry that is declared by its flat container, and not by its service index, has no dates.
+- Go's standard library and packages of a Linux distribution have no age: no registry here has them.
+- The rows of versions that are no longer installed are kept, as those of `package_latest` are.
+
+**Checked against.** The seven public registries, asked on 2026-12-23 for a known version each. The answers are the test data.
+
+**Tests.** `published_test.go`, `sweep_test.go`, `TestVersionsPublished_OnPostgreSQL`, `TestPolicy_ReadsTheTenantsFacts`, `inventory.test.tsx`.
+
+**Not verified.** A private registry (Nexus, Artifactory). They may not serve every one of these addresses; the version then has no age.
