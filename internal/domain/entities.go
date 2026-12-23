@@ -328,6 +328,8 @@ type Finding struct {
 	// Codeowners are the code owners of the finding's file as its application's CODEOWNERS names them (D186).
 	Codeowners    []string   `json:"codeowners,omitempty"`
 	DuplicateOfID *uuid.UUID `json:"duplicate_of_id,omitempty"`
+	// CrossTool is set while a DedupPolicy, and not a person, made this a duplicate of what another tool reports (D237).
+	CrossTool bool `json:"cross_tool,omitempty"`
 	Tags          []string   `json:"tags,omitempty"`
 	// RiskAcceptanceID is set while the finding is risk_accepted through a risk acceptance (D39).
 	RiskAcceptanceID *uuid.UUID      `json:"risk_acceptance_id,omitempty"`
