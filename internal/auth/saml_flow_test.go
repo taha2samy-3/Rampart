@@ -244,8 +244,14 @@ var samlReqIDRe = regexp.MustCompile(`ID="([^"]+)"`)
 // start runs /auth/login for the SAML IdP and returns the AuthnRequest id, the RelayState and the cookies set.
 func (e *samlEnv) start(t testing.TB) (reqID, relay string, cookies []*http.Cookie) {
 	t.Helper()
+	return e.startIn(t, "default")
+}
+
+// startIn is start for the IdP of another tenant.
+func (e *samlEnv) startIn(t testing.TB, tenant string) (reqID, relay string, cookies []*http.Cookie) {
+	t.Helper()
 	rec := httptest.NewRecorder()
-	e.h.ServeHTTP(rec, httptest.NewRequest("GET", "/auth/login?idp=corp&tenant=default&return_to=/t/default/findings", nil))
+	e.h.ServeHTTP(rec, httptest.NewRequest("GET", "/auth/login?idp=corp&tenant="+tenant+"&return_to=/t/default/findings", nil))
 	if rec.Code != http.StatusFound {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body.String())
 	}

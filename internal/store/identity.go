@@ -11,15 +11,37 @@ import (
 	"rampart/internal/domain"
 )
 
-// UpsertUser creates or updates the global person row for (issuer, subject) (D8). app_user has no RLS.
+// UpsertUser creates or updates the global person row for (issuer, subject) (D8). app_user has no RLS. A person of a
+// tenant's own provider is kept under that tenant (auth.User.IssuerKey, D212).
 func (s *PostgresStore) UpsertUser(ctx context.Context, u auth.User) (uuid.UUID, error) {
-	var id uuid.UUID
-	err := s.pool.QueryRow(ctx, `
+	const upsert = `
 		INSERT INTO app_user (id, issuer, subject, email, display_name, last_login)
 		VALUES ($1, $2, $3, $4, $5, now())
 		ON CONFLICT (issuer, subject) DO UPDATE SET
 			email = EXCLUDED.email, display_name = EXCLUDED.display_name, last_login = now()
-		RETURNING id`, domain.NewID(), u.Issuer, u.Subject, u.Email, u.Name).Scan(&id)
+		RETURNING id, (xmax = 0)`
+	var id uuid.UUID
+	var created bool
+	if u.Tenant == uuid.Nil {
+		err := s.pool.QueryRow(ctx, upsert, domain.NewID(), u.Issuer, u.Subject, u.Email, u.Name).Scan(&id, &created)
+		return id, err
+	}
+	err := s.withTenantTx(ctx, u.Tenant, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, upsert, domain.NewID(), u.IssuerKey(), u.Subject, u.Email, u.Name).Scan(&id, &created); err != nil {
+			return err
+		}
+		if !created || u.Issuer == auth.LocalIssuer {
+			return nil
+		}
+		// Before D212 the same person was stored under the bare issuer: the role they hold in this tenant comes along,
+		// once. Memberships elsewhere do not.
+		_, err := tx.Exec(ctx, `
+			INSERT INTO tenant_member (tenant_id, user_id, role)
+			SELECT m.tenant_id, $2, m.role FROM tenant_member m JOIN app_user o ON o.id = m.user_id
+			WHERE m.tenant_id = $1 AND o.issuer = $3 AND o.subject = $4
+			ON CONFLICT (tenant_id, user_id) DO NOTHING`, u.Tenant, id, u.Issuer, u.Subject)
+		return err
+	})
 	return id, err
 }
 

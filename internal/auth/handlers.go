@@ -996,7 +996,15 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method st
 		loginErrorFor(w, r, method, "tenant_not_found")
 		return
 	}
-	userID, err := h.Identity.UpsertUser(r.Context(), User{Issuer: claims.Issuer, Subject: claims.Subject, Email: claims.Email, Name: claims.Name})
+	person := User{Issuer: claims.Issuer, Subject: claims.Subject, Email: claims.Email, Name: claims.Name}
+	if idpObj != nil && idpObj.TenantID != nil {
+		if *idpObj.TenantID != tenant.ID { // the lookup never gives one; a tenant's provider signs nobody in elsewhere
+			loginErrorFor(w, r, method, "no_access")
+			return
+		}
+		person.Tenant = tenant.ID
+	}
+	userID, err := h.Identity.UpsertUser(r.Context(), person)
 	if err != nil {
 		h.Logger.Error("upsert user", "err", err)
 		loginErrorFor(w, r, method, "internal")

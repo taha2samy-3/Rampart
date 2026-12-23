@@ -4432,7 +4432,7 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 
 **Cost.** A commit whose lint or unit tests fail also runs the other jobs.
 
-**Not verified.** The new total time, until the first run of this layout.
+**Measured after** on run 51297393591: 13.7 minutes from the first job to the last, against 46. The longest jobs are the operator on kind (6 minutes), the backup drill and one PostgreSQL shard (5.5 each).
 
 ## D209: the API document is written from the Go code, and the UI is checked against it (G6, 2026-12-23)
 
@@ -4483,3 +4483,22 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 **Effect on the tests.** The gateway and federation tests of `internal/ingest` went from 55 s to 12.6 s.
 
 **Tests.** `internal/wasmcache/wasmcache_test.go`: which modules are held, use from many goroutines while code is dropped, and the time of the second report.
+
+## D212: a tenant's identity provider vouches for its own people only (2026-12-23)
+
+**What was wrong.** A person was stored under the issuer and the subject of the sign-in (D8), one row for all tenants. The issuer of a SAML sign-in is the provider's entity id, which is only what the provider's metadata says of itself. So a tenant could configure its own provider with the entity id of another tenant's provider, or of the server's, sign its own assertion for a person of that tenant, and get a session as that person. The tenant switch then led into the other tenant with that person's role. The same sign-in also replaced the person's address, which access bindings are matched by. A provider that took `rampart:local` as its entity id met the local administrators' rows in the same way.
+
+An OIDC provider cannot claim another issuer, because the keys come from the issuer's own address. But a tenant's OIDC provider chooses which claim is the address, so it could change the address of a person it shares with another tenant.
+
+**Decision.**
+- A person who signs in through a tenant's own provider is stored under that tenant and the issuer. The row is that tenant's alone, whatever the provider claims.
+- People of a server-wide provider (`ClusterIdentityProvider` or `auth.oidc`) are shared by the tenants, as before, and can switch between them. An administrator of the server chose that provider.
+- The role that a person already holds in the provider's tenant comes along at their first sign-in after the update, once. A role in another tenant does not, and neither does a local administrator's.
+
+**What changes for people.** Someone who belongs to two tenants through two tenants' own providers signs in to each one. To switch without signing in, the provider has to be a `ClusterIdentityProvider`.
+
+**After the update.** A session made before it lasts until it expires (`auth.session.absoluteTimeout`). To end them all at once, replace the session key.
+
+**Why not refuse an entity id that is already used.** Two tenants of one company may use the same provider, and the first tenant to claim an id would lock the others out.
+
+**Tests.** `internal/auth/tenant_idp_test.go` runs the attack against another tenant's provider and against the server's; `TestTenantProviderPerson_OnPostgreSQL`. With the old key, all of them fail.

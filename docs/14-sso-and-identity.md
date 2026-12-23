@@ -64,6 +64,8 @@ Logout (D199). It applies to sessions made by an `IdentityProvider` or a `Cluste
 | Groups | `groups` | `groups` / `memberOf` | claim name, regex filter, prefix strip |
 | Tenant | from login URL or IdP binding; optional claim `rampart_tenant` | same | yes |
 
+A person who signs in through a tenant's own `IdentityProvider` belongs to that tenant only: the subject counts inside the tenant, whatever issuer or entity id the provider gives (D212). People of a `ClusterIdentityProvider` or of `auth.oidc` are the same person in every tenant they belong to, and can switch between them.
+
 Groups become **teams** (`team.external_id`). Roles are never taken from the IdP directly; an `AccessBinding` with `subjects: [{kind: Group, name: payments-devs}]` grants a role on a scope. This keeps authorization auditable in one place and GitOps-managed.
 
 Entra ID specifics: when a user is in more than 200 groups the token carries a `_claim_sources` overage pointer instead of `groups`. The connector then calls Microsoft Graph `getMemberObjects` with the configured application credentials. Group ids are GUIDs; an optional display-name lookup is cached.
