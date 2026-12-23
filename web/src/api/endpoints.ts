@@ -1,5 +1,5 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, DedupPolicies, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantLimits, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Person, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
+import type { AppSummary, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantLimits, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Person, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
   GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
@@ -440,6 +440,15 @@ export async function listExceptions(signal?: AbortSignal): Promise<{ items: Exc
   const raw = await get<{ items?: ExceptionItem[] | null; configured?: boolean }>('/api/v1/exceptions', { signal });
   return { items: raw.items ?? [], configured: Boolean(raw.configured) };
 }
+
+/** The scheduled reports and what they made (D241). */
+export async function listReports(signal?: AbortSignal): Promise<Reports> {
+  const raw = await get<Partial<Reports>>('/api/v1/reports', { signal });
+  return { schedules: raw.schedules ?? [], items: raw.items ?? [] };
+}
+export const reportHref = (id: string) => `/api/v1/reports/${encodeURIComponent(id)}/pdf`;
+export const newReportHref = (days: number, application?: string) =>
+  `/api/v1/reports/pdf?days=${days}${application ? `&application=${encodeURIComponent(application)}` : ''}`;
 
 /** What makes one issue of what several tools report (D237). */
 export async function listDedupPolicies(signal?: AbortSignal): Promise<DedupPolicies> {

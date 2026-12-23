@@ -1,0 +1,77 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: scheduledreports.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: ScheduledReport
+    listKind: ScheduledReportList
+    plural: scheduledreports
+    singular: scheduledreport
+    shortNames:
+      - sreport
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Schedule, type: string, jsonPath: .spec.schedule}
+        - {name: Suspend, type: boolean, jsonPath: .spec.suspend}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: >-
+            A security report as a PDF that is made at set times and sent to people, for the tenant that owns the namespace.
+          required: [spec]
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [schedule, connectors]
+              properties:
+                title:
+                  type: string
+                  maxLength: 120
+                  description: It is on the report and in the subject of the mail. Empty means "Security report".
+                schedule:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                  description: >-
+                    A cron expression with five fields, in UTC, or @daily, @weekly, @monthly or @yearly. At most once a day.
+                    "0 7 1 * *" is 07:00 on the first of each month.
+                days:
+                  type: integer
+                  minimum: 7
+                  maximum: 180
+                  default: 30
+                  description: How many days the report looks back.
+                applications:
+                  type: array
+                  maxItems: 200
+                  description: >-
+                    The applications it is about, by name. Empty means all of them. When one is not there the report is not made, and the
+                    Reports page says which.
+                  items: {type: string, minLength: 1, maxLength: 253}
+                connectors:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  description: >-
+                    The Connectors that send it, by name. One of type email sends the file to its recipients; the others send a message with a
+                    link to it.
+                  items: {type: string, minLength: 1, maxLength: 253}
+                suspend:
+                  type: boolean
+                  default: false
+                  description: Stops it. What was missed is not sent later.
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}

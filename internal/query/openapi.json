@@ -7656,6 +7656,163 @@
         },
         "x-schema-from": "handleListPeople"
       }
+    },
+    "/api/v1/reports": {
+      "get": {
+        "summary": "List the scheduled reports of the tenant with when each comes next, and the reports that are kept (D241)",
+        "tags": [
+          "reports"
+        ],
+        "responses": {
+          "200": {
+            "description": "Schedules and reports",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportsResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-schema-from": "handleListReports"
+      }
+    },
+    "/api/v1/reports/pdf": {
+      "get": {
+        "summary": "Make a security report about now, as a PDF; it is not kept (D241)",
+        "tags": [
+          "reports"
+        ],
+        "parameters": [
+          {
+            "name": "application",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only this application"
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 7,
+              "maximum": 180,
+              "default": 30
+            },
+            "description": "How many days it looks back"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PDF, as a download",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/{id}/pdf": {
+      "get": {
+        "summary": "A report that was made on its schedule, as it was sent (D241)",
+        "tags": [
+          "reports"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PDF, as a download",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -16237,6 +16394,139 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/query.GroupResponse"
+      },
+      "Report": {
+        "properties": {
+          "applications": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "connectors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "due_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectors",
+          "created_at",
+          "due_at",
+          "from",
+          "id",
+          "size",
+          "source",
+          "title",
+          "to"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.Report"
+      },
+      "ReportSchedule": {
+        "properties": {
+          "applications": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "connectors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "days": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "next": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "schedule": {
+            "type": "string"
+          },
+          "suspended": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectors",
+          "days",
+          "name",
+          "namespace",
+          "schedule"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.ReportSchedule"
+      },
+      "ReportsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Report"
+            },
+            "type": "array"
+          },
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/ReportSchedule"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "schedules"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.ReportsResponse"
       }
     }
   }

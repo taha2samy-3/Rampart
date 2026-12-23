@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AutomationMatch, AutomationPolicyItem, DedupPolicies, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
+import type { AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -146,6 +146,7 @@ export interface Scenario {
   registries?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; ecosystem: string; url?: string; cacheValidity?: string; rateLimitPerMinute?: number }; error?: string }>;
   automationPolicies?: AutomationPolicyItem[];
   dedup?: Partial<DedupPolicies> | 'error';
+  reports?: Partial<Reports> | 'error';
   exceptions?: ExceptionItem[];
   clusterSources?: ClusterSourceItem[];
   clusterSourcesFail?: boolean;
@@ -606,6 +607,10 @@ export function mockFetch(sc: Scenario): Calls {
     if (path === '/api/v1/exceptions') {
       if (sc.exceptionsFail) return json({ title: 'Broken', status: 500 }, 500);
       return json({ configured: true, items: sc.exceptions ?? [] });
+    }
+    if (path === '/api/v1/reports') {
+      if (sc.reports === 'error') return json({ title: 'Broken', status: 500 }, 500);
+      return json({ schedules: [], items: [], ...sc.reports });
     }
     if (path === '/api/v1/dedup-policies') {
       if (sc.dedup === 'error') return json({ title: 'Broken', status: 500 }, 500);

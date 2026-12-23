@@ -1421,6 +1421,36 @@ export interface ExceptionItem {
 }
 
 /** A dedup policy (D237): it makes one issue of what several tools report about the same flaw. */
+/** A ScheduledReport of the tenant (D241). */
+export interface ReportSchedule {
+  namespace: string;
+  name: string;
+  title?: string;
+  /** Five cron fields, in UTC. */
+  schedule: string;
+  days: number;
+  applications?: string[];
+  connectors: string[];
+  suspended?: boolean;
+  next?: string;
+  error?: string;
+}
+/** A report that was made on its schedule. Without a size it could not be made; the error says why. */
+export interface KeptReport {
+  id: string;
+  source: string;
+  title: string;
+  due_at: string;
+  from: string;
+  to: string;
+  applications?: string[];
+  connectors: string[];
+  size: number;
+  error?: string;
+  created_at: string;
+}
+export interface Reports { schedules: ReportSchedule[]; items: KeptReport[] }
+
 export interface DedupPolicyItem {
   origin: string;
   namespace?: string;

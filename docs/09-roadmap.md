@@ -180,7 +180,8 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 - Dropped (D229): API sources for SonarQube, GitHub Code Scanning, GitLab and Snyk, gRPC source plugins, and the Python and TypeScript SDKs. Their reports are uploaded in a standard format.
 - SSVC and the timelines of CISA BOD 26-04: built, as decision tables in the `SLAPolicy` (D239).
 - Remediation campaigns: built (D240).
-- MCP server, scheduled PDF reports.
+- Scheduled PDF reports: built (D241).
+- MCP server.
 - `v1beta1` CRDs with conversion webhook.
 
 ## How we work

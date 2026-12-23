@@ -18,6 +18,7 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | `running_image`: which workload runs which image, as the last look of a `ClusterScanSource` saw it. `asset_edge` below is written by nothing | D238 |
 > | `finding.decision`: the name of the row of the SLA policy's decision table that holds | D239 |
 > | `finding_group` gains `due_on`, `contact`, `query`, `closed_at`, `closed_by` and `announced`: a group with a day is a campaign | D240 |
+> | `report`: the PDFs that were made on a schedule. `report_schedule`: since when each `ScheduledReport` counts | D241 |
 > | Add `ingest_run_scope`, `ingest_run_result` (ephemeral runs), `finding_key_alias`; `ingest_run.crd_uid` unique; `ingest_run.linked_run_id` | D2, D10, D11, D23 |
 > | Add tenant-scoped `rule_local`, `vulnerability_local`, `vulnerability_alias_local`; global tables written only by feed sync | D19 |
 > | Config tables keyed by `(tenant_id, kind, namespace, name)` | D21 |

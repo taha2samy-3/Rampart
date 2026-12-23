@@ -36,6 +36,7 @@ type Operator struct {
 	autoPolicies   *PolicyReconciler
 	clusterAutoPol *PolicyReconciler
 	dedup          *PolicyReconciler
+	reports        *PolicyReconciler
 	clusterDedup   *PolicyReconciler
 	clusterScans   *PolicyReconciler
 	compPolicies   *PolicyReconciler
@@ -83,6 +84,7 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		autoPolicies:   NewAutomationPolicyReconciler(store),
 		clusterAutoPol: NewClusterAutomationPolicyReconciler(store),
 		dedup:          NewDedupPolicyReconciler(store),
+		reports:        NewScheduledReportReconciler(store),
 		clusterDedup:   NewClusterDedupPolicyReconciler(store),
 		clusterScans:   NewClusterScanSourceReconciler(store),
 		compPolicies:   NewComponentPolicyReconciler(store),
@@ -354,6 +356,17 @@ func (op *Operator) ReconcileDedupPolicy(ctx context.Context, cr *PolicyCR) (*Po
 func (op *Operator) FinalizeDedupPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
 	return op.dedup.Finalize(ctx, cr)
 }
+
+// ReconcileScheduledReport syncs a ScheduledReport (D241); the server makes the report when it is due.
+func (op *Operator) ReconcileScheduledReport(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.reports.Reconcile(ctx, cr)
+}
+
+// FinalizeScheduledReport removes the schedule. The reports that were made stay.
+func (op *Operator) FinalizeScheduledReport(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.reports.Finalize(ctx, cr)
+}
+
 func (op *Operator) ReconcileClusterDedupPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
 	return op.clusterDedup.Reconcile(ctx, cr)
 }

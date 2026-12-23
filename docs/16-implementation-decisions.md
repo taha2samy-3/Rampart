@@ -5228,3 +5228,38 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Sources.** GitHub's documentation (about, creating and managing, and tracking security campaigns) and its REST description (`campaign-summary`).
 
 **Tests.** `internal/store/campaign_test.go` on PostgreSQL: progress as findings change, duplicates, deleted ones, applications, the filter, another tenant, who may start one, what is refused and leaves nothing behind, and each reminder by its day. `campaigns.test.tsx`.
+
+## D241: security reports as a PDF, on a schedule and on request (2026-12-24)
+
+**Context.** docs/01 plans a PDF export (G4) and scheduled reports by mail (G5). They are for people who do not open Rampart: a manager, an auditor, a customer. docs/08 left open how the PDF is made, and docs/11 planned a `/report-jobs` API. GitLab can export its security dashboard as a PDF, when somebody presses the button.
+
+**Decision.**
+- **A resource says when and to whom**: `ScheduledReport`, in the namespace of the tenant. It names a cron time in UTC, how many days it looks back, the applications, and the connectors that send it. Like the other settings it can be reviewed and kept in Git, and none of it is fixed in the code.
+- **The PDF is written in Go**, with `go-pdf/fpdf` (MIT, no cgo). Headless Chromium would be a browser to run, to give memory to and to patch, and it does not fit in the distroless image. `maroto` adds a grid on top of the same kind of library, and the report needs its own drawing for the chart.
+- **The fonts are in the program.** Text in Arabic is joined and put in order from right to left, because names of applications and findings may be in any language. The report's own words are in English.
+- **What it says**: a summary in sentences, what is open by risk, how that moved, whether deadlines were kept, what is known to be exploited, what is past its deadline, the ten highest scores, each application, and the campaigns. It ends with how each number is counted. Each list has ten lines and says how many more there are, with a link.
+- **The numbers are those of the screens.** The posture score is worked out by the same function as on the overview, and the share of deadlines kept over the same 90 days.
+- **One report for what was missed.** After a stop of three months there is one, and not three: all of them would say what is true now. A new schedule, one whose times change, and one that was suspended count from that moment.
+- **At most once a day.** `* 8 * * 1` is sixty reports on a Monday morning, and is refused.
+- **An application that is not there stops the report.** It would be left out, and the reader would think that all is well with it. People are told in the app, and the Reports page says which one.
+- **A connector that is not there does not stop it.** The others get it, and the page says who did not.
+- **An email carries the file; the other notifiers carry a link.** Slack, Teams and webhooks take a message and not a file. Whoever follows the link signs in.
+- **The queue holds the id and not the file.** The file is read when the mail goes out. A report that was deleted by then is not sent.
+- **It is sent once.** The report is stored before it is sent, and only the replica that stored it sends it. A server that stops between the two leaves a report that is on the page and was not sent; the other order would send it twice.
+- **The last 24 of each schedule are kept**, as they were sent: two years of a monthly one. A deleted resource leaves them.
+- **One about now** is made within the request, from the Reports page, and is not kept. There is no job to ask about, so `/report-jobs` is dropped.
+- **Who may**: any member may read them, as any member may read the findings they are made of.
+
+**Two mistakes found on the way, both fixed.**
+- **Mail to a server inside the network was always refused.** The health check of an email connector was given the platform's list of allowed addresses, and the sending was not: the connector was "connected" and no mail arrived.
+- **`sla:breached` did not match the overview.** It left out findings under investigation, and it had those whose deadline is paused. The link in the report would have opened another list than the one it was counted from.
+
+**Not built.** A report in Arabic. Recipients on the report itself: they are those of the connector. A bundle of evidence for an auditor. A layout of one's own.
+
+**Migration 105** adds the tables `report` and `report_schedule`, and a kind of stored resource. A server of the old version reads neither.
+
+**Not verified.** A real mail server: the test speaks SMTP with a small server of its own, which keeps the mail and takes it apart.
+
+**Sources.** GitLab's documentation, "Security dashboard", section "Export as PDF". The README and licence of go-pdf/fpdf v0.12.0, and the README of maroto. RFC 5322 section 2.1.1 and RFC 2045 section 6.8 for the lines of a mail.
+
+**Tests.** `internal/store/reports_test.go` on PostgreSQL: when it is made and when not, two replicas, a long stop, a suspended one, a deleted one, other times, what is kept, another tenant, a missing application, and each number for all the applications and for one. `internal/report`: the spec, the times, the text from right to left, and a whole report. `report_mail_test.go`: the mail with its file. The API server refuses a wrong resource on kind. `reports.test.tsx`.

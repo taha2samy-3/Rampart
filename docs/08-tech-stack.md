@@ -25,7 +25,7 @@
 | Observability | **OpenTelemetry Go** (traces, metrics, logs via `otelslog`), **prometheus/client_golang**, `log/slog`, `logr` adapter | | |
 | CLI / config | **built**: the standard `flag` package and a small config loader (file, then env `RAMPART_*`, then flags, D6) | cobra, koanf, viper | |
 | Templating (notifications) | Go `text/template` with sprig subset | | |
-| PDF reports | server-side HTML → PDF via headless Chromium Job (rod) or `maroto`; HTML/CSV/JSON first | | |
+| PDF reports | **built**: **codeberg.org/go-pdf/fpdf** in `internal/report`, with the fonts embedded (D241) | headless Chromium (rod), maroto | no browser to run and patch, and it works in the distroless image |
 | Web UI | **React + TypeScript + Vite**, TanStack Query/Table, generated OpenAPI client; embedded into the binary with `embed` for monolithic mode | htmx/templ | rich findings explorer needs a real SPA |
 | Testing | **built**: standard `testing`; PostgreSQL in Docker started by `TestMain` (or `RAMPART_TEST_POSTGRES_URL` in CI), SeaweedFS in CI, **envtest** for the operator, fixtures and fuzz tests for parsers; Vitest for the web. kind end to end only in CI | testify, testcontainers-go | |
 | Build / release | **ko** (multi-arch, distroless, SBOM) or buildx; **goreleaser** for CLI; **cosign** sign + attest; Helm chart as OCI | | |

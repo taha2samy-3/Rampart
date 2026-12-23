@@ -18,6 +18,7 @@ import (
 	"rampart/internal/crosstool"
 	"rampart/internal/domain"
 	"rampart/internal/exception"
+	"rampart/internal/report"
 	"rampart/internal/risk"
 	"rampart/internal/secrets"
 
@@ -726,6 +727,12 @@ func NewDedupPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
 		parse: func(b []byte) error { _, err := crosstool.Parse(b); return err }}
 }
 
+// NewScheduledReportReconciler reconciles ScheduledReport resources (D241).
+func NewScheduledReportReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: report.Kind, label: "ScheduledReport",
+		parse: func(b []byte) error { _, err := report.Parse(b); return err }}
+}
+
 // NewClusterDedupPolicyReconciler reconciles ClusterDedupPolicy resources: for the tenants without a DedupPolicy of their own.
 func NewClusterDedupPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
 	return &PolicyReconciler{store: store, kind: crosstool.Kind, cluster: true, label: "ClusterDedupPolicy",
@@ -1032,6 +1039,9 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 	}
 	if r.kind == automation.Kind {
 		msg = r.label + " reconciled; it runs on the next scan, and the Policies page shows what it does"
+	}
+	if r.kind == report.Kind {
+		msg = r.label + " reconciled; the Reports page says when it comes next, and keeps what was sent"
 	}
 	if r.kind == crosstool.Kind {
 		msg = r.label + " reconciled; the findings that are there follow it within a minute, and each scan at once"

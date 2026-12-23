@@ -108,25 +108,49 @@ func (r *NotificationRouter) Deliver(ctx context.Context, tenantID uuid.UUID, co
 	if n == nil {
 		return ErrConnectorGone // no longer a notifier
 	}
+	if err := r.attach(ctx, tenantID, &msg, *conn); err != nil {
+		return fmt.Errorf("connector %q: %w", connector, err)
+	}
 	return n.Send(ctx, msg)
 }
 
-// IsNotifier says whether a connector sends notifications, without resolving its secrets.
-func IsNotifier(conn domain.Connector) bool {
-	switch conn.Type {
-	case domain.ConnectorTypeSlack:
-		return conn.Spec.Slack != nil
-	case domain.ConnectorTypeTeams:
-		return conn.Spec.Teams != nil
-	case domain.ConnectorTypeWebhook:
-		return conn.Spec.Webhook != nil
-	case domain.ConnectorTypeEmail:
-		return conn.Spec.Email != nil
-	case domain.ConnectorTypePlugin:
-		return conn.Spec.Plugin != nil
-	}
-	return false
+// ReportFiles keeps the reports that were made (D241).
+type ReportFiles interface {
+	ReportFile(ctx context.Context, tenantID, id uuid.UUID) (*domain.Report, []byte, error)
 }
+
+// attach puts the file of a report into a message that goes out by mail. A report that was deleted since is not sent: the message would
+// speak of a file that is not there.
+func (r *NotificationRouter) attach(ctx context.Context, tenantID uuid.UUID, msg *NotificationMessage, conn domain.Connector) error {
+	if msg.ReportID == "" || conn.Type != domain.ConnectorTypeEmail {
+		return nil
+	}
+	files, ok := r.store.(ReportFiles)
+	id, err := uuid.Parse(msg.ReportID)
+	if !ok || err != nil {
+		return ErrConnectorGone
+	}
+	rep, pdf, err := files.ReportFile(ctx, tenantID, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return ErrConnectorGone
+	}
+	if err != nil {
+		return fmt.Errorf("reading the report: %w", err)
+	}
+	msg.File = &File{Name: "security-report-" + rep.To.UTC().Format(time.DateOnly) + ".pdf", ContentType: "application/pdf", Content: pdf}
+	return nil
+}
+
+// RouteReport sends a report with the connectors that its ScheduledReport names. Naming one is a choice, so neither its routing nor its last
+// health check stops it.
+func (r *NotificationRouter) RouteReport(ctx context.Context, tenantID uuid.UUID, n *domain.Notification, reportID uuid.UUID, names []string) []error {
+	msg := r.message(tenantID, n)
+	msg.ReportID = reportID.String()
+	return r.route(ctx, tenantID, msg, func(conn domain.Connector) bool { return slices.Contains(names, conn.Name) })
+}
+
+// IsNotifier says whether a connector sends notifications, without resolving its secrets.
+func IsNotifier(conn domain.Connector) bool { return conn.IsNotifier() }
 
 // NewNotificationRouter creates a new notification routing engine with default configuration.
 func NewNotificationRouter(st store.Store, resolver SecretResolver, client *SafeClient) *NotificationRouter {
@@ -205,10 +229,16 @@ func (r *NotificationRouter) route(ctx context.Context, tenantID uuid.UUID, msg 
 			continue
 		}
 
+		mine := msg
+		if err := r.attach(ctx, tenantID, &mine, conn); err != nil {
+			errs = append(errs, fmt.Errorf("connector %q: %w", conn.Name, err))
+			continue
+		}
+
 		wg.Add(1)
 		go func(n Notifier, name string) {
 			defer wg.Done()
-			if sendErr := n.Send(ctx, msg); sendErr != nil {
+			if sendErr := n.Send(ctx, mine); sendErr != nil {
 				mu.Lock()
 				errs = append(errs, fmt.Errorf("connector %q send failed: %w", name, sendErr))
 				mu.Unlock()
@@ -499,7 +529,9 @@ func (r *NotificationRouter) buildNotifier(ctx context.Context, tenantID uuid.UU
 				}
 			}
 		}
-		return NewEmailNotifier(conn.Spec.Email.SMTP, conn.Spec.Email.From, conn.Spec.Email.To, username, password), nil
+		// The same allowlist as the health check: without it a mail server inside the network was "connected" and every mail to it refused.
+		return NewEmailNotifierWithAllowlist(conn.Spec.Email.SMTP, conn.Spec.Email.From, conn.Spec.Email.To, username, password,
+			r.client.Scoped(tenantID, conn.Type).effectiveAllowlist()), nil
 
 	case domain.ConnectorTypePlugin:
 		return r.buildPluginNotifier(ctx, tenantID, conn)

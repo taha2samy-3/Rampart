@@ -60,6 +60,7 @@ Left navigation, in this order:
 | **Applications** | List with risk and SLA columns → application page with tabs: Summary, Findings, Assets, SBOM, Coverage, Compliance, Activity, Settings |
 | **Inventory** | Assets (by type), Components ("where is this package used"), Asset graph (repo → image → workload) |
 | **Vulnerabilities** | Vulnerability explorer by CVE with impact across the tenant, KEV and EPSS watchlists |
+| **Reports** | A PDF about now, for one application or all of them; the schedules with when each comes next; what was sent before, and what went wrong with it (D241) |
 | **Workflow** | Risk acceptances (requests, approvals, expiring), Tickets, SLA breaches, My work (assigned to me or my teams) |
 | **Compliance** | Frameworks (OWASP Top 10, CWE Top 25, PCI DSS, ISO 27001, SSDF, ASVS), per-control status, evidence export |
 | **Ingestion** | Ingest runs and the upload. Scan sources are on the application page (Sources tab) |
@@ -228,7 +229,7 @@ Budgets are checked in CI with Lighthouse CI and a bundle-size check.
 - **Phase 1**: shell, login, findings workbench (query bar, facets, table, docked inspector), ingest runs.
 - **Phase 2**: triage dialogs, risk waterfall, risk acceptance, application pages, dashboard, compliance views, admin (users, bindings, audit).
 - **Phase 3**: integration catalogue and mapping editor, schema-generated connector forms, connectors, Dependency-Track source page and mapping editor, groups and tickets, saved views, exports, SSE.
-- **Phase 4**: asset graph, identity providers UI, scheduled reports, Arabic locale completion, MCP settings.
+- **Phase 4**: asset graph, identity providers UI, Arabic locale completion, MCP settings.
 
 ## 10. Status
 
