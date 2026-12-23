@@ -1,0 +1,282 @@
+// Package automation holds the automation policies (docs/06 section 5, D228): a CEL condition over a finding and what
+// to do with one that matches. In simulate mode, the default, a match is recorded and nothing is changed.
+package automation
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/cel-go/cel"
+	"github.com/google/cel-go/ext"
+
+	"rampart/internal/domain"
+	"rampart/internal/risk"
+)
+
+// Kind is how AutomationPolicy and ClusterAutomationPolicy are stored.
+const Kind = "automation_policy"
+
+// Limits: a policy runs once for every finding that a scan creates or changes.
+const (
+	MaxConditionLen = 8192
+	CostLimit       = 10000 // per finding
+	MaxPriority     = 1000
+)
+
+// The modes. A policy starts as a simulation, so what it would do can be read before it does it.
+const (
+	ModeSimulate = "simulate"
+	ModeEnforce  = "enforce"
+)
+
+// The triggers.
+const (
+	TriggerCreated = "finding.created" // the first time a scan reports the finding
+	TriggerUpdated = "finding.updated" // a later scan changed it, or its score
+)
+
+// Spec is the spec of an AutomationPolicy or a ClusterAutomationPolicy.
+type Spec struct {
+	Enabled     *bool    `json:"enabled,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Mode        string   `json:"mode,omitempty"`     // simulate (the default) or enforce
+	Triggers    []string `json:"triggers,omitempty"` // finding.created by default
+	Priority    int      `json:"priority,omitempty"` // lower runs first; then by name
+	Stop        bool     `json:"stop,omitempty"`     // after a match, no later policy looks at the finding
+	Condition   string   `json:"condition"`
+	Actions     Actions  `json:"actions"`
+}
+
+// Actions is what happens to a finding that matches. At least one is set.
+type Actions struct {
+	SetState    *SetState    `json:"setState,omitempty"`
+	SetSeverity *SetSeverity `json:"setSeverity,omitempty"`
+	AddTags     []string     `json:"addTags,omitempty"`
+	SetOwner    string       `json:"setOwner,omitempty"` // the e-mail of a member of the tenant
+}
+
+// SetState decides the finding, as a person would. The note is required: it is what an auditor reads.
+type SetState struct {
+	State           string `json:"state"`
+	Justification   string `json:"justification,omitempty"` // of not_affected: one of the OpenVEX ones
+	ImpactStatement string `json:"impactStatement,omitempty"`
+	Note            string `json:"note"`
+}
+
+// SetSeverity overrides the severity of the tool.
+type SetSeverity struct {
+	Severity string `json:"severity"`
+	Reason   string `json:"reason"`
+}
+
+// states a policy may set. risk_accepted needs an owner and an expiry (docs/01 C5), fixed is what a scan says, and
+// duplicate needs the other finding.
+var states = []string{string(domain.StateOpen), string(domain.StateUnderInvestigation), string(domain.StateAffected), string(domain.StateNotAffected), string(domain.StateOutOfScope)}
+
+// IsEnabled reports whether the policy is evaluated.
+func (s Spec) IsEnabled() bool { return s.Enabled == nil || *s.Enabled }
+
+// Finding is the `finding` variable. It is a declared type, so a misspelt field is refused when the policy is applied.
+// The names are those of the risk policy. A fact that is not known is empty, never guessed.
+type Finding struct {
+	Category       string   `cel:"category"`
+	Severity       string   `cel:"severity"`
+	ToolSeverity   string   `cel:"tool_severity"`
+	RiskBand       string   `cel:"risk_band"`
+	RiskScore      int64    `cel:"risk_score"`
+	State          string   `cel:"state"`
+	Scanner        string   `cel:"scanner"`
+	RuleID         string   `cel:"rule_id"`
+	Title          string   `cel:"title"`
+	CWEs           []int64  `cel:"cwes"`
+	Vulnerability  string   `cel:"vulnerability"` // the CVE or the advisory id
+	KEV            bool     `cel:"kev"`
+	Track          string   `cel:"track"`
+	File           string   `cel:"file"`
+	Purl           string   `cel:"purl"`
+	Image          string   `cel:"image"`
+	FixedVersion   string   `cel:"fixed_version"` // empty when no fix is known
+	Tags           []string `cel:"tags"`
+	Owner          string   `cel:"owner"`
+	Codeowners     []string `cel:"codeowners"`
+	SecretVerified bool     `cel:"secret_verified"`
+	Reopened       int64    `cel:"reopened"`
+	AgeDays        int64    `cel:"age_days"` // whole days since a scan first reported it
+}
+
+// FindingOf is what a condition reads of a finding.
+func FindingOf(f *domain.Finding, now time.Time) Finding {
+	v := Finding{Category: string(f.Category), Severity: string(f.Severity), ToolSeverity: f.ToolSeverity, RiskBand: string(f.RiskBand),
+		RiskScore: int64(f.RiskScore), State: string(f.State), Scanner: f.RuleScannerFamily, RuleID: f.RuleID, Title: f.Title,
+		CWEs: make([]int64, 0, len(f.CWEs)), KEV: f.KEV, Track: f.Track, Image: f.Location.Image, Tags: orEmpty(f.Tags), Owner: f.Owner,
+		Codeowners: orEmpty(f.Codeowners), SecretVerified: f.SecretVerified, Reopened: int64(f.ReopenedCount)}
+	for _, c := range f.CWEs {
+		v.CWEs = append(v.CWEs, int64(c))
+	}
+	if f.VulnerabilityID != nil {
+		v.Vulnerability = *f.VulnerabilityID
+	}
+	if c := f.Location.Code; c != nil {
+		v.File = c.FilePath
+	}
+	if p := f.Location.Package; p != nil {
+		v.Purl, v.FixedVersion = p.Purl, p.FixedVersion
+	}
+	if d := now.Sub(f.FirstSeen); d > 0 && !f.FirstSeen.IsZero() {
+		v.AgeDays = int64(d / (24 * time.Hour))
+	}
+	return v
+}
+
+func orEmpty(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
+}
+
+// ErrPolicy is a policy refused, with the reason in its message.
+var ErrPolicy = errors.New("automation policy refused")
+
+// Policy is a compiled policy.
+type Policy struct {
+	Spec Spec
+	prog cel.Program
+}
+
+var celEnv, celEnvErr = newEnv()
+
+func newEnv() (*cel.Env, error) {
+	return cel.NewEnv(append(risk.AppVariable(),
+		ext.NativeTypes(reflect.TypeOf(Finding{}), ext.ParseStructTags(true)),
+		cel.Variable("finding", cel.ObjectType("automation.Finding")),
+	)...)
+}
+
+// Parse reads a spec as JSON (the CRD's spec), fills the defaults, and refuses what could not be done.
+func Parse(raw []byte) (*Policy, error) {
+	if celEnvErr != nil {
+		return nil, celEnvErr
+	}
+	refuse := func(format string, a ...any) (*Policy, error) {
+		return nil, fmt.Errorf("%w: "+format, append([]any{ErrPolicy}, a...)...)
+	}
+	var s Spec
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&s); err != nil {
+		return refuse("%v", err)
+	}
+	switch s.Mode {
+	case "":
+		s.Mode = ModeSimulate
+	case ModeSimulate, ModeEnforce:
+	default:
+		return refuse("mode %q is not simulate or enforce", s.Mode)
+	}
+	if len(s.Triggers) == 0 {
+		s.Triggers = []string{TriggerCreated}
+	}
+	for _, t := range s.Triggers {
+		if t != TriggerCreated && t != TriggerUpdated {
+			return refuse("trigger %q is not %s or %s", t, TriggerCreated, TriggerUpdated)
+		}
+	}
+	if s.Priority < 0 || s.Priority > MaxPriority {
+		return refuse("priority must be from 0 to %d", MaxPriority)
+	}
+	if err := s.Actions.validate(); err != nil {
+		return refuse("actions: %v", err)
+	}
+	if strings.TrimSpace(s.Condition) == "" || len(s.Condition) > MaxConditionLen {
+		return refuse("condition must be a CEL condition of at most %d characters", MaxConditionLen)
+	}
+	ast, iss := celEnv.Compile(s.Condition)
+	if iss != nil && iss.Err() != nil {
+		return refuse("condition: %v", iss.Err())
+	}
+	// A field of `app` has no declared type, so a bare one is only known to be a boolean once it is read.
+	if ast.OutputType() != cel.BoolType && ast.OutputType() != cel.DynType {
+		return refuse("condition must be true or false, not %s", ast.OutputType())
+	}
+	prog, err := celEnv.Program(ast, cel.CostLimit(CostLimit))
+	if err != nil {
+		return refuse("condition: %v", err)
+	}
+	p := &Policy{Spec: s, prog: prog}
+	// Run once with every field set: a misspelt field of `app` fails here and not on a finding.
+	if _, err := p.Match(probe, risk.FullAppInput()); err != nil {
+		return refuse("condition: %v", err)
+	}
+	return p, nil
+}
+
+var probe = Finding{Category: "sca", Severity: "high", ToolSeverity: "HIGH", RiskBand: "high", RiskScore: 700, State: "open", Scanner: "s", RuleID: "r", Title: "t",
+	CWEs: []int64{79}, Vulnerability: "CVE-0000-0000", KEV: true, Track: "main", File: "a/b.go", Purl: "pkg:npm/a@1.0.0", Image: "i", FixedVersion: "1.0.1",
+	Tags: []string{"t"}, Owner: "a@example.com", Codeowners: []string{"@a"}, SecretVerified: true, Reopened: 1, AgeDays: 10}
+
+func (a Actions) validate() error {
+	if a.SetState == nil && a.SetSeverity == nil && len(a.AddTags) == 0 && strings.TrimSpace(a.SetOwner) == "" {
+		return errors.New("at least one action is needed")
+	}
+	if s := a.SetState; s != nil {
+		if !slices.Contains(states, s.State) {
+			return fmt.Errorf("setState: %q is not one of %s", s.State, strings.Join(states, ", "))
+		}
+		if strings.TrimSpace(s.Note) == "" {
+			return errors.New("setState needs a note that says why")
+		}
+	}
+	// The rules of a decision are those of a person's (D38). They are tried here on a finding that allows every one, so
+	// a policy that could never be carried out is refused when it is applied.
+	state := domain.StateOpen
+	if a.SetState != nil && a.SetState.State == string(domain.StateOpen) {
+		state = domain.StateUnderInvestigation
+	}
+	try := &domain.Finding{ID: domain.NewID(), State: state, Severity: domain.SeverityInfo}
+	if _, err := domain.ApplyTriage(try, a.Request(try), "policy:check", time.Unix(0, 0)); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Request is the decision the actions make about f. Tags are added to those it has.
+func (a Actions) Request(f *domain.Finding) domain.TriageRequest {
+	var r domain.TriageRequest
+	if s := a.SetState; s != nil {
+		r.State, r.Justification, r.ImpactStatement, r.Note = domain.FindingState(s.State), s.Justification, s.ImpactStatement, s.Note
+	}
+	if s := a.SetSeverity; s != nil {
+		r.Severity, r.SeverityReason = s.Severity, s.Reason
+	}
+	if len(a.AddTags) > 0 {
+		tags := slices.Concat(f.Tags, a.AddTags)
+		r.Tags = &tags
+	}
+	if o := strings.TrimSpace(a.SetOwner); o != "" {
+		r.Owner = &o
+	}
+	return r
+}
+
+// On reports whether the policy looks at a finding for this trigger.
+func (p *Policy) On(trigger string) bool { return slices.Contains(p.Spec.Triggers, trigger) }
+
+// Match evaluates the condition. An error is a condition that could not be decided, never a "no".
+func (p *Policy) Match(f Finding, app risk.AppInput) (bool, error) {
+	out, _, err := p.prog.Eval(map[string]any{"finding": f, "app": app.Activation()})
+	if err != nil {
+		return false, err
+	}
+	hit, ok := out.Value().(bool)
+	if !ok {
+		return false, fmt.Errorf("the condition gave %s, not true or false", out.Type().TypeName())
+	}
+	return hit, nil
+}
