@@ -7014,6 +7014,8 @@ export interface components {
             format?: string;
             filename?: string;
             sizeBytes: number;
+            /** @description The tool that wrote the report. Needed only when the report does not name it. */
+            scanner?: string;
             context?: Record<string, never>;
         };
         CompleteUploadRequest: {
