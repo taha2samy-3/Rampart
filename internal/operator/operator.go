@@ -35,6 +35,7 @@ type Operator struct {
 	clusterPkgReg  *PolicyReconciler
 	autoPolicies   *PolicyReconciler
 	clusterAutoPol *PolicyReconciler
+	clusterScans   *PolicyReconciler
 	compPolicies   *PolicyReconciler
 	clusterCompPol *PolicyReconciler
 	reportIngests  *PolicyReconciler
@@ -79,6 +80,7 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		customRoles:    NewCustomRoleReconciler(store),
 		autoPolicies:   NewAutomationPolicyReconciler(store),
 		clusterAutoPol: NewClusterAutomationPolicyReconciler(store),
+		clusterScans:   NewClusterScanSourceReconciler(store),
 		compPolicies:   NewComponentPolicyReconciler(store),
 		clusterCompPol: NewClusterComponentPolicyReconciler(store),
 		reportIngests:  NewReportIngestReconciler(store),
@@ -328,6 +330,15 @@ func (op *Operator) FinalizeAutomationPolicy(ctx context.Context, cr *PolicyCR) 
 func (op *Operator) ReconcileClusterAutomationPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
 	return op.clusterAutoPol.Reconcile(ctx, cr)
 }
+func (op *Operator) ReconcileClusterScanSource(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.clusterScans.Reconcile(ctx, cr)
+}
+
+// FinalizeClusterScanSource stops the reading. What it found stays.
+func (op *Operator) FinalizeClusterScanSource(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.clusterScans.Finalize(ctx, cr)
+}
+
 func (op *Operator) FinalizeClusterAutomationPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
 	return op.clusterAutoPol.Finalize(ctx, cr)
 }

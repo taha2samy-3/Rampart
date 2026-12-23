@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -30,6 +31,9 @@ func NormalHostname(raw string) (string, error) {
 // machine has no repository, branch, commit or image, so a context that names one of them as well is refused rather
 // than filed under one of the two. A context with no host name is left alone.
 func (c *UploadContext) CheckHostname() error {
+	if c.ClusterReport != nil {
+		return errors.New("cluster_report is not a field of an upload: only the server reads the reports of a cluster")
+	}
 	if strings.TrimSpace(c.Hostname) == "" {
 		c.Hostname = ""
 		return nil

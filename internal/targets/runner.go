@@ -27,6 +27,8 @@ import (
 	"rampart/internal/analysis"
 	"rampart/internal/analyzer/matcher"
 	"rampart/internal/auth"
+	"rampart/internal/collector"
+	"rampart/internal/collector/kube"
 	"rampart/internal/config"
 	"rampart/internal/config/apply"
 	"rampart/internal/connectors"
@@ -340,6 +342,12 @@ func (r *Runner) Run(ctx context.Context) error {
 		r.logger.Warn("report ingest: ReportIngest needs the system database role (database.systemUrl); no run is started from one")
 	default:
 		r.logger.Warn("report ingest: ReportIngest needs object storage; no run is started from one")
+	}
+
+	if isAll || contains(targetList, "collector") {
+		if err := r.startCollector(ctx, gw, sysStore, objects != nil); err != nil {
+			return err
+		}
 	}
 
 	queryAPI := query.NewAPIWithAuth(storeBackend, feeds, authn)
@@ -933,6 +941,27 @@ func (r *Runner) operatorRESTConfig() (*rest.Config, string, error) {
 		return c, "kubeconfig " + path, err
 	}
 	return nil, "", nil
+}
+
+// startCollector reads the reports that tools keep in the cluster (D236), as the ClusterScanSources say; without one it reads nothing.
+func (r *Runner) startCollector(ctx context.Context, gw *ingest.Gateway, sys *store.PostgresStore, objects bool) error {
+	rc, source, err := r.operatorRESTConfig()
+	switch {
+	case err != nil:
+		return fmt.Errorf("collector: loading cluster configuration from %s: %w", source, err)
+	case rc == nil:
+		return nil // no cluster: the operator has said so
+	case sys == nil || !objects:
+		r.logger.Warn("collector: a ClusterScanSource needs the system database role (database.systemUrl) and object storage; no report of the cluster is read")
+		return nil
+	}
+	cluster, err := kube.New(rc)
+	if err != nil {
+		return fmt.Errorf("collector: %w", err)
+	}
+	c := &collector.Collector{Cluster: cluster, Ingest: gw.ClusterReports(), Store: sys, Log: r.logger, Now: time.Now}
+	go c.Run(ctx, sys, sys.Pool(), 30*time.Second)
+	return nil
 }
 
 func (r *Runner) startOperator(ctx context.Context, st store.Store, sys *store.PostgresStore, errCh chan<- error) error {

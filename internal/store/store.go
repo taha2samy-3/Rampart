@@ -50,6 +50,10 @@ type Store interface {
 	UpsertFindings(ctx context.Context, tenantID uuid.UUID, findings []*domain.Finding) error
 	UpsertOccurrences(ctx context.Context, occurrences []*domain.Occurrence) error
 	GetActiveScopeOccurrences(ctx context.Context, scope CloseScope) ([]*domain.Occurrence, error)
+	// ListScopeFamilies gives the tools whose findings on an asset and track a source still reports (D236).
+	ListScopeFamilies(ctx context.Context, tenantID, sourceID, assetID uuid.UUID, track string) ([]string, error)
+	// SetAssetActive says whether an asset is still there; one that is not does not count in the inventory.
+	SetAssetActive(ctx context.Context, tenantID, assetID uuid.UUID, active bool) error
 	UpdateOccurrencesPresence(ctx context.Context, tenantID uuid.UUID, occurrenceIDs []uuid.UUID, present bool) error
 	GetActiveScopeFindings(ctx context.Context, tenantID uuid.UUID, assetID uuid.UUID, track string) ([]*domain.Finding, error)
 	// GetDispositionedScopeFindings returns the findings of a scope that a person decided on (risk_accepted,

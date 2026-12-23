@@ -49,8 +49,8 @@ func TestBlindServerFindsEveryInstalledParserByNameWithTheStableID(t *testing.T)
 		}
 		n++
 	}
-	if n != 21 {
-		t.Errorf("checked %d parsers, want 17 report parsers and 4 SBOM readers", n)
+	if n != 23 {
+		t.Errorf("checked %d parsers, want 19 report parsers and 4 SBOM readers", n)
 	}
 	if got := set.byName(ctx, tid, "nonexistent"); got != nil {
 		t.Errorf("a name nobody installed finds %v", got.Descriptor())

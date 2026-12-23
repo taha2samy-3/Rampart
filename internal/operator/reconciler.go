@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"rampart/internal/collector"
 	"rampart/internal/config/apply"
 	"rampart/internal/domain"
 	"rampart/internal/exception"
@@ -432,6 +433,8 @@ type PolicyReconciler struct {
 	// statusOf, when set, writes the Ready condition of a valid namespaced resource from what the server did with it
 	// (a ReportIngest's run, D177) instead of the plain "reconciled".
 	statusOf func(ctx context.Context, tenantID uuid.UUID, cr *PolicyCR, spec []byte, status *PolicyStatus)
+	// clusterStatusOf is statusOf for a resource of the cluster.
+	clusterStatusOf func(ctx context.Context, name string, spec []byte, status *PolicyStatus)
 	// notInForce, when set, says why a valid namespaced resource does nothing yet: the Ready condition with its reason and
 	// message. Without a reason it does what it says.
 	notInForce func(ctx context.Context, tenantID uuid.UUID, spec []byte) (ready, reason, message string)
@@ -630,6 +633,70 @@ func readRegistryCredentials(ctx context.Context, secrets SecretProvider, namesp
 func NewClusterAutomationPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
 	return &PolicyReconciler{store: store, kind: automation.Kind, cluster: true, label: "ClusterAutomationPolicy",
 		parse: func(b []byte) error { _, err := automation.Parse(b); return err }}
+}
+
+// NewClusterScanSourceReconciler reconciles ClusterScanSource resources (D236). The collector reads the reports; the status says how it went.
+func NewClusterScanSourceReconciler(store apply.ConfigStore) *PolicyReconciler {
+	r := &PolicyReconciler{store: store, kind: domain.ClusterScanSourceKind, cluster: true, label: "ClusterScanSource",
+		parse: func(b []byte) error { _, err := domain.ParseClusterScanSourceSpec(b); return err }}
+	r.clusterStatusOf = func(ctx context.Context, name string, raw []byte, status *PolicyStatus) {
+		sp, err := domain.ParseClusterScanSourceSpec(raw)
+		if err != nil {
+			return // refused before
+		}
+		ss, ok := store.(domain.ClusterScanSourceStatusStore)
+		if !ok {
+			status.SetCondition("Ready", "Unknown", "Pending", "the server records what it does with this resource; this store cannot read it")
+			return
+		}
+		all, err := ss.ListClusterScanSourceStatus(ctx)
+		if err != nil {
+			status.SetCondition("Ready", "Unknown", "Pending", "reading the server's state failed: "+err.Error())
+			return
+		}
+		i := slices.IndexFunc(all, func(st domain.ClusterScanSourceStatus) bool {
+			return st.Name == name && st.SpecHash == collector.SpecHash(sp)
+		})
+		if i < 0 {
+			status.SetCondition("Ready", "Unknown", "Pending", "waiting for the collector to look at the cluster")
+			return
+		}
+		ready, reason, message := clusterScanSourceReady(all[i])
+		status.SetCondition("Ready", ready, reason, message)
+	}
+	return r
+}
+
+// clusterScanSourceReady is True while at least one resource is read. It leaves out what changes with every look, so that the resource is
+// not written every time.
+func clusterScanSourceReady(st domain.ClusterScanSourceStatus) (ready, reason, message string) {
+	if st.Reason != "" {
+		return "False", st.Reason, st.Message
+	}
+	var lines []string
+	first, failed := "", 0
+	for _, r := range st.Resources {
+		line := fmt.Sprintf("%s: %d reports of %d workloads", r.Resource, r.Reports, r.Workloads)
+		if r.NoTenant > 0 {
+			line += fmt.Sprintf(", %d reports of namespaces that belong to no tenant", r.NoTenant)
+		}
+		if r.Reason != "" {
+			failed++
+			first = firstSet(first, r.Reason)
+			line = fmt.Sprintf("%s: %s, %s", r.Resource, r.Reason, r.Message)
+		}
+		lines = append(lines, line)
+	}
+	if st.Message != "" {
+		lines = append(lines, st.Message)
+	}
+	switch message = strings.Join(lines, "; "); {
+	case failed == 0:
+		return "True", "Reading", message
+	case failed < len(st.Resources):
+		return "True", "PartlyRead", message
+	}
+	return "False", first, message
 }
 
 // NewAutomationPolicyReconciler reconciles namespaced AutomationPolicy resources.
@@ -963,6 +1030,10 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 	}
 	if r.statusOf != nil && statusTenant != uuid.Nil {
 		r.statusOf(ctx, statusTenant, cr, spec, status)
+		return status, nil
+	}
+	if r.clusterStatusOf != nil && r.cluster {
+		r.clusterStatusOf(ctx, cr.Metadata.Name, spec, status)
 		return status, nil
 	}
 	if r.notInForce != nil && statusTenant != uuid.Nil {

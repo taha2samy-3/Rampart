@@ -68,6 +68,13 @@ func (m *Memory) Delete(_ context.Context, key string) error {
 	return nil
 }
 
+// Len is the number of objects.
+func (m *Memory) Len() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.objects)
+}
+
 // EnsureBucket implements Store.
 func (m *Memory) EnsureBucket(context.Context) error { return nil }
 

@@ -18,18 +18,20 @@ import {
   Tr,
 } from '@/components';
 import { RunInspector } from '@/features/run-inspector/RunInspector';
+import { ClusterSourcesView } from './ClusterSourcesView';
 import { UploadDialog } from './UploadDialog';
 import { cn } from '@/lib/cn';
-import { absoluteDateTime, shortId } from '@/lib/format';
+import { absoluteDateTime, shortId, workloadText } from '@/lib/format';
 
 export interface IngestionSearch {
   sel?: string;
 }
 
-/** Where a run came from, as one short line: the machine, or repository and branch, else the image, else the scanner. */
+/** Where a run came from, as one short line: the machine, the workload of a cluster, or repository and branch, else the image, else the scanner. */
 function sourceText(r: RunRow): string {
   const c = r.context;
   if (c.hostname) return c.hostname;
+  if (c.cluster_report) return workloadText(c.cluster_report.workload);
   if (c.repository) return [c.repository, c.branch ?? r.track].filter(Boolean).join(' @ ');
   return c.image_ref || c.image_digest || r.scanners.join(', ') || r.scanner_family;
 }
@@ -44,6 +46,7 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [tab, setTab] = useState<'runs' | 'cluster'>('runs');
   useEffect(() => {
     document.title = `${t('ingestion.title')} - Rampart`;
   }, [t]);
@@ -181,13 +184,30 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-rule px-4 py-2">
-        <h1 className="display text-16">{t('ingestion.title')}</h1>
+        <div className="flex items-baseline gap-6">
+          <h1 className="display text-16">{t('ingestion.title')}</h1>
+          <div role="tablist" aria-label={t('ingestion.title')} className="flex gap-4">
+            {(['runs', 'cluster'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={tab === k}
+                onClick={() => setTab(k)}
+                className={cn('border-b-2 pb-1 text-13 font-medium', tab === k ? 'border-ink text-ink' : 'border-transparent text-ink-2')}
+              >
+                {t(k === 'runs' ? 'ingestion.tabRuns' : 'ingestion.tabCluster')}
+              </button>
+            ))}
+          </div>
+        </div>
         <Button variant="secondary" onClick={() => setUploadOpen(true)}>
           {t('ingestion.uploadButton')}
         </Button>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col tablet:flex-row">
+      {tab === 'cluster' && <ClusterSourcesView />}
+      <div className={cn('flex min-h-0 flex-1 flex-col tablet:flex-row', tab === 'cluster' && 'hidden')}>
         <section aria-label={t('ingestion.title')} className="@container/list flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
           {list}
         </section>
@@ -196,8 +216,8 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
             <RunInspector run={selected} selectedId={selectedId} />
           </aside>
         </div>
-        <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} />
       </div>
+      <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} />
     </div>
   );
 }

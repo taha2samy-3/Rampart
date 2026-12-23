@@ -93,7 +93,7 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.backup.s3Credentials.existingSecret`, `accessKeyIdKey`, `secretAccessKeyKey` | `""`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | The Secret with the bucket's keys. Required with backup or recovery. |
 | `database.cnpg.recovery.enabled`, `sourceClusterName`, `targetTime` | `false`, `""`, `""` | Bootstrap from the archive of `sourceClusterName` (required), up to `targetTime` (RFC 3339) or the latest WAL. Creates the owner's Secret as initdb does. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
-| `database.minSchemaVersion` | `99` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.minSchemaVersion` | `100` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
 
 ### 3.4 `objectStorage` and `seaweedfs`
 
@@ -204,6 +204,17 @@ Minimums are enforced: `auditDays` and `eventsDays` at least 365 (PCI DSS 10.5.1
 | `operator.mode` | `auto` | `auto` starts the operator when the pod runs in a cluster (or has a kubeconfig) and carries on without it otherwise. `on` refuses to start when there is no cluster configuration. `off` never starts it. The schema checks the three words. |
 | `operator.clusterIdentityProviderSecrets` | `[]` | The Secrets, in the release's namespace, that ClusterIdentityProviders name (`oidc.clientSecretRef`, `saml.spKeyPairRef`, `provisioning.scim.tokenSecretRef`). The chart renders a Role that lets the operator `get` these Secrets by name, and no other Secret in that namespace (D1, D198). A ClusterIdentityProvider whose Secret is not listed stays `Ready=False` with `SecretNotFound`. IdentityProviders in a tenant namespace need nothing here: the operator reads Secrets there already. |
 
+#### `collector`
+
+Reports that tools keep as resources in this cluster (D236). These values give the server the permission to read them. What is read, by which parser and for
+which tenant is said by a `ClusterScanSource` ([04-crds.md](04-crds.md)).
+
+| Key | Default | What it does |
+|---|---|---|
+| `collector.enabled` | `false` | Creates a ClusterRole that only reads, and mounts the ServiceAccount token also when `operator.enabled` is `false`. Off by default, because it lets the server read across namespaces. |
+| `collector.reports` | `[]` | The resources that hold reports: `{group, resources}`, with `get` and `list`. For example `{group: aquasecurity.github.io, resources: [vulnerabilityreports, configauditreports]}`. The core group, groups of Kubernetes itself and `*` are refused. A `ClusterScanSource` that names a resource that is not here says `Forbidden` in its status. |
+| `collector.workloads` | pods, deployments, jobs, roles and others: see `values.yaml` | What the reports may be about, with `get` only. The server follows the owners of a report to its workload, and looks whether the workload is still there. For a kind that is not here it stops at the last name it knows, and does not close the findings when the object is deleted. Secrets are refused, and ConfigMaps are left out: Kubernetes cannot allow seeing that one exists without its content. |
+
 ### 3.9 `metrics`
 
 The ops port serves `/metrics`. All three are off because each needs a CRD or a sidecar of its own.
@@ -231,7 +242,7 @@ they need. The bundled PostgreSQL cluster and SeaweedFS are not denied by this c
 | `networkPolicy.enabled` | `false` | Create the policies. |
 | `networkPolicy.ingressFrom` | every namespace | Who may reach the HTTP port: the ingress controller and anything else that calls the API. Narrow it, for example to `- namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}`. |
 | `networkPolicy.metricsFrom` | the `monitoring` namespace | Who may scrape the ops port. |
-| `networkPolicy.kubeApiCidrs` | `[]` | Where the operator reaches the Kubernetes API, as CIDRs (`10.0.0.1/32`). Empty: the chart reads the addresses of the `kubernetes` Service's EndpointSlices at install (D196). When it cannot (`helm template`, a dry run, no `list` on EndpointSlices in `default`), the rule has ports 443 and 6443 and no destination if `allowHttpsEgress` is on. If HTTPS egress is off, the render fails and asks for this value. Read again at each upgrade. Used only with `operator.enabled`. |
+| `networkPolicy.kubeApiCidrs` | `[]` | Where the operator and the collector reach the Kubernetes API, as CIDRs (`10.0.0.1/32`). Empty: the chart reads the addresses of the `kubernetes` Service's EndpointSlices at install (D196). When it cannot (`helm template`, a dry run, no `list` on EndpointSlices in `default`), the rule has ports 443 and 6443 and no destination if `allowHttpsEgress` is on. If HTTPS egress is off, the render fails and asks for this value. Read again at each upgrade. Used only with `operator.enabled` or `collector.enabled`. |
 | `networkPolicy.allowHttpsEgress` | `true` | Outbound HTTPS to the internet: feeds, the identity provider, connectors and Dependency-Track. Turn off for an air-gapped install and list the mirrors in `egressExtra`. |
 | `networkPolicy.database.to`, `port` | `[]`, `5432` | Where PostgreSQL is when the chart does not run it. **Required** (the chart fails) when `database.cnpg.enabled` is `false`. A list of NetworkPolicy peers. |
 | `networkPolicy.objectStore.to`, `port` | `[]`, `443` | The same for the object store. **Required** when `seaweedfs.enabled` is `false`. |
@@ -247,7 +258,7 @@ installed by the two dependency charts; these keys hold their switches and how t
 | Key | Default | What it does |
 |---|---|---|
 | `parsers.defaultParsers.enabled` | `true` | Install the 17 default report parsers (the `rampart-parsers` chart). `false` installs none, and also stops that chart from rendering. |
-| `parsers.defaultParsers.<name>.enabled` | `true` | One switch for each of: `sarif`, `openvex`, `trivy`, `grype`, `semgrep`, `gitleaks`, `trufflehog`, `checkov`, `snyk`, `kubebench`, `prowler`, `gitlab`, `dependencycheck` (WASM), and `bandit`, `zap`, `nuclei`, `genericjson` (Lua). `false` leaves that parser out. |
+| `parsers.defaultParsers.<name>.enabled` | `true` | One switch for each of: `sarif`, `openvex`, `trivy`, `grype`, `semgrep`, `gitleaks`, `trufflehog`, `checkov`, `snyk`, `kubebench`, `prowler`, `gitlab`, `dependencycheck`, `trivyoperator`, `policyreport` (WASM), and `bandit`, `zap`, `nuclei`, `genericjson` (Lua). `false` leaves that parser out. |
 | `sbomParsers.defaultSBOMParsers.enabled` | `true` | Install the 3 default SBOM readers (the `rampart-sbom-parsers` chart). |
 | `sbomParsers.defaultSBOMParsers.<name>.enabled` | `true` | `cyclonedx`, `spdx`, `syft`. |
 | `sbomParsers.defaultSBOMParsers.cyclonedx.extractVulnerabilities` | `false` | Turn the vulnerabilities a CycloneDX document states (a VDR) into findings, besides filling the inventory. Off: an SBOM is assets, and what is found in it is the matcher's work (D131). |
@@ -363,6 +374,9 @@ Helm refuses an install whose values break the schema. It checks only these keys
 | `image.repository` | non-empty string; `image.tag` a string |
 | `operator.enabled`, `operator.mode` | boolean; `auto`, `on` or `off` |
 | `operator.clusterIdentityProviderSecrets` | unique Secret names (DNS subdomain, lower case, up to 253) |
+| `collector.enabled` | boolean |
+| `collector.reports` | `{group, resources}`: a group with a dot that is not of Kubernetes; plural names in lower case |
+| `collector.workloads` | `{group, resources}`: no `secrets`, no `*` |
 | `telemetry.logLevel`, `logFormat`, `otlpEndpoint` | `debug`/`info`/`warn`/`error`; `json`/`text`; string |
 | `database.cnpg.enabled`, `instances` | boolean; integer at least 1 |
 | `database.existingSecret`, `minSchemaVersion` | string; integer at least 15 |
@@ -402,7 +416,7 @@ its template names no parser.
 | Chart | Key | Default | What it does |
 |---|---|---|---|
 | `rampart-parsers` | `defaultParsers.enabled` | `true` | `false` installs no parser. |
-| | `defaultParsers.<name>.enabled` | `true` | One for each of the 17 parsers named in 3.11. A parser not listed is on. |
+| | `defaultParsers.<name>.enabled` | `true` | One for each of the 19 parsers named in 3.11. A parser not listed is on. |
 | `rampart-sbom-parsers` | `defaultSBOMParsers.enabled` | `true` | `false` installs no reader. |
 | | `defaultSBOMParsers.<name>.enabled` | `true` | `cyclonedx`, `spdx`, `syft` (the resource is named `sbom-<name>`). |
 | | `defaultSBOMParsers.cyclonedx.extractVulnerabilities` | `false` | Sets `options.extractVulnerabilities` on the CycloneDX reader. The chart changes the spec only for this key, and only when you set it. |

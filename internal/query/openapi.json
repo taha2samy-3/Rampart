@@ -1271,6 +1271,39 @@
         "x-schema-from": "handleListExceptions"
       }
     },
+    "/api/v1/cluster-sources": {
+      "get": {
+        "summary": "List the sources of reports that are read in the cluster (ClusterScanSource): whether reading works, and what it gave the workloads of the tenant (D236)",
+        "responses": {
+          "200": {
+            "description": "The sources",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/ClusterSourceItem"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "configured",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-schema-from": "handleListClusterSources"
+      }
+    },
     "/api/v1/automation-policies/matches": {
       "get": {
         "summary": "The findings that one automation policy matched, newest first (D228)",
@@ -13267,6 +13300,9 @@
           },
           "vex_decider": {
             "type": "string"
+          },
+          "cluster_report": {
+            "$ref": "#/components/schemas/ClusterReportRef"
           }
         },
         "type": "object",
@@ -15583,6 +15619,114 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/domain.Person"
+      },
+      "ClusterReportRef": {
+        "properties": {
+          "resource": {
+            "type": "string"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/Workload"
+          }
+        },
+        "required": [
+          "resource",
+          "workload"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.ClusterReportRef"
+      },
+      "ClusterSourceItem": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "interval": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/ClusterSourceResource"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cluster",
+          "interval",
+          "name",
+          "resources"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.ClusterSourceItem"
+      },
+      "ClusterSourceResource": {
+        "properties": {
+          "parser": {
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reports": {
+            "type": "integer"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "workloads": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "parser",
+          "reports",
+          "resource",
+          "workloads"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.ClusterSourceResource"
+      },
+      "Workload": {
+        "properties": {
+          "apiVersion": {
+            "type": "string"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "apiVersion",
+          "cluster",
+          "kind",
+          "name"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.Workload"
       }
     }
   }

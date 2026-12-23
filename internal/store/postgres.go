@@ -559,6 +559,29 @@ func (s *PostgresStore) UpsertOccurrences(ctx context.Context, occurrences []*do
 	})
 }
 
+// ListScopeFamilies gives the tools whose findings on an asset and track a source still reports (D236).
+func (s *PostgresStore) ListScopeFamilies(ctx context.Context, tenantID, sourceID, assetID uuid.UUID, track string) ([]string, error) {
+	var out []string
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT DISTINCT scanner_family FROM occurrence
+			WHERE tenant_id = $1 AND scan_source_id = $2 AND asset_id = $3 AND track = $4 AND present ORDER BY 1`, tenantID, sourceID, assetID, track)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
+	return out, err
+}
+
+// SetAssetActive says whether an asset is still there.
+func (s *PostgresStore) SetAssetActive(ctx context.Context, tenantID, assetID uuid.UUID, active bool) error {
+	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE asset SET active = $3 WHERE tenant_id = $1 AND id = $2`, tenantID, assetID, active)
+		return err
+	})
+}
+
 // GetActiveScopeOccurrences retrieves present occurrences belonging to the close scope (D13).
 func (s *PostgresStore) GetActiveScopeOccurrences(ctx context.Context, scope CloseScope) ([]*domain.Occurrence, error) {
 	var occurrences []*domain.Occurrence
@@ -2792,7 +2815,7 @@ func (s *PostgresStore) DeleteClusterPolicy(ctx context.Context, kind, name stri
 			_, err = tx.Exec(ctx, `DELETE FROM automation_match WHERE policy_ref = $1`, automation.Ref("cluster", "", name))
 			return err
 		}
-		if kind == "compliance" || kind == domain.LicenseGroupKind { // a framework or a licence group moves no score (D102, D158)
+		if !rescores(kind) { // a framework or a licence group moves no score (D102, D158)
 			return nil
 		}
 		_, err = tx.Exec(ctx, `UPDATE application SET rescore_needed = TRUE`)

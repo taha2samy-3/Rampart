@@ -49,7 +49,8 @@ All targets are built into one binary (`rampart`) and one container image. `-tar
 | `sync` | Upstream connectors: Dependency-Track (portfolio and project pulls, SBOM forwarding, triage write-back), later SonarQube, GitHub Code Scanning, Snyk. Produces `RawFinding`s for the same merge pipeline | queue depth (`dtrack-sync`, `dtrack-push`) | Postgres, S3, upstream APIs |
 | `query-api` | OpenAPI 3.1 REST for UI/CLI/MCP: queries and commands (triage, bulk, risk acceptance, admin), SSO sessions, CI gate evaluation. Never parses reports | HTTP RPS | Postgres (read replica OK), S3 (signed download links) |
 | `web-ui` | Static SPA (React/TS). Served by `query-api` in monolithic mode, by its own nginx/static Deployment in distributed mode | HTTP RPS | `query-api` |
-| `operator` | controller-runtime manager: reconciles all CRDs into config tables, syncs referenced Secret material (encrypted) for the other targets, writes status conditions and summaries. Watching reports in managed clusters is a later, separate `collector` target | 1 leader + standby | Kubernetes API, Postgres |
+| `operator` | controller-runtime manager: reconciles all CRDs into config tables, syncs referenced Secret material (encrypted) for the other targets, writes status conditions and summaries. | 1 leader + standby | Kubernetes API, Postgres |
+| `collector` | Reads the reports that tools keep as resources in this cluster, as a `ClusterScanSource` says, and gives those that changed to the parse queue (D236). Only reads the cluster | 1 active (advisory lock) | Kubernetes API, Postgres, S3 |
 | `scheduler` | Periodic jobs: SLA sweep, risk acceptance expiry, retention, feed sync, report generation | 1 leader | Postgres |
 | `mcp` | MCP server exposing query/triage tools | optional | `query-api` |
 
@@ -98,7 +99,7 @@ Key properties:
 - The operator reconciles each CR into Postgres config tables keyed by `(cluster, namespace, name, uid)` and writes back `status.conditions` (`Ready`, `Synced`, `Degraded`) and bounded summaries (counts, last run) with server-side apply.
 - Secrets are referenced by name (`credentialsRef`). The operator is the only reader of Kubernetes Secrets; it stores the referenced material envelope-encrypted in `secret_material`, and `notify`, `sync` and `query-api` decrypt it from there ([16-implementation-decisions.md](16-implementation-decisions.md) D1).
 - Tenant isolation: a cluster-scoped `Tenant` lists the namespaces it owns (one by default); the binding never comes from a namespace label. Cluster-scoped `ClusterRiskPolicy` / `ClusterSLAPolicy` provide defaults resolved namespace-first.
-- Managed clusters (after v1.0): a `collector` target watches `PolicyReport`, OpenReports and Trivy Operator CRs through a kubeconfig Secret and feeds them as ordinary ingest runs. The local cluster can only be watched through a platform-admin `ClusterScanSource`.
+- Reports in the cluster: the `collector` target looks at the resources that a platform-admin `ClusterScanSource` names every few minutes, and feeds what changed as ordinary ingest runs (D236). A namespace belongs to the tenant that owns it. Other clusters, through a kubeconfig Secret, are not built.
 
 ## 6. Deployment modes
 
@@ -140,7 +141,7 @@ Dependency-Track is the one upstream that is more than a report source. When it 
 
 ```
 cmd/rampart/                 single entrypoint, -target flag
-internal/targets/            wiring per target (all, write, read, ingest-gateway, parser, enrich, policy, notify, sync, query-api, web-ui, operator, scheduler, mcp)
+internal/targets/            wiring per target (all, write, read, ingest-gateway, parser, enrich, policy, notify, sync, query-api, web-ui, operator, collector, scheduler, mcp)
 internal/config/apply/       resource → config rows; shared by the operator and `rampart apply`
 internal/domain/             pure domain types: Finding, Occurrence, Asset, Vulnerability, Policy, SLA, Tenant
 internal/parsers/            format detection + one package per parser (sarif, cyclonedx, spdx, openvex, trivy, grype, semgrep, ...)

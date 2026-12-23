@@ -89,9 +89,9 @@ spec:
         - port: {{ .Values.networkPolicy.objectStore.port }}
         {{- end }}
           protocol: TCP
-    {{- if .Values.operator.enabled }}
+    {{- if or .Values.operator.enabled .Values.collector.enabled }}
     {{- /*
-    The operator reconciles through the Kubernetes API. Its addresses: networkPolicy.kubeApiCidrs, else the endpoints of
+    The operator reconciles through the Kubernetes API, and the collector reads reports there. Its addresses: networkPolicy.kubeApiCidrs, else the endpoints of
     the "kubernetes" Service read from the cluster at install. A rule with no addresses would open these ports to every
     address, internet included: allowed only while HTTPS egress is open anyway (D196).
     */}}

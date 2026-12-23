@@ -440,6 +440,7 @@ var validTargets = map[string]bool{
 	"operator":       true,
 	"scheduler":      true,
 	"web-ui":         true,
+	"collector":      true,
 }
 
 // Validate checks configuration sanity.

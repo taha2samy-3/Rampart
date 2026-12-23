@@ -105,3 +105,8 @@ export function formatBytes(n: number): string {
   const [value, unit] = n < 1 << 30 ? [n / (1 << 20), 'MB'] : [n / (1 << 30), 'GB'];
   return `${value.toFixed(1).replace(/\.0$/, '')} ${unit}`;
 }
+
+/** An object of a cluster: cluster/namespace/Kind/name, as its asset is named. */
+export function workloadText(w: { cluster: string; namespace?: string; kind: string; name: string }): string {
+  return [w.cluster, w.namespace, w.kind, w.name].filter(Boolean).join('/');
+}

@@ -1503,6 +1503,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cluster-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the sources of reports that are read in the cluster (ClusterScanSource): whether reading works, and what it gave the workloads of the tenant (D236) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The sources */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            configured: boolean;
+                            items: components["schemas"]["ClusterSourceItem"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/automation-policies/matches": {
         parameters: {
             query?: never;
@@ -8898,6 +8937,7 @@ export interface components {
             tags?: string[];
             version?: string;
             vex_decider?: string;
+            cluster_report?: components["schemas"]["ClusterReportRef"];
         };
         VEXImportReport: {
             applied: number;
@@ -9540,6 +9580,35 @@ export interface components {
             provider?: string;
             role?: string;
             state: string;
+        };
+        ClusterReportRef: {
+            resource: string;
+            workload: components["schemas"]["Workload"];
+        };
+        ClusterSourceItem: {
+            /** Format: date-time */
+            checked_at?: string;
+            cluster: string;
+            interval: string;
+            name: string;
+            reason?: string;
+            resources: components["schemas"]["ClusterSourceResource"][];
+        };
+        ClusterSourceResource: {
+            parser: string;
+            /** Format: date-time */
+            read_at?: string;
+            reason?: string;
+            reports: number;
+            resource: string;
+            workloads: number;
+        };
+        Workload: {
+            apiVersion: string;
+            cluster: string;
+            kind: string;
+            name: string;
+            namespace?: string;
         };
     };
     responses: never;

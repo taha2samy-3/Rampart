@@ -53,6 +53,8 @@ helm_args=(
   --namespace "$NS" --set "image.repository=$IMAGE_REPO" --set "image.tag=$IMAGE_TAG" --set image.pullPolicy=Never
   --set database.cnpg.instances=1 --set database.cnpg.storage.size=1Gi --set seaweedfs.persistence.size=1Gi
   --set "operator.clusterIdentityProviderSecrets={e2e-cluster-oidc}"
+  -f "$CHART/values-parsers-v1-init.yaml" # the published modules, for the reports of the cluster (D236)
+  --set collector.enabled=true --set 'collector.reports[0].group=aquasecurity.github.io' --set 'collector.reports[0].resources={vulnerabilityreports,configauditreports}'
 )
 
 log "Install the CloudNativePG operator (the chart's bundled database needs it)"
@@ -402,6 +404,86 @@ assert_eq "$(kubectl -n "$TEAM_NS" get customrole auditor -o jsonpath='{.spec.ex
 kubectl -n "$TEAM_NS" patch accessbinding auditors --type merge -p '{"spec":{"subjects":[{"kind":"Group","name":"auditors"},{"kind":"Group","name":"reviewers"}]}}'
 kubectl -n "$TEAM_NS" wait --for=condition=Ready accessbinding/auditors --timeout=120s
 assert_eq "$(binding)" "Reconciled" "the binding holds once the role is there"
+
+log "Reports that a tool keeps in the cluster become findings, and end with their workload (D236)"
+kubectl apply -f - <<YAML
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: vulnerabilityreports.aquasecurity.github.io}
+spec:
+  group: aquasecurity.github.io
+  names: {kind: VulnerabilityReport, listKind: VulnerabilityReportList, plural: vulnerabilityreports, singular: vulnerabilityreport}
+  scope: Namespaced
+  versions: [{name: v1alpha1, served: true, storage: true, schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: scanned, namespace: $TEAM_NS, labels: {rampart.aspm.dev/application: checkout}}
+spec:
+  replicas: 0 # the report is about it, and nothing has to run
+  selector: {matchLabels: {app: scanned}}
+  template: {metadata: {labels: {app: scanned}}, spec: {containers: [{name: web, image: registry.k8s.io/pause:3.10}]}}
+YAML
+kubectl wait --for=condition=Established crd/vulnerabilityreports.aquasecurity.github.io --timeout=60s
+wait_until 60 "the ReplicaSet of the workload" bash -c "[ -n \"\$(kubectl -n $TEAM_NS get rs -l app=scanned -o name)\" ]"
+rs="$(kubectl -n "$TEAM_NS" get rs -l app=scanned -o jsonpath='{.items[0].metadata.name}')"
+kubectl apply -f - <<YAML
+apiVersion: aquasecurity.github.io/v1alpha1
+kind: VulnerabilityReport
+metadata:
+  name: replicaset-$rs-web
+  namespace: $TEAM_NS
+  labels: {trivy-operator.container.name: web, trivy-operator.resource.kind: ReplicaSet, trivy-operator.resource.name: $rs, trivy-operator.resource.namespace: $TEAM_NS}
+  ownerReferences: [{apiVersion: apps/v1, kind: ReplicaSet, name: $rs, uid: $(kubectl -n "$TEAM_NS" get rs "$rs" -o jsonpath='{.metadata.uid}'), controller: true}]
+report:
+  artifact: {repository: library/nginx, tag: "1.16"}
+  scanner: {name: Trivy, vendor: Aqua Security, version: 0.77.0}
+  vulnerabilities:
+    - {vulnerabilityID: CVE-2019-20367, resource: libbsd0, installedVersion: 0.9.1-2, fixedVersion: 0.9.1-2+deb10u1, severity: CRITICAL, target: "library/nginx:1.16"}
+    - {vulnerabilityID: CVE-2018-25009, resource: libwebp6, installedVersion: 0.6.1-2, severity: CRITICAL, target: "library/nginx:1.16"}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterScanSource
+metadata: {name: e2e-reports}
+spec:
+  cluster: e2e
+  interval: 1m
+  reports: [{group: aquasecurity.github.io, version: v1alpha1, resources: [vulnerabilityreports, configauditreports], parser: trivyoperator}]
+YAML
+if kubectl apply -f - 2>/dev/null <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterScanSource
+metadata: {name: everything}
+spec: {cluster: e2e, reports: [{group: "*", version: v1, resources: [secrets], parser: trivyoperator}]}
+YAML
+then fail "a source that names every group was accepted"; fi
+in_cluster() { db "select count(*) from finding f join asset a on a.id = f.asset_id where a.type = 'workload' and a.key = 'e2e/$TEAM_NS/Deployment/scanned' and $1"; }
+for _ in $(seq 1 60); do [ "$(in_cluster "f.state = 'open'")" = 2 ] && break; sleep 3; done
+if [ "$(in_cluster "f.state = 'open'")" != 2 ]; then
+  kubectl get clusterscansource e2e-reports -o yaml || true
+  db "select name, status from cluster_scan_source_status" || true
+  db "select r.status, r.stats, r.error from ingest_run r where r.track = 'vulnerabilityreports.aquasecurity.github.io'" || true
+  kubectl -n "$NS" logs "deploy/$REL" --tail=400 | grep -i 'cluster report\|collector\|ingest' | tail -40 || true
+fi
+assert_eq "$(in_cluster "f.state = 'open' and f.track = 'vulnerabilityreports.aquasecurity.github.io'")" "2" "the findings are about the Deployment, not its ReplicaSet"
+assert_eq "$(db "select p.slug from asset a join application p on p.id = a.application_id where a.key = 'e2e/$TEAM_NS/Deployment/scanned'")" "checkout" "the label names the application"
+kubectl wait --for=condition=Ready clusterscansource/e2e-reports --timeout=180s
+source_ready() { kubectl get clusterscansource e2e-reports -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}: {.status.conditions[?(@.type=="Ready")].message}'; }
+assert_contains "$(source_ready)" "PartlyRead" "one of the two resources is not in the cluster"
+assert_contains "$(source_ready)" "configauditreports.aquasecurity.github.io: NotInCluster" "the status says which"
+assert_eq "$(kubectl auth can-i list vulnerabilityreports.aquasecurity.github.io --all-namespaces "$as")" "yes" "the collector lists reports"
+assert_eq "$(kubectl auth can-i delete vulnerabilityreports.aquasecurity.github.io -n "$TEAM_NS" "$as")" "no" "the collector only reads"
+# The report alone goes (a scanner deletes it when it expires): nothing is fixed. Then the workload goes.
+kubectl -n "$TEAM_NS" get vulnerabilityreport "replicaset-$rs-web" -o json | python3 -c 'import json,sys; o=json.load(sys.stdin); [o["metadata"].pop(k,None) for k in ("resourceVersion","uid","creationTimestamp","generation","managedFields")]; print(json.dumps(o))' > /tmp/report.json
+kubectl -n "$TEAM_NS" delete vulnerabilityreport "replicaset-$rs-web"
+looked="$(db "select status->>'checkedAt' from cluster_scan_source_status where name = 'e2e-reports'")"
+wait_until 180 "two more looks" bash -c "[ \"\$(kubectl -n $NS exec $REL-postgres-1 -c postgres -- psql -U postgres -d rampart -Atc \"select (status->>'checkedAt')::timestamptz > '$looked'::timestamptz + interval '70 seconds' from cluster_scan_source_status where name = 'e2e-reports'\")\" = t ]"
+assert_eq "$(in_cluster "f.state = 'open'")" "2" "a report that is missing fixes nothing"
+kubectl apply -f /tmp/report.json
+kubectl -n "$TEAM_NS" delete deployment scanned --cascade=foreground --timeout=60s
+for _ in $(seq 1 60); do [ "$(in_cluster "f.state = 'fixed' and f.resolution = 'deleted_asset'")" = 2 ] && break; sleep 3; done
+assert_eq "$(in_cluster "f.state = 'fixed' and f.resolution = 'deleted_asset'")" "2" "the findings end with the workload, and not as fixed"
+kubectl delete clusterscansource e2e-reports --timeout=60s
 
 log "Database: roles, bindings and encrypted secret material"
 pg() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }

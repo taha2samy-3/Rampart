@@ -486,7 +486,7 @@ func (e *Engine) CloseScopeStepWithGuard(
 			return fmt.Errorf("ingest: locking scope failed: %w", err)
 		}
 		var err error
-		res, err = e.closeScope(ctx, st, scope, currentRunID, enableMassCloseGuard)
+		res, err = e.closeScope(ctx, st, scope, currentRunID, enableMassCloseGuard, closedByRescan(currentRunID))
 		if err == nil && res.HeldForConfirmation {
 			return errCloseHeld // roll back: a held close must not flip occurrences either
 		}
@@ -512,12 +512,47 @@ func scopePolicy(ctx context.Context, st policyReader, scope CloseScope) (*domai
 	return policy, nil
 }
 
+// closing is why findings are closed.
+type closing struct {
+	resolution domain.Resolution
+	event      string // of a finding_event
+	note       string
+}
+
+func closedByRescan(run uuid.UUID) closing {
+	return closing{domain.ResolutionFixed, "closed_by_rescan", "ingest_run " + run.String()}
+}
+
+// CloseGone closes what a source found on an asset that is no longer there (D236), for every tool that reported under the track. It is not
+// a report that says less, so no share of closed findings holds it back; what the source says about closing old findings still counts. It
+// runs in the caller's transaction.
+func (e *Engine) CloseGone(ctx context.Context, st Store, tenantID, sourceID, assetID uuid.UUID, track, note string) (int, error) {
+	families, err := st.ListScopeFamilies(ctx, tenantID, sourceID, assetID, track)
+	if err != nil {
+		return 0, fmt.Errorf("ingest: reading the tools of a scope failed: %w", err)
+	}
+	closed := 0
+	for _, family := range families {
+		scope := CloseScope{TenantID: tenantID, ScanSourceID: sourceID, ScannerFamily: family, AssetID: assetID, Track: track}
+		if err := st.LockScope(ctx, scope); err != nil {
+			return closed, fmt.Errorf("ingest: locking scope failed: %w", err)
+		}
+		res, err := e.closeScope(ctx, st, scope, uuid.Nil, false, closing{domain.ResolutionDeletedAsset, "closed_asset_gone", note})
+		if err != nil {
+			return closed, err
+		}
+		closed += res.Closed
+	}
+	return closed, nil
+}
+
 func (e *Engine) closeScope(
 	ctx context.Context,
 	st Store,
 	scope CloseScope,
 	currentRunID uuid.UUID,
 	enableMassCloseGuard bool,
+	why closing,
 ) (CloseScopeResult, error) {
 	var res CloseScopeResult
 
@@ -566,7 +601,7 @@ func (e *Engine) closeScope(
 		undetected = append(undetected, f)
 		events = append(events, &domain.FindingEvent{
 			ID: domain.NewID(), FindingID: f.ID, At: now, Actor: "system:parser", Type: "no_longer_detected",
-			Note: "ingest_run " + currentRunID.String(),
+			Note: why.note,
 		})
 	}
 	for _, f := range activeFindings {
@@ -587,17 +622,17 @@ func (e *Engine) closeScope(
 			}
 			continue
 		}
-		resFixed := domain.ResolutionFixed
+		resolution := why.resolution
 		f.PreviousState = f.State // D18: restored on reactivation
 		f.State = domain.StateFixed
 		f.Detection = domain.DetectionAbsent
-		f.Resolution = &resFixed
+		f.Resolution = &resolution
 		f.ResolvedAt = &now
 		f.Version++
 		fixedFindings = append(fixedFindings, f)
 		events = append(events, &domain.FindingEvent{
-			ID: domain.NewID(), FindingID: f.ID, At: now, Actor: "system:parser", Type: "closed_by_rescan",
-			Note: "ingest_run " + currentRunID.String(),
+			ID: domain.NewID(), FindingID: f.ID, At: now, Actor: "system:parser", Type: why.event,
+			Note: why.note,
 		})
 	}
 	closedCount := len(fixedFindings)
@@ -1287,6 +1322,32 @@ func (m *MemoryStore) GetActiveScopeOccurrences(ctx context.Context, scope Close
 		}
 	}
 	return result, nil
+}
+
+// ListScopeFamilies gives the tools whose findings on an asset and track are still reported by a source.
+func (m *MemoryStore) ListScopeFamilies(_ context.Context, tenantID, sourceID, assetID uuid.UUID, track string) ([]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []string
+	for _, o := range m.occurrences {
+		if o.TenantID == tenantID && o.ScanSourceID == sourceID && o.AssetID == assetID && o.Track == track && o.Present && !slices.Contains(out, o.ScannerFamily) {
+			out = append(out, o.ScannerFamily)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// SetAssetActive says whether an asset is still there.
+func (m *MemoryStore) SetAssetActive(_ context.Context, tenantID, assetID uuid.UUID, active bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, a := range m.assets {
+		if a.TenantID == tenantID && a.ID == assetID {
+			a.Active = active
+		}
+	}
+	return nil
 }
 
 func (m *MemoryStore) UpdateOccurrencesPresence(ctx context.Context, tenantID uuid.UUID, occurrenceIDs []uuid.UUID, present bool) error {

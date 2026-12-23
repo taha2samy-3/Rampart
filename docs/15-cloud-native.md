@@ -33,7 +33,8 @@ How the platform behaves as a Kubernetes workload, target by target, and which c
 | `policy` | Deployment | 1–N | KEDA on `policy` queue | — | maintains read models |
 | `notify` | Deployment | 1–N | KEDA on `notify` queue | — | egress to ticketing and chat |
 | `sync` | Deployment | 1–N | KEDA on `dtrack-sync`, `dtrack-push` | — | egress to Dependency-Track and other upstreams |
-| `operator` | Deployment | 2 (leader election) | none | minAvailable 1 | only target with a Kubernetes API ClusterRole |
+| `operator` | Deployment | 2 (leader election) | none | minAvailable 1 | reads and writes its own resources through a ClusterRole |
+| `collector` | Deployment | 1 active (advisory lock) | none | — | a ClusterRole of its own that only reads: the reports and the workloads they are about (D236) |
 | `scheduler` | Deployment | 2 (leader election) | none | — | River periodic jobs; could be folded into `policy` in small installs |
 | migrations | plain Job on install (waits for the database), `pre-upgrade` hook on upgrade; every target has an init container `rampart migrate wait` | — | — | — | `rampart migrate up` |
 | feed bootstrap | Job (optional) | — | — | — | first-time feed load, air-gap import |
@@ -86,6 +87,7 @@ Indicative sizing (starting points, tuned by load tests):
 | notify | ticketing and chat endpoints | integrations |
 | sync | Dependency-Track API | upstream |
 | operator | Kubernetes API; connector, Dependency-Track and IdP endpoints | reconcile and validation probes |
+| collector | Kubernetes API, object storage | reading the reports in the cluster (D236) |
 | KEDA | Postgres (read-only role on a queue-depth view) | scaling |
 | Prometheus | all targets `/metrics` | scraping |
 
