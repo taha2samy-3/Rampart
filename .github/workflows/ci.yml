@@ -401,7 +401,7 @@ jobs:
         run: hack/e2e/kind.sh
       - name: ShellCheck the e2e script
         if: always()
-        run: shellcheck -S warning hack/e2e/kind.sh hack/test-modules.sh deploy/compose/init.sh
+        run: shellcheck -S warning hack/e2e/kind.sh hack/test-modules.sh hack/parser-contract.sh deploy/compose/init.sh
 
   backup-drill:
     # The backup and point-in-time recovery drill of the runbook (docs/56 B6, D183): back up through the Barman Cloud
