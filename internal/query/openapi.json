@@ -1822,7 +1822,6 @@
         "tags": [
           "applications"
         ],
-        "x-generated": "from handleApplicationReleases in internal/query/releases.go; the response schema is not written yet",
         "parameters": [
           {
             "name": "id",
@@ -1839,7 +1838,71 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "required": [
+                    "application",
+                    "track",
+                    "patterns",
+                    "releases"
+                  ],
+                  "properties": {
+                    "application": {
+                      "type": "string"
+                    },
+                    "track": {
+                      "type": "string"
+                    },
+                    "patterns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "spec.releases.tags; empty when no releases are configured"
+                    },
+                    "releases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "applicationId",
+                          "tag",
+                          "ingestRunId",
+                          "firstSeen",
+                          "lastSeen",
+                          "latest"
+                        ],
+                        "properties": {
+                          "applicationId": {
+                            "type": "string"
+                          },
+                          "tag": {
+                            "type": "string"
+                          },
+                          "commit": {
+                            "type": "string"
+                          },
+                          "ingestRunId": {
+                            "type": "string"
+                          },
+                          "firstSeen": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "lastSeen": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "latest": {
+                            "type": "boolean"
+                          },
+                          "sbomId": {
+                            "type": "string",
+                            "description": "its newest SBOM, for sboms/diff; absent when none is kept"
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }

@@ -12,13 +12,19 @@ var Bands = []string{"critical", "high", "medium", "low"}
 // AppSummary is what an application looks like from its active findings (docs/13: the Applications list and the
 // summary of the application page).
 type AppSummary struct {
-	ID             uuid.UUID `json:"id"`
-	Slug           string    `json:"slug"`
-	Name           string    `json:"name"`
-	Version        string    `json:"version,omitempty"`
-	Tags           []string  `json:"tags,omitempty"`
-	Criticality    string    `json:"business_criticality"`
-	InternetFacing bool      `json:"internet_facing"`
+	ID   uuid.UUID `json:"id"`
+	Slug string    `json:"slug"`
+	Name string    `json:"name"`
+	// Version is the tag of the latest release (D173, D205); empty when the application has none.
+	Version        string   `json:"version,omitempty"`
+	Tags           []string `json:"tags,omitempty"`
+	Criticality    string   `json:"business_criticality"`
+	InternetFacing bool     `json:"internet_facing"`
+	// What the application is and where it runs (D140): type repo has a repository and a branch.
+	Type        string `json:"type,omitempty"`
+	Repository  string `json:"repository,omitempty"`
+	Branch      string `json:"branch,omitempty"`
+	Environment string `json:"environment,omitempty"`
 	// Open counts the active findings (open, under investigation, affected) by risk band.
 	Open map[string]int `json:"open"`
 	// AssetCount is how many assets belong to this application; the posture score normalizes weighted open risk

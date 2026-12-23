@@ -317,10 +317,27 @@ export interface AcceptanceBody {
 export type OpenBand = 'critical' | 'high' | 'medium' | 'low';
 
 /** internal/domain AppSummary: an application seen through its active findings. */
+/** A tag of the application's repository that matched spec.releases.tags (D173). */
+export interface ApplicationRelease {
+  tag: string;
+  commit?: string;
+  ingestRunId: string;
+  firstSeen: string;
+  lastSeen: string;
+  latest: boolean;
+  sbomId?: string;
+}
+
+export interface ApplicationReleases {
+  patterns: string[];
+  releases: ApplicationRelease[];
+}
+
 export interface AppSummary {
   id: string;
   slug: string;
   name: string;
+  /** the tag of the latest release; absent when there is none */
   version?: string;
   tags?: string[];
   business_criticality: string;

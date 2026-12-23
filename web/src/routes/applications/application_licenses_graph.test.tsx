@@ -15,7 +15,7 @@ const appWithTags = appPage(1, {
   id: APP_ID,
   slug: 'rampart-demo-app',
   name: 'Rampart Demo App',
-  version: '1.4.0',
+  version: 'v1.4.0',
   tags: ['production', 'backend', 'pci-dss'],
 });
 

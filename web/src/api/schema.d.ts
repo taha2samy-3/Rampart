@@ -2290,7 +2290,25 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            application: string;
+                            track: string;
+                            /** @description spec.releases.tags; empty when no releases are configured */
+                            patterns: string[];
+                            releases: {
+                                applicationId: string;
+                                tag: string;
+                                commit?: string;
+                                ingestRunId: string;
+                                /** Format: date-time */
+                                firstSeen: string;
+                                /** Format: date-time */
+                                lastSeen: string;
+                                latest: boolean;
+                                /** @description its newest SBOM, for sboms/diff; absent when none is kept */
+                                sbomId?: string;
+                            }[];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */

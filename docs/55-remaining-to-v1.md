@@ -13,7 +13,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W5 is evaluated (D202), without age; W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; releases and tags are modelled (D173) | 4 |
-| Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
+| Before Phase 4 | AB6 (`machine` accepted but nothing can report to it); matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
 | P1 features (v1.0 exit) | of 20: 19 done, 1 in part (H13), 0 not working | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), with Single Logout and encryption (D199) | 7 |
 
@@ -71,7 +71,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | Item | State | Source |
 |---|---|---|
 | AB2: resolution by repository and branch | done, with releases and tags (D173): an application of type repo claims its branch and its `releases.tags`; tested through the gateway on the in-memory store, the SQL in CI | docs/35 |
-| AB5: UI for repository and branch on applications | not started (needs AB2) | docs/35 |
+| AB5: UI for repository and branch on applications | done (D205); an application is still edited in its resource, not in the UI | docs/35 |
 | AB6: `type: machine` (host source, parser, asset resolution, page) | not started; `machine` is refused again (D171) | docs/35 |
 | D7: new feed sources (GHSA REST if kept, JVN, VulnCheck) | closed (D203): GitHub's advisories come through OSV, JVN is not built, VulnCheck KEV exists (D88); the `ghsa` and `jvn` keys are removed | docs/35 |
 | D8: NOTICE file and per-feed licence attribution | done (#11: `NOTICE`, feed attribution in `internal/query/feeds.go`) | docs/35 |

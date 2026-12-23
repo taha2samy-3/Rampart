@@ -4361,3 +4361,21 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 - The publisher's repositories state no terms for the data (checked 2026-12-23). `NOTICE` said CC0 1.0, and we found no source for that, so it is corrected.
 
 **Tests.** `TestParseSPDXLicenses`, `TestSPDXLicensesSource`, `TestSPDXLicenses_OnPostgreSQL` (flags, a bad file, an error, a new release, switched off, no write by the application) and three on the Licenses tab. The real file of 2026-09-16 (3.29.0, 740 licences) was read by hand to write the parser. No test downloads it.
+
+## D205: the applications list says which branch of which repository a row is, and a version is a release (docs/35 AB5, 2026-12-23)
+
+**Context.** An application of type repo is one branch (D140), so a repository with four branches is four rows.
+- The list could not say which row is which branch. The page's types had `repository`, `branch` and `environment`, and the server never sent them.
+- The application page showed `v7` beside the name. That was the row's edit counter, not a version of the application.
+
+**Decision.**
+- The list and the page send `type`, `repository`, `branch` and `environment`. A row reads "main of github.com/acme/shop, Production".
+- `version` is the tag of the latest release (D173), and is absent when there is none. It is shown as it was tagged, without an added "v".
+- The list can be grouped by repository. The repository of the riskiest application comes first, and each group sums what is open in its branches. Applications that are not a branch come last. The choice is in the address (`?group=repository`), so a link keeps it.
+- The application page lists the releases, each with its commit and whether an SBOM is kept. It says "Not configured" when `releases.tags` is empty, and that is a different message from "none scanned yet".
+
+**Limits.**
+- An application is created and edited in its resource. The settings tab stays read only.
+- A finding on two branches is counted in both, so a group's sum counts it twice. The branches are separate applications with separate findings.
+
+**Tests.** `TestApplicationSummary_IdentityAndVersion_OnPostgreSQL` and `applications_repository.test.tsx` (9 tests).

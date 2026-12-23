@@ -131,9 +131,6 @@ func (a *API) handleApplicationSummary(w http.ResponseWriter, r *http.Request) {
 			Type: app.Type, Repository: app.Repository, Branch: app.Branch, Environment: app.Environment,
 			Attributes: app.Attributes,
 		}
-		if app.Version > 0 {
-			page.Version = "v" + strconv.Itoa(app.Version)
-		}
 	}
 	if fq, ok := a.store.(FindingQuerier); ok {
 		q, _ := grammar.Parse("app:" + id.String() + " state:open,under_investigation,affected")
