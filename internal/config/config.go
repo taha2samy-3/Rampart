@@ -111,7 +111,8 @@ func (s *ServerConfig) UnmarshalYAML(value *yaml.Node) error {
 		Ops struct {
 			Addr string `yaml:"addr"`
 		} `yaml:"ops"`
-		PublicURL string `yaml:"publicUrl"`
+		PublicURL  string        `yaml:"publicUrl"`
+		DrainDelay time.Duration `yaml:"drainDelay"`
 	}
 	if err := value.Decode(&raw); err != nil {
 		return err
@@ -125,6 +126,9 @@ func (s *ServerConfig) UnmarshalYAML(value *yaml.Node) error {
 	if raw.PublicURL != "" {
 		s.PublicURL = raw.PublicURL
 	}
+	if raw.DrainDelay != 0 {
+		s.DrainDelay = raw.DrainDelay
+	}
 	return nil
 }
 
@@ -135,7 +139,14 @@ type ServerConfig struct {
 	// TrustedProxies are the CIDRs of the reverse proxies in front of the server (D84). X-Forwarded-For is read only
 	// when the direct peer is one of them; otherwise it is ignored, because anyone can send it.
 	TrustedProxies []string `json:"trusted_proxies" yaml:"trustedProxies"`
+	// DrainDelay is how long the server goes on answering after it is told to stop, while it reports not ready (D217).
+	// Kubernetes sends the signal and takes the pod out of the Service at the same time, so requests still arrive for a
+	// moment. The chart sets 5s; 0 stops at once.
+	DrainDelay time.Duration `json:"drain_delay" yaml:"drainDelay"`
 }
+
+// maxDrainDelay leaves the 10 s in which open requests finish inside Kubernetes' default grace period of 30 s.
+const maxDrainDelay = 15 * time.Second
 
 type DatabaseConfig struct {
 	URL       string `json:"url" yaml:"url"`
@@ -450,6 +461,9 @@ func (c *Config) Validate() error {
 	if c.Server.OpsAddr == "" {
 		return fmt.Errorf("config: server.ops.addr cannot be empty")
 	}
+	if c.Server.DrainDelay < 0 || c.Server.DrainDelay > maxDrainDelay {
+		return fmt.Errorf("config: server.drainDelay must be from 0 to %s, got %s", maxDrainDelay, c.Server.DrainDelay)
+	}
 	if err := c.Auth.validate(c.Server.PublicURL); err != nil {
 		return err
 	}
@@ -532,6 +546,11 @@ func applyEnv(cfg *Config) {
 	}
 	if v := get("SERVER_TRUSTED_PROXIES"); v != "" {
 		cfg.Server.TrustedProxies = splitList(v)
+	}
+	if v := get("SERVER_DRAIN_DELAY"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Server.DrainDelay = d
+		}
 	}
 	if v := get("SERVER_PUBLIC_URL"); v != "" {
 		cfg.Server.PublicURL = v

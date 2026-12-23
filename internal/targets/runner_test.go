@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"testing"
 	"time"
@@ -44,4 +45,67 @@ func TestRunnerLifecycle(t *testing.T) {
 	}
 }
 
-var _ = http.StatusOK
+// A pod is told to stop at the moment it leaves the Service, so requests still arrive: for DrainDelay the server says it is
+// not ready and answers them (D217).
+func TestRunnerAnswersWhileItDrains(t *testing.T) {
+	freeAddr := func() string {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = l.Close() }()
+		return l.Addr().String()
+	}
+	cfg := config.DefaultConfig()
+	cfg.Server.HTTPAddr, cfg.Server.OpsAddr = freeAddr(), freeAddr()
+	cfg.Server.DrainDelay = 2 * time.Second
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{DisableKeepAlives: true}} // a new connection each time
+	status := func(addr, path string) int {
+		res, err := client.Get("http://" + addr + path)
+		if err != nil {
+			return 0
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	waitFor := func(what string, d time.Duration, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(d); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("timed out waiting: %s", what)
+			}
+		}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- targets.NewRunner(cfg, slog.New(slog.NewTextHandler(io.Discard, nil))).Run(ctx) }()
+	waitFor("the server is ready", 20*time.Second, func() bool { return status(cfg.Server.OpsAddr, "/readyz") == http.StatusOK })
+
+	stop := time.Now()
+	cancel()
+	waitFor("the server says it is not ready", time.Second, func() bool {
+		return status(cfg.Server.OpsAddr, "/readyz") == http.StatusServiceUnavailable
+	})
+	for time.Since(stop) < 1500*time.Millisecond {
+		if got := status(cfg.Server.HTTPAddr, "/api/v1/ui-config"); got == 0 {
+			t.Fatalf("a request was refused %s after the stop signal", time.Since(stop).Round(time.Millisecond))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server did not stop after the drain")
+	}
+	if took := time.Since(stop); took < cfg.Server.DrainDelay {
+		t.Errorf("stopped after %s, before the drain of %s was over", took, cfg.Server.DrainDelay)
+	}
+	if status(cfg.Server.HTTPAddr, "/") != 0 {
+		t.Error("the server still answers after it stopped")
+	}
+}
