@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"rampart/internal/auth"
 	"rampart/internal/compliance"
+	"rampart/internal/domain"
 	"rampart/internal/store"
 )
 
@@ -32,7 +32,7 @@ type TenantCoverageResponse struct {
 // handleTenantCoverage handles GET /api/v1/coverage?days=30 (B6): for each application, which of the required kinds
 // of scan ran in the window and which did not, with its team and on-call (B4).
 func (a *API) handleTenantCoverage(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

@@ -38,7 +38,7 @@ func acceptanceProblem(w http.ResponseWriter, err error) {
 }
 
 func (a *API) handleRequestAcceptance(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleTriager)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermRequestAcceptance)
 	if !ok {
 		return
 	}
@@ -59,7 +59,7 @@ func (a *API) handleRequestAcceptance(w http.ResponseWriter, r *http.Request) {
 		}
 		req.FindingIDs = append(req.FindingIDs, id)
 	}
-	if !a.allowedOnFindings(r.Context(), tenantID, scope, auth.RoleTriager, req.FindingIDs) {
+	if !a.allowedOnFindings(r.Context(), tenantID, scope, domain.PermRequestAcceptance, req.FindingIDs) {
 		problem(w, http.StatusForbidden, "forbidden", "Your role does not allow this on the application of at least one of these findings")
 		return
 	}
@@ -72,7 +72,7 @@ func (a *API) handleRequestAcceptance(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleListAcceptances(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -99,7 +99,7 @@ func (a *API) handleListAcceptances(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleGetAcceptance(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -124,11 +124,11 @@ type decisionBody struct {
 // finding the acceptance covers (docs/06, D48); a requester or owner may withdraw their own request.
 func (a *API) decide(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		need := auth.RoleMaintainer
-		if action == "revoke" {
-			need = auth.RoleTriager
+		need := []domain.Permissions{domain.PermDecideAcceptance}
+		if action == "revoke" { // who asked for it may take it back
+			need = append(need, domain.PermRequestAcceptance)
 		}
-		tenantID, user, scope, ok := a.requireAny(w, r, need)
+		tenantID, user, scope, ok := a.requireAny(w, r, need...)
 		if !ok {
 			return
 		}
@@ -199,7 +199,7 @@ type SettingsBody struct {
 }
 
 func (a *API) handleGetSettings(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -212,7 +212,7 @@ func (a *API) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleAdmin)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermEditSettings)
 	if !ok {
 		return
 	}
@@ -265,22 +265,22 @@ func isParty(ra *domain.RiskAcceptance, actor string) bool {
 
 // maintains says whether the caller is a maintainer of all that an acceptance is about: the applications of its findings, and
 // the whole tenant for one that comes from an exception, which takes any finding that matches (D231).
-func (a *API) maintains(ctx context.Context, tenantID uuid.UUID, scope roleScope, ra *domain.RiskAcceptance) bool {
+func (a *API) maintains(ctx context.Context, tenantID uuid.UUID, scope auth.Scope, ra *domain.RiskAcceptance) bool {
 	if ra.ExceptionRef != "" {
-		return scope.tenant.Rank() >= auth.RoleMaintainer.Rank()
+		return scope.AllowsTenant(domain.PermDecideAcceptance)
 	}
-	return a.allowedOnFindings(ctx, tenantID, scope, auth.RoleMaintainer, ra.FindingIDs)
+	return a.allowedOnFindings(ctx, tenantID, scope, domain.PermDecideAcceptance, ra.FindingIDs)
 }
 
-// allowedOnFindings says whether the caller holds min on the application of every one of the findings. A finding
+// allowedOnFindings says whether the caller holds the permission on the application of every one of the findings. A finding
 // that cannot be read is not allowed: the decision would be about something the caller cannot see.
-func (a *API) allowedOnFindings(ctx context.Context, tenantID uuid.UUID, scope roleScope, min auth.Role, ids []uuid.UUID) bool {
-	if scope.tenant.Rank() >= min.Rank() {
+func (a *API) allowedOnFindings(ctx context.Context, tenantID uuid.UUID, scope auth.Scope, need domain.Permissions, ids []uuid.UUID) bool {
+	if scope.AllowsTenant(need) {
 		return true
 	}
 	for _, id := range ids {
 		f, _, err := a.store.GetFinding(ctx, tenantID, id)
-		if err != nil || f == nil || !scope.allows(f.ApplicationID, min) {
+		if err != nil || f == nil || !scope.Allows(f.ApplicationID, need) {
 			return false
 		}
 	}

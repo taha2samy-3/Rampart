@@ -243,6 +243,31 @@ func (g *Gateway) HandleUploadReport(w http.ResponseWriter, r *http.Request) {
 	g.handleUploadReport(w, r)
 }
 
+// uploadScope is the door of every upload: the caller may upload somewhere. Where the report belongs is known only once its
+// application is, so whoever may not upload to the whole tenant is checked again there, with mayUploadTo (D234).
+func (g *Gateway) uploadScope(w http.ResponseWriter, r *http.Request, caller *auth.ContextUser) (auth.Scope, bool) {
+	scope := auth.LoadScope(r.Context(), g.store, caller, func(id uuid.UUID) string {
+		app, err := g.store.GetApplication(r.Context(), caller.TenantID, id)
+		if err != nil || app == nil {
+			return ""
+		}
+		return app.HierarchyPath
+	})
+	if !scope.Anywhere().Permissions.Has(domain.PermUpload) {
+		problemJSON(w, http.StatusForbidden, "forbidden", "Your role cannot upload reports", "It needs "+domain.PermUpload.String()+", which the role "+domain.PermUpload.NeededRole()+" has.")
+		return auth.Scope{}, false
+	}
+	return scope, true
+}
+
+// errUploadForbidden refuses a report for an application the caller may not upload to.
+var errUploadForbidden = errors.New("the caller may not upload to this application")
+
+func uploadForbidden(w http.ResponseWriter) {
+	problemJSON(w, http.StatusForbidden, "forbidden", "You cannot upload reports to this application",
+		"Your role allows uploads to some applications only. Name one of them, or a repository that belongs to one.")
+}
+
 func (g *Gateway) resolveCaller(r *http.Request) (*auth.ContextUser, error) {
 	if u, ok := auth.FromContext(r.Context()); ok && u != nil && u.TenantID != domain.NilID {
 		return u, nil
@@ -279,8 +304,8 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 		problemJSON(w, http.StatusUnauthorized, "unauthorized", "Authentication required", "")
 		return
 	}
-	if caller.Role == auth.RoleViewer || caller.Role == "" {
-		problemJSON(w, http.StatusForbidden, "forbidden", "Viewer role cannot create uploads", "")
+	scope, ok := g.uploadScope(w, r, caller)
+	if !ok {
 		return
 	}
 	tenantID := caller.TenantID
@@ -312,7 +337,7 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 		problemJSON(w, http.StatusForbidden, "forbidden", "The upload context does not match the CI token", err.Error())
 		return
 	}
-	req.Context.VEXDecider = vexDecider(caller) // never the client's value
+	req.Context.VEXDecider = vexDecider(caller, scope) // never the client's value
 	scanner, err := scannerName(req.Scanner)
 	if err != nil {
 		problemJSON(w, http.StatusBadRequest, "validation", "The scanner's name is not valid", err.Error())
@@ -448,8 +473,8 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		problemJSON(w, http.StatusUnauthorized, "unauthorized", "Authentication required", "")
 		return
 	}
-	if caller.Role == auth.RoleViewer || caller.Role == "" {
-		problemJSON(w, http.StatusForbidden, "forbidden", "Viewer role cannot complete uploads", "")
+	scope, ok := g.uploadScope(w, r, caller)
+	if !ok {
 		return
 	}
 	tenantID := caller.TenantID
@@ -538,10 +563,14 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 			}
 			return nil
 		}
-		runID, err = g.startRunTx(r.Context(), st, tenantID, upload, cat)
+		runID, err = g.startRunTx(r.Context(), st, tenantID, upload, cat, func(app uuid.UUID) bool { return scope.Allows(app, domain.PermUpload) })
 		return err
 	})
 	if err != nil {
+		if errors.Is(err, errUploadForbidden) {
+			uploadForbidden(w)
+			return
+		}
 		if errors.Is(err, ErrApplicationNotFound) {
 			problemJSON(w, http.StatusNotFound, "application-not-found", "No such application",
 				fmt.Sprintf("There is no application %q in this tenant. Applications must be declared declaratively via Application CRD or created by an administrator.", strings.ToLower(upload.Context.Application)))
@@ -578,8 +607,9 @@ func scannerName(raw string) (string, error) {
 
 // startRunTx creates the asset, the application link, the run and its parse job for an upload whose object is in
 // storage, inside the caller's transaction (D2, D10). The presigned `complete` and ReportIngest (A3) share it, so a
-// report reaches the same claim, asset and track rules whichever way it came.
-func (g *Gateway) startRunTx(ctx context.Context, st Store, tenantID uuid.UUID, upload *domain.Upload, cat domain.FindingCategory) (uuid.UUID, error) {
+// report reaches the same claim, asset and track rules whichever way it came. mayUploadTo is asked once the application is
+// known; nil asks nobody, for a report that no caller sends.
+func (g *Gateway) startRunTx(ctx context.Context, st Store, tenantID uuid.UUID, upload *domain.Upload, cat domain.FindingCategory, mayUploadTo func(app uuid.UUID) bool) (uuid.UUID, error) {
 	assetType := DetermineAssetType(cat, upload.Context)
 	runID := domain.NewID()
 	var err error
@@ -630,6 +660,9 @@ func (g *Gateway) startRunTx(ctx context.Context, st Store, tenantID uuid.UUID, 
 			return uuid.Nil, appErr
 		}
 	}
+	if mayUploadTo != nil && !mayUploadTo(appID) {
+		return uuid.Nil, errUploadForbidden
+	}
 	run := &domain.IngestRun{
 		ID: runID, TenantID: tenantID, UploadID: &upload.ID, ScanSourceID: upload.ScanSourceID, ApplicationID: appID,
 		AssetID: asset.ID, Track: track, ScannerFamily: firstNonEmpty(upload.Options.Scanner, upload.FormatHint), Format: upload.FormatHint,
@@ -669,10 +702,8 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		_, _ = w.Write([]byte(`{"type":"https://rampart.aspm.dev/problems/unauthorized","title":"Authentication required"}`))
 		return
 	}
-	if caller.Role == auth.RoleViewer || caller.Role == "" {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"type":"https://rampart.aspm.dev/problems/forbidden","title":"Viewer role cannot upload reports"}`))
+	scope, ok := g.uploadScope(w, r, caller)
+	if !ok {
 		return
 	}
 	tenantID := caller.TenantID
@@ -760,7 +791,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 	scanFinished := parseScanFinished(get("scanFinished"))
 	uploadCtx.ScanFinished = scanFinished
 	// D80: a federated token states the repository, branch and commit; the request may not state others.
-	uploadCtx.VEXDecider = vexDecider(caller) // never the client's value
+	uploadCtx.VEXDecider = vexDecider(caller, scope) // never the client's value
 	if err := BindUploadContext(caller.Scopes, &uploadCtx); err != nil {
 		problemJSON(w, http.StatusForbidden, "forbidden", "The upload context does not match the CI token", err.Error())
 		return
@@ -929,6 +960,10 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 			if claim != nil {
 				asset, err = applyClaim(r.Context(), st, tenantID, assetType, claim, uploadCtx, runID)
 				appID = claim.App.ID
+				if err == nil && !scope.Allows(appID, domain.PermUpload) {
+					refuse = func() { uploadForbidden(w) }
+					return errRefused
+				}
 				return err
 			}
 		}
@@ -1000,7 +1035,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 					}
 					return errRefused
 				}
-				if caller.Role.Rank() < auth.RoleMaintainer.Rank() {
+				if !scope.AllowsTenant(domain.PermCreateApplication) {
 					refuse = func() {
 						w.Header().Set("Content-Type", "application/problem+json")
 						w.WriteHeader(http.StatusForbidden)
@@ -1020,7 +1055,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 					w.Header().Set("Content-Type", "application/problem+json")
 					w.WriteHeader(http.StatusNotFound)
 					detail := fmt.Sprintf("There is no application %q in this tenant. Applications must be declared declaratively via Application CRD or created by an administrator.", strings.ToLower(declaredApp))
-					if caller.Role.Rank() >= auth.RoleMaintainer.Rank() && caller.Role != auth.RoleIngest {
+					if scope.AllowsTenant(domain.PermCreateApplication) {
 						detail = fmt.Sprintf("There is no application %q in this tenant. Check the name, create it via CRD, or send createApplication=true.", strings.ToLower(declaredApp))
 					}
 					_ = httpjson.Encode(w, map[string]any{
@@ -1035,6 +1070,10 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 			if err != nil {
 				return err
 			}
+		}
+		if !scope.Allows(appID, domain.PermUpload) {
+			refuse = func() { uploadForbidden(w) }
+			return errRefused
 		}
 		return nil
 	})
@@ -1240,8 +1279,8 @@ func (g *Gateway) categoryOf(ctx context.Context, u *domain.Upload) domain.Findi
 
 // vexDecider is who may decide findings through the VEX statements of an upload: a caller with the triager role or higher, as
 // /api/v1/vex requires. An ingest token (a CI job, a federated token, a source's token) decides nothing (docs/51 step 1.2).
-func vexDecider(c *auth.ContextUser) string {
-	if c == nil || c.Role.Rank() < auth.RoleTriager.Rank() || c.ScanSourceID != nil {
+func vexDecider(c *auth.ContextUser, scope auth.Scope) string {
+	if c == nil || !scope.AllowsTenant(domain.PermTriage) || c.ScanSourceID != nil {
 		return ""
 	}
 	who := firstNonEmpty(c.Email, c.Subject)

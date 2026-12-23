@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/auth"
+	"rampart/internal/domain"
 	"rampart/internal/store"
 	"rampart/internal/telemetry"
 )
@@ -118,7 +119,7 @@ func decodeAuditCursor(s string) (time.Time, uuid.UUID, bool) {
 // actor, action, resourceType and a time range. `format=csv` or `format=ndjson` exports instead of paging.
 // A cursor is not signed: it carries only a position, and the tenant comes from the session, not from it.
 func (a *API) handleListAudit(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleAdmin)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermReadAudit)
 	if !ok {
 		return
 	}

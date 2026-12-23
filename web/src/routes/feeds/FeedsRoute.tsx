@@ -25,7 +25,7 @@ type Tab = 'feeds' | 'registries';
 export function FeedsRoute() {
   const { t } = useTranslation();
   const { can } = useAccess();
-  const mayManage = can(undefined, 'admin'); // a sync is global: the API needs an administrator
+  const mayManage = can(undefined, 'feeds.sync'); // a sync is for every tenant
   const [tab, setTab] = useState<Tab>('feeds');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');

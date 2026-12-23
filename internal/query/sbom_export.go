@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"rampart/internal/auth"
+	"rampart/internal/domain"
 	"rampart/internal/httpjson"
 	"rampart/internal/sbomexport"
 	"rampart/internal/store"
@@ -67,7 +67,7 @@ func (a *API) exportAssetSBOM(w http.ResponseWriter, r *http.Request, tenantID, 
 // merging the latest SBOM of every asset of the application. A component found in several assets appears once and
 // names each asset it came from. Before D95 this route read the application id as an asset id and found nothing.
 func (a *API) handleApplicationSBOM(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

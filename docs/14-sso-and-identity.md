@@ -190,7 +190,7 @@ The gateway verifies signature (JWKS cached per issuer), `aud`, expiry, and clai
 
 ## 9. Authorization recap
 
-Authentication yields a principal: user, token, CI workload or service account. Authorization is roles × scopes from [07-enterprise.md](07-enterprise.md) §2: `viewer`, `triager`, `maintainer`, `owner`, `admin`, `platform-admin`, each bound at tenant, hierarchy node or application scope through `AccessBinding` and `ClusterAccessBinding` resources or bindings made in the UI (D213). Decisions are evaluated per request, cached for the request, and every denied mutation is written to the audit log.
+Authentication yields a principal: user, token, CI workload or service account. Authorization is roles × scopes from [07-enterprise.md](07-enterprise.md) §2: `viewer`, `triager`, `maintainer`, `owner`, `admin`, `platform-admin`, each bound at tenant, hierarchy node or application scope through `AccessBinding` and `ClusterAccessBinding` resources or bindings made in the UI (D213). A tenant adds roles of its own with `CustomRole` resources (D234). Decisions are evaluated per request, cached for the request, and every denied mutation is written to the audit log.
 
 ## 10. Security checklist
 

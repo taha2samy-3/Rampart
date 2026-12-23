@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/enrich"
 )
@@ -106,7 +105,7 @@ func (a *API) handleListFeeds(w http.ResponseWriter, r *http.Request) {
 // It makes the server call the feed addresses, which are the platform's and not the caller's, so it is for an
 // administrator, as the sync is; a viewer of any tenant could otherwise use it to probe the networks the server sees.
 func (a *API) handleTestFeedsConnection(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := a.requireRole(w, r, auth.RoleAdmin); !ok {
+	if _, _, ok := a.requireRole(w, r, domain.PermSyncFeeds); !ok {
 		return
 	}
 
@@ -177,7 +176,7 @@ func (a *API) SetFeedSyncer(f FeedSyncer) { a.feedSync = f }
 // sync. There is no platform-administrator role and no cooldown, so in a multi-tenant installation one tenant's
 // administrator can start upstream traffic, a re-key and a re-score of every tenant, as often as the lock allows.
 func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := a.requireRole(w, r, auth.RoleAdmin); !ok { // the feeds are global: one tenant's click syncs for all
+	if _, _, ok := a.requireRole(w, r, domain.PermSyncFeeds); !ok { // the feeds are global: one tenant's click syncs for all
 		return
 	}
 	requestedFeed := strings.TrimSpace(r.URL.Query().Get("feed"))

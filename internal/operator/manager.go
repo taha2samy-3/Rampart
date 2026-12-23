@@ -76,6 +76,7 @@ var (
 	gvkClusterLicenseGroup     = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterLicenseGroup"}
 	gvkPackageRegistry         = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "PackageRegistry"}
 	gvkClusterPackageRegistry  = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterPackageRegistry"}
+	gvkCustomRole              = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "CustomRole"}
 	gvkException               = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "Exception"}
 	gvkAutomationPolicy        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "AutomationPolicy"}
 	gvkClusterAutomationPolicy = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterAutomationPolicy"}
@@ -222,9 +223,11 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	licenseGroups := policyCR(gvkLicenseGroup, NewLicenseGroupReconciler(cfg.Store))
 	clusterLicenseGroups := policyCR(gvkClusterLicenseGroup, NewClusterLicenseGroupReconciler(cfg.Store))
 	accessBindings := policyCR(gvkAccessBinding, NewAccessBindingReconciler(cfg.Store))
+	accessBindings.periodicRequeue = 5 * time.Minute // a CustomRole it names may come, or go, after it (D234)
 	clusterAccessBindings := policyCR(gvkClusterAccessBinding, NewClusterAccessBindingReconciler(cfg.Store))
 	packageRegistries := policyCR(gvkPackageRegistry, NewPackageRegistryReconciler(cfg.Store, secrets, cfg.SecretStore))
 	clusterPackageRegistries := policyCR(gvkClusterPackageRegistry, NewClusterPackageRegistryReconciler(cfg.Store))
+	customRoles := policyCR(gvkCustomRole, NewCustomRoleReconciler(cfg.Store))
 	exceptions := policyCR(gvkException, NewExceptionReconciler(cfg.Store))
 	exceptions.periodicRequeue = 5 * time.Minute // how many findings it holds, and that it ended, are not changes of the resource
 	automationPolicies := policyCR(gvkAutomationPolicy, NewAutomationPolicyReconciler(cfg.Store))
@@ -268,7 +271,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"complianceframework": {gvkComplianceFramework, frameworks}, "parser": {gvkParser, parsers},
 		"externalanalyzer": {gvkExternalAnalyzer, externalAnalyzers}, "sbomanalyzer": {gvkSBOMAnalyzer, sbomAnalyzers},
 		"externaltracker": {gvkExternalTracker, externalTrackers}, "tickettracker": {gvkTicketTracker, ticketTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups},
-		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "automationpolicy": {gvkAutomationPolicy, automationPolicies}, "exception": {gvkException, exceptions}, "reportingest": {gvkReportIngest, reportIngests},
+		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "automationpolicy": {gvkAutomationPolicy, automationPolicies}, "exception": {gvkException, exceptions}, "customrole": {gvkCustomRole, customRoles}, "reportingest": {gvkReportIngest, reportIngests},
 		"identityprovider": {gvkIdentityProvider, idps}, "accessbinding": {gvkAccessBinding, accessBindings}} {
 		gvk, when := c.gvk, gen
 		if name == "identityprovider" { // a platform admin approves a domain in the status (D227)

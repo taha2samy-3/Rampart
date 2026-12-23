@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/exception"
 )
@@ -51,7 +50,7 @@ type ExceptionItem struct {
 
 // handleListExceptions handles GET /api/v1/exceptions.
 func (a *API) handleListExceptions(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

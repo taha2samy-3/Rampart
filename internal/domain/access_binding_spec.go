@@ -31,9 +31,6 @@ const (
 	maxGroupLength     = 256
 )
 
-// bindingRoles are the roles a binding can give. The order of the roles is internal/auth's.
-var bindingRoles = []string{"viewer", "triager", "maintainer", "owner", "admin"}
-
 // BindingSubject is who a binding is for. A User is named by the subject the identity provider gives (`subject`) or by
 // e-mail address (`name`), a Group by its name in the groups claim, a ServiceAccount by the subject of its token.
 type BindingSubject struct {
@@ -114,6 +111,8 @@ func ParseClusterAccessBindingSpec(raw []byte) (ClusterAccessBindingSpec, error)
 		return s, err
 	}
 	switch {
+	case strings.HasPrefix(s.Role, CustomRolePrefix):
+		return s, errors.New("a CustomRole belongs to one tenant: bind it with an AccessBinding there")
 	case s.Scope.AllTenants && len(s.Scope.Tenants) > 0:
 		return s, errors.New("scope has both allTenants and tenants: set one")
 	case !s.Scope.AllTenants && len(s.Scope.Tenants) == 0:
@@ -130,11 +129,8 @@ func ParseClusterAccessBindingSpec(raw []byte) (ClusterAccessBindingSpec, error)
 }
 
 func checkBinding(role string, subjects []BindingSubject) error {
-	if !slices.Contains(bindingRoles, role) {
-		if strings.HasPrefix(role, "custom:") || role == "platform-admin" {
-			return fmt.Errorf("the role %q is not built; the roles are %s", role, strings.Join(bindingRoles, ", "))
-		}
-		return fmt.Errorf("unknown role %q; the roles are %s", role, strings.Join(bindingRoles, ", "))
+	if err := ValidateBindingRole(role); err != nil {
+		return err
 	}
 	if len(subjects) == 0 {
 		return errors.New("subjects is empty: the binding is for nobody")

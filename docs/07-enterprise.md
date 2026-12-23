@@ -20,14 +20,17 @@
 
 | Role | Can |
 |---|---|
-| viewer | read findings/assets/dashboards in scope |
-| triager | + change state, verified, severity override with reason, notes, request risk acceptance |
-| maintainer | + approve risk acceptance, manage applications, policies, groups, tickets |
-| owner | + manage scan sources, connectors, access bindings in scope |
-| admin (tenant) | everything in the tenant, tokens, retention, audit export |
-| platform-admin | tenants, feed mirrors, cluster policies |
+| viewer | read everything in the tenant |
+| triager | + `findings.triage`, `acceptances.request`, `reports.upload`, `analysis.run` |
+| maintainer | + `acceptances.decide`, `groups.manage`, `closes.decide`, `reports.download`, `compliance.attest`, `applications.edit`, `applications.create`* |
+| owner | + `access.manage`: give and take away roles, up to what one holds |
+| admin (whole tenant only) | + `audit.read`*, `settings.edit`*, `integrations.manage`*, `feeds.sync`*, and roles on the whole tenant |
 
-  Scope = tenant, hierarchy node (inherits down), or application. Bindings come from `AccessBinding` and `ClusterAccessBinding` resources or the Access screen, and name people, tokens or groups of the identity provider (D213). Evaluated in code: the rules are a handful of role comparisons, tested, so no policy engine was added (D48; casbin was the earlier plan). Attribute checks ("owner of the finding may…") are explicit in handlers.
+  \* means something for the whole tenant only: a role on one application gives nothing with it. Policies, scan sources, connectors and tenants are Kubernetes resources, so who may change them is Kubernetes RBAC and not one of these roles.
+
+  Every check in the code asks for a permission; a role is a set of them. A tenant puts together roles of its own with [`CustomRole`](04-crds.md) (D234).
+
+  Scope = tenant, hierarchy node (inherits down), or application. Bindings come from `AccessBinding` and `ClusterAccessBinding` resources or the Access screen, and name people, tokens or groups of the identity provider (D213). Evaluated in code: a check is one permission in one place, tested, so no policy engine was added (D48; casbin was the earlier plan). Attribute checks ("owner of the finding may…") are explicit in handlers.
 - **SCIM 2.0** (P2): `/scim/v2/Users` and `/Groups`; groups map to teams; deprovisioning disables users and revokes tokens.
 - **Audit**: append-only `audit_event` table (partitioned by month, no UPDATE/DELETE grants), covering auth events, every mutating API call, policy actions, connector pushes, admin changes. Export API (`GET /api/v1/audit?since=`) with cursor; optional streaming to a webhook / NATS subject for SIEM.
 

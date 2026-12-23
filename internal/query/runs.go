@@ -127,7 +127,7 @@ func (a *API) handleGetRun(w http.ResponseWriter, r *http.Request) {
 // application, and every download is in the audit log. The bytes pass through the API: they are not made public
 // by a link.
 func (a *API) handleRunReport(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleMaintainer)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermReadReport)
 	if !ok {
 		return
 	}
@@ -141,7 +141,7 @@ func (a *API) handleRunReport(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "not-found", "Run not found")
 		return
 	}
-	if !scope.allows(run.ApplicationID, auth.RoleMaintainer) {
+	if !scope.Allows(run.ApplicationID, domain.PermReadReport) {
 		problem(w, http.StatusForbidden, "forbidden", "Downloading a raw report needs the maintainer role on the application it belongs to")
 		return
 	}

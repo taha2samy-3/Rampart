@@ -937,29 +937,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "applications": {
-                      "additionalProperties": {
-                        "type": "string"
-                      },
-                      "type": "object"
-                    },
-                    "hierarchies": {
-                      "additionalProperties": {
-                        "type": "string"
-                      },
-                      "type": "object"
-                    },
-                    "role": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "applications",
-                    "hierarchies",
-                    "role"
-                  ]
+                  "$ref": "#/components/schemas/MyAccess"
                 }
               }
             }
@@ -5075,6 +5053,12 @@
                     "role": {
                       "type": "string"
                     },
+                    "permissions": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
                     "scopes": {
                       "items": {
                         "type": "string"
@@ -5083,6 +5067,7 @@
                     }
                   },
                   "required": [
+                    "permissions",
                     "role",
                     "scopes"
                   ]
@@ -5437,6 +5422,55 @@
           }
         },
         "x-schema-from": "handleGetLimits"
+      }
+    },
+    "/api/v1/roles": {
+      "get": {
+        "summary": "The roles a binding can name, built-in and custom, and every permission with what it allows (D234)",
+        "tags": [
+          "settings"
+        ],
+        "responses": {
+          "200": {
+            "description": "The roles and the permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/RoleItem"
+                      },
+                      "type": "array"
+                    },
+                    "permissions": {
+                      "items": {
+                        "$ref": "#/components/schemas/PermissionInfo"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "permissions"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-schema-from": "handleListRoles"
       }
     },
     "/api/v1/stream": {
@@ -13517,6 +13551,12 @@
           },
           "resource": {
             "type": "string"
+          },
+          "extends": {
+            "type": "string"
+          },
+          "problem": {
+            "type": "string"
           }
         },
         "required": [
@@ -15263,6 +15303,124 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/query.UploadLimit"
+      },
+      "MyAccess": {
+        "properties": {
+          "application_permissions": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "applications": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "hierarchies": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "hierarchy_permissions": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "application_permissions",
+          "applications",
+          "hierarchies",
+          "hierarchy_permissions",
+          "permissions",
+          "role"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.MyAccess"
+      },
+      "PermissionInfo": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tenant_wide": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "description",
+          "from",
+          "name",
+          "tenant_wide"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.PermissionInfo"
+      },
+      "RoleItem": {
+        "properties": {
+          "custom": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "extends": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "custom",
+          "permissions",
+          "role"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.RoleItem"
       }
     }
   }

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/store"
 )
@@ -206,7 +205,7 @@ func parseLiveID(s string) (id int64, at time.Time, ok bool) {
 }
 
 func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, user, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -267,7 +266,7 @@ func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 			var app uuid.UUID
 			if e.ApplicationID != nil {
 				app = *e.ApplicationID
-				if !scope.allows(app, auth.RoleViewer) {
+				if !scope.Allows(app, domain.PermRead) {
 					continue
 				}
 			}

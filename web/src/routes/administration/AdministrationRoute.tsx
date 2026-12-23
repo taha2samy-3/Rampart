@@ -4,10 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { auditExportUrl, listAudit, qk, toProblem } from '@/api';
 import type { AuditEntry } from '@/api/types';
 import { Button, EmptyState, Input, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr } from '@/components';
-import { useSession } from '@/app/session';
 import { useAccess } from '@/app/useAccess';
 import { AccessSection } from './AccessSection';
 import { LimitsSection } from './LimitsSection';
+import { RolesSection } from './RolesSection';
 import { cn } from '@/lib/cn';
 
 /** "PATCH /api/v1/findings/{id}" -> "PATCH findings/{id}": the route without the prefix every row repeats. */
@@ -16,12 +16,11 @@ const shortAction = (a: string) => a.replace('/api/v1/', ' ').replace('/ingest/v
 /** Administration: the audit log today; users, teams and access bindings follow (docs/13). */
 export function AdministrationRoute() {
   const { t } = useTranslation();
-  const { permissions } = useSession();
   useEffect(() => {
     document.title = `${t('admin.title')} - Rampart`;
   }, [t]);
-  const isAdmin = permissions.role === 'admin';
-  const { canAnywhere } = useAccess();
+  const { can, canAnywhere } = useAccess();
+  const mayReadAudit = can(undefined, 'audit.read');
   const [draft, setDraft] = useState({ actor: '', action: '' });
   const [applied, setApplied] = useState({ actor: '', action: '' });
   const q = useInfiniteQuery({
@@ -29,7 +28,7 @@ export function AdministrationRoute() {
     queryFn: ({ pageParam, signal }) => listAudit({ ...applied, cursor: pageParam || undefined, signal }),
     initialPageParam: '',
     getNextPageParam: (last) => last.nextCursor || undefined,
-    enabled: isAdmin,
+    enabled: mayReadAudit,
     retry: false,
   });
   const rows = useMemo<AuditEntry[]>(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
@@ -39,7 +38,7 @@ export function AdministrationRoute() {
       <h1 className="display text-28">{t('admin.title')}</h1>
       <section className="mt-5" aria-labelledby="audit-h">
         <h2 id="audit-h" className="text-13 font-semibold">{t('admin.auditTitle')}</h2>
-        {!isAdmin ? (
+        {!mayReadAudit ? (
           <p className="m-0 mt-1 text-13 text-ink-2">{t('admin.adminsOnly')}</p>
         ) : (
           <>
@@ -105,7 +104,8 @@ export function AdministrationRoute() {
           </>
         )}
       </section>
-      {canAnywhere('owner') && <AccessSection />}
+      {canAnywhere('access.manage') && <AccessSection />}
+      <RolesSection />
       <LimitsSection />
       <ApiAccessSection />
     </div>

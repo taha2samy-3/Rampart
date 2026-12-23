@@ -4522,7 +4522,7 @@ An OIDC provider cannot claim another issuer, because the keys come from the iss
 - Groups are as old as the sign-in. Someone removed from a group keeps its roles until the session ends (`auth.session.absoluteTimeout`).
 - When an edit is refused, the last valid spec stays in force (D41), and the resource says why.
 - A role on an application that does not exist yet waits for it.
-- Several bindings for one person add up: the highest role wins.
+- Several bindings for one person add up: the highest role wins. (Since D234 what they allow is added up; between built-in roles that is the same.)
 
 **One name, one binding.** The rows made in the UI are unique by name and place, whatever the kind of the subject. So a group could have replaced the binding of a person of the same name. The API now answers 409 instead.
 
@@ -4533,8 +4533,8 @@ An OIDC provider cannot claim another issuer, because the keys come from the iss
 **Not built.**
 - Groups do not apply to API tokens or to the CLI: they have no sign-in to take groups from.
 - A binding raises the role of someone who is in the tenant. It does not let in someone who is not: the first role comes from `auth.oidc` in the server's configuration (its bindings, or the default role).
-- `custom:<name>` and `platform-admin` as roles. Both are refused with a message.
-- Two checks of an upload look at the tenant role only: whether the VEX statements in it decide findings, and whether it may create an application.
+- `platform-admin` as a role. It is refused with a message. (`custom:<name>` was added by D234.)
+- Whether the VEX statements of an upload decide findings, and whether it may create an application, is asked of the whole tenant and not of one application. A binding on the whole tenant counts since D234.
 - D27 accepts a person named by address alone only when the tenant has exactly one provider with verified addresses. That is not enforced: name the provider in `idp` when there are several.
 
 **Tests.** `internal/domain/access_binding_spec_test.go` (with a fuzz test), `internal/store/binding_resources_test.go` on PostgreSQL, `internal/operator`, `internal/config/apply`, and `access.test.tsx` for the screen.
@@ -5021,3 +5021,35 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 - **Not built:** `quotas.retention` and `features`, which the example in docs/04 also showed. Retention gets its own resource (`RetentionPolicy`). The example shows only what is read.
 - **Stored** in `tenant.quotas`, a column that has been there since the first migration, so there is no migration.
 - **Tested:** the order of the limits (`TestTenantQuota_TheSmallestLimitWins`), sizes on both upload paths with nothing left behind (`TestTenantQuotas_TheSizeOfAReport`), the resource that starts later (`TestReportIngest_TheTenantsQuotas`), storage and roles (`TestTenantQuotas_OnPostgreSQL`), the API (`TestLimitsAPI`), the operator, `rampart apply` and the screen.
+
+## D234: roles of a tenant's own, and permissions behind every role (2026-12-23)
+
+**Context.** docs/01 (H3) plans custom roles, and D213 refused `custom:<name>` until they were built. Every check compared ranks ("maintainer or higher"), so an auditor who reads the audit log had to be an administrator.
+
+**Decision.**
+- **A check asks for a permission, not for a role.** There are 18, named `<what>.<act>` (docs/07 section 2). The five built-in roles are sets of them and allow what they allowed before. This is the model of [NIST RBAC](https://csrc.nist.gov/projects/role-based-access-control) and of Kubernetes, GitLab and Dependency-Track (Convention).
+- **`CustomRole` is a resource of the tenant's namespace:** a built-in role it `extends`, and the `permissions` added to it. A binding names it `custom:<name>`, from an `AccessBinding` or from the Access screen.
+- **It only adds** (Ours; the rule of D48). There is no list of what to take away, so what somebody holds is the sum of their bindings and no order has to be known.
+- **Two permissions cannot be granted:** `read`, which every member has, and `administer`, which gives roles on the whole tenant. A role with it could make itself an administrator.
+- **Nobody hands out more than they hold.** Whoever gives a role, replaces one or takes one away must hold everything in it, in that place. Before, managing access and being an owner were the same thing; now a role can have `access.manage` alone, and without this rule its holder would make themselves an owner. Kubernetes has the same rule for its roles (Convention).
+- **A permission about the whole tenant gives nothing on one application.** The screen says so beside it.
+- **A role that cannot be told gives nothing.** When the role is not there, or two namespaces of the tenant have one of that name, the binding gives nothing. Its status says why (`RoleNotFound`), and so does the Access screen.
+- **Worked out at each request**, as in D213. An edit or a deletion holds at once, and a refused edit leaves the last valid role in force (D41).
+- **`ClusterAccessBinding` takes built-in roles only:** the same name would be another role in each tenant.
+- **A CI token is never widened** (D80), whatever a binding says.
+
+**What changes for existing roles.**
+- An upload is accepted from someone whose role on **one application** has `reports.upload`, for that application. The screen offered it and the server refused it, because the server looked at the role on the tenant only. The application is checked once it is known, so a repository that belongs to another application is refused, and a refused upload leaves nothing behind.
+- `admin` on the whole tenant can be given in the Access screen. The API accepted it and the table refused it, so the answer was a 500.
+- An owner of one application can no longer take a role away that is more than their own.
+
+**On the screen.** Administration, "Roles": each role, what it adds to the one under it, where it comes from and what is wrong with it. Nothing is edited there. The Access form offers only the roles the caller may give in the chosen place. Every button in the application asks for the permission that the server will ask for; `GET /api/v1/me/access` names them for each place.
+
+**Rejected.**
+- *A list of verbs and resource types, as in Kubernetes.* It can say things no endpoint checks, and a role that says nothing looks like one that works.
+- *Changing the built-in roles by a file.* A name would then mean something else in each tenant, and the documentation could not say what an owner is.
+- *Reading per application.* It is a change to every list and not to the roles. It comes before v1.0 as its own step.
+
+**After the update.** Migration 98 widens two checks of the database. During a rolling update a server of the old version gives nothing for a role `custom:<name>`.
+
+**Tests.** `permission_test.go` and `custom_role_crd_test.go` (the resource offers what the server grants), `custom_roles_test.go` on PostgreSQL (by resource, by the API, two tenants, two roles of one name, giving more than one holds, uploads on both paths), `roles.test.tsx`, and the cluster test. `web/src/test/roles.json` is written by a Go test from the server's own list, so the tests of the screen cannot use a permission that does not exist.

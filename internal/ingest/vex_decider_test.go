@@ -22,8 +22,15 @@ func TestVEXDecider(t *testing.T) {
 		{nil, ""},
 	}
 	for i, c := range cases {
-		if got := vexDecider(c.c); got != c.want {
+		if got := vexDecider(c.c, tenantScope(c.c)); got != c.want {
 			t.Errorf("case %d: %q, want %q", i, got, c.want)
 		}
 	}
+}
+
+func tenantScope(c *auth.ContextUser) auth.Scope {
+	if c == nil {
+		return auth.Scope{}
+	}
+	return auth.Scope{Tenant: auth.GrantOf(c.Role)}
 }

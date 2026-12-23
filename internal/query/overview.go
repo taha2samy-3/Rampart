@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/query/grammar"
 	"rampart/internal/store"
@@ -65,7 +64,7 @@ func (a *API) aggregator(w http.ResponseWriter) (store.Aggregator, bool) {
 }
 
 func (a *API) handleListHierarchy(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -81,7 +80,7 @@ func (a *API) handleListHierarchy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleListApplications(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -101,7 +100,7 @@ func (a *API) handleListApplications(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleApplicationSummary(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -161,7 +160,7 @@ type bandTrender interface {
 // handleApplicationTrend is GET /api/v1/applications/{id}/trend?days=90: the application's open findings per day
 // and per band, for the charts of the application page.
 func (a *API) handleApplicationTrend(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -210,7 +209,7 @@ func (a *API) handleApplicationTrend(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -232,7 +231,7 @@ func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 
 // handleTrend is GET /api/v1/metrics/trend?metric=open|new|closed&days=30 (docs/11), one point per day.
 func (a *API) handleTrend(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

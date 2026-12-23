@@ -38,7 +38,7 @@ func (a *API) proofs(w http.ResponseWriter) (proofStore, bool) {
 // asked for the acceptance, its owner, or a maintainer of its applications may add proof while it is pending or
 // in force; a decided-and-closed acceptance is a record and stays as it was.
 func (a *API) handleAddProof(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleTriager)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermRequestAcceptance, domain.PermDecideAcceptance)
 	if !ok {
 		return
 	}
@@ -107,7 +107,7 @@ func (a *API) handleAddProof(w http.ResponseWriter, r *http.Request) {
 
 // handleListProofs is GET /api/v1/risk-acceptances/{id}/proofs: anyone who may read the acceptance.
 func (a *API) handleListProofs(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -132,7 +132,7 @@ func (a *API) handleListProofs(w http.ResponseWriter, r *http.Request) {
 // type the server determined, never rendered in the page; every download is in the audit log, like a raw
 // report (D51).
 func (a *API) handleGetProof(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, user, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

@@ -17,7 +17,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"rampart/internal/analyzer/client"
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 )
 
@@ -225,7 +224,7 @@ type analyzerTestResult struct {
 // metadata (no component is sent, nothing is changed); the matcher inside the server is asked whether it has advisory data to match against. An
 // administrator only: the server dials the address in the analyzer's spec.
 func (a *API) handleTestAnalyzer(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, ok := a.requireRole(w, r, auth.RoleAdmin)
+	tenantID, user, ok := a.requireRole(w, r, domain.PermManageIntegrations)
 	if !ok {
 		return
 	}
@@ -383,7 +382,7 @@ type analyzeResponse struct {
 // handleAnalyzeWithAnalyzer asks one analyzer to analyse the newest SBOM of every application, as a person asks for it after adding or changing
 // an analyzer. Administrators only: it can queue an analysis of every SBOM of the tenant.
 func (a *API) handleAnalyzeWithAnalyzer(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleAdmin)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermManageIntegrations)
 	if !ok {
 		return
 	}
@@ -419,7 +418,7 @@ func (a *API) handleAnalyzeWithAnalyzer(w http.ResponseWriter, r *http.Request) 
 // handleAnalyzeAsset asks every analyzer that is on to analyse the newest SBOM of one asset (of each of its tracks): "analyse again" on one application.
 // It needs the triager role, as an upload does.
 func (a *API) handleAnalyzeAsset(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleTriager)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermAnalyze)
 	if !ok {
 		return
 	}

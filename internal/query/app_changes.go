@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"rampart/internal/auth"
+	"rampart/internal/domain"
 	"rampart/internal/store"
 
 	"github.com/google/uuid"
@@ -55,7 +55,7 @@ func parseDay(s string) (time.Time, bool) {
 // closed and how, which came back, and which were open at the end, with the counts of the range before it to compare.
 // Both days are included, in UTC. The default is the last 30 days.
 func (a *API) handleApplicationChanges(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

@@ -16,7 +16,7 @@ export function TrackerContainersView() {
   const { t } = useTranslation();
   const { can } = useAccess();
   const qc = useQueryClient();
-  const mayManage = can(undefined, 'admin');
+  const mayManage = can(undefined, 'integrations.manage');
 
   const q = useQuery({ queryKey: qk.trackers.list(), queryFn: ({ signal }) => listTrackers(signal) });
   const [selected, setSelected] = useState<string | null>(null);

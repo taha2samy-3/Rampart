@@ -112,7 +112,7 @@ func (a *API) framework(ctx context.Context, tenantID uuid.UUID, id string) (*co
 }
 
 func (a *API) handleListTaxonomies(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -582,7 +582,7 @@ func readMatched(cs *ControlStatus, c compliance.Control, window int, oneApp boo
 // handleTaxonomyStatus is GET /api/v1/taxonomies/{id}/status?application=&format=csv&at=YYYY-MM-DD. "Clear" means
 // assessed and nothing open; it is evidence for an auditor, not a certification.
 func (a *API) handleTaxonomyStatus(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, user, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -712,7 +712,7 @@ func csvCell(s string) string {
 
 // handleTaxonomyHistory is GET /api/v1/taxonomies/{id}/history: the days a reading was kept, newest first.
 func (a *API) handleTaxonomyHistory(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -748,7 +748,7 @@ type AttestRequest struct {
 func (a *API) handleAttest(w http.ResponseWriter, r *http.Request) {
 	// The door is the highest role the caller holds anywhere (D48); the decision is checked below against the
 	// application the attestation is for, or against the tenant role when it is for the whole tenant.
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleMaintainer)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermAttest)
 	if !ok {
 		return
 	}
@@ -811,11 +811,11 @@ func (a *API) handleAttest(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusBadRequest, "validation", "application_id is not an application of this tenant")
 			return
 		}
-		if !scope.allows(*req.ApplicationID, auth.RoleMaintainer) {
+		if !scope.Allows(*req.ApplicationID, domain.PermAttest) {
 			problem(w, http.StatusForbidden, "forbidden", "Attesting needs the maintainer role on this application")
 			return
 		}
-	} else if scope.tenant.Rank() < auth.RoleMaintainer.Rank() {
+	} else if !scope.AllowsTenant(domain.PermAttest) {
 		problem(w, http.StatusForbidden, "forbidden", "An attestation for the whole tenant needs the maintainer role on the tenant, not only on an application")
 		return
 	}
@@ -842,7 +842,7 @@ func (a *API) handleAttest(w http.ResponseWriter, r *http.Request) {
 // server and served from here, so the page's security policy stays closed to other hosts and the viewer's address
 // is not sent to a third party.
 func (a *API) handleTaxonomyLogo(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

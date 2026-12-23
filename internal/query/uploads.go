@@ -3,7 +3,7 @@ package query
 import (
 	"net/http"
 
-	"rampart/internal/auth"
+	"rampart/internal/domain"
 	"rampart/internal/ingest"
 )
 
@@ -42,7 +42,7 @@ func (a *API) handleDirectUpload(w http.ResponseWriter, r *http.Request) {
 
 // noGateway checks who asks first, as the gateway does: what this server runs is not told to a stranger.
 func (a *API) noGateway(w http.ResponseWriter, r *http.Request) {
-	if _, _, _, ok := a.requireAny(w, r, auth.RoleTriager); !ok {
+	if _, _, _, ok := a.requireAny(w, r, domain.PermUpload); !ok {
 		return
 	}
 	problem(w, http.StatusServiceUnavailable, "unavailable", "This server does not take reports: the ingest gateway is not running in it")

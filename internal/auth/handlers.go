@@ -588,7 +588,7 @@ func (h *Handlers) mePermissions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"role": u.Role, "scopes": u.Scopes})
+	writeJSON(w, http.StatusOK, map[string]any{"role": u.Role, "scopes": u.Scopes, "permissions": u.Role.Permissions().Names()})
 }
 
 func clientIP(r *http.Request) string {

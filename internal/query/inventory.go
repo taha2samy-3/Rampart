@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/httpjson"
 	"rampart/internal/store"
@@ -209,7 +208,7 @@ type ScanComponentResponse struct {
 // the analyzers', per SBOM: POST /assets/{id}/analyze or /applications/{id}/refresh-vulnerabilities), so it answers
 // 501 with the reason instead of pretending. The role check stays first, so a viewer still learns nothing more.
 func (a *API) handleScanComponent(w http.ResponseWriter, r *http.Request) {
-	if _, _, _, ok := a.requireAny(w, r, auth.RoleTriager); !ok {
+	if _, _, _, ok := a.requireAny(w, r, domain.PermAnalyze); !ok {
 		return
 	}
 	w.Header().Set("Content-Type", "application/problem+json")

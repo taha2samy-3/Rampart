@@ -36,8 +36,11 @@ spec:
               properties:
                 role:
                   type: string
-                  enum: [viewer, triager, maintainer, owner, admin]
-                  description: 'admin needs scope.tenant alone. A role is never lowered: the highest one a person holds applies.'
+                  maxLength: 260
+                  pattern: '^(viewer|triager|maintainer|owner|admin|custom:[a-z0-9]([-a-z0-9.]*[a-z0-9])?)$'
+                  description: >-
+                    viewer, triager, maintainer, owner, admin, or custom:<name> for a CustomRole of this tenant. admin needs
+                    scope.tenant alone. A role only adds: what a person holds from several bindings is added up.
                 subjects:
                   type: array
                   minItems: 1

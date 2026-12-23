@@ -48,7 +48,7 @@ describe('administration: the audit log', () => {
   it('does not ask a non-administrator for the log', async () => {
     const calls = mockFetch({ loggedIn: true, role: 'triager' });
     renderApp('/administration');
-    expect(await screen.findByText('Only administrators can read the audit log.')).toBeInTheDocument();
+    expect(await screen.findByText('Only administrators, and roles with the permission audit.read, can read the audit log.')).toBeInTheDocument();
     expect(calls.some((c) => c.url.startsWith('/api/v1/audit'))).toBe(false);
   });
 

@@ -4,6 +4,10 @@
 //   MOCK_SCENARIO=empty node dev/mock-server.mjs
 //   curl 'http://127.0.0.1:8099/__mock/scenario?set=populated'   (also via the Vite proxy)
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
+
+// The roles and permissions of the server; a test in internal/query keeps the file equal to them.
+const ROLES = JSON.parse(readFileSync(new URL('../src/test/roles.json', import.meta.url), 'utf8'));
 
 const PORT = Number(process.env.MOCK_PORT ?? 8099);
 let scenario = process.env.MOCK_SCENARIO ?? 'populated';
@@ -604,7 +608,7 @@ const server = http.createServer((req, res) => {
     if (!loggedIn) return problem(res, 401, 'Authentication required', 'No active session.');
     if (p === '/api/v1/me') return json(res, { user: { id: 'u-1', email: 'sara.ahmed@acme.example', name: 'Sara Ahmed' }, tenant });
     if (p === '/api/v1/me/tenants') return json(res, TENANTS);
-    if (p === '/api/v1/me/permissions') return json(res, { role: 'admin', scopes: ['tenant'] });
+    if (p === '/api/v1/me/permissions') return json(res, { role: 'admin', scopes: ['tenant'], permissions: ROLES.items.at(-1).permissions });
     if (p === '/api/v1/taxonomies') return json(res, { items: [
       { id: 'owasp-top10-2021', name: 'OWASP Top 10', version: '2021', source: 'https://owasp.org/Top10/', kind: 'cwe', controls: 10 },
       { id: 'pci-dss-4.0.1-req6', name: 'PCI DSS, requirement 6 and 8.6.2', version: '4.0.1', source: 'https://www.pcisecuritystandards.org/document_library/', kind: 'category', note: 'PCI DSS does not list weaknesses by CWE, so each requirement is assessed by the kind of scan that evidences it.', controls: 6, origin: 'builtin' },
@@ -656,7 +660,7 @@ const server = http.createServer((req, res) => {
         ctl('A09:2021', 'Security Logging and Monitoring Failures', 'not_assessed', b(0, 0, 0, 0), []),
       ] });
     }
-    if (p === '/api/v1/me/access') return json(res, { role: 'admin', applications: {}, hierarchies: {} });
+    if (p === '/api/v1/me/access') return json(res, { role: 'admin', permissions: ROLES.items.at(-1).permissions, applications: {}, application_permissions: {}, hierarchies: {}, hierarchy_permissions: {} });
     if (p === '/api/v1/access-bindings' && req.method === 'GET') {
       const w = (n) => new Date(Date.now() - n * 86400000).toISOString();
       return json(res, { items: dataMode === 'empty' ? [] : [
@@ -664,6 +668,8 @@ const server = http.createServer((req, res) => {
         { id: 'bn2', subject: 'omar@acme.example', role: 'triager', application_id: APP_ROWS[0].id, application_name: APP_ROWS[0].name, managed_by: 'api', created_by: 'user:sara@acme.example', created_at: w(9) },
         { id: 'bn3', subject: 'omar@acme.example', role: 'maintainer', application_id: APP_ROWS[1].id, application_name: APP_ROWS[1].name, managed_by: 'api', created_by: 'user:boss@acme.example', created_at: w(2) },
         { id: 'bn4', subject: 'payments-devs', subject_kind: 'group', idp: 'okta', role: 'triager', hierarchy_path: 'fintech.payments', managed_by: 'k8s', resource: 'acme/payments-devs', created_by: 'resource:acme/payments-devs', created_at: w(5) },
+        { id: 'bn6', subject: 'audit-team', subject_kind: 'group', idp: 'okta', role: 'custom:auditor', tenant_scope: true, managed_by: 'k8s', resource: 'audit-team', created_by: 'resource:audit-team', created_at: w(12) },
+        { id: 'bn7', subject: 'lina@acme.example', role: 'custom:reviewer', application_id: APP_ROWS[1].id, application_name: APP_ROWS[1].name, managed_by: 'api', created_by: 'user:boss@acme.example', created_at: w(3), problem: 'there is no CustomRole reviewer in this tenant' },
         { id: 'bn5', subject: 'security', subject_kind: 'group', role: 'admin', tenant_scope: true, managed_by: 'k8s', resource: 'security-team', created_by: 'resource:security-team', created_at: w(40) },
       ] });
     }
@@ -1459,6 +1465,13 @@ const server = http.createServer((req, res) => {
       if (releasesMatch) return json(res, { application: decodeURIComponent(releasesMatch[1]), track: 'main', patterns: [], releases: [] });
     }
     if (p === '/api/v1/views') return json(res, { views: VIEWS });
+    if (p === '/api/v1/roles') {
+      const of = (r) => ROLES.items.find((x) => x.role === r).permissions;
+      return json(res, { permissions: ROLES.permissions, items: [...ROLES.items, ...(dataMode === 'empty' ? [] : [
+        { role: 'custom:auditor', display_name: 'Auditor', description: 'Reads everything, the audit log and the raw reports, and changes nothing.', custom: true, extends: 'viewer', permissions: [...of('viewer'), 'reports.download', 'audit.read'], resource: 'acme/auditor' },
+        { role: 'custom:release-manager', display_name: 'Release manager', custom: true, extends: 'triager', permissions: [...of('triager'), 'acceptances.decide', 'closes.decide'], resource: 'acme/release-manager', error: 'permissions[2]: there is no permission "release.approve"' },
+      ])] });
+    }
     if (p === '/api/v1/limits') {
       const resets = new Date(Math.ceil((Date.now() + 1) / 3_600_000) * 3_600_000).toISOString();
       return json(res, { uploads_per_hour: { limit: 500, used: scenario === 'populated' ? 132 : 0, set_by: 'tenant', resets_at: resets }, report_bytes: { limit: 536870912, set_by: 'platform' }, requests_per_second: 50 });

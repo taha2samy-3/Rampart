@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 )
 
@@ -34,7 +33,7 @@ type IdentityProviderSummary struct {
 
 // handleListIdentityProviders handles GET /api/v1/identity-providers (Phase 4).
 func (a *API) handleListIdentityProviders(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleAdmin)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermManageIntegrations)
 	if !ok {
 		return
 	}

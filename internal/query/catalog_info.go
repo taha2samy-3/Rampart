@@ -53,8 +53,8 @@ func effectiveTeam(resourceTeam string, e *domain.CatalogEntity) (string, string
 	return "", ""
 }
 
-func (a *API) catalogInfoApp(w http.ResponseWriter, r *http.Request, min auth.Role) (uuid.UUID, *domain.Application, *auth.ContextUser, catalogEntityStore, bool) {
-	tenantID, user, scope, ok := a.requireAny(w, r, min)
+func (a *API) catalogInfoApp(w http.ResponseWriter, r *http.Request, need domain.Permissions) (uuid.UUID, *domain.Application, *auth.ContextUser, catalogEntityStore, bool) {
+	tenantID, user, scope, ok := a.requireAny(w, r, need)
 	if !ok {
 		return uuid.Nil, nil, nil, nil, false
 	}
@@ -63,8 +63,8 @@ func (a *API) catalogInfoApp(w http.ResponseWriter, r *http.Request, min auth.Ro
 		problem(w, http.StatusNotFound, "not-found", "Application not found")
 		return uuid.Nil, nil, nil, nil, false
 	}
-	if !scope.allows(appID, min) {
-		problem(w, http.StatusForbidden, "forbidden", "Your role does not allow this on this application: it needs "+string(min))
+	if !scope.Allows(appID, need) {
+		refuse(w, need, " on this application")
 		return uuid.Nil, nil, nil, nil, false
 	}
 	app, err := a.store.GetApplication(r.Context(), tenantID, appID)
@@ -100,7 +100,7 @@ func catalogInfoResponse(app *domain.Application, stored *store.ApplicationCatal
 
 // handleGetCatalogInfo is GET /api/v1/applications/{id}/catalog-info: the stored file, its entity, and the team.
 func (a *API) handleGetCatalogInfo(w http.ResponseWriter, r *http.Request) {
-	tenantID, app, _, cs, ok := a.catalogInfoApp(w, r, auth.RoleViewer)
+	tenantID, app, _, cs, ok := a.catalogInfoApp(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -116,7 +116,7 @@ func (a *API) handleGetCatalogInfo(w http.ResponseWriter, r *http.Request) {
 // Rampart picks the entity that describes the application and keeps its owner; a file that breaks Backstage's rules,
 // or that describes several entities none of which is clearly this application, is refused with the reason.
 func (a *API) handlePutCatalogInfo(w http.ResponseWriter, r *http.Request) {
-	tenantID, app, user, cs, ok := a.catalogInfoApp(w, r, auth.RoleMaintainer)
+	tenantID, app, user, cs, ok := a.catalogInfoApp(w, r, domain.PermEditApplication)
 	if !ok {
 		return
 	}

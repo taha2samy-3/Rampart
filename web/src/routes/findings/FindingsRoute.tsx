@@ -134,10 +134,10 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
     return listItems;
   }, [listItems, selectedRow]);
   // A decision is offered where the caller's role on the finding's application reaches it (D48).
-  const canTriage = can(selectedRow?.finding.application_id, 'triager');
+  const canTriage = can(selectedRow?.finding.application_id, 'findings.triage');
   // Selecting for a bulk change is offered to anyone who may decide somewhere; the server decides each finding
   // by its application and reports the ones it refused (D48).
-  const canTriageAny = canAnywhere('triager');
+  const canTriageAny = canAnywhere('findings.triage');
   // "s" sets the state of the selected finding (docs/13), unless the keystroke is for a field.
   useEffect(() => {
     if (!canTriage || !selectedRow) return;

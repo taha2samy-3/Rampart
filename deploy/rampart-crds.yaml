@@ -41,8 +41,11 @@ spec:
               properties:
                 role:
                   type: string
-                  enum: [viewer, triager, maintainer, owner, admin]
-                  description: 'admin needs scope.tenant alone. A role is never lowered: the highest one a person holds applies.'
+                  maxLength: 260
+                  pattern: '^(viewer|triager|maintainer|owner|admin|custom:[a-z0-9]([-a-z0-9.]*[a-z0-9])?)$'
+                  description: >-
+                    viewer, triager, maintainer, owner, admin, or custom:<name> for a CustomRole of this tenant. admin needs
+                    scope.tenant alone. A role only adds: what a person holds from several bindings is added up.
                 subjects:
                   type: array
                   minItems: 1
@@ -2688,6 +2691,91 @@ spec:
                 lastSync:
                   type: string
                   format: date-time
+---
+# deploy/crds/customrole.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: customroles.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: CustomRole
+    listKind: CustomRoleList
+    plural: customroles
+    singular: customrole
+    shortNames:
+      - rcr
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Extends, type: string, jsonPath: .spec.extends}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+        - {name: Reason, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].reason"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: >-
+            A role of one tenant: a built-in role and permissions added to it (D234). A binding names it as custom:<name>. A change
+            holds from the next request of everyone who has it.
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              required:
+                - permissions
+              properties:
+                displayName:
+                  type: string
+                  maxLength: 100
+                description:
+                  type: string
+                  maxLength: 500
+                  description: Who the role is for. The Access page shows it.
+                extends:
+                  type: string
+                  enum: [viewer, triager, maintainer, owner]
+                  default: viewer
+                  description: The built-in role it starts from. It has everything that role has.
+                permissions:
+                  type: array
+                  minItems: 1
+                  maxItems: 32
+                  description: >-
+                    What is added. A role on one application gives nothing with a permission that is about the whole tenant
+                    (applications.create, audit.read, settings.edit, integrations.manage, feeds.sync).
+                  items:
+                    type: string
+                    enum:
+                      - findings.triage
+                      - acceptances.request
+                      - reports.upload
+                      - analysis.run
+                      - acceptances.decide
+                      - groups.manage
+                      - closes.decide
+                      - reports.download
+                      - compliance.attest
+                      - applications.edit
+                      - applications.create
+                      - access.manage
+                      - audit.read
+                      - settings.edit
+                      - integrations.manage
+                      - feeds.sync
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}
 ---
 # deploy/crds/exception.yaml
 apiVersion: apiextensions.k8s.io/v1

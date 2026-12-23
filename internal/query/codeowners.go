@@ -61,8 +61,8 @@ func codeownersResponse(content string) CodeownersResponse {
 }
 
 // codeownersApp checks the role, the application and the store, for both methods.
-func (a *API) codeownersApp(w http.ResponseWriter, r *http.Request, min auth.Role) (uuid.UUID, uuid.UUID, *auth.ContextUser, codeownersStore, bool) {
-	tenantID, user, scope, ok := a.requireAny(w, r, min)
+func (a *API) codeownersApp(w http.ResponseWriter, r *http.Request, need domain.Permissions) (uuid.UUID, uuid.UUID, *auth.ContextUser, codeownersStore, bool) {
+	tenantID, user, scope, ok := a.requireAny(w, r, need)
 	if !ok {
 		return uuid.Nil, uuid.Nil, nil, nil, false
 	}
@@ -71,8 +71,8 @@ func (a *API) codeownersApp(w http.ResponseWriter, r *http.Request, min auth.Rol
 		problem(w, http.StatusNotFound, "not-found", "Application not found")
 		return uuid.Nil, uuid.Nil, nil, nil, false
 	}
-	if !scope.allows(appID, min) {
-		problem(w, http.StatusForbidden, "forbidden", "Your role does not allow this on this application: it needs "+string(min))
+	if !scope.Allows(appID, need) {
+		refuse(w, need, " on this application")
 		return uuid.Nil, uuid.Nil, nil, nil, false
 	}
 	app, err := a.store.GetApplication(r.Context(), tenantID, appID)
@@ -90,7 +90,7 @@ func (a *API) codeownersApp(w http.ResponseWriter, r *http.Request, min auth.Rol
 
 // handleGetCodeowners is GET /api/v1/applications/{id}/codeowners: the stored file and how Rampart reads it.
 func (a *API) handleGetCodeowners(w http.ResponseWriter, r *http.Request) {
-	tenantID, appID, _, cs, ok := a.codeownersApp(w, r, auth.RoleViewer)
+	tenantID, appID, _, cs, ok := a.codeownersApp(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -112,7 +112,7 @@ func (a *API) handleGetCodeowners(w http.ResponseWriter, r *http.Request) {
 // Rampart stores it and applies it to the application's findings at once. Lines GitHub would skip are reported, not
 // refused, as GitHub does.
 func (a *API) handlePutCodeowners(w http.ResponseWriter, r *http.Request) {
-	tenantID, appID, user, cs, ok := a.codeownersApp(w, r, auth.RoleMaintainer)
+	tenantID, appID, user, cs, ok := a.codeownersApp(w, r, domain.PermEditApplication)
 	if !ok {
 		return
 	}

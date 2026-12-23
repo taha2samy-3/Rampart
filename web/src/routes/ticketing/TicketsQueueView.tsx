@@ -9,7 +9,7 @@ import { absoluteDateTime } from '@/lib/format';
 export function TicketsQueueView() {
   const { t } = useTranslation();
   const { can } = useAccess();
-  const mayManage = can(undefined, 'admin');
+  const mayManage = can(undefined, 'integrations.manage');
   const qc = useQueryClient();
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);

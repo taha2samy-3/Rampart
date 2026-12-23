@@ -347,8 +347,8 @@ func TestAccessBindingResource_ReplacesTheRowsOfAnOlderApply(t *testing.T) {
 	if !e.mayTriage(old, e.inWallet) || !e.mayTriage(keep, e.inShop) {
 		t.Error("a row that the resource does not replace is gone: one made in the API, or another person's")
 	}
-	if _, err := a.ApplyDocument(ctx, []byte(strings.Replace(string(doc("x@y")), "triager", "platform-admin", 1))); err == nil || !strings.Contains(err.Error(), "not built") {
-		t.Errorf("a role that is not built: %v", err)
+	if _, err := a.ApplyDocument(ctx, []byte(strings.Replace(string(doc("x@y")), "triager", "platform-admin", 1))); err == nil || !strings.Contains(err.Error(), "unknown role") {
+		t.Errorf("a role that is not there: %v", err)
 	}
 }
 

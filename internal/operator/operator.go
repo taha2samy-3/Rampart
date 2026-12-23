@@ -39,6 +39,7 @@ type Operator struct {
 	clusterCompPol *PolicyReconciler
 	reportIngests  *PolicyReconciler
 	exceptions     *PolicyReconciler
+	customRoles    *PolicyReconciler
 }
 
 // NewOperator creates a new Rampart operator instance.
@@ -75,6 +76,7 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		pkgRegistries:  NewPackageRegistryReconciler(store, secrets, secretStore),
 		clusterPkgReg:  NewClusterPackageRegistryReconciler(store),
 		exceptions:     NewExceptionReconciler(store),
+		customRoles:    NewCustomRoleReconciler(store),
 		autoPolicies:   NewAutomationPolicyReconciler(store),
 		clusterAutoPol: NewClusterAutomationPolicyReconciler(store),
 		compPolicies:   NewComponentPolicyReconciler(store),
@@ -305,6 +307,12 @@ func (op *Operator) ReconcileClusterPackageRegistry(ctx context.Context, cr *Pol
 func (op *Operator) FinalizeClusterPackageRegistry(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
 	return op.clusterPkgReg.Finalize(ctx, cr)
 }
+
+// ReconcileCustomRole reconciles a CustomRole (D234).
+func (op *Operator) ReconcileCustomRole(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.customRoles.Reconcile(ctx, cr)
+}
+
 func (op *Operator) ReconcileException(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
 	return op.exceptions.Reconcile(ctx, cr)
 }

@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
-	"rampart/internal/auth"
+	"rampart/internal/domain"
 	"rampart/internal/store"
 )
 
@@ -12,7 +12,7 @@ import (
 // its tries goes back to the outbox, and the sweeper tries again. {id} is the attestation's. An administrator, because a
 // ticket is opened on the tenant's tracker with the tenant's credentials.
 func (a *API) handleRetryAttestationTicket(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleAdmin)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermManageIntegrations)
 	if !ok {
 		return
 	}

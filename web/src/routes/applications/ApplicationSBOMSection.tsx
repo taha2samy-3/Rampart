@@ -64,7 +64,7 @@ export function ApplicationSBOMSection({
   const [refreshing, setRefreshing] = useState(false);
   const queryClient = useQueryClient();
   const { can } = useAccess();
-  const mayTriage = can(app.id, 'triager'); // both buttons need the triage right the API checks
+  const mayAnalyze = can(app.id, 'analysis.run');
   const [scanStatus, setScanStatus] = useState<{ purl: string; message: string; ok: boolean } | null>(null);
   const [expandedPurls, setExpandedPurls] = useState<Set<string>>(new Set());
   const [localSelectedFinding, setLocalSelectedFinding] = useState<FindingDetailTarget | null>(null);
@@ -157,7 +157,7 @@ export function ApplicationSBOMSection({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {mayTriage && (
+          {mayAnalyze && (
             <Button
               variant="secondary"
               loading={refreshing}

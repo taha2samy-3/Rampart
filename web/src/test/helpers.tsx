@@ -2,7 +2,14 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AutomationMatch, AutomationPolicyItem, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role } from '@/api/types';
+import type { AutomationMatch, AutomationPolicyItem, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role, RoleItem } from '@/api/types';
+import builtinRoles from './roles.json';
+
+/** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
+function permissionsOf(role: string, sc: { customRoles?: RoleItem[] | 'error' }): string[] {
+  const all: { role: string; permissions: string[] }[] = [...builtinRoles.items, ...(Array.isArray(sc.customRoles) ? sc.customRoles : [])];
+  return all.find((r) => r.role === role)?.permissions ?? [];
+}
 
 export const SESSION = {
   user: { id: 'u1', email: 'sara@acme.example', name: 'Sara Ahmed' },
@@ -84,8 +91,13 @@ export interface Scenario {
   taxonomies?: { id: string; name: string; version: string; origin?: string; error?: string }[];
   taxonomyHistory?: string[];
   taxonomyStatus?: Record<string, { status: Record<string, unknown>[] }> | 'error' | { refused: string };
-  /** GET /api/v1/me/access: roles on single applications (default none). */
+  /** GET /api/v1/me/access: roles on single applications (default none); a custom one is looked up in customRoles. */
   access?: Record<string, string>;
+  /** Permissions a custom role on the whole tenant adds to the role. */
+  tenantPermissions?: string[];
+  accessFails?: boolean;
+  /** The CustomRoles GET /api/v1/roles lists after the built-in ones. */
+  customRoles?: RoleItem[] | 'error';
   /** The hierarchy nodes the caller holds a role on, and the nodes GET /api/v1/hierarchy lists. */
   hierarchyAccess?: Record<string, string>;
   hierarchy?: { path: string; name: string }[];
@@ -257,7 +269,7 @@ export function mockFetch(sc: Scenario): Calls {
     if (path === '/auth/session') return sc.loggedIn ? json(SESSION) : json({ type: 'u', title: 'Authentication required', status: 401 }, 401);
     if (path === '/auth/logout' && sc.logoutRedirect !== undefined) return json({ redirectTo: sc.logoutRedirect });
     if (path === '/auth/tenant' || path === '/auth/logout') return json(null, 204);
-    if (path === '/api/v1/me/permissions') return json({ role: sc.role ?? 'triager', scopes: ['tenant'] });
+    if (path === '/api/v1/me/permissions') return json({ role: sc.role ?? 'triager', scopes: ['tenant'], permissions: permissionsOf(sc.role ?? 'triager', sc) });
     if (path === '/api/v1/me/tenants') return json([{ id: 't1', slug: 'acme', name: 'Acme' }, { id: 't2', slug: 'globex', name: 'Globex' }]);
     if (/^\/api\/v1\/findings\/[^/]+$/.test(path) && (init?.method ?? 'GET') === 'GET') {
       if (sc.sources === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
@@ -322,7 +334,19 @@ export function mockFetch(sc: Scenario): Calls {
       const body = (sc.taxonomyStatus as Record<string, { status: Record<string, unknown>[] }> | undefined)?.[id] ?? { status: [] };
       return json({ id, name: id, version: '1', source: 'https://owasp.org/Top10/', kind: 'cwe', controls: body.status.length, evaluated_at: '2026-11-12T10:00:00Z', window_days: 30, ...body });
     }
-    if (path === '/api/v1/me/access') return json({ role: sc.role ?? 'triager', applications: sc.access ?? {}, hierarchies: sc.hierarchyAccess ?? {} });
+    if (path === '/api/v1/me/access') {
+      if (sc.accessFails) return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      const tenant = sc.role ?? 'triager';
+      const held = (roles: Record<string, string> = {}) => Object.fromEntries(Object.entries(roles).map(([place, r]) => [place, [...new Set([...permissionsOf(tenant, sc), ...permissionsOf(r, sc)])]]));
+      return json({
+        role: tenant, permissions: [...permissionsOf(tenant, sc), ...(sc.tenantPermissions ?? [])], applications: sc.access ?? {}, application_permissions: held(sc.access),
+        hierarchies: sc.hierarchyAccess ?? {}, hierarchy_permissions: held(sc.hierarchyAccess),
+      });
+    }
+    if (path === '/api/v1/roles') {
+      if (sc.customRoles === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      return json({ items: [...builtinRoles.items, ...(sc.customRoles ?? [])], permissions: builtinRoles.permissions });
+    };
     if (path === '/api/v1/hierarchy') return json({ items: sc.hierarchy ?? [] });
     if (path === '/api/v1/access-bindings') {
       if (sc.bindings === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);

@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/risk"
 	"rampart/internal/scoring"
@@ -55,7 +54,7 @@ func (a *API) handleScoring(w http.ResponseWriter, r *http.Request) {
 // A maintainer of the application (or of the tenant) may change it; an application an Application resource manages
 // answers 409, because the resource is the truth for it and would undo the change.
 func (a *API) handleUpdateApplicationContext(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, scope, ok := a.requireAny(w, r, auth.RoleMaintainer)
+	tenantID, _, scope, ok := a.requireAny(w, r, domain.PermEditApplication)
 	if !ok {
 		return
 	}
@@ -64,7 +63,7 @@ func (a *API) handleUpdateApplicationContext(w http.ResponseWriter, r *http.Requ
 		problem(w, http.StatusNotFound, "not-found", "Application not found")
 		return
 	}
-	if !scope.allows(appID, auth.RoleMaintainer) {
+	if !scope.Allows(appID, domain.PermEditApplication) {
 		problem(w, http.StatusForbidden, "forbidden", "Your role does not allow this on this application: it needs maintainer")
 		return
 	}

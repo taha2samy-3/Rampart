@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"rampart/internal/auth"
 	"rampart/internal/componentpolicy"
 	"rampart/internal/domain"
 	"rampart/internal/store"
@@ -26,7 +25,7 @@ type SnapshotReader interface {
 
 // handleListRegistries handles GET /api/v1/registries (W2).
 func (a *API) handleListRegistries(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -58,7 +57,7 @@ func (a *API) handleListRegistries(w http.ResponseWriter, r *http.Request) {
 
 // handleListComponentPolicies handles GET /api/v1/component-policies (W5).
 func (a *API) handleListComponentPolicies(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -90,7 +89,7 @@ func (a *API) handleListComponentPolicies(w http.ResponseWriter, r *http.Request
 
 // handleListSnapshots handles GET /api/v1/snapshots (W8).
 func (a *API) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

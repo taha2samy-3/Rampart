@@ -208,10 +208,10 @@ function GroupDetail({
 }) {
   const toast = useToast();
   const qc = useQueryClient();
-  const { can, canAnywhere } = useAccess();
-  // The server decides; the screen offers only what the role on the group's application allows (D90).
-  const isMaintainer = group.application_id ? can(group.application_id, 'maintainer') : canAnywhere('admin');
-  const isTriager = group.application_id ? can(group.application_id, 'triager') : canAnywhere('triager');
+  const { can } = useAccess();
+  // The server decides; the screen offers only what is allowed on the group's application (D90). A group of the whole tenant is an administrator's.
+  const mayManage = can(group.application_id, group.application_id ? 'groups.manage' : 'administer');
+  const mayTriage = can(group.application_id, group.application_id ? 'findings.triage' : 'administer');
 
   const ticketMutation = useMutation({
     mutationFn: () => requestGroupTicket(group.id),
@@ -275,7 +275,7 @@ function GroupDetail({
             Open {ticket.external_ref} in the tracker
           </a>
         )}
-        {isMaintainer && (!ticket || ticket.status === 'failed') && findings.length > 0 && (
+        {mayManage && (!ticket || ticket.status === 'failed') && findings.length > 0 && (
           <Button className="mt-2" loading={ticketMutation.isPending} onClick={() => ticketMutation.mutate()}>
             {ticket ? 'Try the ticket again' : 'Open one ticket for the group'}
           </Button>
@@ -307,7 +307,7 @@ function GroupDetail({
                 >
                   {fId}
                 </Link>
-                {isTriager && (
+                {mayTriage && (
                   <button
                     type="button"
                     onClick={() => removeMemberMutation.mutate(fId)}
@@ -326,7 +326,7 @@ function GroupDetail({
 
       {problem && <ProblemMessage className="mt-3" problem={problem} title="Action failed" />}
 
-      {isMaintainer && (
+      {mayManage && (
         <div className="mt-6 border-t border-rule pt-4">
           <Button
             className="text-critical hover:bg-critical/10"
@@ -354,13 +354,13 @@ function CreateGroupDialog({
   onOpenChange: (open: boolean) => void;
   apps: AppSummary[];
 }) {
-  const { can, canAnywhere } = useAccess();
+  const { can } = useAccess();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  // Only applications where the caller is a maintainer; the whole tenant only for an admin (D90).
+  // Only applications where the caller may make a group; the whole tenant only for an administrator (D90).
   const choices = [
-    ...apps.filter((a) => can(a.id, 'maintainer')).map((a) => ({ value: a.id, label: a.name })),
-    ...(canAnywhere('admin') ? [{ value: 'tenant', label: 'Whole tenant' }] : []),
+    ...apps.filter((a) => can(a.id, 'groups.manage')).map((a) => ({ value: a.id, label: a.name })),
+    ...(can(undefined, 'administer') ? [{ value: 'tenant', label: 'Whole tenant' }] : []),
   ];
   const [appChoice, setAppChoice] = useState('');
   const app = appChoice || choices[0]?.value || '';

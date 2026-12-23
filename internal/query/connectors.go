@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"rampart/internal/auth"
 	"rampart/internal/integrations/declarative"
 	"sort"
 	"strings"
@@ -198,7 +197,7 @@ type PackageItem struct {
 // handleListPackages handles GET /api/v1/integration-packages: the tools installed in the tenant as data, what they
 // may reach, what they need, which connectors use them, and the error of one that does not validate.
 func (a *API) handleListPackages(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

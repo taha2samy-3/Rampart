@@ -130,7 +130,7 @@ describe('access: a role on one application', () => {
   it('is not offered to someone who owns nothing', async () => {
     const calls = mockFetch({ loggedIn: true, role: 'triager', access: { 'app-1': 'maintainer' } });
     renderApp('/administration');
-    await screen.findByText('Only administrators can read the audit log.');
+    await screen.findByText('Only administrators, and roles with the permission audit.read, can read the audit log.');
     expect(screen.queryByRole('heading', { name: 'Access' })).toBeNull();
     expect(calls.some((c) => c.url.startsWith('/api/v1/access-bindings'))).toBe(false);
   });

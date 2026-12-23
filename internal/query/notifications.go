@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"time"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/store"
 )
@@ -13,7 +12,7 @@ import (
 // handleListNotifications is GET /api/v1/notifications?limit=: the newest first, each marked unread for the
 // caller, and how many are unread in all (docs/16 D45).
 func (a *API) handleListNotifications(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, user, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -39,7 +38,7 @@ func (a *API) handleListNotifications(w http.ResponseWriter, r *http.Request) {
 
 // handleReadNotifications is POST /api/v1/notifications/read: everything up to now is read for the caller.
 func (a *API) handleReadNotifications(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, user, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

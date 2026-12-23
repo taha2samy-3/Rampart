@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 )
 
@@ -18,7 +17,7 @@ type releaseLister interface {
 // matched spec.releases.tags, the latest first, each with the SBOM to compare with sboms/diff. The tag patterns are
 // returned too, so a client can say "no releases configured" instead of showing an empty list as if none were made.
 func (a *API) handleApplicationReleases(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

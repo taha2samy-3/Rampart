@@ -114,7 +114,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
   const state = (f.state || 'open').toLowerCase();
   const loc = locationOf(f.location);
   const where = whereText(loc);
-  const canTriage = can(f.application_id, 'triager');
+  const canTriage = can(f.application_id, 'findings.triage');
 
   const rawFindingJson = JSON.stringify(row, null, 2);
 

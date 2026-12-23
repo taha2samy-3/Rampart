@@ -1,0 +1,193 @@
+{
+  "items": [
+    {
+      "role": "viewer",
+      "custom": false,
+      "permissions": [
+        "read"
+      ]
+    },
+    {
+      "role": "triager",
+      "custom": false,
+      "permissions": [
+        "read",
+        "findings.triage",
+        "acceptances.request",
+        "reports.upload",
+        "analysis.run"
+      ]
+    },
+    {
+      "role": "maintainer",
+      "custom": false,
+      "permissions": [
+        "read",
+        "findings.triage",
+        "acceptances.request",
+        "reports.upload",
+        "analysis.run",
+        "acceptances.decide",
+        "groups.manage",
+        "closes.decide",
+        "reports.download",
+        "compliance.attest",
+        "applications.edit",
+        "applications.create"
+      ]
+    },
+    {
+      "role": "owner",
+      "custom": false,
+      "permissions": [
+        "read",
+        "findings.triage",
+        "acceptances.request",
+        "reports.upload",
+        "analysis.run",
+        "acceptances.decide",
+        "groups.manage",
+        "closes.decide",
+        "reports.download",
+        "compliance.attest",
+        "applications.edit",
+        "applications.create",
+        "access.manage"
+      ]
+    },
+    {
+      "role": "admin",
+      "custom": false,
+      "permissions": [
+        "read",
+        "findings.triage",
+        "acceptances.request",
+        "reports.upload",
+        "analysis.run",
+        "acceptances.decide",
+        "groups.manage",
+        "closes.decide",
+        "reports.download",
+        "compliance.attest",
+        "applications.edit",
+        "applications.create",
+        "access.manage",
+        "audit.read",
+        "settings.edit",
+        "integrations.manage",
+        "feeds.sync",
+        "administer"
+      ]
+    }
+  ],
+  "permissions": [
+    {
+      "name": "read",
+      "description": "Read everything in the tenant",
+      "from": "viewer",
+      "tenant_wide": true
+    },
+    {
+      "name": "findings.triage",
+      "description": "Change the state, severity and owner of a finding, comment, and import VEX decisions",
+      "from": "triager",
+      "tenant_wide": false
+    },
+    {
+      "name": "acceptances.request",
+      "description": "Ask for a risk acceptance and attach its proof",
+      "from": "triager",
+      "tenant_wide": false
+    },
+    {
+      "name": "reports.upload",
+      "description": "Upload reports and SBOMs",
+      "from": "triager",
+      "tenant_wide": false
+    },
+    {
+      "name": "analysis.run",
+      "description": "Ask for a new analysis of an application or a vulnerability",
+      "from": "triager",
+      "tenant_wide": false
+    },
+    {
+      "name": "acceptances.decide",
+      "description": "Approve, reject and revoke risk acceptances",
+      "from": "maintainer",
+      "tenant_wide": false
+    },
+    {
+      "name": "groups.manage",
+      "description": "Create and delete groups of findings, and open a ticket for one",
+      "from": "maintainer",
+      "tenant_wide": false
+    },
+    {
+      "name": "closes.decide",
+      "description": "Confirm or discard a mass close that is held back",
+      "from": "maintainer",
+      "tenant_wide": false
+    },
+    {
+      "name": "reports.download",
+      "description": "Download the raw report of a run",
+      "from": "maintainer",
+      "tenant_wide": false
+    },
+    {
+      "name": "compliance.attest",
+      "description": "Attest a control that is checked by hand",
+      "from": "maintainer",
+      "tenant_wide": false
+    },
+    {
+      "name": "applications.edit",
+      "description": "Change what an application says about itself: its context, code owners, catalog file and provenance",
+      "from": "maintainer",
+      "tenant_wide": false
+    },
+    {
+      "name": "applications.create",
+      "description": "Create an application with an upload",
+      "from": "maintainer",
+      "tenant_wide": true
+    },
+    {
+      "name": "access.manage",
+      "description": "Give and take away roles, up to what one holds",
+      "from": "owner",
+      "tenant_wide": false
+    },
+    {
+      "name": "audit.read",
+      "description": "Read and download the audit log",
+      "from": "admin",
+      "tenant_wide": true
+    },
+    {
+      "name": "settings.edit",
+      "description": "Change the workflow settings of the tenant",
+      "from": "admin",
+      "tenant_wide": true
+    },
+    {
+      "name": "integrations.manage",
+      "description": "Test analyzers and trackers, see the identity providers, and retry tickets",
+      "from": "admin",
+      "tenant_wide": true
+    },
+    {
+      "name": "feeds.sync",
+      "description": "Start a synchronisation of the feeds, for every tenant",
+      "from": "admin",
+      "tenant_wide": true
+    },
+    {
+      "name": "administer",
+      "description": "Give roles on the whole tenant",
+      "from": "admin",
+      "tenant_wide": true
+    }
+  ]
+}
