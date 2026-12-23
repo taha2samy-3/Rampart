@@ -53,7 +53,7 @@ type FindingInput struct {
 	Track          string
 }
 
-// VulnInput: `vuln.id`, `.kev`, `.epss`.
+// VulnInput: `vuln.id`, `.kev`, `.epss`, `.exploited`, `.exploited_sources`, `.exploit_maturity`, `.automatable`, `.technical_impact`.
 type VulnInput struct {
 	ID   string
 	KEV  bool
@@ -63,6 +63,9 @@ type VulnInput struct {
 	Exploited        bool
 	ExploitedSources []string
 	ExploitMaturity  string
+	// D239: CISA's SSVC answers. Automatable is yes or no, TechnicalImpact partial or total; both are empty while CISA has not answered.
+	Automatable     string
+	TechnicalImpact string
 }
 
 // AppInput: `app.criticality`, `.internet_facing`, `.data_classification`, `.compensating_controls`, `.type`, `.environment`, `.attributes`.
@@ -116,7 +119,8 @@ func (in Input) activation() map[string]any {
 			"scanner": in.Finding.Scanner, "cwes": cwes, "secret_verified": in.Finding.SecretVerified, "track": in.Finding.Track,
 		},
 		"vuln": map[string]any{"id": in.Vuln.ID, "kev": in.Vuln.KEV, "epss": in.Vuln.EPSS, "exploited": in.Vuln.Exploited,
-			"exploited_sources": orEmpty(in.Vuln.ExploitedSources), "exploit_maturity": maturity(in.Vuln.ExploitMaturity)},
+			"exploited_sources": orEmpty(in.Vuln.ExploitedSources), "exploit_maturity": maturity(in.Vuln.ExploitMaturity),
+			"automatable": in.Vuln.Automatable, "technical_impact": in.Vuln.TechnicalImpact},
 		"app": in.App.Activation(),
 	}
 }
@@ -331,7 +335,7 @@ func Compile(spec RiskPolicySpec) (*Policy, error) {
 		}
 		out, _, err := prog.Eval(probe)
 		if err != nil {
-			return nil, fmt.Errorf("%w: factor %s: %v (the fields are finding.severity, .category, .rule_id, .scanner, .cwes, .secret_verified, .track; vuln.id, .kev, .epss, .exploited, .exploited_sources, .exploit_maturity; app.criticality, .internet_facing, .data_classification, .compensating_controls)", ErrPolicy, f.Name, err)
+			return nil, fmt.Errorf("%w: factor %s: %v (the fields are %s)", ErrPolicy, f.Name, err, conditionFields)
 		}
 		if _, ok := out.Value().(bool); !ok {
 			return nil, fmt.Errorf("%w: factor %s: when must be true or false", ErrPolicy, f.Name)
@@ -341,11 +345,14 @@ func Compile(spec RiskPolicySpec) (*Policy, error) {
 	return p, nil
 }
 
+// conditionFields names what a condition may read, for the message that refuses one.
+const conditionFields = "finding.severity, .category, .rule_id, .scanner, .cwes, .secret_verified, .track; vuln.id, .kev, .epss, .exploited, .exploited_sources, .exploit_maturity, .automatable, .technical_impact; app.criticality, .internet_facing, .data_classification, .compensating_controls, .type, .environment, .attributes"
+
 // fullInput sets every field, so a condition that reads a field that does not exist fails at compile time.
 func fullInput() Input {
 	return Input{
 		Finding: FindingInput{Severity: "high", Category: "sast", RuleID: "r", Scanner: "s", CWEs: []int{79}, SecretVerified: true, Track: "main"},
-		Vuln:    VulnInput{ID: "CVE-0000-0000", KEV: true, EPSS: 0.5, Exploited: true, ExploitedSources: []string{"s"}, ExploitMaturity: "poc"},
+		Vuln:    VulnInput{ID: "CVE-0000-0000", KEV: true, EPSS: 0.5, Exploited: true, ExploitedSources: []string{"s"}, ExploitMaturity: "poc", Automatable: "yes", TechnicalImpact: "total"},
 		App:     FullAppInput(),
 	}
 }

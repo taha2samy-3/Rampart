@@ -407,6 +407,12 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 			args = append(args, prefix, prefix+".%")
 			curIdx += 2
 		}
+	case "decision": // the row of the SLA policy's table that holds (D239); none: no row does
+		for _, v := range term.Values {
+			orClauses = append(orClauses, fmt.Sprintf("coalesce(decision, 'none') = $%d", curIdx))
+			args = append(args, strings.ToLower(v.Raw))
+			curIdx++
+		}
 	case "tag":
 		for _, v := range term.Values {
 			orClauses = append(orClauses, fmt.Sprintf("$%d = ANY(tags)", curIdx))

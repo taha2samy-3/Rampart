@@ -309,6 +309,8 @@ type Finding struct {
 	SecretVerified bool   `json:"secret_verified,omitempty"`
 	KEV            bool   `json:"kev"`
 	EPSSBucket     string `json:"epss_bucket,omitempty"`
+	// Decision is the name of the row of the SLA policy's decision table that holds for the finding (D239).
+	Decision string `json:"decision,omitempty"`
 	// The SLA clock (docs/06 section 4): it starts at SLAStart (first seen), ends at SLADue, stops while
 	// SLAPausedAt is set (a risk acceptance), and SLABreachedAt records the first time the due date passed.
 	SLAStart      *time.Time   `json:"sla_start,omitempty"`

@@ -1,9 +1,11 @@
 package domain
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 )
@@ -17,6 +19,61 @@ type SLAPolicy struct {
 	StartFrom                 string                    `json:"startFrom"` // firstSeen (the only one built)
 	RestartOnReactivation     bool                      `json:"restartOnReactivation"`
 	PauseDuringRiskAcceptance bool                      `json:"pauseDuringRiskAcceptance"`
+	// Decisions are looked at before the matrix. Its conditions are compiled by risk.ParseSLAPolicy.
+	Decisions *DecisionTable `json:"decisions,omitempty"`
+}
+
+// DecisionTable says when to act on a finding, such as the tables of SSVC (D239). The first row whose condition holds counts.
+type DecisionTable struct {
+	// When says which findings the table is about, a CEL condition. Empty: all.
+	When  string        `json:"when,omitempty"`
+	Table []DecisionRow `json:"table"`
+}
+
+// DecisionRow is one decision. Without Days and NoDeadline the matrix gives the deadline.
+type DecisionRow struct {
+	Name       string `json:"name"`
+	Title      string `json:"title,omitempty"`
+	When       string `json:"when"`
+	Days       int    `json:"days,omitempty"`
+	NoDeadline bool   `json:"noDeadline,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+// MaxDecisions bounds a table: it is read for every finding of every scan.
+const MaxDecisions = 40
+
+var decisionName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+
+func parseDecisions(raw json.RawMessage) (*DecisionTable, error) {
+	var t DecisionTable
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields() // a misspelt days would fall back to the matrix without a word
+	if err := dec.Decode(&t); err != nil {
+		return nil, fmt.Errorf("decisions: %w", err)
+	}
+	if len(t.Table) == 0 || len(t.Table) > MaxDecisions {
+		return nil, fmt.Errorf("decisions.table: from 1 to %d rows are expected, not %d", MaxDecisions, len(t.Table))
+	}
+	seen := map[string]bool{}
+	for i, d := range t.Table {
+		switch {
+		case seen[d.Name]:
+			return nil, fmt.Errorf("decisions.table: two rows are named %s; a finding keeps only the name of its row", d.Name)
+		case !decisionName.MatchString(d.Name):
+			return nil, fmt.Errorf("decisions.table[%d]: the name %q must be lower-case letters, digits and -, at most 40", i, d.Name)
+		case d.When == "":
+			return nil, fmt.Errorf("decisions.table %s: when is missing; \"true\" is a row for all the rest", d.Name)
+		case d.NoDeadline && d.Days != 0:
+			return nil, fmt.Errorf("decisions.table %s: days and noDeadline exclude each other", d.Name)
+		case d.Days < 0 || d.Days > 3650:
+			return nil, fmt.Errorf("decisions.table %s: %d days is not between 1 and 3650", d.Name, d.Days)
+		case len(d.Title) > 80 || len(d.Reason) > 400:
+			return nil, fmt.Errorf("decisions.table %s: the title has at most 80 characters, and the reason 400", d.Name)
+		}
+		seen[d.Name] = true
+	}
+	return &t, nil
 }
 
 // DefaultSLAPolicy is the built-in policy of docs/06 section 4, which mirrors the market medians.
@@ -51,7 +108,7 @@ func (p SLAPolicy) Days(band Severity, criticality string) int {
 }
 
 // Due is when a finding that started at start must be resolved: the matrix allowance, or the CISA due date when
-// the policy caps by it and it is earlier (FedRAMP, BOD 22-01).
+// the policy caps by it and it is earlier (FedRAMP; CISA works its date out from BOD 26-04 since June 2026).
 func (p SLAPolicy) Due(band Severity, criticality string, start time.Time, kevDue *time.Time) time.Time {
 	due := start.Add(time.Duration(p.Days(band, criticality)) * 24 * time.Hour)
 	// CISA's due date is a day, and the work is due by the end of it: a finding is late from the next midnight (UTC),
@@ -76,6 +133,7 @@ type SLAPolicySpec struct {
 	PauseDuringRiskAcceptance *bool           `json:"pauseDuringRiskAcceptance"`
 	BusinessDays              bool            `json:"businessDays"`
 	Notify                    json.RawMessage `json:"notify"`
+	Decisions                 json.RawMessage `json:"decisions"`
 }
 
 // ParseSLAPolicySpec reads and checks the spec of an SLAPolicy. What it leaves out takes the built-in value. What
@@ -126,6 +184,12 @@ func ParseSLAPolicySpec(raw []byte) (SLAPolicy, error) {
 	}
 	if spec.PauseDuringRiskAcceptance != nil {
 		p.PauseDuringRiskAcceptance = *spec.PauseDuringRiskAcceptance
+	}
+	if len(spec.Decisions) > 0 && string(spec.Decisions) != "null" {
+		var err error
+		if p.Decisions, err = parseDecisions(spec.Decisions); err != nil {
+			return SLAPolicy{}, err
+		}
 	}
 	return p, nil
 }

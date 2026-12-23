@@ -55,7 +55,7 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | Method and path | Purpose |
 |---|---|
 | `GET /findings` | Explorer. Filters via `q`; `fields=` to trim columns; `groupBy=rule\|cve\|component\|application\|owner` returns aggregates |
-| `GET /findings/{id}` | Detail with risk factor breakdown, taxa, SLA, tickets, and `also_reported_by`: the other findings of the same correlation group (`[{id, scanner, rule_id, state}]`, at most 50; D24). A finding that a `DedupPolicy` set aside has `cross_tool: aside` and `duplicate_of_id` (D237) |
+| `GET /findings/{id}` | Detail with risk factor breakdown, taxa, SLA, tickets, and `also_reported_by`: the other findings of the same correlation group (`[{id, scanner, rule_id, state}]`, at most 50; D24). A finding that a `DedupPolicy` set aside has `cross_tool: aside` and `duplicate_of_id` (D237). `risk.decision` is the row of the SLA policy's decision table that holds, with its reason and time (D239) |
 | `GET /dedup-policies` | The dedup policies, which one is used (`decides`), and how many findings are set aside (D237) |
 | `GET /findings/{id}/occurrences` | Per-tool evidence, newest first |
 | `GET /findings/{id}/events` | Timeline, oldest first |

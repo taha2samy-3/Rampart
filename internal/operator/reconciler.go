@@ -393,7 +393,7 @@ func (r *SLAPolicyReconciler) Reconcile(ctx context.Context, cr *SLAPolicyCR) (*
 		return status, nil
 	}
 	obj := apply.PolicyObject{Namespace: cr.Metadata.Namespace, Name: cr.Metadata.Name, Spec: spec, Generation: cr.Metadata.Generation}
-	if _, perr := domain.ParseSLAPolicySpec(spec); perr != nil {
+	if _, perr := risk.ParseSLAPolicy(spec); perr != nil {
 		obj.Error = perr.Error()
 	}
 	if err := r.store.SaveSLAPolicy(ctx, tenant.ID, obj); err != nil {
@@ -906,7 +906,7 @@ func NewClusterRiskPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
 // NewClusterSLAPolicyReconciler reconciles ClusterSLAPolicy resources.
 func NewClusterSLAPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
 	return &PolicyReconciler{store: store, kind: "sla", cluster: true, label: "ClusterSLAPolicy", parse: func(b []byte) error {
-		_, err := domain.ParseSLAPolicySpec(b)
+		_, err := risk.ParseSLAPolicy(b)
 		return err
 	}}
 }

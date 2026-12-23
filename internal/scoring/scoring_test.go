@@ -8,12 +8,13 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/domain"
+	"rampart/internal/risk"
 	"rampart/internal/store"
 )
 
 func factor(t *testing.T, f *domain.Finding, app *domain.Application, name string) int {
 	t.Helper()
-	b, _ := Breakdown(f, app, nil, nil)
+	b := Breakdown(f, app, nil, nil, risk.SLA{})
 	for _, x := range b.Factors {
 		if x.Name == name {
 			return x.Points
@@ -34,8 +35,8 @@ func TestBreakdown_ApplicationContext(t *testing.T) {
 	if p := factor(t, sast, app, "COMPENSATING_CONTROL"); p != 0 {
 		t.Fatalf("a WAF must not lower a SAST finding: %d", p)
 	}
-	withData, _ := Breakdown(sast, app, nil, nil)
-	without, _ := Breakdown(sast, &domain.Application{BusinessCriticality: "critical"}, nil, nil)
+	withData := Breakdown(sast, app, nil, nil, risk.SLA{})
+	without := Breakdown(sast, &domain.Application{BusinessCriticality: "critical"}, nil, nil, risk.SLA{})
 	if withData.TotalScore-without.TotalScore != 80 {
 		t.Fatalf("sensitive data should add 80: %d vs %d", withData.TotalScore, without.TotalScore)
 	}

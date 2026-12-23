@@ -2134,7 +2134,7 @@ func (m *MemoryStore) UpdateFindingRisk(ctx context.Context, tenantID uuid.UUID,
 	for _, f := range fs {
 		for _, cur := range m.findings {
 			if cur.TenantID == tenantID && cur.ID == f.ID {
-				cur.RiskScore, cur.RiskBand, cur.KEV, cur.EPSSBucket, cur.SLAStart, cur.SLADue = f.RiskScore, f.RiskBand, f.KEV, f.EPSSBucket, f.SLAStart, f.SLADue
+				cur.RiskScore, cur.RiskBand, cur.KEV, cur.EPSSBucket, cur.Decision, cur.SLAStart, cur.SLADue = f.RiskScore, f.RiskBand, f.KEV, f.EPSSBucket, f.Decision, f.SLAStart, f.SLADue
 			}
 		}
 	}

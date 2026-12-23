@@ -12435,6 +12435,9 @@
           },
           "startFrom": {
             "type": "string"
+          },
+          "decisions": {
+            "$ref": "#/components/schemas/DecisionTable"
           }
         },
         "required": [
@@ -12603,6 +12606,9 @@
           },
           "total_score": {
             "type": "integer"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
           }
         },
         "required": [
@@ -14486,6 +14492,9 @@
           },
           "cross_tool": {
             "type": "string"
+          },
+          "decision": {
+            "type": "string"
           }
         },
         "required": [
@@ -15991,6 +16000,76 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/query.RunningImagesResponse"
+      },
+      "Decision": {
+        "properties": {
+          "days": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "no_deadline": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/risk.Decision"
+      },
+      "DecisionRow": {
+        "properties": {
+          "days": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "noDeadline": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "when"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.DecisionRow"
+      },
+      "DecisionTable": {
+        "properties": {
+          "table": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionRow"
+            },
+            "type": "array"
+          },
+          "when": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "table"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.DecisionTable"
       }
     }
   }

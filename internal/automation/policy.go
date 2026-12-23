@@ -120,6 +120,7 @@ type Finding struct {
 	CWEs           []int64  `cel:"cwes"`
 	Vulnerability  string   `cel:"vulnerability"` // the CVE or the advisory id
 	KEV            bool     `cel:"kev"`
+	Decision       string   `cel:"decision"` // of the SLA policy's decision table (D239)
 	Track          string   `cel:"track"`
 	File           string   `cel:"file"`
 	Purl           string   `cel:"purl"`
@@ -137,7 +138,7 @@ type Finding struct {
 func FindingOf(f *domain.Finding, now time.Time) Finding {
 	v := Finding{Category: string(f.Category), Severity: string(f.Severity), ToolSeverity: f.ToolSeverity, RiskBand: string(f.RiskBand),
 		RiskScore: int64(f.RiskScore), State: string(f.State), Scanner: f.RuleScannerFamily, RuleID: f.RuleID, Title: f.Title,
-		CWEs: make([]int64, 0, len(f.CWEs)), KEV: f.KEV, Track: f.Track, Image: f.Location.Image, Tags: orEmpty(f.Tags), Owner: f.Owner,
+		CWEs: make([]int64, 0, len(f.CWEs)), KEV: f.KEV, Decision: f.Decision, Track: f.Track, Image: f.Location.Image, Tags: orEmpty(f.Tags), Owner: f.Owner,
 		Codeowners: orEmpty(f.Codeowners), SecretVerified: f.SecretVerified, Reopened: int64(f.ReopenedCount)}
 	for _, c := range f.CWEs {
 		v.CWEs = append(v.CWEs, int64(c))
@@ -269,7 +270,7 @@ func Parse(raw []byte) (*Policy, error) {
 }
 
 var probe = Finding{Category: "sca", Severity: "high", ToolSeverity: "HIGH", RiskBand: "high", RiskScore: 700, State: "open", Scanner: "s", RuleID: "r", Title: "t",
-	CWEs: []int64{79}, Vulnerability: "CVE-0000-0000", KEV: true, Track: "main", File: "a/b.go", Purl: "pkg:npm/a@1.0.0", Image: "i", FixedVersion: "1.0.1",
+	CWEs: []int64{79}, Vulnerability: "CVE-0000-0000", KEV: true, Decision: "act", Track: "main", File: "a/b.go", Purl: "pkg:npm/a@1.0.0", Image: "i", FixedVersion: "1.0.1",
 	Tags: []string{"t"}, Owner: "a@example.com", Codeowners: []string{"@a"}, SecretVerified: true, Reopened: 1, AgeDays: 10}
 
 func (a Actions) validate() error {

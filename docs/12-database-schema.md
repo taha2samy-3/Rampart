@@ -16,6 +16,7 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | `finding` gains `track`, `detection`, `previous_state`, `content_hash`, `weak_fingerprint`, `correlation_key` (non-unique, display only), `kev`, `epss_bucket`, `fix_available`, `hierarchy_path`, `environment_kind`; loses `verified`, `source_count` | D11, D18, D24, D28 |
 > | `finding.cross_tool` (`aside`, `apart`), `dedup_state`: what a `DedupPolicy` set aside, and with which policy a tenant was last looked at | D237 |
 > | `running_image`: which workload runs which image, as the last look of a `ClusterScanSource` saw it. `asset_edge` below is written by nothing | D238 |
+> | `finding.decision`: the name of the row of the SLA policy's decision table that holds | D239 |
 > | Add `ingest_run_scope`, `ingest_run_result` (ephemeral runs), `finding_key_alias`; `ingest_run.crd_uid` unique; `ingest_run.linked_run_id` | D2, D10, D11, D23 |
 > | Add tenant-scoped `rule_local`, `vulnerability_local`, `vulnerability_alias_local`; global tables written only by feed sync | D19 |
 > | Config tables keyed by `(tenant_id, kind, namespace, name)` | D21 |

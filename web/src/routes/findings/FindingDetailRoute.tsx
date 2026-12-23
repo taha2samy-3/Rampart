@@ -17,6 +17,7 @@ import {
   TabsTrigger,
 } from '@/components';
 import { RunsIn } from '@/features/running/RunsIn';
+import { DecisionLine } from '@/features/finding-inspector/DecisionLine';
 import { DuplicateLine } from '@/features/finding-inspector/DuplicateLine';
 import { ScannerEvidenceSection } from '@/features/finding-inspector/ScannerEvidenceSection';
 import { AcceptanceDialog } from '@/features/acceptance/AcceptanceDialog';
@@ -206,6 +207,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
           </div>
         </div>
 
+        <DecisionLine decision={row.risk?.decision} />
         <DuplicateLine finding={f} />
         <RunsIn findingId={f.id} />
 

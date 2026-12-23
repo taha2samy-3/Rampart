@@ -108,9 +108,9 @@ func (s *PostgresStore) SaveCrossTool(ctx context.Context, tenantID uuid.UUID, f
 				resolution = &r
 			}
 			batch.Queue(`UPDATE finding SET state = $3, previous_state = $4, state_reason = $5, resolution = $6, resolved_at = $7, duplicate_of_id = $8,
-				cross_tool = $9, risk_score = $10, risk_band = $11, sla_due_date = $12, version = version + 1, updated_at = NOW() WHERE tenant_id = $1 AND id = $2`,
+				cross_tool = $9, risk_score = $10, risk_band = $11, sla_due_date = $12, decision = $13, version = version + 1, updated_at = NOW() WHERE tenant_id = $1 AND id = $2`,
 				tenantID, f.ID, string(f.State), nonEmpty(string(f.PreviousState)), nonEmpty(f.StateReason), resolution, f.ResolvedAt, f.DuplicateOfID,
-				nonEmpty(f.CrossTool), f.RiskScore, riskBand(f), f.SLADue)
+				nonEmpty(f.CrossTool), f.RiskScore, riskBand(f), f.SLADue, nonEmpty(f.Decision))
 			f.Version++
 		}
 		return sendBatch(ctx, tx, batch, "put findings aside")

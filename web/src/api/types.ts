@@ -144,7 +144,20 @@ export interface ScoreBreakdown {
   band: Severity;
   has_kev?: boolean;
   epss_score?: number;
+  /** What the decision table of the SLA policy says (D239). Absent: there is no table, or none of its rows holds. */
+  decision?: Decision | null;
 }
+
+/** When to act on a finding, such as an SSVC decision. */
+export interface Decision {
+  name: string;
+  title?: string;
+  reason?: string;
+  /** How long it may stay open; absent: the matrix says it. */
+  days?: number;
+  no_deadline?: boolean;
+}
+
 export interface FindingRow {
   finding: Finding;
   risk: ScoreBreakdown;
@@ -426,7 +439,8 @@ export interface ScoringResponse {
   version: string;
   customised: boolean;
   risk: { base: Record<string, number>; bands: Record<string, number>; factors: ScoringFactor[] };
-  sla: { matrix: Record<string, Record<string, number>>; kevDueDate: boolean; maxDays: number; startFrom: string; restartOnReactivation: boolean; pauseDuringRiskAcceptance: boolean };
+  sla: { matrix: Record<string, Record<string, number>>; kevDueDate: boolean; maxDays: number; startFrom: string; restartOnReactivation: boolean; pauseDuringRiskAcceptance: boolean;
+    decisions?: { when?: string; table: { name: string; title?: string; when: string; days?: number; noDeadline?: boolean; reason?: string }[] } | null };
   /** What an application can say about itself; the screens build their choices from these. */
   environments: string[];
   application_types: string[];

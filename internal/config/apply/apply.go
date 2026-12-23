@@ -233,7 +233,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			return "", fmt.Errorf("apply: no tenant owns namespace %q (TenantNotFound)", namespace)
 		}
 		obj := PolicyObject{Namespace: namespace, Name: header.Metadata.Name, Spec: header.Spec}
-		if _, err := domain.ParseSLAPolicySpec(header.Spec); err != nil {
+		if _, err := risk.ParseSLAPolicy(header.Spec); err != nil {
 			obj.Error = err.Error()
 		}
 		if err := a.store.SaveSLAPolicy(ctx, tenant.ID, obj); err != nil {
@@ -443,7 +443,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			kind, parse = componentpolicy.Kind, func(b []byte) error { _, err := componentpolicy.Parse(b); return err }
 		}
 		if lk == "clusterslapolicy" {
-			kind, parse = "sla", func(b []byte) error { _, err := domain.ParseSLAPolicySpec(b); return err }
+			kind, parse = "sla", func(b []byte) error { _, err := risk.ParseSLAPolicy(b); return err }
 		}
 		if lk == "clusterfeedmirror" || lk == "clusterfeed" { // D86: where the feeds are read from; kept with the cluster-wide configuration
 			kind, parse = "feeds", func(b []byte) error { _, err := domain.ParseFeedMirrorSpec(b); return err }

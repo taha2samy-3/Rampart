@@ -25,7 +25,7 @@ type Intel interface {
 // PolicySource says which SLA and risk policies apply to a tenant: the tenant's object, else the cluster default,
 // else the built-in one (docs/06, D41, D62).
 type PolicySource interface {
-	SLAPolicy(ctx context.Context, tenantID uuid.UUID) domain.SLAPolicy
+	SLAPolicy(ctx context.Context, tenantID uuid.UUID) risk.SLA
 	RiskPolicy(ctx context.Context, tenantID uuid.UUID) *risk.Policy
 }
 
@@ -33,8 +33,8 @@ type PolicySource interface {
 type BuiltinPolicy struct{}
 
 // SLAPolicy returns the built-in policy.
-func (BuiltinPolicy) SLAPolicy(context.Context, uuid.UUID) domain.SLAPolicy {
-	return domain.DefaultSLAPolicy()
+func (BuiltinPolicy) SLAPolicy(context.Context, uuid.UUID) risk.SLA {
+	return risk.SLA{SLAPolicy: domain.DefaultSLAPolicy()}
 }
 
 // RiskPolicy returns the built-in risk policy.
@@ -50,7 +50,7 @@ type DBPolicy struct {
 }
 
 type cachedPolicy struct {
-	policy domain.SLAPolicy
+	policy risk.SLA
 	risk   *risk.Policy
 	until  time.Time
 }
@@ -61,7 +61,7 @@ func NewDBPolicy(s store.Store) *DBPolicy {
 }
 
 // SLAPolicy returns the SLA policy of the tenant.
-func (d *DBPolicy) SLAPolicy(ctx context.Context, tenantID uuid.UUID) domain.SLAPolicy {
+func (d *DBPolicy) SLAPolicy(ctx context.Context, tenantID uuid.UUID) risk.SLA {
 	return d.load(ctx, tenantID).policy
 }
 
@@ -77,10 +77,12 @@ func (d *DBPolicy) load(ctx context.Context, tenantID uuid.UUID) cachedPolicy {
 		return c
 	}
 	d.mu.Unlock()
-	c := cachedPolicy{policy: domain.DefaultSLAPolicy(), risk: risk.Builtin(), until: time.Now().Add(d.ttl)}
+	c := cachedPolicy{policy: BuiltinPolicy{}.SLAPolicy(ctx, tenantID), risk: risk.Builtin(), until: time.Now().Add(d.ttl)}
 	if spec, found, err := d.store.GetSLAPolicySpec(ctx, tenantID); err == nil && found {
-		if p, perr := domain.ParseSLAPolicySpec(spec); perr == nil {
+		if p, perr := risk.ParseSLAPolicy(spec); perr == nil {
 			c.policy = p
+		} else {
+			slog.Warn("SLA policy in force is not valid any more; using the built-in policy", "tenant", tenantID, "error", perr)
 		}
 	}
 	// A spec is stored as applied only after it compiled; compiling it again here cannot fail unless the code
@@ -150,7 +152,7 @@ func (s *Scorer) RiskPolicy(ctx context.Context, tenantID uuid.UUID) *risk.Polic
 
 // Policy exposes the SLA policy of a tenant, for the steps that move the clock (risk acceptance).
 func (s *Scorer) Policy(ctx context.Context, tenantID uuid.UUID) domain.SLAPolicy {
-	return s.policy.SLAPolicy(ctx, tenantID)
+	return s.policy.SLAPolicy(ctx, tenantID).SLAPolicy
 }
 
 // EPSSBucket names an exploitation probability: high from 50 %, moderate from 10 %, else low (docs/06).
@@ -202,13 +204,9 @@ func (s *Scorer) ScoreBatch(ctx context.Context, tenantID, applicationID uuid.UU
 	return nil
 }
 
-// Breakdown is the explainable score of a finding under a risk policy: its severity, the intelligence in feeds,
-// and the context of its application (docs/06 section 2, D62). It has no age factor (D28). It also returns the
-// application criticality the SLA uses.
-func Breakdown(f *domain.Finding, app *domain.Application, feeds *enrich.FeedStore, p *risk.Policy) (risk.ScoreBreakdown, string) {
-	if p == nil {
-		p = risk.Builtin()
-	}
+// InputOf is what the policies read about a finding: its own facts, the intelligence in feeds, and the context of its application
+// (docs/06 section 2, D62).
+func InputOf(f *domain.Finding, app *domain.Application, feeds *enrich.FeedStore) risk.Input {
 	in := risk.Input{Finding: risk.FindingInput{
 		Severity: string(f.Severity), Category: string(f.Category), RuleID: f.RuleID, Scanner: f.RuleScannerFamily,
 		CWEs: f.CWEs, SecretVerified: f.SecretVerified, Track: f.Track,
@@ -223,13 +221,29 @@ func Breakdown(f *domain.Finding, app *domain.Application, feeds *enrich.FeedSto
 		if e, ok := feeds.GetExploitation(id); ok {
 			in.Vuln.Exploited, in.Vuln.ExploitedSources, in.Vuln.ExploitMaturity = e.Exploited, e.Sources, e.Maturity
 		}
+		if v, ok := feeds.GetSSVC(id); ok {
+			in.Vuln.Automatable, in.Vuln.TechnicalImpact = v.Automatable, v.TechnicalImpact
+		}
 	}
-	criticality := "low"
 	if app != nil {
-		criticality = strings.ToLower(app.BusinessCriticality)
 		in.App = risk.AppInputOf(app)
 	}
-	return p.Evaluate(in), criticality
+	return in
+}
+
+// Breakdown is the explainable score of a finding under a risk policy, with the decision of the SLA policy (D239). It has no age
+// factor (D28).
+func Breakdown(f *domain.Finding, app *domain.Application, feeds *enrich.FeedStore, p *risk.Policy, sla risk.SLA) risk.ScoreBreakdown {
+	if p == nil {
+		p = risk.Builtin()
+	}
+	in := InputOf(f, app, feeds)
+	b := p.Evaluate(in)
+	var err error
+	if b.Decision, err = sla.Decide(in); err != nil {
+		b.Errors = append(b.Errors, "decision: "+err.Error())
+	}
+	return b
 }
 
 // Explain is Breakdown for the API: the same numbers that are stored, read with the current intelligence.
@@ -242,16 +256,22 @@ func (s *Scorer) Explain(ctx context.Context, tenantID uuid.UUID, f *domain.Find
 		}
 		apps[f.ApplicationID] = app
 	}
-	b, _ := Breakdown(f, app, feeds, s.policy.RiskPolicy(ctx, tenantID))
-	return b
+	return Breakdown(f, app, feeds, s.policy.RiskPolicy(ctx, tenantID), s.policy.SLAPolicy(ctx, tenantID))
 }
 
 // Apply scores one finding in place from its application, the intelligence in feeds, the risk policy and the
 // SLA policy.
-func Apply(f *domain.Finding, app *domain.Application, feeds *enrich.FeedStore, rp *risk.Policy, policy domain.SLAPolicy) {
-	b, criticality := Breakdown(f, app, feeds, rp)
+func Apply(f *domain.Finding, app *domain.Application, feeds *enrich.FeedStore, rp *risk.Policy, policy risk.SLA) {
+	b := Breakdown(f, app, feeds, rp, policy)
 	f.RiskScore, f.RiskBand, f.KEV = b.TotalScore, b.Band, b.HasKEV
-	f.EPSSBucket = EPSSBucket(b.EPSSScore)
+	f.EPSSBucket, f.Decision = EPSSBucket(b.EPSSScore), ""
+	if b.Decision != nil {
+		f.Decision = b.Decision.Name
+	}
+	criticality := "low"
+	if app != nil {
+		criticality = strings.ToLower(app.BusinessCriticality)
+	}
 
 	var kevDue *time.Time
 	if f.VulnerabilityID != nil {
@@ -259,13 +279,13 @@ func Apply(f *domain.Finding, app *domain.Application, feeds *enrich.FeedStore, 
 			kevDue = e.DueDate
 		}
 	}
-	setSLA(f, criticality, kevDue, policy)
+	setSLA(f, b.Decision, criticality, kevDue, policy)
 }
 
-// setSLA moves the due date of an active finding to what the policy says for its band (docs/06 section 4):
+// setSLA moves the due date of an active finding to what the policy says for its decision or its band (docs/06 section 4):
 // from the original start, never later than a due date that has already been breached, and not at all while the
 // clock is paused.
-func setSLA(f *domain.Finding, criticality string, kevDue *time.Time, policy domain.SLAPolicy) {
+func setSLA(f *domain.Finding, decision *risk.Decision, criticality string, kevDue *time.Time, policy risk.SLA) {
 	if f.SLAStart == nil {
 		start := f.FirstSeen
 		if start.IsZero() {
@@ -276,11 +296,11 @@ func setSLA(f *domain.Finding, criticality string, kevDue *time.Time, policy dom
 	if !f.State.IsActive() || f.SLAPausedAt != nil {
 		return
 	}
-	due := policy.Due(f.RiskBand, criticality, *f.SLAStart, kevDue)
-	if f.SLABreachedAt != nil && f.SLADue != nil && due.After(*f.SLADue) {
+	due := policy.DueOf(decision, f.RiskBand, criticality, *f.SLAStart, kevDue)
+	if f.SLABreachedAt != nil && f.SLADue != nil && (due == nil || due.After(*f.SLADue)) {
 		return // a re-score never gives back time that has already run out
 	}
-	f.SLADue = &due
+	f.SLADue = due
 }
 
 // Rescore re-scores the active findings of a tenant that have a vulnerability id, and stores those whose score,
@@ -347,7 +367,7 @@ func riskChanged(a, b domain.Finding) bool {
 		}
 		return x.Equal(*y)
 	}
-	return a.RiskScore != b.RiskScore || a.RiskBand != b.RiskBand || a.KEV != b.KEV || a.EPSSBucket != b.EPSSBucket || !same(a.SLADue, b.SLADue) || !same(a.SLAStart, b.SLAStart)
+	return a.RiskScore != b.RiskScore || a.RiskBand != b.RiskBand || a.KEV != b.KEV || a.EPSSBucket != b.EPSSBucket || a.Decision != b.Decision || !same(a.SLADue, b.SLADue) || !same(a.SLAStart, b.SLAStart)
 }
 
 // MarkBreaches records, for a tenant, every active, unpaused finding whose due date has passed and that was not

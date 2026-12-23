@@ -112,13 +112,13 @@ func (a *API) breakdown(ctx context.Context, tenantID uuid.UUID, f *domain.Findi
 	}
 	// Without a scorer (the in-memory store): the built-in policy, without application context (D62).
 	_ = vulnIDs
-	b, _ := scoring.Breakdown(f, nil, feeds, nil)
-	return b
+	return scoring.Breakdown(f, nil, feeds, nil, risk.SLA{})
 }
 
-// slaDue is the stored due date of an active finding, or the built-in policy's when it has not been stored.
+// slaDue is the stored due date of a finding, or the built-in policy's when it was never scored. One that was scored and has none
+// has no deadline (D239).
 func slaDue(f *domain.Finding, band domain.Severity) *time.Time {
-	if f.SLADue != nil {
+	if f.SLADue != nil || f.SLAStart != nil {
 		return f.SLADue
 	}
 	d := risk.CalculateSLADueDate(band, "low", f.FirstSeen, nil)
@@ -871,6 +871,11 @@ func getFieldValue(f *domain.Finding, field string) string {
 		return f.AssetID.String()
 	case "track":
 		return f.Track
+	case "decision":
+		if f.Decision == "" {
+			return "none"
+		}
+		return f.Decision
 	case "path":
 		return f.Location.PrimaryPath()
 	case "purl":
