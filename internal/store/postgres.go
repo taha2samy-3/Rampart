@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"rampart/internal/query/grammar"
 	"rampart/internal/query/sqlbuilder"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -843,12 +844,16 @@ func (s *PostgresStore) ListCorrelated(ctx context.Context, tenantID, findingID 
 // QueryFindings runs the filter grammar as SQL with keyset pagination (D16). It returns up to limit+1
 // rows so the caller can tell whether another page exists. The tenant filter is also enforced by RLS.
 func (s *PostgresStore) QueryFindings(ctx context.Context, tenantID uuid.UUID, q *grammar.Query, sortKey string, limit int, cur *sqlbuilder.Cursor) ([]*domain.Finding, error) {
-	sqlStr, args, err := sqlbuilder.BuildFindingQuery(tenantID, findingCols, q, sortKey, limit, cur)
-	if err != nil {
-		return nil, err
-	}
 	var out []*domain.Finding
-	err = s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		q, err := applicationsByID(ctx, tx, tenantID, q)
+		if err != nil {
+			return err
+		}
+		sqlStr, args, err := sqlbuilder.BuildFindingQuery(tenantID, findingCols, q, sortKey, limit, cur)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, sqlStr, args...)
 		if err != nil {
 			return err
@@ -868,10 +873,54 @@ func (s *PostgresStore) QueryFindings(ctx context.Context, tenantID uuid.UUID, q
 
 // CountFindings counts the findings a query matches, up to one more than sqlbuilder.CountLimit.
 func (s *PostgresStore) CountFindings(ctx context.Context, tenantID uuid.UUID, q *grammar.Query) (int, error) {
-	sqlStr, args := sqlbuilder.BuildCountQuery(tenantID, q)
 	var n int
-	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error { return tx.QueryRow(ctx, sqlStr, args...).Scan(&n) })
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		q, err := applicationsByID(ctx, tx, tenantID, q)
+		if err != nil {
+			return err
+		}
+		sqlStr, args := sqlbuilder.BuildCountQuery(tenantID, q)
+		return tx.QueryRow(ctx, sqlStr, args...).Scan(&n)
+	})
 	return n, err
+}
+
+// applicationsByID gives the query with the applications that it names by slug or name replaced by their ids. A name inside the
+// query of findings hides from the planner which application is asked for: it takes them all for average, and for a small one it
+// would read the whole list in order to fill a page (D219).
+func applicationsByID(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, q *grammar.Query) (*grammar.Query, error) {
+	if q == nil {
+		return nil, nil
+	}
+	out := &grammar.Query{Terms: slices.Clone(q.Terms)}
+	for i, term := range out.Terms {
+		if term.Text != "" || !strings.EqualFold(term.Field, "app") {
+			continue
+		}
+		var values []grammar.Value
+		for _, v := range term.Values {
+			if _, err := uuid.Parse(v.Raw); err == nil {
+				values = append(values, v)
+				continue
+			}
+			rows, err := tx.Query(ctx, `SELECT id FROM application WHERE tenant_id = $1 AND (slug = $2 OR name ILIKE $3)`, tenantID, v.Raw, escapeLike(v.Raw))
+			if err != nil {
+				return nil, err
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+			if err != nil {
+				return nil, err
+			}
+			for _, id := range ids {
+				values = append(values, grammar.Value{Raw: id.String()})
+			}
+		}
+		if len(values) == 0 {
+			values = []grammar.Value{{Raw: uuid.Nil.String()}} // no such application: it has no findings, and with - it excludes none
+		}
+		out.Terms[i].Values = values
+	}
+	return out, nil
 }
 
 // GetFinding retrieves a finding and its active occurrences (D14).

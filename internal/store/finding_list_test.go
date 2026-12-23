@@ -133,6 +133,40 @@ func TestFindingListPagesAndTotal(t *testing.T) {
 		t.Errorf("over the limit: total %d, more %v, cursor %q; want the limit, more, and a next page", p.Total, p.TotalMore, p.NextCursor)
 	}
 
+	// app: takes a slug as typed or a name without case, and only the tenant's own applications (D219).
+	other := &domain.Tenant{ID: uuid.New(), Slug: "list-" + uuid.NewString()[:8], DisplayName: "other", CreatedAt: now}
+	if err := sysStore.CreateTenant(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []*domain.Application{
+		{ID: uuid.New(), TenantID: tenant.ID, Slug: "one", Name: "Twin", CreatedAt: now}, {ID: uuid.New(), TenantID: tenant.ID, Slug: "two", Name: "twin", CreatedAt: now},
+		{ID: uuid.New(), TenantID: tenant.ID, Slug: "a_b", Name: "A_B", CreatedAt: now}, {ID: uuid.New(), TenantID: tenant.ID, Slug: "axb", Name: "AxB", CreatedAt: now},
+		{ID: uuid.New(), TenantID: other.ID, Slug: "theirs", Name: "Theirs", CreatedAt: now},
+	} {
+		if err := appStore.CreateApplication(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+		if a.TenantID != tenant.ID {
+			continue
+		}
+		if _, err := sysStore.Pool().Exec(ctx, `
+			INSERT INTO finding (id, tenant_id, finding_key, asset_id, application_id, category, rule_scanner_family, rule_id, title, location,
+				tool_severity, severity, content_hash)
+			VALUES (gen_random_uuid(), $1, 'app-' || $4::text, $2, $3, 'sast', 'list', 'apps', $4, '{}'::jsonb, 'low', 'low', $4)`, tenant.ID, asset.ID, a.ID, a.Slug); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedID := app.ID.String()
+	for q, want := range map[string]int{
+		"app:one": 1, "app:ONE": 0, "app:twin": 2, "app:TWIN": 2, "app:one,two": 2, "app:one,twin": 2, "app:a_b": 1, "app:theirs": 0, "app:nothing": 0,
+		"rule:apps -app:one": 3, "rule:apps -app:twin": 2, "rule:apps -app:nothing": 4, "rule:few app:LIST": 101, "rule:few app:one," + seedID: 101, "app:nothing,one": 1,
+	} {
+		p := list(url.Values{"q": {q}})
+		if p.Total != want || len(p.Items) != min(want, 50) {
+			t.Errorf("%s: total %d with %d rows, want %d", q, p.Total, len(p.Items), want)
+		}
+	}
+
 	// The next page starts at its place: its position is a condition of the index, not a filter on what was read.
 	if _, err := sysStore.Pool().Exec(ctx, `ANALYZE finding`); err != nil {
 		t.Logf("analyze: %v", err) // the owner's right; the planner has its defaults without it
