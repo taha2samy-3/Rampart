@@ -40,6 +40,12 @@ var opensslAdvisories = []matcher.Advisory{
 	ranged("WOLFI", "Wolfi", "pkg:apk/wolfi/openssl", "3.4.1-r0"),
 	ranged("WOLFI-SUB", "Wolfi", "pkg:apk/wolfi/libssl3", "3.4.1-r0"),
 	ranged("ROCKY-9", "Rocky Linux:9", "pkg:rpm/rocky-linux/openssl-libs", "1:3.0.7-27.el9"),
+	ranged("ROCKY-9-SRC", "Rocky Linux:9", "pkg:rpm/rocky-linux/openssl", "1:3.0.7-27.el9"),
+	ranged("ROCKY-9-KERNEL", "Rocky Linux:9", "pkg:rpm/rocky-linux/kernel", "5.14.0-999.el9"),
+	ranged("ROCKY-9-HEADERS", "Rocky Linux:9", "pkg:rpm/rocky-linux/kernel-headers", "5.14.0-999.el9"),
+	ranged("DEB-12-KERNEL", "Debian:12", "pkg:deb/debian/linux", "6.1.999-1"),
+	ranged("DEB-12-EPOCH", "Debian:12", "pkg:deb/debian/epochal", "1:2.0-1"),
+	ranged("UBU-22-KERNEL", "Ubuntu:22.04:LTS", "pkg:deb/ubuntu/linux", "5.15.0-999.1"),
 	ranged("ROCKY-8", "Rocky Linux:8", "pkg:rpm/rocky-linux/openssl-libs", "99:1"),
 	ranged("ALMA-9", "AlmaLinux:9", "pkg:rpm/almalinux/openssl-libs", "1:3.0.7-27.el9"),
 	ranged("RHEL-9", "Red Hat:enterprise_linux:9::baseos", "pkg:rpm/redhat/openssl-libs", "1:3.0.7-27.el9"),
@@ -68,7 +74,20 @@ func TestMatcher_ReleaseAndSourceOfADistribution(t *testing.T) {
 		{"Wolfi: no releases, by its own name and by its source", "pkg:apk/wolfi/libssl3@3.4.0-r0?upstream=openssl", "3.4.0-r0", "WOLFI,WOLFI-SUB"},
 		{"Rocky: the namespace OSV uses", "pkg:rpm/rocky-linux/openssl-libs@3.0.7-20.el9?distro=rocky-linux-9&epoch=1", "3.0.7-20.el9", "ROCKY-9"},
 		{"Alma: the namespace Trivy uses", "pkg:rpm/alma/openssl-libs@3.0.7-20.el9?distro=alma-9.3&epoch=1", "3.0.7-20.el9", "ALMA-9"},
-		{"Rocky: by the binary name", "pkg:rpm/rocky/openssl-libs@3.0.7-20.el9?distro=rocky-9.2&epoch=1&upstream=openssl-3.0.7-20.el9.src.rpm", "3.0.7-20.el9", "ROCKY-9"},
+		{"Rocky: by the binary name", "pkg:rpm/rocky/openssl-libs@3.0.7-20.el9?distro=rocky-9.2&epoch=1&upstream=openssl-3.0.7-20.el9.src.rpm", "3.0.7-20.el9", "ROCKY-9,ROCKY-9-SRC"},
+		{"Rocky: by the source name alone", "pkg:rpm/rocky/openssl-fips@3.0.7-20.el9?distro=rocky-9.2&epoch=1&upstream=openssl-3.0.7-20.el9.src.rpm", "1:3.0.7-20.el9", "ROCKY-9-SRC"},
+		{"Rocky: by the source name, fixed", "pkg:rpm/rocky/openssl-fips@3.0.7-27.el9?distro=rocky-9.2&epoch=1&upstream=openssl-3.0.7-27.el9.src.rpm", "1:3.0.7-27.el9", ""},
+		{"Rocky: a part with a version of its own, affected", "pkg:rpm/rocky/openssl-part@9.9-1.el9?distro=rocky-9.2&upstream=openssl-3.0.7-20.el9.src.rpm", "9.9-1.el9", "ROCKY-9-SRC"},
+		{"Rocky: a part with a version of its own, fixed", "pkg:rpm/rocky/openssl-part@0.1-1.el9?distro=rocky-9.2&upstream=openssl-3.0.7-27.el9.src.rpm", "0.1-1.el9", ""},
+		{"Rocky: a source file name that cannot be read", "pkg:rpm/rocky/openssl-libs@3.0.7-20.el9?distro=rocky-9.2&epoch=1&upstream=openssl.src.rpm", "3.0.7-20.el9", "ROCKY-9"},
+		{"Rocky: the kernel", "pkg:rpm/rocky/kernel-core@5.14.0-1.el9?distro=rocky-9.2&upstream=kernel-5.14.0-1.el9.src.rpm", "5.14.0-1.el9", "ROCKY-9-KERNEL"},
+		{"Rocky: kernel headers, by their own name only", "pkg:rpm/rocky/kernel-headers@5.14.0-1.el9?distro=rocky-9.2&upstream=kernel-5.14.0-1.el9.src.rpm", "5.14.0-1.el9", "ROCKY-9-HEADERS"},
+		{"Debian: the kernel", "pkg:deb/debian/linux-image-6.1.0-10-amd64@6.1.38-4?distro=debian-12&upstream=linux", "6.1.38-4", "DEB-12-KERNEL"},
+		{"Debian: the kernel's headers for the C library", "pkg:deb/debian/linux-libc-dev@6.1.38-4?distro=debian-12&upstream=linux", "6.1.38-4", ""},
+		{"Debian: the kernel's headers for modules", "pkg:deb/debian/linux-headers-6.1.0-10-amd64@6.1.38-4?distro=debian-12&upstream=linux", "6.1.38-4", ""},
+		{"Debian: the kernel's build scripts", "pkg:deb/debian/linux-kbuild-6.1@6.1.38-4?distro=debian-12&upstream=linux", "6.1.38-4", ""},
+		{"Ubuntu: headers of a kernel flavour", "pkg:deb/ubuntu/linux-aws-headers-5.15.0-1030@5.15.0-1030.34?distro=ubuntu-22.04&upstream=linux-aws", "5.15.0-1030.34", ""},
+		{"Debian: a source whose version has no epoch", "pkg:deb/debian/epochal-bin@1%3A2.0-1?distro=debian-12&upstream=epochal%402.0-1", "1:2.0-1", "DEB-12-EPOCH"},
 		{"Alma: the epoch is in the version", "pkg:rpm/almalinux/openssl-libs@3.0.7-20.el9?distro=almalinux-9.3&epoch=1", "1:3.0.7-20.el9", "ALMA-9"},
 		{"Alma: the epoch decides", "pkg:rpm/almalinux/openssl-libs@3.0.7-20.el9?distro=almalinux-9.3&epoch=2", "3.0.7-20.el9", ""},
 		{"Red Hat: the main product of its release", "pkg:rpm/redhat/openssl-libs@3.0.7-20.el9?distro=rhel-9.2&epoch=1", "3.0.7-20.el9", "RHEL-9"},
@@ -162,5 +181,32 @@ func TestMatcher_OneFindingForAPackageAndAVulnerability(t *testing.T) {
 	}
 	if f := findings[0]; strings.Join(f.VulnIDs, ",") != "CVE-1,GHSA-1,OTHER-1" || f.Location.Package.FixedVersion != "4.17.21" {
 		t.Errorf("%v, fixed in %q", f.VulnIDs, f.Location.Package.FixedVersion)
+	}
+}
+
+// NuGet names have no case, and the SBOM's spelling is not always the advisory's (D216).
+func TestMatcher_NuGetNameWithoutCase(t *testing.T) {
+	m := matcher.New(&mockAdvisoryStore{advisories: []matcher.Advisory{
+		ranged("NET", "NuGet", "pkg:nuget/microsoft.netcore.app.runtime.linux-x64", "8.0.17"),
+	}})
+	for _, tc := range []struct{ purl, version, want string }{
+		{"pkg:nuget/Microsoft.NETCore.App.Runtime.linux-x64@8.0.15", "8.0.15", "NET"},
+		{"pkg:nuget/microsoft.netcore.app.runtime.linux-x64@8.0.15", "8.0.15", "NET"},
+		{"pkg:nuget/Microsoft.NETCore.App.Runtime.linux-x64@8.0.17", "8.0.17", ""},
+	} {
+		findings, _, err := m.MatchComponentsReport(context.Background(), []domain.SBOMComponent{installed(t, tc.purl, tc.version)}, matcher.Options{Comparison: matcher.CompareEcosystem})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, f := range findings {
+			got += f.RuleID
+			if f.Location.Package.Purl != tc.purl {
+				t.Errorf("the finding names %q, want the SBOM's own spelling %q", f.Location.Package.Purl, tc.purl)
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.purl, got, tc.want)
+		}
 	}
 }

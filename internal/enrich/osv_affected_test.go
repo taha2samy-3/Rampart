@@ -9,7 +9,7 @@ import (
 
 func rowsOf(t *testing.T, affected string) []affectedRow {
 	t.Helper()
-	return affectedRows(json.RawMessage(affected))
+	return affectedRows(json.RawMessage(affected), nil)
 }
 
 // The events of an OSV range become one row per interval. introduced is included, fixed is excluded, last_affected is
@@ -79,7 +79,7 @@ func TestAffectedRowsSkipsWhatCannotBeUsed(t *testing.T) {
 		"no ranges":    `[{"package":{"ecosystem":"npm","name":"x"}}]`,
 		"no name":      `[{"package":{"ecosystem":"npm","name":""},"versions":["1"]}]`,
 	} {
-		if rows := affectedRows(json.RawMessage(raw)); len(rows) != 0 {
+		if rows := affectedRows(json.RawMessage(raw), nil); len(rows) != 0 {
 			t.Errorf("%s: rows = %+v, want none", name, rows)
 		}
 	}
@@ -120,13 +120,14 @@ func TestPurlBaseOf(t *testing.T) {
 		{"RubyGems", "rails", "", "pkg:gem/rails"},
 		{"Packagist", "symfony/console", "", "pkg:composer/symfony/console"},
 		{"NuGet", "Newtonsoft.Json", "", "pkg:nuget/newtonsoft.json"},
+		{"NuGet", "Microsoft.NetCore.App", "pkg:nuget/Microsoft.NetCore.App", "pkg:nuget/microsoft.netcore.app"}, // NuGet names have no case
 		{"Maven", "com.google.guava:guava", "", "pkg:maven/com.google.guava/guava"},
 		{"Debian:12", "openssl", "", ""}, // a distro package needs a distro namespace the record does not give
 		{"Go", "golang.org/x/crypto", "", "pkg:golang/golang.org/x/crypto"},
 		{"npm", "x", "pkg:npm/lodash@4.17.21?foo=bar", "pkg:npm/lodash"}, // a purl in the record wins, without version or qualifiers
 	}
 	for _, c := range cases {
-		if got := PurlBaseOf(c.eco, c.name, c.purl); !strings.EqualFold(got, c.want) {
+		if got := PurlBaseOf(c.eco, c.name, c.purl); got != c.want {
 			t.Errorf("%s %q %q = %q, want %q", c.eco, c.name, c.purl, got, c.want)
 		}
 	}
@@ -192,5 +193,47 @@ func TestOSVCVSS(t *testing.T) {
 func TestParseWithdrawn(t *testing.T) {
 	if parseWithdrawn("2024-03-01T00:00:00Z") == nil || parseWithdrawn("") != nil || parseWithdrawn("yesterday") != nil {
 		t.Error("withdrawn parsing")
+	}
+}
+
+// One notice of Ubuntu covers several releases and says which of its CVEs concern each (USN-7980-1, D216).
+func TestAffectedRowsKeepTheCVEsOfTheirRelease(t *testing.T) {
+	about := []string{"CVE-2025-1", "CVE-2025-2", "CVE-2025-3"}
+	element := func(extra string) string {
+		return `[{"package":{"ecosystem":"Ubuntu:24.04:LTS","name":"openssl"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2"}]}],"versions":["1"]` + extra + `}]`
+	}
+	for _, tc := range []struct {
+		name, extra string
+		about       []string
+		rows        int
+		cves        []string
+	}{
+		{"some of them", `,"database_specific":{"cves_map":{"cves":[{"id":"CVE-2025-3"},{"id":"cve-2025-1"}]}}`, about, 2, []string{"CVE-2025-1", "CVE-2025-3"}},
+		{"all of them", `,"database_specific":{"cves_map":{"cves":[{"id":"CVE-2025-1"},{"id":"CVE-2025-2"},{"id":"CVE-2025-3"}]}}`, about, 2, nil},
+		{"only others", `,"database_specific":{"cves_map":{"cves":[{"id":"CVE-2025-9"}]}}`, about, 0, nil},
+		{"the one CVE of the notice is of another release", `,"database_specific":{"cves_map":{"cves":[{"id":"CVE-2025-9"}]}}`, about[:1], 0, nil},
+		{"an empty list says nothing", `,"database_specific":{"cves_map":{"cves":[]}}`, about, 2, nil},
+		{"no map", `,"database_specific":{"source":"x"}`, about, 2, nil},
+		{"nothing specific", ``, about, 2, nil},
+		{"another publisher's shape", `,"database_specific":{"cves_map":["CVE-2025-1"]}`, about, 2, nil},
+		{"specific is not an object", `,"database_specific":"text"`, about, 2, nil},
+		{"the record names no CVE", `,"database_specific":{"cves_map":{"cves":[{"id":"CVE-2025-1"}]}}`, nil, 2, nil},
+	} {
+		rows := affectedRows(json.RawMessage(element(tc.extra)), tc.about)
+		if len(rows) != tc.rows {
+			t.Errorf("%s: %d rows, want %d", tc.name, len(rows), tc.rows)
+			continue
+		}
+		for _, r := range rows {
+			if !reflect.DeepEqual(r.CVEs, tc.cves) {
+				t.Errorf("%s: CVEs = %v, want %v", tc.name, r.CVEs, tc.cves)
+			}
+		}
+	}
+	// Two elements that differ only in their CVEs are two rows.
+	two := `[{"package":{"ecosystem":"U","name":"x"},"versions":["1"],"database_specific":{"cves_map":{"cves":[{"id":"CVE-2025-1"}]}}},
+		{"package":{"ecosystem":"U","name":"x"},"versions":["1"],"database_specific":{"cves_map":{"cves":[{"id":"CVE-2025-2"}]}}}]`
+	if rows := affectedRows(json.RawMessage(two), about); len(rows) != 2 {
+		t.Errorf("two elements gave %d rows", len(rows))
 	}
 }

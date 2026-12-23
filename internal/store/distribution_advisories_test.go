@@ -142,4 +142,35 @@ func TestDistributionAdvisories_OnPostgreSQL(t *testing.T) {
 	if got := match("pkg:rpm/redhat/"+rpm+"@2.0-1.el9?distro=rhel-9.2", "pkg:rpm/redhat/"+rpm, "2.0-1.el9"); len(got) != 0 {
 		t.Errorf("the fixed build: %s", ids(got))
 	}
+
+	// Ubuntu's notice about both covers two releases, and says that only one of the CVEs concerns 24.04 (D216).
+	usn, ubuntu := "USN-"+n, "ubu-"+n
+	release := func(name, codename, cves string) string {
+		return `{"package":{"ecosystem":"` + name + `","name":"` + ubuntu + `","purl":"pkg:deb/ubuntu/` + ubuntu + `?arch=source&distro=` + codename + `"},
+			"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.0-1"}]}],"database_specific":{"cves_map":{"cves":[` + cves + `]}}}`
+	}
+	notice := func(noble string) string {
+		return `{"id":"` + usn + `","upstream":["` + second + `","` + known + `","UBUNTU-` + known + `"],"details":"about two","modified":"2024-01-01T00:00:00Z","affected":[` +
+			release("Ubuntu:24.04:LTS", "noble", noble) + `,` + release("Ubuntu:25.10", "questing", `{"id":"`+known+`"},{"id":"`+second+`"}`) + `]}`
+	}
+	in := func(distro string) string {
+		return ids(match("pkg:deb/ubuntu/"+ubuntu+"@1.0-1?distro=ubuntu-"+distro, "pkg:deb/ubuntu/"+ubuntu, "1.0-1"))
+	}
+	load(notice(`{"id":"` + known + `"}`))
+	if got := in("24.04"); got != known {
+		t.Errorf("24.04: %q, want only %s", got, known)
+	}
+	if got := in("25.10"); got != known+","+second {
+		t.Errorf("25.10: %q, want both", got)
+	}
+	// The publisher corrects the notice: the release has neither, and nothing is left, not even the notice under its own id.
+	load(notice(`{"id":"CVE-2097-9"}`))
+	if got := in("24.04"); got != "" {
+		t.Errorf("24.04 after the correction: %q, want nothing", got)
+	}
+	// An empty list is not a statement.
+	load(notice(``))
+	if got := in("24.04"); got != known+","+second {
+		t.Errorf("24.04 with an empty list: %q, want both", got)
+	}
 }
