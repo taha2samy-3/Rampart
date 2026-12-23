@@ -46,9 +46,15 @@ jobs:
   # The Go suites run as separate jobs, in parallel, each with only the services it needs. Split by
   # dependency, not by size: a failure says at once whether code, the database or Kubernetes broke.
   test-unit:
-    name: Tests - unit (no services)
+    # The packages without services, dealt out round-robin over three jobs (internal/store, internal/operator and
+    # internal/ingest have jobs of their own). Each job runs its packages in parallel, as go test does.
+    name: Tests - unit ${{ matrix.shard }}/3 (race, shuffled)
     needs: lint
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -56,30 +62,33 @@ jobs:
           go-version-file: ${{ env.GO_VERSION_FILE }}
       # Rampart holds no parser: the tests run the modules the parser repositories build.
       - uses: ./.github/actions/parser-modules
-      - name: Race detector, shuffled order
+      - name: Race detector, shuffled order, one shard of the packages
         run: |
-          mapfile -t pkgs < <(go list ./... | grep -v -e '/internal/store$' -e '/internal/operator$' -e '/internal/ingest$')
+          mapfile -t all < <(go list ./... | grep -v -e '/internal/store$' -e '/internal/operator$' -e '/internal/ingest$' | sort)
+          pkgs=()
+          for i in "${!all[@]}"; do (( i % 3 == ${{ matrix.shard }} )) && pkgs+=("${all[$i]}"); done
+          echo "shard ${{ matrix.shard }} of 3: ${#pkgs[@]} of ${#all[@]} packages"
           go test -race -timeout 20m -shuffle=on -parallel 4 -count=1 -coverprofile=coverage-unit.out -covermode=atomic "${pkgs[@]}"
-      - name: Fuzz untrusted inputs (20 s each; D184)
-        run: |
-          set -e
-          fuzz() { echo "== $1 $2"; go test "./internal/$1" -run '^$' -fuzz "^$2\$" -fuzztime 20s; }
-          fuzz domain FuzzCheckProof
-          fuzz domain FuzzParseAndScoreCVSS
-          fuzz domain FuzzReleaseMatch
-          fuzz domain FuzzCheckReportIngestObject
-          fuzz domain FuzzCodeownersMatch
-          fuzz domain FuzzNoteMentions
-          fuzz query/grammar FuzzParse
-          fuzz query/sqlbuilder FuzzBuildFindingQuery
-          fuzz query/sqlbuilder FuzzCursor
-          fuzz registry FuzzPackageOfPurl
-          fuzz registry FuzzOutdated
-          fuzz ingest FuzzFederationToken
-          fuzz auth FuzzSAMLACSNeverSignsInUnsigned
-          fuzz integrations/declarative FuzzEscapeComponent
       - uses: actions/upload-artifact@v4
-        with: {name: coverage-unit, path: coverage-unit.out}
+        with: {name: "coverage-unit-${{ matrix.shard }}", path: coverage-unit.out}
+
+  fuzz:
+    # The fuzz targets of untrusted input (D184), 20 s each, over two jobs (hack/fuzz.sh deals them out).
+    name: Fuzz ${{ matrix.shard }}/2 (untrusted inputs)
+    needs: lint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+      - uses: ./.github/actions/parser-modules
+      - name: Fuzz untrusted inputs, one shard
+        run: hack/fuzz.sh ${{ matrix.shard }} 2
 
   test-ingest:
     # internal/ingest runs every WASM parser over real reports. Its tests run one after another and each loads the
@@ -337,7 +346,7 @@ jobs:
     # Installs the Helm chart and exercises the operator on a throwaway kind cluster that exists only
     # inside this job. hack/e2e/kind.sh refuses to run against anything that is not a local kind cluster.
     name: Helm and operator on kind
-    needs: [test-unit, test-ingest, test-store, test-operator, helm, web, web-browser]
+    needs: [test-unit, test-ingest, fuzz, test-store, test-operator, helm, web, web-browser]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -376,7 +385,7 @@ jobs:
     # The backup and point-in-time recovery drill of the runbook (docs/56 B6, D183): back up through the Barman Cloud
     # plugin to the bundled SeaweedFS, restore to a time into another release, and check what came back.
     name: Backup and PITR drill on kind
-    needs: [test-unit, test-ingest, test-store, test-operator, helm, web]
+    needs: [test-unit, test-ingest, fuzz, test-store, test-operator, helm, web]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -410,7 +419,7 @@ jobs:
     # The air-gapped profile (docs/55 H12, D196): values-airgap.yaml with the NetworkPolicy on and no HTTPS egress. The
     # operator must still reach the Kubernetes API, the pod must reach the cluster's services and not the internet.
     name: Air-gapped install on kind
-    needs: [test-unit, test-ingest, test-store, test-operator, helm, web]
+    needs: [test-unit, test-ingest, fuzz, test-store, test-operator, helm, web]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -444,7 +453,7 @@ jobs:
     # Upgrade and rollback across releases (docs/56 C3, D179): the last release tag, built from its own source and
     # installed with its own chart, then this commit's CRDs, chart and image, then a rollback to the release.
     name: Upgrade from the last release on kind
-    needs: [test-unit, test-ingest, test-store, test-operator, helm, web]
+    needs: [test-unit, test-ingest, fuzz, test-store, test-operator, helm, web]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -543,7 +552,7 @@ jobs:
 
   build:
     name: Build, SBOM
-    needs: [test-unit, test-ingest, test-store, test-operator, web]
+    needs: [test-unit, test-ingest, fuzz, test-store, test-operator, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
