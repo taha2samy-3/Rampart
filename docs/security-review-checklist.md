@@ -26,7 +26,7 @@ A box is ticked by the reviewer, not by us. Each item names the test that runs i
 
 ## 3. Supply Chain, WASM Sandbox & Egress
 - [ ] Release container images are signed keyless with Cosign, with attached CycloneDX/SPDX SBOM and SLSA provenance (CI `publish` job).
-  Runs on `main` only; **no test** downloads an image and checks its signature.
+  Tests: the CI job "Verify the published image" (`hack/verify-image.sh`, D220) checks each image after it is published, without a login. The same command checks any published image by hand.
 - [ ] WASM parser modules are verified by SHA-256 digest (`RAMPART_WASM_DIGESTS`) and optional Cosign ECDSA/Ed25519 detached `.sig` (`RAMPART_WASM_PUBKEY`, A18).
   Tests: `internal/wasmstore/signature_test.go`. The module images are cosign keyless-signed by their repositories' CI; `hack/verify-module-signatures.sh` verifies every pinned digest against that exact identity in CI (D185).
 - [ ] Air-gapped profile (`values-airgap.yaml`) enforces `networkPolicy.enabled=true`, `allowHttpsEgress=false`, `feeds.egress=deny`, and `policies.compliance.logos=false` (H12).
@@ -36,7 +36,7 @@ A box is ticked by the reviewer, not by us. Each item names the test that runs i
 
 ## 4. Upgrade, availability, performance
 - [ ] An upgrade from the last release tag keeps the data, and a rollback still reconciles (CI job `upgrade`, D179).
-- [ ] Three replicas, and the operator fails over (kind e2e, D178).
+- [ ] Three replicas, and the operator fails over (kind e2e, D178); the loss of a node (`ha.yml`, D217).
 - [ ] The finding list API meets its p95 budget on 5M findings as `rampart_app` (`perf-slo.yml`, D180).
 
 ## 5. Zero Open Critical/High Findings Gate (v1.0 Exit Criterion)
