@@ -262,7 +262,8 @@ auth:
     #  - {kind: user, name: alice@example.com, role: triager}
 
 operator:
-  # Installs the operator's permissions (RBAC) and lets the pod use the Kubernetes API.
+  # Installs the operator's permissions (RBAC) and lets the pod use the Kubernetes API. false: the server runs without
+  # the operator (mode is then off; on is refused).
   enabled: true
   # auto | on | off. auto starts the operator when the pod runs in a cluster (or has a kubeconfig) and carries on without it
   # otherwise; on refuses to start when there is no cluster configuration; off never starts it.

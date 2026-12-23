@@ -37,6 +37,12 @@ dump() {
   for ns in "$SRC_NS" "$DST_NS"; do
     kubectl -n "$ns" describe clusters.postgresql.cnpg.io 2>&1 | tail -60 || true
     kubectl -n "$ns" logs -l cnpg.io/podRole=instance --all-containers --tail=80 2>&1 || true
+    # Rampart itself: this run of each container and the one before it (a pod in back-off says why only there).
+    for pod in $(kubectl -n "$ns" get pod -l app.kubernetes.io/name=rampart -o name 2>/dev/null); do
+      echo "--- $ns $pod"
+      kubectl -n "$ns" logs "$pod" --all-containers --prefix --tail=60 2>&1 || true
+      kubectl -n "$ns" logs "$pod" --all-containers --prefix --previous --tail=60 2>&1 || true
+    done
     kubectl -n "$ns" get events --sort-by=.lastTimestamp 2>&1 | tail -30 || true
   done
   kubectl -n cnpg-system logs -l app.kubernetes.io/name=plugin-barman-cloud --tail=80 2>&1 || true

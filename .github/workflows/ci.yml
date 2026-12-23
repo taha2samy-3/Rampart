@@ -186,6 +186,8 @@ jobs:
         run: helm lint deploy/helm/rampart
       - name: CloudNativePG backup and recovery render tests (D183)
         run: hack/helm-tests/cnpg-backup.sh
+      - name: Operator switch render tests (D206)
+        run: hack/helm-tests/operator-switch.sh
       - uses: sigstore/cosign-installer@v3.7.0
       - name: Every pinned parser module is signed by its repository's CI (A18, D185)
         run: hack/verify-module-signatures.sh
@@ -370,7 +372,7 @@ jobs:
         run: hack/e2e/backup-drill.sh
       - name: ShellCheck
         if: always()
-        run: shellcheck -S warning hack/e2e/backup-drill.sh hack/helm-tests/cnpg-backup.sh
+        run: shellcheck -S warning hack/e2e/backup-drill.sh hack/helm-tests/cnpg-backup.sh hack/helm-tests/operator-switch.sh
 
   upgrade:
     # Upgrade and rollback across releases (docs/56 C3, D179): the last release tag, built from its own source and

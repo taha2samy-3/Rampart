@@ -199,7 +199,7 @@ Minimums are enforced: `auditDays` and `eventsDays` at least 365 (PCI DSS 10.5.1
 
 | Key | Default | What it does |
 |---|---|---|
-| `operator.enabled` | `true` | Installs the operator's permissions (RBAC), and lets the pod use the Kubernetes API (it mounts the ServiceAccount token). |
+| `operator.enabled` | `true` | Installs the operator's permissions (RBAC), and lets the pod use the Kubernetes API (it mounts the ServiceAccount token). `false` also switches the operator off in the server, whatever `operator.mode` says; the chart refuses it together with `mode: on`. |
 | `operator.mode` | `auto` | `auto` starts the operator when the pod runs in a cluster (or has a kubeconfig) and carries on without it otherwise. `on` refuses to start when there is no cluster configuration. `off` never starts it. The schema checks the three words. |
 
 ### 3.9 `metrics`

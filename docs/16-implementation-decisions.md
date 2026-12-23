@@ -3717,3 +3717,19 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 - Every PostgreSQL test that writes a finding event, as `rampart_app` through the parent, shows that routing a row to a partition does not need a privilege on it.
 
 **Not verified.** No released database has been upgraded with this migration outside CI. The upgrade job (`hack/e2e/upgrade-from-tag.sh`) runs it from the last tag.
+
+## D206: a server with the operator disabled starts (2026-12-23)
+
+**Found by.** The restore drill (D183). The database came back, and the restored server never became ready. The drill installs that release with `operator.enabled=false`.
+
+**What was wrong.**
+- `operator.enabled=false` removed the ServiceAccount token from the pod but left `RAMPART_OPERATOR_MODE` at `auto`.
+- In `auto`, the server took `KUBERNETES_SERVICE_HOST`, which every pod has, to mean that it could reach the API. Reading the missing token then ended the process.
+- So the documented switch `operator.enabled=false` crashed every install that used it.
+
+**Decision.**
+- The chart sets the mode to `off` when `operator.enabled` is false, and refuses `enabled=false` with `mode=on`.
+- In `auto`, a pod with no token is the same as no cluster: the server logs it and carries on, or uses an explicit kubeconfig. In `on`, it still refuses to start, and the message names the missing token. Any other failure to read the cluster configuration still ends the start.
+- When the drill fails, it now prints Rampart's own logs, the previous container's included. They were missing, so the cause was found by reading the code.
+
+**Tests.** `TestOperatorWithoutAServiceAccountToken` (the three modes, the kubeconfig, another failure), `hack/helm-tests/operator-switch.sh` in CI, and the drill.
