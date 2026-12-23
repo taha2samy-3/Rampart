@@ -46,7 +46,9 @@ func (h *uploadHarness) send(source, format string, report []byte, uctx domain.U
 	}
 	var up ingest.CreateUploadResponse
 	_ = json.Unmarshal(body, &up)
-	h.mem.Put(strings.TrimPrefix(up.PutURL, h.mem.Base), report)
+	if status := h.put(up, report); status != http.StatusOK {
+		h.t.Fatalf("PUT: %d", status)
+	}
 	code, body = h.call("POST", "/ingest/v1/uploads/"+up.UploadID+"/complete", ingest.CompleteUploadRequest{SHA256: sha(report)}, nil)
 	if code != http.StatusAccepted {
 		h.t.Fatalf("complete: %d %s", code, body)
@@ -97,9 +99,6 @@ func otherReport(t *testing.T) []byte {
 // D224, end to end on PostgreSQL: closeOldFindings false keeps what is gone open and says it is no longer detected.
 func TestIngestionPolicy_CloseOldFindings_OnPostgreSQL(t *testing.T) {
 	h := newUploadHarness(t)
-	if h.mem == nil {
-		t.Skip("the object store in memory is enough here")
-	}
 	no := false
 	src := policySource(t, h, domain.IngestionPolicy{CloseOldFindings: &no})
 	uctx := domain.UploadContext{Repository: "github.com/acme/keep-open", Branch: "main"}
@@ -122,9 +121,6 @@ func TestIngestionPolicy_CloseOldFindings_OnPostgreSQL(t *testing.T) {
 // left to detection.
 func TestIngestionPolicy_SizeAndFormat_OnPostgreSQL(t *testing.T) {
 	h := newUploadHarness(t)
-	if h.mem == nil {
-		t.Skip("the object store in memory is enough here")
-	}
 	report := policyReport(t)
 	limit := int64(len(report)) - 1
 	small := policySource(t, h, domain.IngestionPolicy{MaxReportBytes: &limit})
@@ -170,9 +166,6 @@ func TestIngestionPolicy_SizeAndFormat_OnPostgreSQL(t *testing.T) {
 // D225 on PostgreSQL: a pull request of a repository on develop is compared with the application's own asset and branch.
 func TestBaseline_OnPostgreSQL(t *testing.T) {
 	h := newUploadHarness(t)
-	if h.mem == nil {
-		t.Skip("the object store in memory is enough here")
-	}
 	spec := domain.ApplicationSpec{DisplayName: "Shop", Type: "repo", Repository: "github.com/acme/shop", Branch: "develop"}
 	app, err := spec.ToApplication(domain.NewID(), h.tenant, "shop")
 	if err != nil {

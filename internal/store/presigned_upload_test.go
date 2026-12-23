@@ -163,9 +163,15 @@ func (h *uploadHarness) uploadWith(payload []byte, key string, uctx domain.Uploa
 	}
 	var res ingest.CreateUploadResponse
 	_ = json.Unmarshal(body, &res)
+	return res.UploadID, h.put(res, payload)
+}
+
+// put sends the report to the address the server signed, on the object store in memory or the real one, and gives the status.
+func (h *uploadHarness) put(res ingest.CreateUploadResponse, payload []byte) int {
+	h.t.Helper()
 	if h.mem != nil {
 		h.mem.Put(strings.TrimPrefix(res.PutURL, h.mem.Base), payload)
-		return res.UploadID, http.StatusOK
+		return http.StatusOK
 	}
 	req, _ := http.NewRequest(http.MethodPut, res.PutURL, bytes.NewReader(payload))
 	for k, v := range res.PutHeaders {
@@ -181,7 +187,7 @@ func (h *uploadHarness) uploadWith(payload []byte, key string, uctx domain.Uploa
 	if pr.StatusCode >= 300 {
 		h.t.Logf("PUT %s -> %d %s", res.PutURL, pr.StatusCode, pb)
 	}
-	return res.UploadID, pr.StatusCode
+	return pr.StatusCode
 }
 
 func (h *uploadHarness) waitRun(runID string) domain.IngestRun {
