@@ -8,7 +8,9 @@ export const test = base.extend<{ consoleErrors: string[] }>({
       if (m.type() === 'error') {
         const text = m.text();
         if (text.includes('This library called use() to suspend in a previous render')) return;
-        errors.push(text);
+        // "Failed to load resource" does not name the request; its location does.
+        const { url } = m.location();
+        errors.push(url ? `${text} (${url})` : text);
       }
     });
     page.on('pageerror', (e) => errors.push(String(e)));

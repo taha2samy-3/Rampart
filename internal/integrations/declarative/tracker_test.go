@@ -352,7 +352,8 @@ func FuzzEscapeComponent(f *testing.F) {
 		e := escapeComponent(s)
 		for i := 0; i < len(e); i++ {
 			c := e[i]
-			if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.IndexByte("-._~%", c) >= 0) {
+			kept := c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.IndexByte("-._~%", c) >= 0
+			if !kept {
 				t.Fatalf("%q escaped to %q, which keeps %q", s, e, c)
 			}
 		}

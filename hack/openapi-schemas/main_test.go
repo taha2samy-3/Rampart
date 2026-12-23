@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"go/types"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -163,7 +162,7 @@ func TestRoutesOfTheFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var routes map[string]types.Object = pkgs[0].routes()
+	routes := pkgs[0].routes()
 	if len(routes) != 9 || routes["GET /healthz"] != nil || routes["GET /api/v1/items"].Name() != "handleList" {
 		t.Errorf("%v", routes)
 	}

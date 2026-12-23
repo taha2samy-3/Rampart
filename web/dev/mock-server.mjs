@@ -1390,6 +1390,34 @@ const server = http.createServer((req, res) => {
     if (/^\/api\/v1\/groups\/[^/]+\/ticket$/.test(p) && req.method === 'POST') return json(res, { ticket: { status: 'reserved' } }, 202);
     if (p === '/api/v1/held-closes') return json(res, { items: HELD_CLOSES });
     if (p === '/api/v1/groups') return json(res, { groups: GROUPS });
+    const groupMatch = /^\/api\/v1\/groups\/([^/]+)$/.exec(p);
+    if (groupMatch && req.method === 'GET') {
+      const group = GROUPS.find((g) => g.id === decodeURIComponent(groupMatch[1]));
+      return group ? json(res, { group, finding_ids: [] }) : problem(res, 404, 'Not found', 'No such group.');
+    }
+    // Nothing configured, as on a fresh install: the screens show their empty state.
+    if (req.method === 'GET') {
+      if (p === '/api/v1/hierarchy') return json(res, { items: [] });
+      if (p === '/api/v1/registries' || p === '/api/v1/component-policies' || p === '/api/v1/snapshots' || p === '/api/v1/identity-providers') {
+        return json(res, { items: [], configured: true });
+      }
+      if (p === '/api/v1/coverage') {
+        return json(res, { window_days: Number(url.searchParams.get('days')) || 30, required: ['sast', 'sca', 'secret', 'container'], items: [] });
+      }
+      if (p === '/api/v1/licenses') {
+        return json(res, {
+          list_version: '3.29.0',
+          released_at: '2026-01-01',
+          items: [
+            { id: 'Apache-2.0', name: 'Apache License 2.0', osi_approved: true, fsf_libre: true, deprecated: false },
+            { id: 'MIT', name: 'MIT License', osi_approved: true, fsf_libre: true, deprecated: false },
+          ],
+        });
+      }
+      if (/^\/api\/v1\/applications\/[^/]+\/provenance$/.test(p)) return json(res, { configured: false, issuers: [], items: [] });
+      const releasesMatch = /^\/api\/v1\/applications\/([^/]+)\/releases$/.exec(p);
+      if (releasesMatch) return json(res, { application: decodeURIComponent(releasesMatch[1]), track: 'main', patterns: [], releases: [] });
+    }
     if (p === '/api/v1/views') return json(res, { views: VIEWS });
     if (p === '/api/v1/settings') return json(res, { riskAcceptanceApproval: true, riskAcceptanceMaxDays: 90 });
     if (p === '/api/v1/scoring' && req.method === 'GET') {
