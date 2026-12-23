@@ -214,6 +214,8 @@ export interface RunRow {
   stats: {
     parsed: number; created: number; updated: number; untouched: number;
     reactivated: number; closed: number; record_errors: number; weak_fingerprints: number;
+    /** Records below the minimum severity of the source or the token: they opened nothing. */
+    skipped_min_severity?: number;
   };
   context: {
     repository?: string; branch?: string; commit?: string; image_ref?: string; image_digest?: string;

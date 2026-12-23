@@ -630,6 +630,34 @@ func TestConnectorReconciler_WithChecker(t *testing.T) {
 }
 
 // A ScanSource resource carries trackedRefs; a bad list is a visible condition, not a silent default.
+// D224: a policy that would do nothing is Ready=False with the reason, not a source that looks configured.
+func TestScanSourceReconciler_RefusesAPolicyThatWouldDoNothing(t *testing.T) {
+	ctx := context.Background()
+	store := apply.NewMemoryConfigStore()
+	op := operator.NewOperator(store, operator.NewMockSecretProvider(), newMemorySecretStore(), nil)
+	if _, err := op.ReconcileTenant(ctx, &operator.TenantCR{Metadata: operator.Metadata{Name: "acme"}, Spec: operator.TenantSpec{DisplayName: "Acme", Namespaces: []string{"acme"}}}); err != nil {
+		t.Fatal(err)
+	}
+	ready := func(p domain.IngestionPolicy) (status, reason, message string) {
+		st, err := op.ReconcileScanSource(ctx, &operator.ScanSourceCR{Metadata: operator.Metadata{Name: "ci", Namespace: "acme"}, Spec: operator.ScanSourceSpec{ScannerFamily: "semgrep", IngestionPolicy: &p}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := st.GetCondition("Ready")
+		return string(c.Status), c.Reason, c.Message
+	}
+	if s, r, m := ready(domain.IngestionPolicy{CloseScope: "application"}); s != "False" || r != "InvalidPolicy" || !strings.Contains(m, "application is not supported") {
+		t.Errorf("closeScope application: %s %s %s", s, r, m)
+	}
+	if s, r, _ := ready(domain.IngestionPolicy{FieldMerge: "merge"}); s != "False" || r != "InvalidPolicy" {
+		t.Errorf("fieldMerge merge: %s %s", s, r)
+	}
+	no := false
+	if s, _, m := ready(domain.IngestionPolicy{CloseScope: "asset", CloseOldFindings: &no, FieldMerge: "keep", MinimumSeverity: "low"}); s != "True" {
+		t.Errorf("a policy that is applied: %s %s", s, m)
+	}
+}
+
 func TestScanSourceReconciler_TrackedRefs(t *testing.T) {
 	ctx := context.Background()
 	store := apply.NewMemoryConfigStore()

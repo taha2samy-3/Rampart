@@ -54,6 +54,8 @@ type MergeOutcome struct {
 	Untouched   int
 	Reactivated int
 	Closed      int
+	// SkippedMinSeverity counts the records below MinimumSeverity that created or reopened nothing.
+	SkippedMinSeverity int
 	// Fresh lists the findings this batch created or reactivated: what is new in the run (D26). The CI gate
 	// reads it back as ingest_run_result rows, so "new" never depends on a clock.
 	Fresh []*domain.IngestRunResult
@@ -61,7 +63,7 @@ type MergeOutcome struct {
 
 // MergeOptions configures behavioral policies during merge and close (D13).
 type MergeOptions struct {
-	MinimumSeverity domain.Severity // Records below this do not create findings
+	MinimumSeverity domain.Severity // Records below this create no finding and reopen none; an existing one is refreshed
 	DoNotReactivate bool            // If true, fixed findings stay fixed
 	FieldMerge      string          // "scanner" (default) or "keep"
 	IsEphemeral     bool            // If true, runs from untracked PR branches don't change inventory
@@ -209,10 +211,12 @@ func (e *Engine) mergeBatch(
 		existing, exists := existingFindings[rec.FindingKey]
 
 		var targetFinding *domain.Finding
+		belowMinimum := opts.MinimumSeverity != "" && rec.Severity.Rank() < opts.MinimumSeverity.Rank()
 
 		if !exists {
 			// Check minimum severity filter (D13 line 286)
-			if opts.MinimumSeverity != "" && rec.Severity.Rank() < opts.MinimumSeverity.Rank() {
+			if belowMinimum {
+				outcome.SkippedMinSeverity++
 				continue
 			}
 
@@ -268,7 +272,10 @@ func (e *Engine) mergeBatch(
 
 			// Check for reactivation: previously fixed finding reported again by scanner (D13, D18)
 			if existing.State == domain.StateFixed {
-				if !opts.DoNotReactivate {
+				if belowMinimum {
+					outcome.SkippedMinSeverity++
+				}
+				if !opts.DoNotReactivate && !belowMinimum {
 					targetFinding.State = existing.PreviousState
 					if targetFinding.State == "" || targetFinding.State == domain.StateFixed {
 						targetFinding.State = domain.StateOpen
@@ -493,6 +500,18 @@ func (e *Engine) CloseScopeStepWithGuard(
 
 var errCloseHeld = errors.New("ingest: close held for confirmation")
 
+// scopePolicy reads the ingestion policy of the scope's source; nil when the scope has no source or the source has none.
+func scopePolicy(ctx context.Context, st policyReader, scope CloseScope) (*domain.IngestionPolicy, error) {
+	if scope.ScanSourceID == uuid.Nil {
+		return nil, nil
+	}
+	policy, err := st.GetScanSourceIngestionPolicy(ctx, scope.TenantID, scope.ScanSourceID)
+	if err != nil {
+		return nil, fmt.Errorf("ingest: reading the ingestion policy of the source failed: %w", err)
+	}
+	return policy, nil
+}
+
 func (e *Engine) closeScope(
 	ctx context.Context,
 	st Store,
@@ -501,6 +520,13 @@ func (e *Engine) closeScope(
 	enableMassCloseGuard bool,
 ) (CloseScopeResult, error) {
 	var res CloseScopeResult
+
+	// What the source allows a report to close. A policy that cannot be read stops the step: closing by the defaults would
+	// close what the source may have said to leave open (D224).
+	policy, err := scopePolicy(ctx, st, scope)
+	if err != nil {
+		return res, err
+	}
 
 	// Occurrences of this scope not seen in the current run (D13 step 1).
 	existingOccs, err := st.GetActiveScopeOccurrences(ctx, scope)
@@ -533,14 +559,32 @@ func (e *Engine) closeScope(
 	}
 
 	now := time.Now().UTC()
-	var fixedFindings []*domain.Finding
+	var fixedFindings, undetected []*domain.Finding
 	var events []*domain.FindingEvent
+	noLongerDetected := func(f *domain.Finding) {
+		f.Detection = domain.DetectionAbsent
+		undetected = append(undetected, f)
+		events = append(events, &domain.FindingEvent{
+			ID: domain.NewID(), FindingID: f.ID, At: now, Actor: "system:parser", Type: "no_longer_detected",
+			Note: "ingest_run " + currentRunID.String(),
+		})
+	}
 	for _, f := range activeFindings {
 		// Only active dispositions are auto-closed (D18: not_affected/risk_accepted stay as-is).
 		if f.State != domain.StateOpen && f.State != domain.StateUnderInvestigation && f.State != domain.StateAffected {
 			continue
 		}
 		if presentCounts[f.ID]-absentByFinding[f.ID] > 0 {
+			continue
+		}
+		// A finding another tool stopped reporting is that tool's to close: its source may have said to leave it open.
+		if absentByFinding[f.ID] == 0 && scope.ScannerFamily != "" && f.RuleScannerFamily != scope.ScannerFamily {
+			continue
+		}
+		if !policy.ClosesOldFindings() { // D13 step 2 is skipped, step 1 is not: it stays open and is no longer detected
+			if f.Detection == domain.DetectionPresent { // said once, not in every later run
+				noLongerDetected(f)
+			}
 			continue
 		}
 		resFixed := domain.ResolutionFixed
@@ -572,31 +616,23 @@ func (e *Engine) closeScope(
 	if err != nil {
 		return res, fmt.Errorf("ingest: counting occurrences failed: %w", err)
 	}
-	var undetected []*domain.Finding
 	for _, f := range decided {
 		if decidedCounts[f.ID]-absentByFinding[f.ID] > 0 {
 			continue
 		}
-		f.Detection = domain.DetectionAbsent
-		undetected = append(undetected, f)
-		events = append(events, &domain.FindingEvent{
-			ID: domain.NewID(), FindingID: f.ID, At: now, Actor: "system:parser", Type: "no_longer_detected",
-			Note: "ingest_run " + currentRunID.String(),
-		})
+		noLongerDetected(f)
 	}
 
 	// Mass-close guard (D22): hold the close when it would close more than
 	// maxClosePercent (default 50%) of the scope's open findings AND more than minHeldClose (default 20).
 	thresholdPercent := float64(massClosePercent)
 	minFindings := massCloseMinFindings
-	if scope.ScanSourceID != uuid.Nil {
-		if policy, err := st.GetScanSourceIngestionPolicy(ctx, scope.TenantID, scope.ScanSourceID); err == nil && policy != nil {
-			if policy.MaxClosePercent != nil {
-				thresholdPercent = *policy.MaxClosePercent
-			}
-			if policy.MinHeldClose != nil {
-				minFindings = *policy.MinHeldClose
-			}
+	if policy != nil {
+		if policy.MaxClosePercent != nil {
+			thresholdPercent = *policy.MaxClosePercent
+		}
+		if policy.MinHeldClose != nil {
+			minFindings = *policy.MinHeldClose
 		}
 	}
 
@@ -1299,6 +1335,18 @@ func (m *MemoryStore) GetActiveScopeFindings(ctx context.Context, tenantID uuid.
 		}
 	}
 	return result, nil
+}
+
+// TrackHasFindings says whether the asset ever had a finding on the track, whatever its state now (D225).
+func (m *MemoryStore) TrackHasFindings(_ context.Context, tenantID, assetID uuid.UUID, track string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, f := range m.findings {
+		if f.TenantID == tenantID && f.AssetID == assetID && f.Track == track {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (m *MemoryStore) CountPresentOccurrences(ctx context.Context, tenantID uuid.UUID, findingID uuid.UUID) (int, error) {

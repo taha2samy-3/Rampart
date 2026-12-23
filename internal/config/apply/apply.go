@@ -174,7 +174,11 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			Namespaces       []string `json:"namespaces"`
 			InternalPackages []string `json:"internalPackages"`
 		}
-		_ = json.Unmarshal(header.Spec, &spec)
+		if len(header.Spec) > 0 {
+			if err := json.Unmarshal(header.Spec, &spec); err != nil {
+				return "", fmt.Errorf("apply: invalid Tenant spec: %w", err)
+			}
+		}
 		if err := domain.ValidateInternalPackages(spec.InternalPackages); err != nil {
 			return "", fmt.Errorf("apply: tenant %q: %w", header.Metadata.Name, err)
 		}
@@ -468,7 +472,11 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			TrustRules      []domain.TrustRule      `json:"trustRules"`
 			Auth            domain.AuthSpec         `json:"auth"`
 		}
-		_ = json.Unmarshal(header.Spec, &spec)
+		if len(header.Spec) > 0 { // a source without a spec takes the defaults; one that cannot be read is refused (D224)
+			if err := json.Unmarshal(header.Spec, &spec); err != nil {
+				return "", fmt.Errorf("apply: invalid ScanSource spec: %w", err)
+			}
+		}
 
 		namespace := defaultNamespace(header.Metadata.Namespace)
 		tenant, err := a.store.GetTenantByNamespace(ctx, namespace)

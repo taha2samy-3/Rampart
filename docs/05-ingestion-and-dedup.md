@@ -113,8 +113,8 @@ Guarantees:
 |---|---|
 | `import-scan` vs `reimport-scan` | one endpoint; a run is always a reimport within its `(asset, source, scope)`; first run just creates |
 | `auto_create_context` | `ScanSource.mapping` + `Application.selectors`; unknown assets are created under the default application |
-| `close_old_findings` / `_product_scope` | `ingestionPolicy.closeOldFindings` + `closeScope: asset|application` |
-| `do_not_reactivate` | `ingestionPolicy.doNotReactivate` (per source or per run) |
+| `close_old_findings` / `_product_scope` | `ingestionPolicy.closeOldFindings`, always per asset. There is no product scope: it would close the findings of every other asset (D224) |
+| `do_not_reactivate` | `ingestionPolicy.doNotReactivate`, per source |
 | `minimum_severity` | `ingestionPolicy.minimumSeverity` |
 | `scan_date` | `context.scanFinished` |
 | `group_by` | `FindingGroup` auto-grouping policy (component / rule / file / cve) |

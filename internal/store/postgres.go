@@ -639,6 +639,16 @@ func (s *PostgresStore) GetActiveScopeFindings(ctx context.Context, tenantID, as
 	return findings, err
 }
 
+// TrackHasFindings says whether the asset ever had a finding on the track, whatever its state now (D225).
+func (s *PostgresStore) TrackHasFindings(ctx context.Context, tenantID, assetID uuid.UUID, track string) (bool, error) {
+	var has bool
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM finding WHERE tenant_id = $1 AND asset_id = $2 AND track = $3)`,
+			tenantID, assetID, track).Scan(&has)
+	})
+	return has, err
+}
+
 // CountPresentOccurrences counts the number of present occurrences for a finding (D12).
 func (s *PostgresStore) CountPresentOccurrences(ctx context.Context, tenantID, findingID uuid.UUID) (int, error) {
 	var count int

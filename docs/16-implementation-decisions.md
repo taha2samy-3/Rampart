@@ -147,7 +147,7 @@ These are baked into module paths, CRD groups, labels and token prefixes, so the
 
 **Track.** Findings on an asset are kept per *track*, a named line of versions: for repositories the branch (`main`, `release/1.x`), for images and workloads the environment (`prod`, `staging`) or, if none is given, `default`. The track comes from `ScanSource.mapping.trackFrom` (default: `context.environment`, else `context.branch` when it is a tracked ref, else `default`).
 
-**Tracked and ephemeral runs.** A `ScanSource` lists `trackedRefs` (default: the repository default branch and `release/*`). A run whose branch is not tracked (pull requests, feature branches) is **ephemeral**: it is parsed, fingerprinted and compared with the baseline track (`mapping.baselineTrack`, default `main`) to produce the CI gate result (new, existing, fixed), and its results are stored for 30 days in `ingest_run_result`. It does not create, update or close findings in the inventory. This removes branch churn entirely.
+**Tracked and ephemeral runs.** A `ScanSource` lists `trackedRefs` (default: the repository default branch and `release/*`). A run whose branch is not tracked (pull requests, feature branches) is **ephemeral**: it is parsed, fingerprinted and compared with the baseline track (which one: D225) to produce the CI gate result (new, existing, fixed), and its results are stored for 30 days in `ingest_run_result`. It does not create, update or close findings in the inventory. This removes branch churn entirely.
 
 **Resolution order for a run** (first match wins, per finding when a report spans several targets):
 
@@ -298,7 +298,7 @@ Rules:
 - Findings in `not_affected`, `risk_accepted`, `out_of_scope`, `duplicate` keep their state; only their occurrences flip to `present = false`, which the UI shows as "no longer detected".
 - `minimumSeverity`: a staged record below the threshold does not create a finding, but if the finding already exists its occurrence is refreshed, so it is not closed by absence.
 - `closeOldFindings = false`: step 2 is skipped; step 1 still runs.
-- `closeScope: application` widens step 1 and 2 from one asset to all assets of the application for that source and family.
+- `closeScope: application` widens step 1 and 2 from one asset to all assets of the application for that source and family. (Refused since D224.)
 - A run with `record_errors > 0` ends as `completed_with_errors` and skips the close step.
 
 ## D14. Phase 1 read path and risk (closes M1, M2)
@@ -585,7 +585,7 @@ Built as D2 and D9 specify. What was decided while building it:
 ## D37. Correlation key, ephemeral runs, the CI gate, and a SARIF severity fix (Phase 1 and the gate of Phase 2)
 
 - **`correlation_key` (D24).** Written at ingest and indexed; findings that share it form a correlation group shown as `also_reported_by` on `GET /findings/{id}` (`[{id, scanner, rule_id, state}]`, at most 50). It never merges findings. SCA: canonical vulnerability id + `purl_base` + asset + track, where an identifier that is an alias of a CVE (D11, D19) correlates under the CVE; SAST: first CWE + file path + function (the logical location) + asset + track; other categories have no key. Tested on PostgreSQL: Trivy under a CVE and Grype under a GHSA id of that CVE stay two findings and list each other; an unrelated finding does not join. Parse time still does not resolve aliases: a finding stored under a GHSA key is moved to the CVE's key by the `RekeyJob` (D50), and `finding_key_alias` keeps the old key finding it.
-- **Ephemeral runs (D10).** A run from an untracked ref (`refs/pull/*`, `pr/*`, `merge-requests/*`, a feature branch) parses and fingerprints the report **against the baseline track** (`main`) and writes one `ingest_run_result` row per finding (`is_new` = absent or no longer present on the baseline, existing, and `is_fixed` for baseline findings of the same tools that the run lacks). It creates, updates and closes nothing in the inventory, and a retried job replaces its rows. Stats: `created` is new, `untouched` is existing, `closed` is fixed. The baseline track name is not yet configurable per source (`mapping.baselineTrack` is `main`).
+- **Ephemeral runs (D10).** A run from an untracked ref (`refs/pull/*`, `pr/*`, `merge-requests/*`, a feature branch) parses and fingerprints the report **against the baseline track** (which one: D225) and writes one `ingest_run_result` row per finding (`is_new` = absent or no longer present on the baseline, existing, and `is_fixed` for baseline findings of the same tools that the run lacks). It creates, updates and closes nothing in the inventory, and a retried job replaces its rows. Stats: `created` is new, `untouched` is existing, `closed` is fixed. The baseline track name is not yet configurable per source (`mapping.baselineTrack` is `main`).
 - **Tracked runs** store the findings they created or reactivated as `ingest_run_result` rows too (`is_new`), written by the merge, so "new in this run" never depends on a clock (a client's scan time can be minutes older than the upload).
 - **CI gate (D26).** `POST /api/v1/gate` on the query API with `{source, context{commit|imageDigest}, expect[], wait, timeoutSeconds, failOn}`. It finds the runs of the build by commit or image digest, matches each `expect` entry to a run by the scanner in its report, its declared family or format (`sbom` matches an SBOM format), waits for them to finish (`wait`, polling every 2 s, at most 30 minutes), and answers `{pass, reasons[], summary{new, fixed, existing}, blocking[], runs[]}`. It fails closed: a declared run that is missing, failed or stale, a build with no runs, an unreadable result, and a timeout all give `pass: false`. The built-in rule is "a new or reactivated finding at `failOn` or above blocks" (default `critical`); `failOn` is ours, and the generic `Policy` rules of doc 05 are Phase 5. Not built: `byBand`, the `url`, the SARIF subset for annotations, waiting for linked Dependency-Track runs (Phase 3).
 - **CLI.** `rampart upload` sends `--branch --commit --repository --image-ref --image-digest --environment --scanner --format --build-id --pipeline-url`, defaulting from GitHub Actions and GitLab CI variables (a pull request ref makes the run ephemeral). `rampart gate --commit|--image-digest --expect a,b [--wait] [--timeout] [--fail-on]` calls the endpoint and exits non-zero when it fails. The old `gate` that read the whole inventory is gone.
@@ -1374,7 +1374,7 @@ D73 let `api_token.rate_limit` and `api_token.quota` **override** the global def
 | Declared size of a presigned upload | `ingest.maxReportBytes` | 512 MiB | yes, at create and signed into the URL (D9, D34) |
 | Webhook deliveries per address and connector | `limits.webhookPerMinute` | 60 a minute, burst 5 | yes (D73, D78) |
 | `Tenant.spec.quotas` (`maxIngestsPerHour`, `maxReportBytes`) | docs/04 | — | **not built**: the resource field is not read. When built it joins the same rule: the smallest of platform, tenant, source and token wins |
-| `ScanSource.ingestionPolicy.maxReportBytes` | docs/04, stored | — | **not built**: stored, not enforced |
+| `ScanSource.ingestionPolicy.maxReportBytes` | docs/04 | — | yes, on both upload paths; it only lowers `ingest.maxReportBytes` (D224) |
 
 - **Tested:** `TestTokenCannotRaiseLimits` (a token asking for rate 1000 and quota 1,000,000 is held to the platform's 5 a second and 2 an hour) and `TestTokenQuotaTightensOnItsOwnCounter` (a token with quota 1 gets one upload while another token of the tenant keeps the tenant's quota); the D73 tests unchanged.
 
@@ -4795,3 +4795,52 @@ Nothing that was written was lost in either case. The test accepts up to 30 s an
 **To change the contract:** change it here and in `parsers`, then move the pins in `.github/parser-modules.env`. CI refuses one without the other.
 
 **Tests.** `hack/parsercontract`: the script accepts the copies as they are. It refuses a field less, a changed function in `sbom-parsers`, a missing file, a new file and a new package. `TestRawFindingReadsWhatPublishedParsersWrite` holds the JSON names, which the parsers already published depend on.
+
+## D224: every setting of `ingestionPolicy` is applied or refused (2026-12-23)
+
+**Context.** The review of D13 and D22 against the code found that a `ScanSource` accepted seven settings that nothing read: `minimumSeverity`, `closeOldFindings`, `closeScope`, `doNotReactivate`, `fieldMerge`, `maxReportBytes` and `acceptedFormats`. A source with `closeOldFindings: false` closed findings all the same. The merge had the options, and the processor never set them.
+
+A second error was in what did work. A token with `min_sev` had its records dropped before the merge. The scanner still reported them, and the close step saw them as gone, so findings that exist were marked as fixed.
+
+**Decision.**
+
+| Setting | Effect |
+|---|---|
+| `minimumSeverity` | A record below it creates no finding and reopens none. A finding that exists is refreshed, so it is not closed (D13). The stricter of the source's value and the token's `min_sev` applies (D22). A severity the scanner does not state counts as below every minimum |
+| `closeOldFindings: false` | What is no longer reported stays open, with `detection` `absent` and one event. The mass-close guard has nothing to hold |
+| `doNotReactivate: true` | A fixed finding that is reported again stays fixed |
+| `fieldMerge: keep` | The stored title, description and severity stay |
+| `maxReportBytes` | Lowers `ingest.maxReportBytes` for the source. It cannot raise it |
+| `acceptedFormats` | The names of `Parser` resources; `sbom-` may be left out. Empty allows any |
+| `closeScope` | `asset` only. `application` is refused |
+
+- Size and format are refused before an asset or a run exists. A report whose format was left to detection is refused by the worker, with `format_not_accepted`.
+- A value that is not in the table is refused by the CRD, by the operator (`Ready=False`, `InvalidPolicy`) and by `rampart apply`. `rampart apply` also ignored a `ScanSource` or `Tenant` spec it could not read; it now says so.
+- A policy that cannot be read stops the run, which is tried again. The defaults close findings, so they are not a safe stand-in.
+- A finding that one tool's source left open is not closed by another tool's report on the same asset.
+
+**Why `closeScope: application` is refused and not built.** A run describes one asset. Closing over the application would close, at each upload, all that the source reported for the other assets: two images of one application would close each other's findings in turn. DefectDojo's product scope has the same effect.
+
+**When upgrading.** A `ScanSource` that has one of these settings starts to follow it. One with `closeScope: application` becomes `Ready=False` and keeps its last valid policy.
+
+**Not changed.** `no_close` on a token still skips the whole close step, so `detection` does not change either.
+
+**Tests.** `internal/domain/ingestion_policy_test.go`, `internal/ingest/ingestion_policy_test.go`, `internal/store/ingestion_policy_test.go` on PostgreSQL, and the apply and operator tests.
+
+## D225: what a pull request is compared with (2026-12-23)
+
+**Context.** An ephemeral run was always compared with the track `main` on its own asset. D10 promised `mapping.baselineTrack`, and nothing set it. Two common cases were therefore wrong, and the CI gate called every old finding new:
+- a repository whose branch is `master` or `develop`;
+- an application of type `repo`. Its findings are on the asset `repository@branch` (D173), and a pull request is filed on the asset of the repository, which has none.
+
+**Decision.** The baseline is the first of these that applies:
+1. The branch of the run's application, on the run's asset.
+2. The application of type `repo` that names the repository: its branch, on its own asset. Between several, `main` comes first, then `master`, then `default`, then the smallest slug.
+3. On the run's asset, the branches that `trackedRefs` names exactly, `main` first; or `main`, `master`, `default` when it names none. The first that ever had a finding is used.
+
+- A finding that is below the minimum severity is not a result of the run, and the baseline's is not counted as fixed.
+- A clean baseline is still the baseline. "Ever had a finding" counts fixed ones, so a clean `main` is not passed over for another branch, which could hide what is new.
+
+**Not built.** The branch a pull request is for. The upload does not say it, so a pull request for `lts` in a repository with applications for `main` and `lts` is compared with `main`. It needs a new field in the upload context, which the parsers share (D223).
+
+**Tests.** `TestBaseline_*` in `internal/ingest` and `internal/store`.

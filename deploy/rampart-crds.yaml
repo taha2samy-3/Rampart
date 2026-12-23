@@ -3690,24 +3690,40 @@ spec:
                   properties:
                     minimumSeverity:
                       type: string
+                      enum: ["critical", "high", "medium", "low", "info"]
+                      description: >-
+                        A record below it creates no finding and reopens none. A finding that exists is still refreshed, so it is not closed for its severity.
                     closeOldFindings:
                       type: boolean
+                      description: >-
+                        false: a finding the source stops reporting stays open and is marked as no longer detected. Default true.
                     closeScope:
                       type: string
+                      enum: ["asset"]
                     doNotReactivate:
                       type: boolean
+                      description: true keeps a fixed finding fixed when it is reported again. Default false.
                     fieldMerge:
                       type: string
+                      enum: ["scanner", "keep"]
+                      description: >-
+                        Whose title, description and severity win when a finding is reported again: the scanner's (default), or the stored ones.
                     maxClosePercent:
                       type: number
                     minHeldClose:
                       type: integer
                     maxReportBytes:
                       type: integer
+                      format: int64
+                      minimum: 1
+                      description: Lowers ingest.maxReportBytes for this source. It cannot raise it.
                     acceptedFormats:
                       type: array
+                      maxItems: 50
+                      description: The names of the parsers this source may use, as in the Parser resources. Empty allows any.
                       items:
                         type: string
+                        minLength: 1
                 trackedRefs:
                   type: array
                   maxItems: 50
