@@ -33,12 +33,16 @@ func (s *PostgresStore) SaveApplicationCodeowners(ctx context.Context, tenantID,
 			_, err := tx.Exec(ctx, `DELETE FROM application_codeowners WHERE tenant_id = $1 AND application_id = $2`, tenantID, appID)
 			return err
 		}
-		_, err := tx.Exec(ctx, `
+		// Only for an application of this tenant: the foreign key alone would take another tenant's id.
+		tag, err := tx.Exec(ctx, `
 			INSERT INTO application_codeowners (tenant_id, application_id, content, updated_by, updated_at)
-			VALUES ($1, $2, $3, $4, NOW())
+			SELECT $1, a.id, $3, $4, NOW() FROM application a WHERE a.tenant_id = $1 AND a.id = $2
 			ON CONFLICT (tenant_id, application_id) DO UPDATE SET
 				content = EXCLUDED.content, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
 			tenantID, appID, content, by)
+		if err == nil && tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
 		return err
 	})
 }

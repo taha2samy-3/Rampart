@@ -3914,3 +3914,66 @@ kube-bench (Aqua Security, Apache-2.0) ships each CIS Kubernetes Benchmark versi
 - kube-bench was not run against a cluster here. The report shapes in the tests follow kube-bench's JSON fields as the parser reads them.
 
 **Left in G3.** SLSA from build provenance.
+
+## D193: Backstage's catalog-info.yaml is sent by CI; its owner is the team only where the Application resource names none (B4) (2026-12-23)
+
+**Context.** B4 lists Backstage owners next to CODEOWNERS (D186). D176 stores team, on-call and labels from the Application resource.
+
+Backstage's descriptor format (backstage.io, "Descriptor Format of Catalog Entities", and "References", read 2026-12-23) says:
+- an entity reference is `[<kind>:][<namespace>/]<name>`, compared without case;
+- `spec.owner` is required on Component, API, Resource, System and Domain;
+- the owner's kind defaults to Group (User is also allowed), and its namespace defaults to the entity's own;
+- a name is 1–63 characters of `[a-zA-Z0-9]`, separated by `-`, `_` or `.`;
+- a namespace is `[a-zA-Z0-9]` separated by `-`;
+- one file may hold many entities, as YAML documents.
+
+**Decision.**
+- **CI sends the file, as for CODEOWNERS.**
+  - The endpoint is `PUT /api/v1/applications/{id}/catalog-info` with `{"content": "...", "entity": "<ref>"}`, for a maintainer. `GET` returns it to a viewer.
+  - `""` removes the file.
+  - Rampart does not call a Backstage server. That would need a URL and a token per tenant, and would add another outbound client. The file is in the repository CI already checks out, and that is the same file Backstage reads.
+- **The file is parsed as Backstage defines it** (`domain.ParseCatalogInfo`):
+  - every document is read;
+  - the kinds that must have an owner must have one;
+  - an owner is Group or User, after defaults;
+  - names and namespaces are checked with Backstage's rules;
+  - refs are lowercased;
+  - a duplicate ref is refused;
+  - there are at most 200 documents and the file is under 1 MiB.
+  - A file that breaks these rules is a 422 that names the document and field. Nothing is stored then.
+- **One entity describes the application** (`domain.ChooseCatalogEntity`). It is picked in this order:
+  1. the one named in the request;
+  2. the only entity;
+  3. the only Component;
+  4. the one whose name is the application's slug.
+
+  Anything else is a 422 that lists the refs, so CI can name one. Rampart does not guess.
+- **The owner is the team only where the resource names none.**
+  - The Application resource is what a team declares to Rampart (D176), so a catalog never replaces its `team`.
+  - The owner is kept in its own table (`application_catalog_entity`, forced RLS). It is never written into `application.team`, so when a resource drops its team, the owner shows again, and when a resource sets one, the resource's team wins.
+  - The coverage query and the catalog-info response return `team_source` (`resource`, `backstage` or empty). The overview shows "(owner in Backstage)" next to such a team.
+  - The full ref (`group:default/payments`) is shown, not a shortened name, because two namespaces may hold the same name.
+- **A save is only for an application of the caller's tenant.** The store inserts from `application` filtered by tenant, and returns `ErrNotFound` otherwise.
+  - The foreign key to `application(id)` alone would have accepted another tenant's application id.
+  - The same guard was added to `SaveApplicationCodeowners` (D186), which had the same gap, though no handler reached it: both handlers look the application up first.
+  - An application removed between the lookup and the save is a 404, not a 500.
+
+**Why not more of the entity.**
+- `spec.system`, `spec.lifecycle` and the entity ref are stored and returned, but nothing else uses them yet.
+- Groups are not resolved to members: that needs the Backstage server, which Rampart does not call. Notification routing by team stays as D176 defines it.
+
+**Tests.**
+- `TestParseEntityRef`, `TestParseCatalogInfo`, `TestParseCatalogInfoRefusals`, `TestChooseCatalogEntity` and `FuzzParseCatalogInfo` (fuzzed for 20 s, no failure). Two mutants were caught: defaulting the owner's namespace to `default` instead of the entity's, and accepting a System as an owner.
+- `TestCatalogInfoHandler`, `TestCatalogInfoKeepsTheResourceTeam`, `TestCatalogInfoRefusals` (413, 400 for NUL, a missing field or an unknown field, 422, viewer refused on PUT), `TestCatalogInfoNeedsAStoreThatKeepsIt` (501), `TestCatalogInfoSaveFailures` (404 for a vanished application, a 500 that does not leak the store's error). Mutation: dropping the 404 branch is caught.
+- `TestCatalogEntityOwnership_OnPostgreSQL`:
+  - the owner becomes the team;
+  - a resource team wins, and the owner comes back when the resource drops it;
+  - `application.team` is never written;
+  - a second save replaces the first;
+  - another tenant can neither read the entity nor write an entity or a CODEOWNERS file for the application;
+  - an entity for no application is refused;
+  - the database refuses an owner that is not a group or a user;
+  - removal clears the team.
+- The overview test checks that the Backstage mark is shown only for `team_source: backstage`.
+
+**Not verified.** No Backstage server was run here. The rules come from Backstage's published descriptor and reference documents, not from its source code.

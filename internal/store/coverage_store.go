@@ -11,10 +11,13 @@ import (
 
 // ApplicationCoverageRow is one application's scan coverage over the requested window (B6), with its owners (B4).
 type ApplicationCoverageRow struct {
-	ApplicationID     uuid.UUID         `json:"application_id"`
-	Slug              string            `json:"slug"`
-	Name              string            `json:"name"`
-	Team              string            `json:"team,omitempty"`
+	ApplicationID uuid.UUID `json:"application_id"`
+	Slug          string    `json:"slug"`
+	Name          string    `json:"name"`
+	Team          string    `json:"team,omitempty"`
+	// TeamSource says where Team came from: "resource" (the Application resource) or "backstage" (the owner of its
+	// catalog entity, used only when the resource names no team; D193).
+	TeamSource        string            `json:"team_source,omitempty"`
 	OnCall            string            `json:"on_call,omitempty"`
 	Labels            map[string]string `json:"labels,omitempty"`
 	CoveredCategories []string          `json:"covered_categories"`
@@ -31,10 +34,14 @@ func (s *PostgresStore) ListCoverageApplications(ctx context.Context, tenantID u
 	var out []ApplicationCoverageRow
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT id, slug, name, coalesce(team, ''), coalesce(on_call, ''), labels
-			  FROM application
-			 WHERE tenant_id = $1
-			 ORDER BY name ASC, id ASC`, tenantID)
+			SELECT a.id, a.slug, a.name,
+			       CASE WHEN coalesce(a.team, '') <> '' THEN a.team ELSE coalesce(c.owner_ref, '') END,
+			       CASE WHEN coalesce(a.team, '') <> '' THEN 'resource' WHEN c.owner_ref IS NOT NULL THEN 'backstage' ELSE '' END,
+			       coalesce(a.on_call, ''), a.labels
+			  FROM application a
+			  LEFT JOIN application_catalog_entity c ON c.tenant_id = a.tenant_id AND c.application_id = a.id
+			 WHERE a.tenant_id = $1
+			 ORDER BY a.name ASC, a.id ASC`, tenantID)
 		if err != nil {
 			return err
 		}
@@ -42,7 +49,7 @@ func (s *PostgresStore) ListCoverageApplications(ctx context.Context, tenantID u
 		for rows.Next() {
 			var r ApplicationCoverageRow
 			var labelsRaw []byte
-			if err := rows.Scan(&r.ApplicationID, &r.Slug, &r.Name, &r.Team, &r.OnCall, &labelsRaw); err != nil {
+			if err := rows.Scan(&r.ApplicationID, &r.Slug, &r.Name, &r.Team, &r.TeamSource, &r.OnCall, &labelsRaw); err != nil {
 				return err
 			}
 			if len(labelsRaw) > 2 {

@@ -214,6 +214,8 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/applications/{id}/releases", a.handleApplicationReleases)        // its releases, the latest first (D173)
 	routes.HandleFunc("GET /api/v1/applications/{id}/codeowners", a.handleGetCodeowners)            // its CODEOWNERS file (D186)
 	routes.HandleFunc("PUT /api/v1/applications/{id}/codeowners", a.handlePutCodeowners)            // CI sends it; applied at once
+	routes.HandleFunc("GET /api/v1/applications/{id}/catalog-info", a.handleGetCatalogInfo)         // its Backstage entity and owner (D193)
+	routes.HandleFunc("PUT /api/v1/applications/{id}/catalog-info", a.handlePutCatalogInfo)         // CI sends catalog-info.yaml
 	routes.HandleFunc("GET /api/v1/applications/{id}/components/history", a.handleComponentHistory) // one package over time (D159)
 	routes.HandleFunc("GET /api/v1/license-groups", a.handleListLicenseGroups)                      // D158
 	routes.HandleFunc("PATCH /api/v1/applications/{id}", a.handleUpdateApplicationContext)          // what the score knows about it (D136)

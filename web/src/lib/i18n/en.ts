@@ -1003,6 +1003,7 @@ export const en = {
     coverageUnavailable: 'Scan coverage is not available on this server.',
     coverageFailed: 'Scan coverage could not be loaded. Reload the page to try again.',
     coverageMissing: 'Missing: {{cats}}',
+    coverageTeamBackstage: 'owner in Backstage',
   },
   proofs: {
     title: 'Proof',

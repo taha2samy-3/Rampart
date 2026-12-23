@@ -14,7 +14,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W5 and W8 are skeletons (nothing calls them); W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are modelled (D173) | 4 |
 | Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
-| P1 features (v1.0 exit) | of 20: 16 done, 4 in part (B4 Backstage only, G3, H12, H13), 0 not working | 6 |
+| P1 features (v1.0 exit) | of 20: 17 done, 3 in part (G3, H12, H13), 0 not working | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), without SLO or encryption | 7 |
 
 ## 2. Open pull requests
@@ -92,7 +92,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | A10 | Generic JSON findings | done | D98 |
 | A11 | Declarative parser mappings | done | `IntegrationPackage` `runtime: mapping` (D98) |
 | A18 | WASM parser plugins as signed OCI artifacts | done | The 16 module images are cosign keyless-signed by their repositories' CI. CI verifies the signature of every digest the chart pins, with the exact signing identity, and the server checks each `parser.wasm` against its pinned SHA-256 (D185). Admission-time verification in the cluster is the operator's choice. |
-| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | in part | team, on-call and labels are stored and shown (D176). CODEOWNERS: CI sends the file, it is matched with GitHub's rules and applied to findings on every send and scan; a person's owner is never replaced (D186). **Left:** Backstage `catalog-info.yaml` owners: none |
+| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | done | team, on-call and labels are stored and shown (D176). CODEOWNERS: CI sends the file, it is matched with GitHub's rules and applied to findings on every send and scan; a person's owner is never replaced (D186). Backstage: CI sends `catalog-info.yaml`, parsed with Backstage's reference rules; the chosen entity's owner is the team where the resource names none, shown as such (D193) |
 | B6 | Coverage: assets lacking SAST, SCA, secrets or container scans in the last N days | done | per application and `GET /api/v1/coverage`, with team and on-call (D176); the tenant view reads scans as compliance does and says when it cannot (D187) |
 | B7 | SBOM inventory with dependency graph and licences | done | D131 to D133, docs/40 |
 | C7 | Finding groups for bulk ticketing | done | D90 |
@@ -108,7 +108,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | the bundle lists the rendered chart's pinned images, parser modules included, and is built in CI; image saving and `mirror.sh` exist but were not run; no install under the air-gap NetworkPolicy (D181, docs/56 B7) |
 | H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests (D183). It becomes done once that CI job has passed. |
 
-Totals, of 20 (corrected 2026-12-23, after D190): done 16 (A3, A9, A10, A11, A18, B6, B7, C7, C8, D4, F1, F3, F4, F8, F9, H6); in part 4 (B4 Backstage only, G3, H12, H13); not working 0.
+Totals, of 20 (corrected 2026-12-23, after D193): done 17 (A3, A9, A10, A11, A18, B4, B6, B7, C7, C8, D4, F1, F3, F4, F8, F9, H6); in part 3 (G3, H12, H13); not working 0.
 
 ## 7. Phase 4 itself (docs/09)
 

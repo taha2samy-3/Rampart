@@ -1233,6 +1233,8 @@ export interface TenantCoverageRow {
   slug: string;
   name: string;
   team?: string;
+  // where the team comes from: the Application resource, or the owner of its Backstage entity (D193)
+  team_source?: 'resource' | 'backstage' | '';
   on_call?: string;
   labels?: Record<string, string>;
   covered_categories: string[];

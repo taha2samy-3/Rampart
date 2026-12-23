@@ -5529,6 +5529,206 @@
           }
         }
       }
+    },
+    "/api/v1/applications/{id}/catalog-info": {
+      "get": {
+        "summary": "The application's Backstage entity, read from the catalog-info.yaml its CI sent, and the team Rampart shows (viewer) (D193)",
+        "tags": [
+          "applications"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stored file, its entity and the team",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogInfoResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role does not allow it on this application",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The store does not keep catalog entities (in-memory)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "CI sends the repository's catalog-info.yaml; the entity's owner becomes the team when the Application resource names none (maintainer) (D193)",
+        "tags": [
+          "applications"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogInfoRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored; the entity and the team",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogInfoResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a valid body, or a NUL character in the file",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role does not allow it on this application",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The store does not keep catalog entities (in-memory)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is 1 MiB or larger",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The file breaks Backstage's rules, or describes several entities and none is clearly this application",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6291,6 +6491,14 @@
             "type": "string",
             "format": "date-time",
             "description": "The latest completed scan of any kind in the window"
+          },
+          "team_source": {
+            "type": "string",
+            "enum": [
+              "resource",
+              "backstage"
+            ],
+            "description": "Where team came from: the Application resource, or the owner of its Backstage entity (D193)"
           }
         }
       },
@@ -6501,6 +6709,103 @@
             "items": {
               "$ref": "#/components/schemas/IntegrationPackageItem"
             }
+          }
+        }
+      },
+      "CatalogEntity": {
+        "type": "object",
+        "required": [
+          "ref",
+          "kind",
+          "name",
+          "owner"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "The entity as Backstage writes it between systems: kind:namespace/name, lower case"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "Component",
+              "API",
+              "Resource",
+              "System",
+              "Domain"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string",
+            "description": "The owner, complete and lower case: group:<namespace>/<name> or user:<namespace>/<name>"
+          },
+          "system": {
+            "type": "string"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        }
+      },
+      "CatalogInfoRequest": {
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The repository's catalog-info.yaml (under 1 MiB), or \"\" to remove it"
+          },
+          "entity": {
+            "type": "string",
+            "description": "The entity that describes this application, [kind:][namespace/]name (kind defaults to component), when the file describes several"
+          }
+        }
+      },
+      "CatalogInfoResponse": {
+        "type": "object",
+        "required": [
+          "content",
+          "entities"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "entity": {
+            "$ref": "#/components/schemas/CatalogEntity"
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntity"
+            }
+          },
+          "team": {
+            "type": "string",
+            "description": "The application's team as Rampart shows it: the Application resource's, else the entity's owner"
+          },
+          "team_source": {
+            "type": "string",
+            "enum": [
+              "resource",
+              "backstage"
+            ]
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

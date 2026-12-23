@@ -6206,6 +6206,187 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/applications/{id}/catalog-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The application's Backstage entity, read from the catalog-info.yaml its CI sent, and the team Rampart shows (viewer) (D193) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The stored file, its entity and the team */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CatalogInfoResponse"];
+                    };
+                };
+                /** @description Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The role does not allow it on this application */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description No such application */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The store does not keep catalog entities (in-memory) */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        /** CI sends the repository's catalog-info.yaml; the entity's owner becomes the team when the Application resource names none (maintainer) (D193) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CatalogInfoRequest"];
+                };
+            };
+            responses: {
+                /** @description Stored; the entity and the team */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CatalogInfoResponse"];
+                    };
+                };
+                /** @description Not a valid body, or a NUL character in the file */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The role does not allow it on this application */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description No such application */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The file is 1 MiB or larger */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The file breaks Backstage's rules, or describes several entities and none is clearly this application */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The store does not keep catalog entities (in-memory) */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6459,6 +6640,11 @@ export interface components {
              * @description The latest completed scan of any kind in the window
              */
             last_scan_at?: string;
+            /**
+             * @description Where team came from: the Application resource, or the owner of its Backstage entity (D193)
+             * @enum {string}
+             */
+            team_source?: "resource" | "backstage";
         };
         TenantCoverageResponse: {
             window_days: number;
@@ -6518,6 +6704,36 @@ export interface components {
         };
         IntegrationPackageList: {
             items: components["schemas"]["IntegrationPackageItem"][];
+        };
+        CatalogEntity: {
+            /** @description The entity as Backstage writes it between systems: kind:namespace/name, lower case */
+            ref: string;
+            /** @enum {string} */
+            kind: "Component" | "API" | "Resource" | "System" | "Domain";
+            name: string;
+            /** @description The owner, complete and lower case: group:<namespace>/<name> or user:<namespace>/<name> */
+            owner: string;
+            system?: string;
+            lifecycle?: string;
+            type?: string;
+        };
+        CatalogInfoRequest: {
+            /** @description The repository's catalog-info.yaml (under 1 MiB), or "" to remove it */
+            content: string;
+            /** @description The entity that describes this application, [kind:][namespace/]name (kind defaults to component), when the file describes several */
+            entity?: string;
+        };
+        CatalogInfoResponse: {
+            content: string;
+            entity?: components["schemas"]["CatalogEntity"];
+            entities: components["schemas"]["CatalogEntity"][];
+            /** @description The application's team as Rampart shows it: the Application resource's, else the entity's owner */
+            team?: string;
+            /** @enum {string} */
+            team_source?: "resource" | "backstage";
+            updated_by?: string;
+            /** Format: date-time */
+            updated_at?: string;
         };
     };
     responses: never;
