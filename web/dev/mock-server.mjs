@@ -14,6 +14,26 @@ const TENANTS = [
   { id: '0a1b2c3d-0000-4000-8000-000000000001', slug: 'acme', name: 'Acme' },
   { id: '0a1b2c3d-0000-4000-8000-000000000002', slug: 'globex', name: 'Globex' },
 ];
+// Automation policies (D228): one enforced, one simulated, one refused.
+const NO_RESULTS = { simulated: 0, applied: 0, nothing_to_change: 0, refused: 0, error: 0 };
+const AUTOMATION = [
+  { origin: 'cluster', name: 'test-code', ref: 'cluster:test-code', in_force: true, results: { ...NO_RESULTS, applied: 3, refused: 1, last_match_at: '2026-12-23T09:12:00Z' },
+    spec: { mode: 'enforce', triggers: ['finding.created'], description: 'Test code is never shipped to a customer.', condition: 'finding.category == "sast" && finding.file.startsWith("test/")',
+      actions: { setState: { state: 'out_of_scope', note: 'Test code, not shipped' }, addTags: ['test-code'] } } },
+  { origin: 'tenant', namespace: 'payments', name: 'low-without-fix', ref: 'payments/low-without-fix', in_force: true, results: { ...NO_RESULTS, simulated: 41, last_match_at: '2026-12-23T09:12:00Z' },
+    spec: { mode: 'simulate', triggers: ['finding.created', 'finding.updated'], condition: 'finding.severity == "medium" && finding.fixed_version == "" && !finding.kev && app.internet_facing == false',
+      actions: { setSeverity: { severity: 'low', reason: 'No fix exists and the application is internal' } } } },
+  { origin: 'tenant', namespace: 'payments', name: 'secrets-to-platform', ref: 'payments/secrets-to-platform', in_force: false, results: NO_RESULTS, error: 'condition: undefined field categry',
+    spec: { mode: 'enforce', condition: 'finding.categry == "secret"', actions: { setOwner: 'platform@acme.example' } } },
+];
+const automationMatches = (ref) => {
+  const p = AUTOMATION.find((a) => a.ref === ref);
+  if (!p) return [];
+  const mode = p.spec.mode;
+  return ['SQL built from a request parameter', 'Weak hash used for a cache key', 'Hard-coded address of a test server', 'Path built from user input in a fixture helper with a long name'].map((title, i) => ({
+    finding_id: `f-${i + 1}`, title, severity: ['critical', 'medium', 'low', 'high'][i], state: mode === 'enforce' ? 'out_of_scope' : 'open', application: 'payments-api', mode,
+    outcome: mode !== 'enforce' ? 'simulated' : i === 3 ? 'refused' : 'applied', detail: mode === 'enforce' && i === 3 ? 'the finding is already decided: not_affected' : undefined, matched_at: '2026-12-23T09:12:00Z' }));
+};
 const LOGIN_METHODS = JSON.parse(process.env.MOCK_METHODS ?? '[{"id":"default","name":"Default SSO","type":"oidc"}]');
 
 // Ingest runs (internal/query/runs.go RunView), newest first.
@@ -1401,6 +1421,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET') {
       if (p === '/api/v1/hierarchy') return json(res, { items: [] });
       if (p === '/api/v1/snapshots') return json(res, { configured: true, items: snapshots(url.searchParams) });
+      if (p === '/api/v1/automation-policies') return json(res, { items: scenario === 'populated' ? AUTOMATION : [], configured: true });
+      if (p === '/api/v1/automation-policies/matches') return json(res, { items: automationMatches(url.searchParams.get('policy')) });
       if (p === '/api/v1/registries' || p === '/api/v1/component-policies' || p === '/api/v1/identity-providers') {
         return json(res, { items: [], configured: true });
       }

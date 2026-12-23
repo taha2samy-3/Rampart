@@ -307,6 +307,111 @@ spec:
       subresources:
         status: {}
 ---
+# deploy/crds/automationpolicy.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: automationpolicies.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: AutomationPolicy
+    listKind: AutomationPolicyList
+    plural: automationpolicies
+    singular: automationpolicy
+    shortNames:
+      - autopol
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Mode, type: string, jsonPath: .spec.mode}
+        - {name: Priority, type: integer, jsonPath: .spec.priority}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [condition, actions]
+              properties:
+                enabled:
+                  type: boolean
+                  default: true
+                description:
+                  type: string
+                  description: Shown with the policy. Say what it is for.
+                mode:
+                  type: string
+                  description: simulate records what the policy would do and changes nothing; enforce does it.
+                  enum: [simulate, enforce]
+                  default: simulate
+                triggers:
+                  type: array
+                  description: finding.created is the first report of a finding; finding.updated is a later scan that changed it.
+                  minItems: 1
+                  items: {type: string, enum: [finding.created, finding.updated]}
+                  default: [finding.created]
+                priority:
+                  type: integer
+                  description: A lower number runs first, then the name decides.
+                  minimum: 0
+                  maximum: 1000
+                  default: 0
+                stop:
+                  type: boolean
+                  description: After this policy acts on a finding, no later policy looks at it in the same scan.
+                  default: false
+                condition:
+                  type: string
+                  minLength: 1
+                  maxLength: 8192
+                  description: >-
+                    A CEL condition over one finding and its application. finding has category, severity, tool_severity, risk_band,
+                    risk_score, state, scanner, rule_id, title, cwes, vulnerability, kev, track, file, purl, image, fixed_version, tags,
+                    owner, codeowners, secret_verified, reopened and age_days. app is the same as in a RiskPolicy.
+                actions:
+                  type: object
+                  description: What happens to a finding that matches. At least one is needed.
+                  minProperties: 1
+                  properties:
+                    setState:
+                      type: object
+                      required: [state, note]
+                      description: Decides the finding as a person would. A decision that is already there is not replaced.
+                      properties:
+                        state: {type: string, enum: [open, under_investigation, affected, not_affected, out_of_scope]}
+                        justification:
+                          type: string
+                          description: Needed for not_affected. One of the OpenVEX justifications.
+                          enum: [component_not_present, vulnerable_code_not_present, vulnerable_code_not_in_execute_path, vulnerable_code_cannot_be_controlled_by_adversary, inline_mitigations_already_exist]
+                        impactStatement: {type: string}
+                        note: {type: string, minLength: 1, description: Why. An auditor reads it on the finding.}
+                    setSeverity:
+                      type: object
+                      required: [severity, reason]
+                      description: Overrides the severity of the tool. An override that is already there is not replaced.
+                      properties:
+                        severity: {type: string, enum: [critical, high, medium, low, info]}
+                        reason: {type: string, minLength: 1}
+                    addTags:
+                      type: array
+                      items: {type: string, minLength: 1}
+                    setOwner:
+                      type: string
+                      description: The e-mail of a member of the tenant.
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}
+---
 # deploy/crds/clusteraccessbinding.yaml
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -402,6 +507,111 @@ spec:
                       lastTransitionTime:
                         type: string
                         format: date-time
+      subresources:
+        status: {}
+---
+# deploy/crds/clusterautomationpolicy.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: clusterautomationpolicies.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: ClusterAutomationPolicy
+    listKind: ClusterAutomationPolicyList
+    plural: clusterautomationpolicies
+    singular: clusterautomationpolicy
+    shortNames:
+      - cautopol
+  scope: Cluster
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Mode, type: string, jsonPath: .spec.mode}
+        - {name: Priority, type: integer, jsonPath: .spec.priority}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [condition, actions]
+              properties:
+                enabled:
+                  type: boolean
+                  default: true
+                description:
+                  type: string
+                  description: Shown with the policy. Say what it is for.
+                mode:
+                  type: string
+                  description: simulate records what the policy would do and changes nothing; enforce does it.
+                  enum: [simulate, enforce]
+                  default: simulate
+                triggers:
+                  type: array
+                  description: finding.created is the first report of a finding; finding.updated is a later scan that changed it.
+                  minItems: 1
+                  items: {type: string, enum: [finding.created, finding.updated]}
+                  default: [finding.created]
+                priority:
+                  type: integer
+                  description: A lower number runs first, then the name decides.
+                  minimum: 0
+                  maximum: 1000
+                  default: 0
+                stop:
+                  type: boolean
+                  description: After this policy acts on a finding, no later policy looks at it in the same scan.
+                  default: false
+                condition:
+                  type: string
+                  minLength: 1
+                  maxLength: 8192
+                  description: >-
+                    A CEL condition over one finding and its application. finding has category, severity, tool_severity, risk_band,
+                    risk_score, state, scanner, rule_id, title, cwes, vulnerability, kev, track, file, purl, image, fixed_version, tags,
+                    owner, codeowners, secret_verified, reopened and age_days. app is the same as in a RiskPolicy.
+                actions:
+                  type: object
+                  description: What happens to a finding that matches. At least one is needed.
+                  minProperties: 1
+                  properties:
+                    setState:
+                      type: object
+                      required: [state, note]
+                      description: Decides the finding as a person would. A decision that is already there is not replaced.
+                      properties:
+                        state: {type: string, enum: [open, under_investigation, affected, not_affected, out_of_scope]}
+                        justification:
+                          type: string
+                          description: Needed for not_affected. One of the OpenVEX justifications.
+                          enum: [component_not_present, vulnerable_code_not_present, vulnerable_code_not_in_execute_path, vulnerable_code_cannot_be_controlled_by_adversary, inline_mitigations_already_exist]
+                        impactStatement: {type: string}
+                        note: {type: string, minLength: 1, description: Why. An auditor reads it on the finding.}
+                    setSeverity:
+                      type: object
+                      required: [severity, reason]
+                      description: Overrides the severity of the tool. An override that is already there is not replaced.
+                      properties:
+                        severity: {type: string, enum: [critical, high, medium, low, info]}
+                        reason: {type: string, minLength: 1}
+                    addTags:
+                      type: array
+                      items: {type: string, minLength: 1}
+                    setOwner:
+                      type: string
+                      description: The e-mail of a member of the tenant.
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
       subresources:
         status: {}
 ---

@@ -94,7 +94,7 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | `GET/POST /groups`, `POST /groups/{id}/ticket` | Finding groups and one ticket per group |
 | `POST /findings/{id}/tickets` | Create or link a ticket through a connector |
 | `GET /sla/summary`, `GET /sla/breaches` | Adherence and breach lists |
-| `GET /policies`, `GET /policies/{id}/simulations` | Automation rules and simulate-mode results |
+| `GET /automation-policies`, `GET /automation-policies/matches?policy=` | The automation policies with how many findings each changed or would change, and those findings (D228) |
 | `GET /ingests`, `GET /ingests/{id}` | Ingest history |
 | `GET /integrations`, `GET /integrations/{id}` | Catalogue of installed integrations: kind, runtime, version, support level, config schema, required secrets and egress, conformance result |
 | `POST /integrations/{id}/enable`, `/disable` | Tenant admin enables an installed integration for the tenant |

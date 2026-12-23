@@ -1,5 +1,5 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
+import type { AppSummary, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 /** The same, with the sign-in methods of one tenant: its own identity providers are listed for it only. */
@@ -398,6 +398,20 @@ export const listIntegrationPackages = (signal?: AbortSignal) =>
 export async function listRegistries(signal?: AbortSignal): Promise<{ items: PackageRegistryItem[]; configured: boolean }> {
   const raw = await get<{ items?: PackageRegistryItem[] | null; configured?: boolean }>('/api/v1/registries', { signal });
   return { items: raw.items ?? [], configured: Boolean(raw.configured) };
+}
+
+export async function listAutomationPolicies(signal?: AbortSignal): Promise<{ items: AutomationPolicyItem[]; configured: boolean }> {
+  const raw = await get<{ items?: AutomationPolicyItem[] | null; configured?: boolean }>('/api/v1/automation-policies', { signal });
+  return { items: raw.items ?? [], configured: Boolean(raw.configured) };
+}
+
+/** The findings one policy matched, newest first. */
+export async function listAutomationMatches(args: { policy: string; cursor?: string; signal?: AbortSignal }): Promise<Page<AutomationMatch>> {
+  const raw = await get<{ items?: AutomationMatch[] | null; next_cursor?: string }>('/api/v1/automation-policies/matches', {
+    query: { policy: args.policy, cursor: args.cursor },
+    signal: args.signal,
+  });
+  return { items: raw.items ?? [], nextCursor: raw.next_cursor ?? '' };
 }
 
 export async function listComponentPolicies(signal?: AbortSignal): Promise<{ items: ComponentPolicyItem[]; configured: boolean }> {

@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App } from '@/app/App';
-import type { AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role } from '@/api/types';
+import type { AutomationMatch, AutomationPolicyItem, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role } from '@/api/types';
 
 export const SESSION = {
   user: { id: 'u1', email: 'sara@acme.example', name: 'Sara Ahmed' },
@@ -125,6 +125,10 @@ export interface Scenario {
   /** TicketTracker bindings returned by GET /api/v1/ticket-trackers. */
   ticketTrackers?: Array<{ id: string; namespace?: string; name: string; enabled: boolean; spec: { trackerRef: { scope?: string; namespace?: string; name: string }; defaultProject?: string; ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number } }; status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }> } }>;
   registries?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; ecosystem: string; url?: string; cacheValidity?: string; rateLimitPerMinute?: number }; error?: string }>;
+  automationPolicies?: AutomationPolicyItem[];
+  /** The pages of matches by the ref of the policy. */
+  automationMatches?: Record<string, AutomationMatch[][]>;
+  automationMatchesFail?: boolean;
   componentPolicies?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; mode?: 'enforce' | 'audit'; description?: string; category?: 'license' | 'supply_chain'; severity?: string; title?: string; condition: string }; error?: string }>;
   snapshots?: Array<{ id: string; snapshot_date: string; critical: number; high: number; medium: number; low: number; info: number; posture_score: number; components_total: number; components_outdated: number; components_direct?: number | null; components_vulnerable?: number | null; license_groups?: Record<string, number> | null; created_at: string }>;
   applicationSnapshots?: Scenario['snapshots']; // GET /api/v1/snapshots?application_id=
@@ -542,6 +546,16 @@ export function mockFetch(sc: Scenario): Calls {
     }
     if (path === '/api/v1/registries') {
       return json({ configured: true, items: sc.registries ?? [] });
+    }
+    if (path === '/api/v1/automation-policies') {
+      return json({ configured: true, items: sc.automationPolicies ?? [] });
+    }
+    if (path === '/api/v1/automation-policies/matches') {
+      const p = new URL(url, 'http://x').searchParams;
+      if (sc.automationMatchesFail) return json({ title: 'Broken', status: 500 }, 500);
+      const pages = sc.automationMatches?.[p.get('policy') ?? ''] ?? [];
+      const i = Number(p.get('cursor') || 0);
+      return json({ items: pages[i] ?? [], next_cursor: i + 1 < pages.length ? String(i + 1) : undefined });
     }
     if (path === '/api/v1/component-policies') {
       return json({ configured: true, items: sc.componentPolicies ?? [] });

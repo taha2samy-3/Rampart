@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { getScoring, listComponentPolicies, qk, toProblem } from '@/api';
 import { ProblemMessage, Spinner } from '@/components';
+import { AutomationPolicies } from './AutomationPolicies';
 import { BaseAndBands, FactorsTable, SlaMatrix } from '@/routes/about/ScoringTables';
 
 /**
@@ -47,6 +48,8 @@ export function PoliciesRoute() {
             <div className="mt-2"><BaseAndBands scoring={q.data} /></div>
             <div className="mt-4"><FactorsTable factors={q.data.risk.factors} /></div>
           </section>
+
+          <AutomationPolicies />
 
           <section aria-labelledby="pol-comp">
             <h2 id="pol-comp" className="text-16 font-semibold">{t('policies.componentPoliciesTitle')}</h2>

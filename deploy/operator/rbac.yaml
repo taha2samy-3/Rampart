@@ -49,6 +49,8 @@ rules:
       - clusterpackageregistries
       - componentpolicies
       - clustercomponentpolicies
+      - automationpolicies
+      - clusterautomationpolicies
       - reportingests
       - connectors/status
       - integrationpackages/status
@@ -71,6 +73,8 @@ rules:
       - clusterpackageregistries/status
       - componentpolicies/status
       - clustercomponentpolicies/status
+      - automationpolicies/status
+      - clusterautomationpolicies/status
       - reportingests/status
       - complianceframeworks
       - complianceframeworks/status
@@ -105,6 +109,8 @@ rules:
       - clusterpackageregistries/finalizers
       - componentpolicies/finalizers
       - clustercomponentpolicies/finalizers
+      - automationpolicies/finalizers
+      - clusterautomationpolicies/finalizers
       - reportingests/finalizers
       - complianceframeworks/finalizers
       - clustercomplianceframeworks/finalizers

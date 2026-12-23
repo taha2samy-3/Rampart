@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"rampart/internal/analyzer/matcher"
 	"rampart/internal/auth"
+	"rampart/internal/automation"
 	"rampart/internal/domain"
 	"rampart/internal/normalize"
 	"rampart/internal/store"
@@ -221,40 +222,7 @@ func (e *Engine) mergeBatch(
 			}
 
 			// Created: fresh finding
-			findingID := domain.NewID()
-			targetFinding = &domain.Finding{
-				ID:                findingID,
-				TenantID:          scope.TenantID,
-				FindingKey:        rec.FindingKey,
-				LineageKey:        rec.LineageKey,
-				DedupScope:        "asset",
-				AssetID:           scope.AssetID,
-				ApplicationID:     applicationID,
-				Track:             scope.Track,
-				Category:          rec.Category,
-				RuleScannerFamily: scope.ScannerFamily,
-				RuleID:            rec.RuleID,
-				Title:             rec.Title,
-				Description:       rec.Description,
-				CWEs:              rec.CWEs,
-				VulnerabilityID:   vulnPtr(rec.VulnID),
-				SecretVerified:    rec.SecretVerified,
-				CorrelationKey:    CorrelationKey(rec, firstNonEmptyStr(canon[rec.VulnID], rec.VulnID), scope.AssetID, scope.Track),
-				Location:          rec.Location,
-				Severity:          rec.Severity,
-				ToolSeverity:      rec.ToolSeverity,
-				CVSSVector:        rec.CVSSVector,
-				RiskBand:          domain.SeverityLow,
-				State:             domain.StateOpen,
-				Detection:         domain.DetectionPresent,
-				ContentHash:       rec.ContentHash,
-				FirstSeen:         rec.SeenAt,
-				LastSeen:          rec.SeenAt,
-				OccurrenceCount:   1,
-				Version:           1,
-				CreatedAt:         rec.SeenAt,
-				UpdatedAt:         rec.SeenAt,
-			}
+			targetFinding = newFinding(scope, applicationID, rec, firstNonEmptyStr(canon[rec.VulnID], rec.VulnID))
 			outcome.Created++
 			toScore = append(toScore, targetFinding)
 			addEvent(targetFinding, "created", rec.SeenAt)
@@ -305,7 +273,9 @@ func (e *Engine) mergeBatch(
 				// The credential became live, or stopped being live: it changes the score, not the identity.
 				targetFinding.SecretVerified = rec.SecretVerified
 				if opts.FieldMerge != "keep" {
-					targetFinding.Severity = rec.Severity
+					if existing.SeverityOverrideReason == nil { // an override stands: the score and the policies use it too
+						targetFinding.Severity = rec.Severity
+					}
 					targetFinding.ToolSeverity = rec.ToolSeverity
 					targetFinding.Description = rec.Description
 				}
@@ -320,7 +290,9 @@ func (e *Engine) mergeBatch(
 					targetFinding.Title = rec.Title
 					targetFinding.Description = rec.Description
 					targetFinding.ToolSeverity = rec.ToolSeverity
-					targetFinding.Severity = rec.Severity
+					if existing.SeverityOverrideReason == nil { // an override stands: the score and the policies use it too
+						targetFinding.Severity = rec.Severity
+					}
 				}
 				targetFinding.Location = rec.Location
 				targetFinding.ContentHash = rec.ContentHash
@@ -409,6 +381,36 @@ func (e *Engine) mergeBatch(
 		}
 	}
 
+	// Persist findings and occurrences
+	if err := st.UpsertFindings(ctx, scope.TenantID, findingsToUpsert); err != nil {
+		return outcome, fmt.Errorf("ingest: upserting findings failed: %w", err)
+	}
+	if err := st.UpsertOccurrences(ctx, occurrencesToUpsert); err != nil {
+		return outcome, fmt.Errorf("ingest: upserting occurrences failed: %w", err)
+	}
+	// D12: counters are recomputed from rows, never incremented.
+	ids := make([]uuid.UUID, 0, len(findingsToUpsert))
+	for _, f := range findingsToUpsert {
+		ids = append(ids, f.ID)
+	}
+	if err := st.RecomputeOccurrenceCounts(ctx, scope.TenantID, ids); err != nil {
+		return outcome, fmt.Errorf("ingest: recomputing occurrence counts failed: %w", err)
+	}
+	// The policies run on what is stored, before a ticket is asked for: a finding that a policy decides needs none.
+	var items []automation.Item
+	for _, f := range toScore {
+		trigger := automation.TriggerUpdated
+		if _, old := existingFindings[f.FindingKey]; !old {
+			trigger = automation.TriggerCreated
+		}
+		items = append(items, automation.Item{Finding: f, Trigger: trigger})
+	}
+	decided, err := e.runAutomation(ctx, st, scope.TenantID, applicationID, items)
+	if err != nil {
+		return outcome, err
+	}
+	outcome.Fresh = afterPolicies(outcome.Fresh, items, decided)
+
 	// Ticket-on-critical automation (docs/09, docs/16 D25, D29, D66):
 	// A critical finding reserves ticket creation in action_ledger so duplicate tickets are prevented.
 	for _, f := range findingsToUpsert {
@@ -431,21 +433,6 @@ func (e *Engine) mergeBatch(
 		}
 	}
 
-	// Persist findings and occurrences
-	if err := st.UpsertFindings(ctx, scope.TenantID, findingsToUpsert); err != nil {
-		return outcome, fmt.Errorf("ingest: upserting findings failed: %w", err)
-	}
-	if err := st.UpsertOccurrences(ctx, occurrencesToUpsert); err != nil {
-		return outcome, fmt.Errorf("ingest: upserting occurrences failed: %w", err)
-	}
-	// D12: counters are recomputed from rows, never incremented.
-	ids := make([]uuid.UUID, 0, len(findingsToUpsert))
-	for _, f := range findingsToUpsert {
-		ids = append(ids, f.ID)
-	}
-	if err := st.RecomputeOccurrenceCounts(ctx, scope.TenantID, ids); err != nil {
-		return outcome, fmt.Errorf("ingest: recomputing occurrence counts failed: %w", err)
-	}
 	if err := st.RecordFindingEvents(ctx, scope.TenantID, events); err != nil {
 		return outcome, fmt.Errorf("ingest: recording finding events failed: %w", err)
 	}
@@ -2994,6 +2981,43 @@ func firstNonEmptyStr(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// newFinding is a finding that a scan reports for the first time.
+func newFinding(scope CloseScope, applicationID uuid.UUID, rec StagedRecord, canonicalVuln string) *domain.Finding {
+	return &domain.Finding{
+		ID:                domain.NewID(),
+		TenantID:          scope.TenantID,
+		FindingKey:        rec.FindingKey,
+		LineageKey:        rec.LineageKey,
+		DedupScope:        "asset",
+		AssetID:           scope.AssetID,
+		ApplicationID:     applicationID,
+		Track:             scope.Track,
+		Category:          rec.Category,
+		RuleScannerFamily: scope.ScannerFamily,
+		RuleID:            rec.RuleID,
+		Title:             rec.Title,
+		Description:       rec.Description,
+		CWEs:              rec.CWEs,
+		VulnerabilityID:   vulnPtr(rec.VulnID),
+		SecretVerified:    rec.SecretVerified,
+		CorrelationKey:    CorrelationKey(rec, canonicalVuln, scope.AssetID, scope.Track),
+		Location:          rec.Location,
+		Severity:          rec.Severity,
+		ToolSeverity:      rec.ToolSeverity,
+		CVSSVector:        rec.CVSSVector,
+		RiskBand:          domain.SeverityLow,
+		State:             domain.StateOpen,
+		Detection:         domain.DetectionPresent,
+		ContentHash:       rec.ContentHash,
+		FirstSeen:         rec.SeenAt,
+		LastSeen:          rec.SeenAt,
+		OccurrenceCount:   1,
+		Version:           1,
+		CreatedAt:         rec.SeenAt,
+		UpdatedAt:         rec.SeenAt,
+	}
 }
 
 func freshResult(tenant, run uuid.UUID, rec StagedRecord) *domain.IngestRunResult {

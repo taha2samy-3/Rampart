@@ -1250,6 +1250,48 @@ export interface PackageRegistryItem {
   error?: string;
 }
 
+/** An automation policy (D228) with what it did so far. */
+export interface AutomationPolicyItem {
+  origin: string;
+  namespace?: string;
+  name: string;
+  /** cluster:<name>, or <namespace>/<name>. */
+  ref: string;
+  /** false when it does not run: no valid spec was ever applied. */
+  in_force: boolean;
+  spec: {
+    enabled?: boolean | null;
+    description?: string;
+    /** `simulate` (the default) records what it would do; `enforce` does it. */
+    mode?: string;
+    triggers?: string[] | null;
+    priority?: number;
+    stop?: boolean;
+    condition: string;
+    actions: {
+      setState?: { state: string; justification?: string; impactStatement?: string; note: string } | null;
+      setSeverity?: { severity: string; reason: string } | null;
+      addTags?: string[] | null;
+      setOwner?: string;
+    };
+  };
+  /** How many findings had each outcome the last time the policy looked at them. */
+  results: { simulated: number; applied: number; nothing_to_change: number; refused: number; error: number; last_match_at?: string | null };
+  error?: string;
+}
+
+export interface AutomationMatch {
+  finding_id: string;
+  title: string;
+  severity: string;
+  state: string;
+  application?: string;
+  mode: string;
+  outcome: string;
+  detail?: string;
+  matched_at: string;
+}
+
 export interface ComponentPolicyItem {
   origin: 'cluster' | 'tenant';
   namespace?: string;

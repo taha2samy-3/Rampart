@@ -33,6 +33,8 @@ type Operator struct {
 	clusterLicGr   *PolicyReconciler
 	pkgRegistries  *PolicyReconciler
 	clusterPkgReg  *PolicyReconciler
+	autoPolicies   *PolicyReconciler
+	clusterAutoPol *PolicyReconciler
 	compPolicies   *PolicyReconciler
 	clusterCompPol *PolicyReconciler
 	reportIngests  *PolicyReconciler
@@ -71,6 +73,8 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		clusterLicGr:   NewClusterLicenseGroupReconciler(store),
 		pkgRegistries:  NewPackageRegistryReconciler(store, secrets, secretStore),
 		clusterPkgReg:  NewClusterPackageRegistryReconciler(store),
+		autoPolicies:   NewAutomationPolicyReconciler(store),
+		clusterAutoPol: NewClusterAutomationPolicyReconciler(store),
 		compPolicies:   NewComponentPolicyReconciler(store),
 		clusterCompPol: NewClusterComponentPolicyReconciler(store),
 		reportIngests:  NewReportIngestReconciler(store),
@@ -298,6 +302,18 @@ func (op *Operator) ReconcileClusterPackageRegistry(ctx context.Context, cr *Pol
 }
 func (op *Operator) FinalizeClusterPackageRegistry(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
 	return op.clusterPkgReg.Finalize(ctx, cr)
+}
+func (op *Operator) ReconcileAutomationPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.autoPolicies.Reconcile(ctx, cr)
+}
+func (op *Operator) FinalizeAutomationPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.autoPolicies.Finalize(ctx, cr)
+}
+func (op *Operator) ReconcileClusterAutomationPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.clusterAutoPol.Reconcile(ctx, cr)
+}
+func (op *Operator) FinalizeClusterAutomationPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.clusterAutoPol.Finalize(ctx, cr)
 }
 func (op *Operator) ReconcileComponentPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
 	return op.compPolicies.Reconcile(ctx, cr)

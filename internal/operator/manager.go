@@ -70,15 +70,17 @@ var (
 	gvkClusterExternalTracker  = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterExternalTracker"}
 	gvkTicketTracker           = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "TicketTracker"}
 	// D158: licence groups, for one tenant or for every tenant.
-	gvkAccessBinding          = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "AccessBinding"}
-	gvkClusterAccessBinding   = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterAccessBinding"}
-	gvkLicenseGroup           = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "LicenseGroup"}
-	gvkClusterLicenseGroup    = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterLicenseGroup"}
-	gvkPackageRegistry        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "PackageRegistry"}
-	gvkClusterPackageRegistry = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterPackageRegistry"}
-	gvkComponentPolicy        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ComponentPolicy"}
-	gvkClusterComponentPolicy = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterComponentPolicy"}
-	gvkReportIngest           = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ReportIngest"}
+	gvkAccessBinding           = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "AccessBinding"}
+	gvkClusterAccessBinding    = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterAccessBinding"}
+	gvkLicenseGroup            = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "LicenseGroup"}
+	gvkClusterLicenseGroup     = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterLicenseGroup"}
+	gvkPackageRegistry         = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "PackageRegistry"}
+	gvkClusterPackageRegistry  = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterPackageRegistry"}
+	gvkAutomationPolicy        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "AutomationPolicy"}
+	gvkClusterAutomationPolicy = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterAutomationPolicy"}
+	gvkComponentPolicy         = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ComponentPolicy"}
+	gvkClusterComponentPolicy  = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterComponentPolicy"}
+	gvkReportIngest            = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ReportIngest"}
 )
 
 // ManagerConfig configures the operator process (D1, D3, D6 operator.*).
@@ -222,6 +224,8 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	clusterAccessBindings := policyCR(gvkClusterAccessBinding, NewClusterAccessBindingReconciler(cfg.Store))
 	packageRegistries := policyCR(gvkPackageRegistry, NewPackageRegistryReconciler(cfg.Store, secrets, cfg.SecretStore))
 	clusterPackageRegistries := policyCR(gvkClusterPackageRegistry, NewClusterPackageRegistryReconciler(cfg.Store))
+	automationPolicies := policyCR(gvkAutomationPolicy, NewAutomationPolicyReconciler(cfg.Store))
+	clusterAutomationPolicies := policyCR(gvkClusterAutomationPolicy, NewClusterAutomationPolicyReconciler(cfg.Store))
 	componentPolicies := policyCR(gvkComponentPolicy, NewComponentPolicyReconciler(cfg.Store))
 	clusterComponentPolicies := policyCR(gvkClusterComponentPolicy, NewClusterComponentPolicyReconciler(cfg.Store))
 	reportIngests := policyCR(gvkReportIngest, NewReportIngestReconciler(cfg.Store))
@@ -242,6 +246,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"clusteraccessbinding":    {gvkClusterAccessBinding, clusterAccessBindings},
 		"clusterlicensegroup":     {gvkClusterLicenseGroup, clusterLicenseGroups},
 		"clusterpackageregistry":  {gvkClusterPackageRegistry, clusterPackageRegistries},
+		"clusterautomationpolicy": {gvkClusterAutomationPolicy, clusterAutomationPolicies},
 		"clustercomponentpolicy":  {gvkClusterComponentPolicy, clusterComponentPolicies},
 		"clusteridentityprovider": {gvkClusterIdentityProvider, clusterIdps}} {
 		if err := ctrl.NewControllerManagedBy(mgr).Named(name).For(newObj(c.gvk), gen).Complete(c.r); err != nil {
@@ -260,7 +265,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"complianceframework": {gvkComplianceFramework, frameworks}, "parser": {gvkParser, parsers},
 		"externalanalyzer": {gvkExternalAnalyzer, externalAnalyzers}, "sbomanalyzer": {gvkSBOMAnalyzer, sbomAnalyzers},
 		"externaltracker": {gvkExternalTracker, externalTrackers}, "tickettracker": {gvkTicketTracker, ticketTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups},
-		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "reportingest": {gvkReportIngest, reportIngests},
+		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "automationpolicy": {gvkAutomationPolicy, automationPolicies}, "reportingest": {gvkReportIngest, reportIngests},
 		"identityprovider": {gvkIdentityProvider, idps}, "accessbinding": {gvkAccessBinding, accessBindings}} {
 		gvk, when := c.gvk, gen
 		if name == "identityprovider" { // a platform admin approves a domain in the status (D227)

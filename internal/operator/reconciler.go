@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"rampart/internal/automation"
 	"rampart/internal/componentpolicy"
 	"rampart/internal/integrations/declarative"
 	"strings"
@@ -587,6 +588,18 @@ func readRegistryCredentials(ctx context.Context, secrets SecretProvider, namesp
 	return out, nil
 }
 
+// NewClusterAutomationPolicyReconciler reconciles ClusterAutomationPolicy resources (D228).
+func NewClusterAutomationPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: automation.Kind, cluster: true, label: "ClusterAutomationPolicy",
+		parse: func(b []byte) error { _, err := automation.Parse(b); return err }}
+}
+
+// NewAutomationPolicyReconciler reconciles namespaced AutomationPolicy resources.
+func NewAutomationPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: automation.Kind, label: "AutomationPolicy",
+		parse: func(b []byte) error { _, err := automation.Parse(b); return err }}
+}
+
 // NewClusterComponentPolicyReconciler reconciles ClusterComponentPolicy resources (docs/54 W5, D163).
 func NewClusterComponentPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
 	return &PolicyReconciler{store: store, kind: componentpolicy.Kind, cluster: true, label: "ClusterComponentPolicy",
@@ -818,6 +831,9 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 	}
 	if r.kind == domain.AccessBindingKind {
 		msg = r.label + " reconciled; it holds from the next request, and Administration lists it"
+	}
+	if r.kind == automation.Kind {
+		msg = r.label + " reconciled; it runs on the next scan, and the Policies page shows what it does"
 	}
 	if r.kind == domain.LicenseGroupKind {
 		msg = r.label + " reconciled; the Licenses tab of each application reads it"

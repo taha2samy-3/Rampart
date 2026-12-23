@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"rampart/internal/automation"
 	"rampart/internal/componentpolicy"
 	"rampart/internal/integrations/declarative"
 	"sort"
@@ -286,7 +287,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("parser.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
 
-	case "licensegroup", "packageregistry", "componentpolicy", "reportingest", "accessbinding": // D158, D161, D163, A3, D213
+	case "licensegroup", "packageregistry", "componentpolicy", "automationpolicy", "reportingest", "accessbinding": // D158, D161, D163, A3, D213
 		namespace := defaultNamespace(header.Metadata.Namespace)
 		tenant, err := a.store.GetTenantByNamespace(ctx, namespace)
 		if err != nil || tenant == nil {
@@ -297,6 +298,8 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		switch lk {
 		case "packageregistry":
 			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParseAppliedPackageRegistrySpec(b); return err }
+		case "automationpolicy": // D228
+			kind, parse = automation.Kind, func(b []byte) error { _, err := automation.Parse(b); return err }
 		case "componentpolicy":
 			kind, parse = componentpolicy.Kind, func(b []byte) error { _, err := componentpolicy.Parse(b); return err }
 		case "accessbinding":
@@ -376,7 +379,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("tickettracker.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
 
-	case "clusterriskpolicy", "clusterslapolicy", "clusterfeedmirror", "clusterfeed", "clustercomplianceframework", "clusterparser", "clustersbomparser", "clusterexternalanalyzer", "clustersbomanalyzer", "clusterexternaltracker", "clusterlicensegroup", "clusteraccessbinding", "clusterpackageregistry", "clustercomponentpolicy":
+	case "clusterriskpolicy", "clusterslapolicy", "clusterfeedmirror", "clusterfeed", "clustercomplianceframework", "clusterparser", "clustersbomparser", "clusterexternalanalyzer", "clustersbomanalyzer", "clusterexternaltracker", "clusterlicensegroup", "clusteraccessbinding", "clusterpackageregistry", "clustercomponentpolicy", "clusterautomationpolicy":
 		kind, parse := "risk", func(b []byte) error { _, err := risk.ParseRiskPolicySpec(b); return err }
 		if lk == "clustercomplianceframework" { // D102: a framework every tenant sees
 			name := header.Metadata.Name
@@ -409,6 +412,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		if lk == "clusterpackageregistry" {
 			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParseClusterPackageRegistrySpec(b); return err }
+		}
+		if lk == "clusterautomationpolicy" { // D228
+			kind, parse = automation.Kind, func(b []byte) error { _, err := automation.Parse(b); return err }
 		}
 		if lk == "clustercomponentpolicy" {
 			kind, parse = componentpolicy.Kind, func(b []byte) error { _, err := componentpolicy.Parse(b); return err }

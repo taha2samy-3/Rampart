@@ -4894,3 +4894,31 @@ Changing tenant made a session with a new 24 hours, so a session could go on wit
 **Not built.** Finding the provider from the email address (docs/14 section 4). Sessions made before the upgrade keep the limits of the server until they end.
 
 **Tests.** `internal/domain/identity_provider_signin_test.go` has each setting and each refusal. `internal/auth/idp_settings_test.go` signs in through a test provider with each setting, for OIDC and SAML, and changes tenant. `TestApprovingADomainInTheStatus` approves and withdraws a domain on a real API server. The session limit and the approval are tested on PostgreSQL, and the sign-in page in `web/src/app/app.test.tsx`.
+
+## D228: automation policies, a condition on a finding and what to do (2026-12-23)
+
+**Context.** docs/06 section 5 designs a policy engine, and nothing of it was built except one fixed rule. People decided the same thing about the same kind of finding again and again.
+
+**Decision.**
+- `AutomationPolicy` belongs to a tenant and `ClusterAutomationPolicy` to every tenant. One policy has one CEL condition over `finding` and `app`, as D202 has for components. It is compiled when it is applied, against a declared type, so a misspelt field is refused with its name.
+- `simulate` is the default. It records what the policy would do and changes nothing. DefectDojo Pro has the same idea.
+- Policies run in the transaction that merges a scan, after the findings are stored. They write a change the way a person's decision is written: the same rules (D18, D38), the same events, and the next version of the finding. The actor is `policy:<namespace>/<name>` or `policy:cluster:<name>`.
+- A policy acts once on a finding. Otherwise the next scan would overrule a person who undid it.
+- What stands is not replaced. A finding that is already decided, or whose severity is already overridden, refuses another decision or severity from a policy. It does not matter whether a person or an earlier policy made it. The refusal is recorded with its reason.
+- `risk_accepted` cannot be set. It needs an owner and an expiry (docs/01 C5), which exceptions will bring. `fixed` is what a scan says, and `duplicate` needs the other finding.
+- The gate of a pull request follows the enforced policies, although its findings are not stored. The answer is then the same before and after the merge. A finding that a policy decided is not new, and one whose severity a policy set is judged by it.
+- `automation_match` (migration 00095) keeps the last result of each policy on each finding. Deleting a policy deletes its results, so one made again under that name starts afresh.
+
+**Rejected.**
+- Running policies afterwards in a job. The gate could then answer before they ran.
+- Applying a new policy to every stored finding at once. One mistake in a condition would decide a whole inventory. A policy acts on what scans report from then on.
+
+**Fixed on the way.** When a scanner changed a finding whose severity a person had overridden, the score was computed from the scanner's severity, although the finding kept the override. The merge now keeps the override in the score too.
+
+**Known limits.**
+- An edited policy does not act again on the findings it already acted on.
+- CODEOWNERS are matched after the merge (D186), so `finding.codeowners` is empty on a new finding. It is known from the first `finding.updated`.
+- In a pull request `finding.created` is the only trigger.
+- Webhooks, notifications, `failGate`, tickets, schedules and the other triggers of docs/06 are not built.
+
+**Tests.** `internal/automation` has the conditions, the order and each outcome. `internal/store/automation_test.go` uploads reports to the real pipeline on PostgreSQL: decide, simulate then enforce, the last word of a person, the override, the gate of a pull request, two tenants, and the API. The operator and `rampart apply` have a test each, the kind test applies a good policy and a misspelt one, and the screen is in `web/src/routes/policies/AutomationPolicies.test.tsx`.

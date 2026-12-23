@@ -293,6 +293,29 @@ kubectl -n "$TEAM_NS" wait --for=condition=Ready componentpolicy/outdated --time
 kubectl -n "$TEAM_NS" wait --for=condition=Ready=false componentpolicy/misspelt --timeout=120s
 assert_contains "$(kubectl -n "$TEAM_NS" get componentpolicy misspelt -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')" "licenceGroups" "the refusal names the field"
 
+log "An automation policy starts as a simulation, and one that could not run is refused with the reason (D228)"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: AutomationPolicy
+metadata: {name: test-code, namespace: $TEAM_NS}
+spec: {condition: 'finding.file.startsWith("test/")', actions: {setState: {state: out_of_scope, note: test code}}}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: AutomationPolicy
+metadata: {name: misspelt, namespace: $TEAM_NS}
+spec: {condition: 'finding.severty == "high"', actions: {addTags: [x]}}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterAutomationPolicy
+metadata: {name: e2e-kev}
+spec: {condition: finding.kev, actions: {addTags: [kev]}}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready automationpolicy/test-code --timeout=120s
+kubectl wait --for=condition=Ready clusterautomationpolicy/e2e-kev --timeout=120s
+kubectl -n "$TEAM_NS" wait --for=condition=Ready=false automationpolicy/misspelt --timeout=120s
+assert_contains "$(kubectl -n "$TEAM_NS" get automationpolicy misspelt -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')" "severty" "the refusal names the field"
+assert_eq "$(kubectl -n "$TEAM_NS" get automationpolicy test-code -o jsonpath='{.spec.mode}')" "simulate" "a policy that names no mode changes nothing"
+
 log "Database: roles, bindings and encrypted secret material"
 pg() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
 assert_eq "$(pg "select count(*) from local_admin where username='admin' and password_hash like '\$argon2id\$%'")" "1" "the local administrator is stored as an argon2id hash"
