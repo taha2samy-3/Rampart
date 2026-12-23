@@ -63,8 +63,9 @@ func seedPerfTenant(t *testing.T, ctx context.Context, owner *pgx.Conn, appStore
 	const chunk = 500_000
 	for from := 0; from < n; from += chunk {
 		to := min(from+chunk, n) - 1
-		// Spread: 5 severities, 1 in 5 fixed, 1 in 50 accepted, 500 rules, 1000 distinct scores, a CVE on SCA rows,
-		// first seen over two years.
+		// Spread: 5 severities, 1 in 7 fixed, 1 in 50 accepted, 500 rules, 1000 distinct scores, a CVE on SCA rows,
+		// first seen over two years. The state's modulus is not the severity's: with both on 5, every critical row was
+		// fixed and "open critical" matched nothing.
 		_, err := owner.Exec(ctx, `
 			INSERT INTO finding (id, tenant_id, finding_key, asset_id, application_id, category, rule_scanner_family, rule_id,
 				title, location, tool_severity, severity, content_hash, risk_score, state, vulnerability_id, purl_base,
@@ -74,7 +75,7 @@ func seedPerfTenant(t *testing.T, ctx context.Context, owner *pgx.Conn, appStore
 				'Finding number ' || g, '{}'::jsonb,
 				(ARRAY['critical','high','medium','low','info'])[1 + g % 5], (ARRAY['critical','high','medium','low','info'])[1 + g % 5],
 				md5(g::text), (g * 7919) % 1000,
-				CASE WHEN g % 5 = 0 THEN 'fixed' WHEN g % 50 = 1 THEN 'risk_accepted' ELSE 'open' END,
+				CASE WHEN g % 7 = 0 THEN 'fixed' WHEN g % 50 = 1 THEN 'risk_accepted' ELSE 'open' END,
 				CASE WHEN g % 2 = 0 THEN 'CVE-2024-' || (10000 + g % 20000) END,
 				CASE WHEN g % 2 = 0 THEN 'pkg:npm/lib-' || (g % 3000) END,
 				now() - (g % 730) * interval '1 day', now() - (g % 60) * interval '1 hour'
