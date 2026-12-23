@@ -3510,3 +3510,40 @@ The runbook also named the cluster `rampart-db`; the chart names it `<release>-r
 - The runbook is rewritten to match: requirements, plugin backups, the cluster's real name, and a PITR with its own `serverName`.
 
 **Not verified.** The drill had not run when this was written; the CI run on its pull request is the evidence. The in-tree method is now covered only by the render tests. A restore into the same release and namespace (replacing a cluster in place) is not drilled.
+
+## D184: fuzzing covers the server's untrusted inputs, each target checks a property, and a ReportIngest key must be clean (2026-12-23)
+
+**Context.** Three fuzz targets existed (`FuzzCheckProof`, `FuzzParse`, `FuzzFederationToken`); CI ran two. The inputs that reach the server from outside without a fuzz target were:
+- a CVSS vector from a scanner or feed;
+- a release tag;
+- a ReportIngest object key;
+- a purl from an uploaded SBOM;
+- a version from a registry;
+- the query filter that becomes SQL;
+- the page cursor a client sends back;
+- the SAMLResponse posted to the ACS before anyone is signed in.
+
+**Decision.** Eight new targets. Each asserts a property, not only "no panic":
+- `FuzzParseAndScoreCVSS`:
+  - the score is within 0..10 and rounded to one decimal;
+  - the version is known;
+  - the severity agrees with the score (v3 and v4 scales);
+  - the vector it returns re-scores to the same result.
+- `FuzzReleaseMatch`: for every pattern `validate` accepts, an exact name scores `1<<20`, a prefix scores its length plus one, anything else scores 0, and a pattern never scores like an exact name.
+- `FuzzCheckReportIngestObject`: an accepted key stays under the tenant's prefix after `path.Clean`, and has no parent step.
+- `FuzzPackageOfPurl`: an accepted purl has an ecosystem with a client and a name.
+- `FuzzOutdated`:
+  - the answer is one of six values;
+  - a version is never behind itself;
+  - two versions are never each behind the other.
+- `FuzzBuildFindingQuery`:
+  - for every filter the grammar accepts and any sort, every `$N` has an argument and every argument is used, for the page and for the count;
+  - the first argument is the tenant.
+- `FuzzCursor`: the fields round-trip, and an arbitrary token never panics. Forgery is covered by `TestDecodeCursorRefusesEveryOneCharacterChange` (in `sqlbuilder`), which tries every one-character change.
+- `FuzzSAMLACSNeverSignsInUnsigned`: posts each input into a real SP-initiated sign-in, with "REQID" replaced by the live request id. It requires that no session is ever made. The seeds come from the test IdP: unsigned, signed and then broken, signed by another key, and with the NameID changed after signing.
+
+The CI unit job runs all 11 targets for 20 seconds each. To support this, the SAML test helpers take `testing.TB`, so one IdP and server serve a whole fuzz run.
+
+**Fixed while writing them.** `CheckReportIngestObject` checked only that the key starts with `tenants/<id>/`. S3 reads a key literally, but a store built on a file system (SeaweedFS's filer) may resolve `..`, so `tenants/<A>/../<B>/r.json` could name tenant B's object. A key must now already be in its clean form (`path.Clean`): no `..`, `.`, `//`, trailing `/`, backslash or control characters. `TestCheckReportIngestObject` has 17 cases; without the fix, 9 of them were accepted.
+
+**Not verified.** Whether SeaweedFS actually resolves `..` in an S3 key was not tried; the fix does not depend on it. Twenty seconds per target finds shallow faults only. No long-running fuzzing (OSS-Fuzz or a nightly job) exists.

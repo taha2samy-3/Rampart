@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 )
@@ -81,6 +83,12 @@ func ReportIngestObjectPrefix(tenantID uuid.UUID) string {
 // CheckReportIngestObject refuses an object outside the tenant's prefix or in another bucket (D20): a ReportIngest
 // in one tenant's namespace must never make Rampart read another tenant's report.
 func CheckReportIngestObject(sp ReportIngestSpec, tenantID uuid.UUID, rawBucket string) error {
+	// S3 reads a key as a literal name, but an object store built on a file system may resolve "..", "." or "//":
+	// tenants/<A>/../<B>/r.json starts with A's prefix and could name B's object. Only a key that is already in its
+	// clean form is accepted, so the prefix check below means the same thing to every store.
+	if k := sp.ObjectKey; k == "" || path.Clean("/"+k) != "/"+k || strings.ContainsAny(k, "\\\x00") || strings.ContainsFunc(k, unicode.IsControl) {
+		return fmt.Errorf("objectKey %q must be a plain path: no \"..\", \".\", \"//\", backslash or control characters", sp.ObjectKey)
+	}
 	if !strings.HasPrefix(sp.ObjectKey, ReportIngestObjectPrefix(tenantID)) {
 		return fmt.Errorf("objectKey must lie under %s (the tenant's own prefix, D20)", ReportIngestObjectPrefix(tenantID))
 	}

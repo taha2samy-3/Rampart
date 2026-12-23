@@ -120,7 +120,7 @@ Totals, of 20 (corrected 2026-12-22, after D177): done 11 (A3, A9, A10, A11, B7,
 | SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); not built: Single Logout, encrypted assertions, IdP-initiated sign-in; not tried with a real IdP |
 | Integration SDK part 2 | deferred (Phase 5) | WASM parsers built; CLI / public catalogue / declarative trackers deferred per owner decision |
 | Query SLO on the 5M-finding dataset | **not run** | `perf-slo.yml` has never run; the script times its own three queries as the superuser, not the API's as `rampart_app` (docs/56 C2) |
-| Parser fuzzing | in part | three fuzz targets here; WASM parser fuzzing lives in the parser repositories |
+| Parser fuzzing | in part | 11 fuzz targets on untrusted inputs run in CI, each checking a property (D184); WASM parser fuzzing lives in the parser repositories |
 | External security review | in part | the checklist exists, every box unchecked; the SAML lines now match D172 |
 | Upgrade and rollback tests across one minor version | done (D179) | CI job `upgrade` installs the last `v*` tag, upgrades to the commit, checks data and schema, rolls back and checks the old operator still reconciles |
 | ~~Arabic locale~~ | dropped | D165 |

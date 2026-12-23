@@ -43,7 +43,7 @@ type samlKey struct {
 	cert []byte // DER
 }
 
-func newSAMLKey(t *testing.T) samlKey {
+func newSAMLKey(t testing.TB) samlKey {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -72,7 +72,7 @@ func (k samlKey) metadata() string {
 }
 
 // sign signs el enveloped, with RSA-SHA256 unless method says otherwise.
-func (k samlKey) sign(t *testing.T, el *etree.Element, method string) *etree.Element {
+func (k samlKey) sign(t testing.TB, el *etree.Element, method string) *etree.Element {
 	t.Helper()
 	ctx := dsig.NewDefaultSigningContext(dsig.TLSCertKeyStore(tls.Certificate{Certificate: [][]byte{k.cert}, PrivateKey: k.key}))
 	ctx.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList("")
@@ -107,7 +107,7 @@ type samlResponseOpts struct {
 	assertionIDSet string
 }
 
-func buildSAMLResponse(t *testing.T, idpKey samlKey, o samlResponseOpts) string {
+func buildSAMLResponse(t testing.TB, idpKey samlKey, o samlResponseOpts) string {
 	t.Helper()
 	now := time.Now().UTC()
 	ts := func(x time.Time) string { return x.UTC().Format("2006-01-02T15:04:05Z") }
@@ -209,7 +209,7 @@ type samlEnv struct {
 	idpKey samlKey
 }
 
-func newSAMLEnv(t *testing.T) *samlEnv {
+func newSAMLEnv(t testing.TB) *samlEnv {
 	t.Helper()
 	st := ingest.NewMemoryStore()
 	tenant := domain.NewID()
@@ -242,7 +242,7 @@ func newSAMLEnv(t *testing.T) *samlEnv {
 var samlReqIDRe = regexp.MustCompile(`ID="([^"]+)"`)
 
 // start runs /auth/login for the SAML IdP and returns the AuthnRequest id, the RelayState and the cookies set.
-func (e *samlEnv) start(t *testing.T) (reqID, relay string, cookies []*http.Cookie) {
+func (e *samlEnv) start(t testing.TB) (reqID, relay string, cookies []*http.Cookie) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, httptest.NewRequest("GET", "/auth/login?idp=corp&tenant=default&return_to=/t/default/findings", nil))

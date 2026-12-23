@@ -68,10 +68,21 @@ jobs:
           go test -race -timeout 45m -shuffle=on -parallel 4 -count=1 -v ./internal/ingest/ > /tmp/ingest.txt 2>&1 || { tail -80 /tmp/ingest.txt; exit 1; }
           grep -E '^--- (PASS|FAIL)' /tmp/ingest.txt | sed -E 's/.*\(([0-9.]+)s\)/\1 &/' | sort -rn | head -15
           tail -3 /tmp/ingest.txt
-      - name: Fuzz untrusted inputs (30 s each)
+      - name: Fuzz untrusted inputs (20 s each; D184)
         run: |
-          go test ./internal/domain -run '^$' -fuzz '^FuzzCheckProof$' -fuzztime 30s
-          go test ./internal/query/grammar -run '^$' -fuzz '^FuzzParse$' -fuzztime 30s
+          set -e
+          fuzz() { echo "== $1 $2"; go test "./internal/$1" -run '^$' -fuzz "^$2\$" -fuzztime 20s; }
+          fuzz domain FuzzCheckProof
+          fuzz domain FuzzParseAndScoreCVSS
+          fuzz domain FuzzReleaseMatch
+          fuzz domain FuzzCheckReportIngestObject
+          fuzz query/grammar FuzzParse
+          fuzz query/sqlbuilder FuzzBuildFindingQuery
+          fuzz query/sqlbuilder FuzzCursor
+          fuzz registry FuzzPackageOfPurl
+          fuzz registry FuzzOutdated
+          fuzz ingest FuzzFederationToken
+          fuzz auth FuzzSAMLACSNeverSignsInUnsigned
       - uses: actions/upload-artifact@v4
         with: {name: coverage-unit, path: coverage-unit.out}
 
