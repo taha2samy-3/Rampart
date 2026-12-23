@@ -13,8 +13,8 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W2, W3, W5, W8 are skeletons (nothing calls them); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are not modelled (docs/56 §5) | 4 |
-| Before Phase 4 | AB2 (not working), AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (66 of 101 routes undocumented); UI pass | 5 |
-| P1 features (v1.0 exit) | of 20: 9 done, 9 in part, 2 not working (A3, B4) | 6 |
+| Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (66 of 101 routes undocumented); UI pass | 5 |
+| P1 features (v1.0 exit) | of 20: 10 done, 8 in part, 2 not working (A3, B4) | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), without SLO or encryption | 7 |
 
 ## 2. Open pull requests
@@ -70,7 +70,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 
 | Item | State | Source |
 |---|---|---|
-| AB2: resolution by repository and branch | **not working**: `LookupApplicationByRepoBranch` (#11) has no caller; resolution reads only repository selectors (docs/56 A1, R1) | docs/35 |
+| AB2: resolution by repository and branch | done, with releases and tags (D173): an application of type repo claims its branch and its `releases.tags`; tested through the gateway on the in-memory store, the SQL in CI | docs/35 |
 | AB5: UI for repository and branch on applications | not started (needs AB2) | docs/35 |
 | AB6: `type: machine` (host source, parser, asset resolution, page) | not started; `machine` is refused again (D171) | docs/35 |
 | D7: new feed sources (GHSA REST if kept, JVN, VulnCheck) | open: `ghsa` and `jvn` are fields on `ClusterFeed` that nothing reads (docs/56 P7) | docs/35 |
@@ -97,7 +97,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | B7 | SBOM inventory with dependency graph and licences | done | D131 to D133, docs/40 |
 | C7 | Finding groups for bulk ticketing | done | D90 |
 | C8 | Notes, attachments, mentions, history | in part | notes and timeline (D38); attachments only as proof files on risk acceptance (D60); no mentions |
-| D4 | CVSS v2, v3.1, v4: parse, validate, compute | in part | parse, validate and compute are right: v4.0 is FIRST's method and is checked against FIRST's calculator on every base vector (D171). **Left:** a caller, i.e. a score computed for a vulnerability that has only a vector (OSV), marked as computed |
+| D4 | CVSS v2, v3.1, v4: parse, validate, compute | done | v4.0 is FIRST's method, checked on every base vector (D171); the OSV sync and the live lookup score vector-only vulnerabilities with it (D174) |
 | F1 | Jira connector, two-way | done | D70; a container since ticketing slice 6 (#10, section 3) |
 | F3 | Notifications: Slack, Teams, email, signed webhooks, in-app | done | D69, D45 |
 | F4 | `Connector` CRD with Secrets | done | D69 |
@@ -108,7 +108,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | `values-airgap.yaml` and `hack/airgap-bundle.sh`; the image list is grepped from values files and omits parser modules; not run (docs/56 B7) |
 | H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | CNPG templates and the runbook exist; the runbook was never run (docs/56 B6) |
 
-Totals, of 20 (corrected 2026-12-22, after D171): done 9 (A9, A10, A11, B7, C7, F1, F3, F4, H6); in part 9 (A18, B6, C8, D4, F8, F9, G3, H12, H13); not working 2 (A3, B4).
+Totals, of 20 (corrected 2026-12-22, after D174): done 10 (A9, A10, A11, B7, C7, D4, F1, F3, F4, H6); in part 8 (A18, B6, C8, F8, F9, G3, H12, H13); not working 2 (A3, B4).
 
 ## 7. Phase 4 itself (docs/09)
 

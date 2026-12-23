@@ -476,6 +476,9 @@ func synthesizeRecordFromOSV(rec *OSVRecord) *VulnerabilityRecord {
 	}
 	_, bestVector := osvCVSS(rec.Severity, "osv")
 	out.CVSSVector = bestVector
+	if r, err := domain.ParseAndScoreCVSS(bestVector); bestVector != "" && err == nil {
+		out.CVSSScore = &r.Score // FIRST's method on OSV's vector (D174)
+	}
 	if len(rec.References) > 0 {
 		out.References = rec.References
 	}

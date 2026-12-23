@@ -112,32 +112,6 @@ func (s *PostgresStore) ListSnapshots(ctx context.Context, tenantID uuid.UUID, a
 	return out, err
 }
 
-// LookupApplicationByRepoBranch resolves a type=repo Application by repository and branch (docs/35 AB2).
-func (s *PostgresStore) LookupApplicationByRepoBranch(ctx context.Context, tenantID uuid.UUID, repository, branch string) (*domain.Application, error) {
-	if repository == "" || branch == "" {
-		return nil, nil
-	}
-	var app *domain.Application
-	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var a domain.Application
-		err := tx.QueryRow(ctx, `
-			SELECT id, tenant_id, slug, name, business_criticality, lifecycle, created_at
-			  FROM application
-			 WHERE tenant_id = $1 AND type = 'repo' AND repository = $2 AND branch = $3
-			 LIMIT 1`, tenantID, repository, branch).
-			Scan(&a.ID, &a.TenantID, &a.Slug, &a.Name, &a.BusinessCriticality, &a.Lifecycle, &a.CreatedAt)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		app = &a
-		return nil
-	})
-	return app, err
-}
-
 // ListPoliciesByKind lists cluster_policy and tenant policy_object rows for a given kind.
 func (s *PostgresStore) ListPoliciesByKind(ctx context.Context, tenantID uuid.UUID, kind string) ([]domain.StoredPolicyObject, error) {
 	var out []domain.StoredPolicyObject

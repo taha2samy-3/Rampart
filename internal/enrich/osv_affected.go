@@ -230,7 +230,7 @@ func parseWithdrawn(v string) *time.Time {
 }
 
 // osvCVSS turns the severity array of a record into the entries of vulnerability.cvss. Only a vector is given, never a
-// score, so score is left out: the feed does not compute one (there is no CVSS calculator in Rampart yet).
+// score; the caller computes it with domain.ParseAndScoreCVSS (FIRST's method, D174).
 func osvCVSS(sev []osvSeverity, source string) (entries []map[string]any, bestVector string) {
 	var versions = map[string]string{"CVSS_V2": "2.0", "CVSS_V3": "3.x", "CVSS_V4": "4.0"}
 	order := []string{"CVSS_V4", "CVSS_V3", "CVSS_V2"}
