@@ -52,11 +52,11 @@ func TestPublished_ReadsTheRealAnswers(t *testing.T) {
 }
 
 func TestPublished_WhatIsNotKnownIsLeftOut(t *testing.T) {
-	ask := func(reg Registry, p Package, routes map[string]route, versions ...string) (map[string]time.Time, error, *fakeRegistry) {
+	ask := func(reg Registry, p Package, routes map[string]route, versions ...string) (map[string]time.Time, *fakeRegistry, error) {
 		f := newFake(t, routes)
 		reg.Key, reg.Ecosystem, reg.URL, reg.RateLimitPerMinute = "cluster/r", p.Ecosystem, f.URL+reg.URL, 60000
 		got, err := NewResolver().Published(context.Background(), http.DefaultClient, []Registry{reg}, p, versions)
-		return got, err, f
+		return got, f, err
 	}
 	nuget := Package{"nuget", "", "A"}
 	index := func(f string) string {
@@ -77,7 +77,7 @@ func TestPublished_WhatIsNotKnownIsLeftOut(t *testing.T) {
 		"a flat container has no dates":        {Registry{URL: "/flat"}, nuget, nil, "1.0.0", 0},
 		"a PyPI version without files":         {Registry{}, Package{"pypi", "", "a"}, map[string]route{"/pypi/a/1/json": {body: `{"urls":[]}`}}, "1", 1},
 	} {
-		got, err, f := ask(tc.reg, tc.pkg, tc.routes, tc.version)
+		got, f, err := ask(tc.reg, tc.pkg, tc.routes, tc.version)
 		if err != nil || len(got) != 0 || len(f.asked()) != tc.asked {
 			t.Errorf("%s: %v %v, asked %v", name, got, err, f.asked())
 		}
