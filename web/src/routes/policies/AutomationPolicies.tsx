@@ -21,7 +21,18 @@ function actionLines(p: AutomationPolicyItem, t: TFunction): string[] {
   if (a.setSeverity) out.push(t('policies.automation.setSeverity', { severity: a.setSeverity.severity, reason: a.setSeverity.reason }));
   if (a.addTags?.length) out.push(t('policies.automation.addTags', { count: a.addTags.length, tags: a.addTags.join(', ') }));
   if (a.setOwner) out.push(t('policies.automation.setOwner', { owner: a.setOwner }));
+  if (a.notify) {
+    const names = a.notify.connectors ?? [];
+    const line = names.length > 0 ? t('policies.automation.notifyNamed', { connectors: names.join(', ') }) : t('policies.automation.notify');
+    out.push(a.notify.message ? t('policies.automation.notifyMessage', { line, message: a.notify.message }) : line);
+  }
+  if (a.failGate) out.push(t('policies.automation.failGate', { reason: a.failGate.reason }));
   return out;
+}
+
+/** When a policy looks at a finding. The server fills in the default. */
+function triggerText(p: AutomationPolicyItem, t: TFunction): string {
+  return (p.spec.triggers ?? []).map((x) => t(`policies.automation.${x.replace('.', '_')}`, { defaultValue: x })).join(', ');
 }
 
 function modeText(p: AutomationPolicyItem, t: TFunction): string {
@@ -67,6 +78,12 @@ function PolicyRow({ policy: p }: { policy: AutomationPolicyItem }) {
       </div>
       {p.spec.description && <p className="mt-1 text-12 text-ink-2">{p.spec.description}</p>}
       <dl className="mt-1 grid grid-cols-[3rem_1fr] gap-x-2 gap-y-1">
+        {triggerText(p, t) && (
+          <>
+            <dt className="text-12 text-ink-2">{t('policies.automation.runs')}</dt>
+            <dd className="m-0">{triggerText(p, t)}</dd>
+          </>
+        )}
         <dt className="text-12 text-ink-2">{t('policies.automation.when')}</dt>
         <dd className="m-0"><code className="block whitespace-pre-wrap break-words font-mono text-12">{p.spec.condition}</code></dd>
         <dt className="text-12 text-ink-2">{t('policies.automation.then')}</dt>

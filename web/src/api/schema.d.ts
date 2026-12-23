@@ -7820,6 +7820,8 @@ export interface components {
             run: string;
             severity: string;
             title?: string;
+            policy?: string;
+            reason?: string;
         };
         GateSummary: {
             existing: number;
@@ -9182,6 +9184,8 @@ export interface components {
             setOwner?: string;
             setSeverity?: components["schemas"]["SetSeverity"];
             setState?: components["schemas"]["SetState"];
+            failGate?: components["schemas"]["FailGate"];
+            notify?: components["schemas"]["Notify"];
         };
         AutomationMatchesResponse: {
             items: components["schemas"]["MatchedFinding"][];
@@ -9237,6 +9241,13 @@ export interface components {
             justification?: string;
             note: string;
             state: string;
+        };
+        FailGate: {
+            reason: string;
+        };
+        Notify: {
+            connectors?: string[];
+            message?: string;
         };
     };
     responses: never;

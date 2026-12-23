@@ -23,6 +23,9 @@ const AUTOMATION = [
   { origin: 'tenant', namespace: 'payments', name: 'low-without-fix', ref: 'payments/low-without-fix', in_force: true, results: { ...NO_RESULTS, simulated: 41, last_match_at: '2026-12-23T09:12:00Z' },
     spec: { mode: 'simulate', triggers: ['finding.created', 'finding.updated'], condition: 'finding.severity == "medium" && finding.fixed_version == "" && !finding.kev && app.internet_facing == false',
       actions: { setSeverity: { severity: 'low', reason: 'No fix exists and the application is internal' } } } },
+  { origin: 'tenant', namespace: 'payments', name: 'leaked-secrets', ref: 'payments/leaked-secrets', in_force: true, results: { ...NO_RESULTS, applied: 2, last_match_at: '2026-12-23T09:12:00Z' },
+    spec: { mode: 'enforce', triggers: ['finding.created', 'finding.reopened'], description: 'A leaked credential stops the build and is announced.', condition: 'finding.category == "secret"',
+      actions: { notify: { connectors: ['slack-appsec'], message: 'Rotate the credential today' }, failGate: { reason: 'No new secrets in this product' } } } },
   { origin: 'tenant', namespace: 'payments', name: 'secrets-to-platform', ref: 'payments/secrets-to-platform', in_force: false, results: NO_RESULTS, error: 'condition: undefined field categry',
     spec: { mode: 'enforce', condition: 'finding.categry == "secret"', actions: { setOwner: 'platform@acme.example' } } },
 ];

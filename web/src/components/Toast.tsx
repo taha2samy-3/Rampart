@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Problem } from '@/api/types';
 import { IconButton } from './Button';
@@ -25,12 +25,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const [items, setItems] = useState<ToastItem[]>([]);
   const drop = useCallback((id: number) => setItems((l) => l.filter((x) => x.id !== id)), []);
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const running = timers.current;
+    return () => running.forEach(clearTimeout); // none may fire once the page is gone
+  }, []);
   const api = useMemo<ToastApi>(
     () => ({
       info: (text) => {
         const id = ++seq;
         setItems((l) => [...l, { id, kind: 'info', text }]);
-        setTimeout(() => drop(id), 4000);
+        const timer = setTimeout(() => {
+          timers.current.delete(timer);
+          drop(id);
+        }, 4000);
+        timers.current.add(timer);
       },
       problem: (problem) => setItems((l) => [...l, { id: ++seq, kind: 'problem', problem }]),
     }),

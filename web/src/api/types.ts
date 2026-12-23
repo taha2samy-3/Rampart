@@ -1273,6 +1273,9 @@ export interface AutomationPolicyItem {
       setSeverity?: { severity: string; reason: string } | null;
       addTags?: string[] | null;
       setOwner?: string;
+      /** One message for all the findings of a scan: in Rampart, and with these connectors (D230). */
+      notify?: { connectors?: string[] | null; message?: string } | null;
+      failGate?: { reason: string } | null;
     };
   };
   /** How many findings had each outcome the last time the policy looked at them. */
