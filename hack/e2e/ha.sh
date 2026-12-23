@@ -42,7 +42,8 @@ dump() {
   kubectl get nodes -o wide || true
   kubectl -n "$NS" get pods,pdb,clusters.postgresql.cnpg.io -o wide || true
   kubectl -n "$NS" logs -l app.kubernetes.io/name=rampart --all-containers --prefix --tail=40 || true
-  kubectl -n cnpg-system logs deploy/cnpg-cloudnative-pg --tail=60 || true
+  kubectl -n cnpg-system get pods,lease -o wide || true
+  kubectl -n cnpg-system logs -l app.kubernetes.io/name=cloudnative-pg --prefix --tail=60 || true
   kubectl -n "$NS" logs prober --tail=40 || true
   kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -40 || true
 }
@@ -64,7 +65,16 @@ outage() {
 log "CloudNativePG, and the chart with values-ha.yaml"
 helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
 helm repo update cnpg >/dev/null
-helm upgrade --install cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --create-namespace --wait --timeout 5m
+helm upgrade --install cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --create-namespace --wait --timeout 5m -f - <<YAML
+# The operator moves the primary. With one copy, on the node that is lost, nothing moves for more than five minutes.
+replicaCount: 2
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector: {matchLabels: {app.kubernetes.io/name: cloudnative-pg}}
+        topologyKey: kubernetes.io/hostname
+YAML
+assert_eq "$(kubectl -n cnpg-system get pods -l app.kubernetes.io/name=cloudnative-pg --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort -u | wc -l)" "2" "nodes with a copy of the CloudNativePG operator"
 helm install "$REL" "$CHART" --namespace "$NS" --create-namespace -f "$CHART/values-ha.yaml" \
   --set "image.repository=$IMAGE_REPO" --set "image.tag=$IMAGE_TAG" --set image.pullPolicy=Never \
   --set database.cnpg.storage.size=1Gi --set seaweedfs.persistence.size=1Gi \
