@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"rampart/internal/domain"
 	"rampart/internal/query/grammar"
@@ -135,6 +136,25 @@ func TestSearchFilters_OnPostgreSQL(t *testing.T) {
 		}
 	}
 
+	// On a handful of rows every index costs the same and the planner may take any of them; on a few thousand that it
+	// has counted it takes the one that serves the expression.
+	if _, err := pool.Exec(ctx, `INSERT INTO finding (id, tenant_id, finding_key, asset_id, application_id, category, rule_scanner_family, rule_id,
+			title, location, tool_severity, severity, content_hash, vulnerability_id)
+		SELECT gen_random_uuid(), tenant_id, 'pad-' || g, asset_id, application_id, category, rule_scanner_family, 'pad.' || g, title, location,
+			tool_severity, severity, 'pad-' || g, vulnerability_id
+		FROM finding, generate_series(1, 3000) g WHERE tenant_id = $1 AND finding_key = 'plain'`, tenant.ID); err != nil {
+		t.Fatal(err)
+	}
+	ownerURL, _ := getTestPostgresURLs(t)
+	owner, err := pgx.Connect(ctx, ownerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Close(ctx) }()
+	if _, err := owner.Exec(ctx, `ANALYZE finding`); err != nil {
+		t.Fatal(err)
+	}
+
 	// The shapes the builder writes are served by the indexes of migration 00081 (seq scans off, so the plan shows
 	// whether an index can serve the expression at all).
 	plan := func(sql string, args ...any) string {
@@ -164,7 +184,7 @@ func TestSearchFilters_OnPostgreSQL(t *testing.T) {
 	}
 	for _, c := range []struct{ index, sql string }{
 		{"idx_finding_tenant_vuln_upper", `SELECT id FROM finding WHERE tenant_id = $1 AND upper(vulnerability_id) = $2`},
-		{"idx_finding_tenant_vuln_upper", `SELECT id FROM finding WHERE tenant_id = $1 AND upper(vulnerability_id) LIKE 'CVE-2099-%'`},
+		{"idx_finding_tenant_vuln_upper", `SELECT id FROM finding WHERE tenant_id = $1 AND upper(vulnerability_id) LIKE 'CVE-2098-%'`},
 		{"idx_finding_tenant_rule", `SELECT id FROM finding WHERE tenant_id = $1 AND rule_id = $2`},
 	} {
 		var p string

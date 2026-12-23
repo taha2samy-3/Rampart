@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"rampart/internal/domain"
 )
 
 // NVD sync (docs/01 D3, D14; D86). The NVD CVE API 2.0 is paged (at most 2,000 records a page) and rate-limited:
@@ -210,6 +212,9 @@ func retryAfter(h string, def time.Duration) time.Duration {
 }
 
 func (s *FeedSyncer) writeNVDPage(ctx context.Context, page *nvdPage) (int, error) {
+	textRule, textOrder := descriptionRule("'nvd'", "$9::text[]"), s.order(domain.FieldDescription)
+	scoreRule, scoreOrder := cvssRule("'nvd'", "$10::text[]"), s.order(domain.FieldCVSS)
+	cweRule, cweOrder := cweRule("'nvd'", "$11::text[]"), s.order(domain.FieldCWE)
 	batch := &pgx.Batch{}
 	for _, v := range page.Vulnerabilities {
 		id := strings.ToUpper(strings.TrimSpace(v.CVE.ID))
@@ -270,18 +275,18 @@ func (s *FeedSyncer) writeNVDPage(ctx context.Context, page *nvdPage) (int, erro
 			modified = &t
 		}
 		batch.Queue(`
-			INSERT INTO vulnerability (id, description, cwes, cvss, cvss_best_score, cvss_best_vector, published, modified, updated_at)
-			VALUES ($1, NULLIF($2, ''), $3, $4::jsonb, $5, $6, $7, $8, NOW())
+			INSERT INTO vulnerability (id, description, cwes, cvss, cvss_best_score, cvss_best_vector, published, modified, updated_at,
+				description_source, cwes_source, cvss_source)
+			VALUES ($1, NULLIF($2, ''), $3, $4::jsonb, $5, $6, $7, $8, NOW(),
+				CASE WHEN $2 <> '' THEN 'nvd' END, CASE WHEN cardinality($3::int[]) > 0 THEN 'nvd' END, CASE WHEN $6::text IS NOT NULL THEN 'nvd' END)
 			ON CONFLICT (id) DO UPDATE SET
-				description      = COALESCE(vulnerability.description, EXCLUDED.description),
-				cwes             = EXCLUDED.cwes,
-				cvss             = EXCLUDED.cvss,
-				cvss_best_score  = EXCLUDED.cvss_best_score,
-				cvss_best_vector = EXCLUDED.cvss_best_vector,
+				`+textRule.set("description_source", "description")+`,
+				`+cweRule.set("cwes_source", "cwes")+`,
+				`+scoreRule.set("cvss_source", "cvss", "cvss_best_score", "cvss_best_vector")+`,
 				published        = COALESCE(EXCLUDED.published, vulnerability.published),
 				modified         = EXCLUDED.modified,
 				updated_at       = NOW()`,
-			id, desc, cwes, cvssJSON, bestScore, bestVector, published, modified)
+			id, desc, cwes, cvssJSON, bestScore, bestVector, published, modified, textOrder, scoreOrder, cweOrder)
 	}
 	if batch.Len() == 0 {
 		return 0, nil

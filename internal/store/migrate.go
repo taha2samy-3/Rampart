@@ -17,7 +17,7 @@ import (
 const RiverSchema = "river"
 
 // CurrentExpectedSchemaVersion defines the baseline schema version expected by this binary.
-const CurrentExpectedSchemaVersion int64 = 84
+const CurrentExpectedSchemaVersion int64 = 85
 
 // MigrateUp executes Goose migrations, River migrations, and initial range partitions (normative D4).
 func MigrateUp(ctx context.Context, directURL string) error {

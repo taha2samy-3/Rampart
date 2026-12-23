@@ -270,6 +270,11 @@ func (s *FeedSyncer) SyncAll(ctx context.Context, cfg FeedConfig, log *slog.Logg
 		}
 		mirror = m
 		skipKEV, skipEPSS = cfg.applyMirror(m, log)
+		if m != nil {
+			s.SetPrecedence(m.SourcePrecedence)
+		} else {
+			s.SetPrecedence(nil)
+		}
 	}
 
 	if !cfg.wants("cisa_kev") {

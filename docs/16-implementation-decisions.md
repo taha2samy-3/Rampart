@@ -3872,7 +3872,7 @@ kube-bench (Aqua Security, Apache-2.0) ships each CIS Kubernetes Benchmark versi
   - The framework's kind is `rule`.
 - **Built-in frameworks may now match by rules or be manual**, as resource frameworks already could (D102). Built-in validation states the same rule as resources do: a control is either manual or matched, never both and never neither, and every rule has a well-formed family and id.
 - **A clean scan evidences rule-matched controls.**
-  - A run that found nothing is recorded under its parser's id (`cluster:kubebench`), while a rule names the tool (`kube-bench`). The status code read the family as stored, so a cluster where every check passed read "not assessed".
+  - A run that found nothing is recorded under its parser's id (`cluster:kubebench`), while a rule names the tool (`kube-bench`). The status code read the family as stored, so a cluster where every check passed read "not assessed". *(Corrected 2026-12-23: the id can also be stored bare, `kubebench`, and the first version missed that. The PostgreSQL test found it when it first ran.)*
   - `compliance.CanonicalFamily` maps a parser id to its tool, as `CategoriesOf` already did for categories. The status code records both forms.
   - This also fixes resource frameworks that match by rules.
 
@@ -4313,3 +4313,33 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 **Tests.** `internal/componentpolicy/policy_test.go` (18 refusals, 13 conditions), `internal/analysis/policies_test.go` (the life of a policy, the guard, failures, retries) and, on PostgreSQL in CI, `internal/analysis/policies_postgres_test.go`. 19 mutants were caught; one survived at first and led to the test of a worker that dies in the middle. The kind e2e applies a valid and a misspelt policy.
 
 **Not verified.** The cost on a very large SBOM was not measured.
+
+## D203: each field of a vulnerability records its source, and an order decides who is believed (docs/35 D7 and D9, 2026-12-23)
+
+**Context.** Several feeds write the same row of `vulnerability`. Which description or score it showed depended on who wrote first or last:
+- OSV replaced any description. NVD and KEV filled only an empty one.
+- NVD always wrote its score and CWEs, also when it had none. A CVE that NVD had not analysed yet lost the score CISA or OSV had given it.
+- `ClusterFeed.spec.sourcePrecedence` was accepted, and nothing read it (docs/56 P8).
+
+**Decision: the order.**
+- Migration 00085 adds `description_source`, `cvss_source` and `cwes_source`. A source sets a field when the field is empty, when the source set it before, or when the source comes earlier in the order than the one that set it.
+- A source that no longer states its own field clears it, and the next source fills it at its next write. OSV and the custom feeds are the exception. They have several advisories for one CVE, so an advisory without a score says nothing about the others.
+- The default order is ours. A description: `ghsa`, `osv`, `nvd`, `kev`, because an advisory explains more than NVD's paragraph. A score: `nvd`, `vulnrichment`, `ghsa`, `osv`. A CWE: `nvd`, `vulnrichment`. It gives the result the feeds usually gave before.
+- `sourcePrecedence` is one list for the three fields. What it leaves out follows in the default order. A name that is not a source, or is listed twice, is refused.
+- An OSV record with a `GHSA-` id counts as `ghsa`, since OSV republishes GitHub's advisories under their own ids.
+
+**Decision: no new sources (D7).**
+- No GHSA REST source: the OSV archives already carry those advisories, and a second path to the same data would need a token and give nothing new for the ecosystems read.
+- No JVN source: nobody asked for it, and we have not checked its format or its terms against the publisher.
+- `ghsa` and `jvn` are removed from the CRD, because a key that does nothing misleads. The server still reads a stored resource that has them.
+
+**Limits.**
+- A changed order applies to a vulnerability when a source next writes it. Stored rows are not recomputed: the values that lost are not kept.
+- NVD's incremental read and OSV's skip of unchanged records mean that this can take long for an old CVE.
+- A row written before the migration names no source. Its score and CWEs count as NVD's (OSV's when the metric says so), and any source may replace its description.
+- Two advisories of one source for the same CVE still replace each other, the last one read winning.
+- The summary, the dates and the references are not ordered.
+
+**Also corrected.** docs/04 said that NVD runs without a block. It is opt-in in the resource (docs/34 item 21, F4).
+
+**Tests.** `TestFeeds_SourcePrecedence_OnPostgreSQL` (three write orders with one result, no value, a dropped value, two advisories, a revision, a configured order, unranked custom feeds, old rows), `TestSourcePrecedence` and `TestAdvisorySource`. 12 mutants were caught; one survived at first and led to the test of the two custom feeds.

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -14,7 +15,7 @@ import (
 // the operator or `rampart apply` from a resource in Git; the feed code stays in the core, because feeds write the
 // global tables every tenant reads (D19) and a plugin must never be able to.
 //
-// KEV, EPSS and NVD run by default (the built-in risk policy reads them); for them a block is a mirror. The other
+// KEV and EPSS run by default (the built-in risk policy reads them); for them a block is a mirror. NVD is opt-in (NVDSource.On). The other
 // sources (D88) run only when listed; for them the block switches the source on, and url, when set, is its mirror.
 type FeedMirrorSpec struct {
 	NVD  *NVDSource        `json:"nvd,omitempty"`
@@ -23,17 +24,19 @@ type FeedMirrorSpec struct {
 	KEV  *FeedMirrorSource `json:"kev,omitempty"`
 	CWE  *FeedMirrorSource `json:"cwe,omitempty"`
 	// Optional sources (D88).
-	Vulnrichment     *FeedSource  `json:"vulnrichment,omitempty"`     // CISA ADP: SSVC, and CVSS/CWE NVD has not added (CC0)
-	ExploitDB        *FeedSource  `json:"exploitdb,omitempty"`        // public exploit code: maturity poc
-	Metasploit       *FeedSource  `json:"metasploit,omitempty"`       // exploit modules: maturity weaponized
-	EUVD             *FeedSource  `json:"euvd,omitempty"`             // ENISA: EUVD ids and EU-reported exploitation
-	VulnCheckKEV     *FeedSource  `json:"vulncheckKev,omitempty"`     // VulnCheck KEV: token required (community or commercial)
-	SPDXLicenses     *FeedSource  `json:"spdxLicenses,omitempty"`     // SPDX License List JSON (OSI/FSF flags, docs/54 W6)
-	GHSA             *FeedSource  `json:"ghsa,omitempty"`             // GitHub Security Advisories REST/mirror (docs/35 D7)
-	JVN              *FeedSource  `json:"jvn,omitempty"`              // Japan Vulnerability Notes MyJVN feed (docs/35 D7)
-	SourcePrecedence []string     `json:"sourcePrecedence,omitempty"` // D9: precedence for description/CVSS/CWE
-	Custom           []CustomFeed `json:"custom,omitempty"`           // licensed or in-house intelligence, in a documented format
-	Egress           string       `json:"egress,omitempty"`           // allow (default) | deny: no feed is read from anywhere but its mirror
+	Vulnrichment     *FeedSource `json:"vulnrichment,omitempty"`     // CISA ADP: SSVC, and CVSS/CWE NVD has not added (CC0)
+	ExploitDB        *FeedSource `json:"exploitdb,omitempty"`        // public exploit code: maturity poc
+	Metasploit       *FeedSource `json:"metasploit,omitempty"`       // exploit modules: maturity weaponized
+	EUVD             *FeedSource `json:"euvd,omitempty"`             // ENISA: EUVD ids and EU-reported exploitation
+	VulnCheckKEV     *FeedSource `json:"vulncheckKev,omitempty"`     // VulnCheck KEV: token required (community or commercial)
+	SPDXLicenses     *FeedSource `json:"spdxLicenses,omitempty"`     // SPDX License List JSON (OSI/FSF flags, docs/54 W6)
+	SourcePrecedence []string    `json:"sourcePrecedence,omitempty"` // who is believed about a description, a score or a CWE, first to last (D203)
+	// GHSA and JVN were in the schema and nothing read them (D203). They are not in the CRD any more; a spec stored
+	// before that may still hold them, and must still be read.
+	GHSA   *FeedSource  `json:"ghsa,omitempty"`
+	JVN    *FeedSource  `json:"jvn,omitempty"`
+	Custom []CustomFeed `json:"custom,omitempty"` // licensed or in-house intelligence, in a documented format
+	Egress string       `json:"egress,omitempty"` // allow (default) | deny: no feed is read from anywhere but its mirror
 	// StorageMode controls whether vulnerability intelligence is cached incrementally (lightweight, default)
 	// or stored as a full offline local database (full / standalone, like Dependency-Track).
 	StorageMode string `json:"storageMode,omitempty"`
@@ -43,7 +46,7 @@ type FeedMirrorSpec struct {
 type FeedMirrorSource struct {
 	URL      string `json:"url"`
 	Schedule string `json:"schedule,omitempty"`
-	// Enabled switches the feed off when false. Absent is on: KEV, EPSS, NVD and OSV run by default.
+	// Enabled switches the feed off when false. Absent is on.
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
@@ -97,15 +100,34 @@ func (s *FeedSource) Off() bool { return s != nil && !On(s.Enabled) }
 // Off reports whether the feed is switched off.
 func (c CustomFeed) Off() bool { return !On(c.Enabled) }
 
-// DefaultSourcePrecedence is the default tie-break order across advisory sources (D9).
-var DefaultSourcePrecedence = []string{"kev", "nvd", "ghsa", "osv", "jvn"}
+// SourceGHSA is GitHub's advisories, which reach Rampart inside OSV under their GHSA ids (D203).
+const SourceGHSA = "ghsa"
 
-// EffectiveSourcePrecedence returns the configured source precedence order or DefaultSourcePrecedence.
-func (s FeedMirrorSpec) EffectiveSourcePrecedence() []string {
-	if len(s.SourcePrecedence) > 0 {
-		return s.SourcePrecedence
+// The fields several sources state, and so need an order (docs/35 D9, D203).
+const (
+	FieldDescription = "description"
+	FieldCVSS        = "cvss"
+	FieldCWE         = "cwe"
+)
+
+// defaultSourceOrder is who is believed about each field, the most trusted first. An advisory explains more than NVD's
+// one paragraph; NVD's analysts score.
+var defaultSourceOrder = map[string][]string{
+	FieldDescription: {SourceGHSA, "osv", "nvd", "kev"},
+	FieldCVSS:        {"nvd", "vulnrichment", SourceGHSA, "osv"},
+	FieldCWE:         {"nvd", "vulnrichment"},
+}
+
+// SourceOrder is the order for a field: the sources configured, then the default order of the rest. A custom feed that
+// is not listed comes last.
+func SourceOrder(field string, configured []string) []string {
+	out := append([]string(nil), configured...)
+	for _, d := range defaultSourceOrder[field] {
+		if !slices.Contains(out, d) {
+			out = append(out, d)
+		}
 	}
-	return DefaultSourcePrecedence
+	return out
 }
 
 // maxOSVEcosystems bounds the list: each is a download of up to gigabytes.
@@ -280,6 +302,17 @@ func ParseFeedMirrorSpec(raw []byte) (*FeedMirrorSpec, error) {
 		if err := checkTokenFile("custom "+c.Name, c.TokenFile, FeedSecretsDir); err != nil {
 			return nil, err
 		}
+	}
+	listed := map[string]bool{}
+	for _, name := range s.SourcePrecedence {
+		known := seen[name] || name == "jvn" // jvn was in the old default list
+		for _, order := range defaultSourceOrder {
+			known = known || slices.Contains(order, name)
+		}
+		if !known || listed[name] {
+			return nil, fmt.Errorf("clusterfeed: sourcePrecedence: %q must be nvd, vulnrichment, ghsa, osv, kev or the name of a custom feed, once each", name)
+		}
+		listed[name] = true
 	}
 	for name, src := range map[string]*FeedMirrorSource{"epss": s.EPSS, "kev": s.KEV} {
 		if src == nil {

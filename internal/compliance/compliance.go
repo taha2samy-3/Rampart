@@ -182,39 +182,23 @@ var FamilyCategories = map[string][]string{
 var parserFamily = map[string]string{"dependencycheck": "dependency-check", "kubebench": "kube-bench"}
 
 // CanonicalFamily is the scanner family a scan was recorded under, as rules name it: a run that found nothing is
-// recorded under its parser's id ("cluster:kubebench"), and a rule names the tool ("kube-bench"). Without this a
-// clean kube-bench report never evidenced a control matched by kube-bench rules (D192).
+// recorded under its parser's id, bare or with where the parser came from ("kubebench", "cluster:kubebench"), and a
+// rule names the tool ("kube-bench"). Without this a clean kube-bench report never evidenced a control matched by
+// kube-bench rules (D192).
 func CanonicalFamily(family string) string {
-	f := strings.ToLower(family)
-	rest, ok := strings.CutPrefix(f, "cluster:")
-	if !ok {
-		return f
-	}
-	if alias, ok := parserFamily[rest]; ok {
+	f := strings.TrimPrefix(strings.ToLower(family), "cluster:")
+	if alias, ok := parserFamily[f]; ok {
 		return alias
 	}
-	return rest
+	return f
 }
 
 // CategoriesOf returns what a scanner family evidences: the built-in map, then the parser id it may be written as,
 // then extra (what the tenant knows: a parser package's declared category, or what the family produced). A family
 // nothing knows evidences nothing.
 func CategoriesOf(family string, extra map[string][]string) []string {
-	f := strings.ToLower(family)
-	if c, ok := FamilyCategories[f]; ok {
+	if c, ok := FamilyCategories[CanonicalFamily(family)]; ok {
 		return c
-	}
-	rest := f
-	if r, ok := strings.CutPrefix(rest, "cluster:"); ok {
-		rest = r
-	}
-	if rest != f {
-		if alias, ok := parserFamily[rest]; ok {
-			rest = alias
-		}
-		if c, ok := FamilyCategories[rest]; ok {
-			return c
-		}
 	}
 	return extra[family]
 }

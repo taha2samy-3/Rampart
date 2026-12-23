@@ -1,8 +1,11 @@
 package store_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"rampart/internal/auth"
 	"rampart/internal/domain"
@@ -15,6 +18,15 @@ import (
 func TestCISKubernetesReadsAKubeBenchReport(t *testing.T) {
 	h := newUploadHarness(t)
 	h.formatHint = "kubebench"
+	for _, slug := range []string{"cluster", "cluster-b"} { // one application per cluster
+		app, err := domain.ApplicationSpec{Type: "repo", Repository: "github.com/acme/" + slug, Branch: "main"}.ToApplication(uuid.New(), h.tenant, slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.sys.SaveApplication(context.Background(), app); err != nil {
+			t.Fatal(err)
+		}
+	}
 	report := []byte(`{"Controls":[{"id":"1","version":"cis-2.0","text":"Control Plane Security Configuration","node_type":"master","tests":[
 	  {"section":"1.1","desc":"Control Plane Node Configuration Files","results":[
 	    {"test_number":"1.1.1","test_desc":"Ensure that the API server pod specification file permissions are set to 600 or more restrictive (Automated)","status":"FAIL","scored":true},

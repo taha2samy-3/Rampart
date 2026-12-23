@@ -495,10 +495,6 @@ func feedAttribution(name string) (license, attribution string) {
 		return "MITRE CWE Terms of Use", "MITRE Common Weakness Enumeration (CWE)"
 	case "mitre-capec":
 		return "MITRE CAPEC Terms of Use", "MITRE Common Attack Pattern Enumeration and Classification (CAPEC)"
-	case "ghsa":
-		return "CC-BY-4.0", "GitHub Security Advisory Database"
-	case "jvn":
-		return "JVN iPedia Terms", "JVN iPedia Vulnerability Countermeasure Information Database"
 	case "spdx-licenses":
 		return "CC0-1.0", "SPDX License List (Linux Foundation)"
 	default:

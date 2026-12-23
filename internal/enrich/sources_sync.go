@@ -382,6 +382,7 @@ func (s *FeedSyncer) syncVulnrichment(ctx context.Context, cfg FeedConfig, src o
 	var rows []ExploitRow
 	batch := &pgx.Batch{}
 	written := 0
+	scoreOrder, cweOrder := s.order(domain.FieldCVSS), s.order(domain.FieldCWE)
 	flush := func() error {
 		if batch.Len() == 0 {
 			return nil
@@ -408,7 +409,7 @@ func (s *FeedSyncer) syncVulnrichment(ctx context.Context, cfg FeedConfig, src o
 		if r, ok := rec.exploitRow(); ok {
 			rows = append(rows, r)
 		}
-		queueVulnrichment(batch, rec)
+		queueVulnrichment(batch, rec, scoreOrder, cweOrder)
 		if batch.Len() >= 1000 {
 			if err := flush(); err != nil {
 				return written, fmt.Errorf("writing vulnrichment: %w", err)
@@ -424,30 +425,33 @@ func (s *FeedSyncer) syncVulnrichment(ctx context.Context, cfg FeedConfig, src o
 	return written, nil
 }
 
-func queueVulnrichment(batch *pgx.Batch, rec VulnrichmentRecord) {
+func queueVulnrichment(batch *pgx.Batch, rec VulnrichmentRecord, scoreOrder, cweOrder []string) {
+	scoreRule, cweRule := cvssRule("'vulnrichment'", "$7::text[]"), cweRule("'vulnrichment'", "$8::text[]")
 	var score *float64
 	var vector *string
+	cvss := []cvssEntry{}
 	if rec.CVSS != nil {
 		score, vector = &rec.CVSS.Score, &rec.CVSS.Vector
+		cvss = append(cvss, *rec.CVSS)
 	}
 	cwes := rec.CWEs
 	if cwes == nil {
 		cwes = []int{}
 	}
+	cvssJSON, _ := json.Marshal(cvss)
 	var ssvc any
 	if len(rec.SSVC) > 0 && !bytes.Equal(rec.SSVC, []byte("null")) {
 		ssvc = string(rec.SSVC)
 	}
 	batch.Queue(`
-		INSERT INTO vulnerability (id, ssvc, cwes, cvss_best_score, cvss_best_vector, updated_at)
-		VALUES ($1, $2::jsonb, $3, $4, $5, NOW())
+		INSERT INTO vulnerability (id, ssvc, cwes, cvss_best_score, cvss_best_vector, cvss, updated_at, cwes_source, cvss_source)
+		VALUES ($1, $2::jsonb, $3, $4, $5, $6::jsonb, NOW(), CASE WHEN cardinality($3::int[]) > 0 THEN 'vulnrichment' END, CASE WHEN $5::text IS NOT NULL THEN 'vulnrichment' END)
 		ON CONFLICT (id) DO UPDATE SET
 			ssvc             = COALESCE(EXCLUDED.ssvc, vulnerability.ssvc),
-			cwes             = CASE WHEN cardinality(vulnerability.cwes) = 0 THEN EXCLUDED.cwes ELSE vulnerability.cwes END,
-			cvss_best_score  = COALESCE(vulnerability.cvss_best_score, EXCLUDED.cvss_best_score),
-			cvss_best_vector = CASE WHEN vulnerability.cvss_best_score IS NULL THEN EXCLUDED.cvss_best_vector ELSE vulnerability.cvss_best_vector END,
+			`+cweRule.set("cwes_source", "cwes")+`,
+			`+scoreRule.set("cvss_source", "cvss", "cvss_best_score", "cvss_best_vector")+`,
 			updated_at       = NOW()`,
-		rec.ID, ssvc, cwes, score, vector)
+		rec.ID, ssvc, cwes, score, vector, string(cvssJSON), scoreOrder, cweOrder)
 }
 
 // ReplaceExploitation makes rows the complete list of what source says, in one transaction: a CVE the source no

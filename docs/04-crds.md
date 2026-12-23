@@ -510,10 +510,14 @@ spec:
   euvd: {tokenFile: /etc/rampart/feed-secrets/euvd}
   custom:
     - {name: inhouse, format: intel-jsonl, url: https://feeds.internal/x.jsonl}
-# kev, epss, nvd and osv run by default without any block; any source takes enabled: false.
+  sourcePrecedence: [nvd]           # optional: who is believed about a description, a score or a CWE, first to last
+# kev and epss run without any block, and osv for the ecosystems the server is given; nvd needs enabled: true or a
+# tokenFile. Any source takes enabled: false.
 # A token file must be under /etc/rampart/feed-secrets (a push token under /var/run/rampart/feeds).
 ```
 The Feeds page (`/feeds`) shows what each feed did and why a feed that is not run is not (`disabled_reason`: `switched_off`, `egress_denied`, `no_ecosystem`, `server_disabled`).
+
+`sourcePrecedence` takes `nvd`, `vulnrichment`, `ghsa` (GitHub's advisories, read through OSV), `osv`, `kev` and the name of a custom `osv-zip` feed. A source left out follows in the default order: a description from `ghsa`, `osv`, `nvd`, `kev`; a score from `nvd`, `vulnrichment`, `ghsa`, `osv`; a CWE from `nvd`, `vulnrichment`. A changed order applies to a vulnerability when a source next writes it (D203).
 
 ### `ScheduledScan` (optional module)
 Launches a Kubernetes Job from a template (e.g. Trivy image scan) and feeds the result as a `ReportIngest`.

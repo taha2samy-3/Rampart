@@ -54,6 +54,7 @@ type FeedSyncer struct {
 	began   int                  // how many feeds this round began (begin)
 
 	advisoryClient *AdvisoryClient
+	precedence     []string // ClusterFeed.spec.sourcePrecedence (SetPrecedence)
 }
 
 // NewFeedSyncer creates a new FeedSyncer backed by a system-privileged connection pool.
@@ -88,6 +89,7 @@ func (s *FeedSyncer) SyncKEV(ctx context.Context, r io.Reader) (int, error) {
 	const batchSize = 1000
 	count := 0
 	vulns := catalog.Vulnerabilities
+	textRule, textOrder := descriptionRule("'kev'", "$7::text[]"), s.order(domain.FieldDescription)
 
 	for i := 0; i < len(vulns); i += batchSize {
 		end := i + batchSize
@@ -121,16 +123,16 @@ func (s *FeedSyncer) SyncKEV(ctx context.Context, r io.Reader) (int, error) {
 
 			batch.Queue(`
 				INSERT INTO vulnerability (
-					id, summary, description, kev_date_added, kev_due_date, kev_ransomware, updated_at
-				) VALUES ($1, $2, $3, $4, $5, $6, NOW())
+					id, summary, description, kev_date_added, kev_due_date, kev_ransomware, updated_at, description_source
+				) VALUES ($1, $2, NULLIF($3, ''), $4, $5, $6, NOW(), CASE WHEN $3 <> '' THEN 'kev' END)
 				ON CONFLICT (id) DO UPDATE SET
 					kev_date_added = EXCLUDED.kev_date_added,
 					kev_due_date = EXCLUDED.kev_due_date,
 					kev_ransomware = EXCLUDED.kev_ransomware,
 					summary = COALESCE(vulnerability.summary, EXCLUDED.summary),
-					description = COALESCE(vulnerability.description, EXCLUDED.description),
+					`+textRule.set("description_source", "description")+`,
 					updated_at = NOW()
-			`, cve, v.VulnerabilityName, v.ShortDescription, dateAdded, dueDate, ransomware)
+			`, cve, v.VulnerabilityName, v.ShortDescription, dateAdded, dueDate, ransomware, textOrder)
 		}
 
 		br := s.pool.SendBatch(ctx, batch)
@@ -405,6 +407,9 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 	if w.source == "" {
 		w.source = SourceOSV
 	}
+	textRule, textOrder := descriptionRule("$13::text", "$14::text[]"), s.order(domain.FieldDescription)
+	scoreRule, scoreOrder := cvssRule("$13::text", "$15::text[]"), s.order(domain.FieldCVSS)
+	textRule.many, scoreRule.many = true, true
 	batch := &pgx.Batch{}
 	sourceIDs := make([]string, 0, len(chunk))
 	for _, rec := range chunk {
@@ -461,29 +466,23 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 		batch.Queue(`
 				INSERT INTO vulnerability (
 					id, aliases, summary, description, published, modified, affected, "references", cvss, cvss_best_vector,
-					source_payloads, cvss_best_score, updated_at
-				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, NOW())
+					source_payloads, cvss_best_score, updated_at, description_source, cvss_source
+				) VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, NOW(),
+					CASE WHEN $4 <> '' THEN $13::text END, CASE WHEN $10::text IS NOT NULL THEN $13::text END)
 				ON CONFLICT (id) DO UPDATE SET
 					-- several advisories (GHSA, PYSEC, GO...) name the same CVE: the row lists all their ids
 					aliases = ARRAY(SELECT DISTINCT a FROM unnest(vulnerability.aliases || EXCLUDED.aliases) AS a ORDER BY a),
 					summary = COALESCE(EXCLUDED.summary, vulnerability.summary),
-					description = COALESCE(EXCLUDED.description, vulnerability.description),
+					`+textRule.set("description_source", "description")+`,
 					published = COALESCE(EXCLUDED.published, vulnerability.published),
 					modified = COALESCE(EXCLUDED.modified, vulnerability.modified),
 					affected = COALESCE(EXCLUDED.affected, vulnerability.affected),
 					"references" = COALESCE(EXCLUDED."references", vulnerability."references"),
-					-- OSV's vectors fill in only what NVD (which has the scores) has not given
-					cvss = CASE WHEN jsonb_array_length(vulnerability.cvss) = 0 THEN EXCLUDED.cvss ELSE vulnerability.cvss END,
-					cvss_best_vector = CASE WHEN vulnerability.cvss_best_score IS NULL AND vulnerability.cvss_best_vector IS NULL
-					                        THEN EXCLUDED.cvss_best_vector ELSE vulnerability.cvss_best_vector END,
-					-- the score of OSV's vector, only where no source gave a score, and only for the vector kept
-					cvss_best_score = CASE WHEN vulnerability.cvss_best_score IS NULL
-					                         AND (vulnerability.cvss_best_vector IS NULL OR vulnerability.cvss_best_vector = EXCLUDED.cvss_best_vector)
-					                       THEN EXCLUDED.cvss_best_score ELSE vulnerability.cvss_best_score END,
+					`+scoreRule.set("cvss_source", "cvss", "cvss_best_vector", "cvss_best_score")+`,
 					source_payloads = CASE WHEN EXCLUDED.source_payloads IS NULL THEN vulnerability.source_payloads
 					                       ELSE COALESCE(vulnerability.source_payloads, '{}'::jsonb) || EXCLUDED.source_payloads END,
 					updated_at = NOW()
-			`, id, aliases, rec.Summary, rec.Details, pubTime, modTime, affected, references, string(cvssJSON), vector, payload, score)
+			`, id, aliases, rec.Summary, rec.Details, pubTime, modTime, affected, references, string(cvssJSON), vector, payload, score, advisorySource(w.source, osvID), textOrder, scoreOrder)
 
 		for _, alias := range registerable {
 			batch.Queue(`

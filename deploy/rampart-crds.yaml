@@ -921,21 +921,13 @@ spec:
                     enabled: {type: boolean, default: true}
                     url: {type: string, pattern: '^https?://'}
                     tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
-                ghsa:
-                  type: object
-                  properties:
-                    enabled: {type: boolean, default: true}
-                    url: {type: string, pattern: '^https?://'}
-                    tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
-                jvn:
-                  type: object
-                  properties:
-                    enabled: {type: boolean, default: true}
-                    url: {type: string, pattern: '^https?://'}
-                    tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
                 sourcePrecedence:
                   type: array
                   items: {type: string}
+                  description: >-
+                    Who is believed when sources disagree about a description, a CVSS score or a CWE, the most trusted first: nvd,
+                    vulnrichment, ghsa (GitHub's advisories, read through OSV), osv, kev, or the name of a custom feed. Sources left
+                    out follow in the default order. A change applies to a vulnerability when a source next writes it.
                 custom:
                   type: array
                   items:

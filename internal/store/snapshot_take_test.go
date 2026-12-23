@@ -35,13 +35,15 @@ func TestTakeSnapshots_OnPostgreSQL(t *testing.T) {
 		}
 		return a.ID
 	}
+	// A run always names an application, also for an asset that belongs to none (D10).
+	shop := &domain.Application{ID: uuid.New(), TenantID: tenant, Slug: "shop", Name: "shop", CreatedAt: now}
 	sbom := func(asset uuid.UUID, track string, at time.Time, versions map[string]string) {
 		id := uuid.New()
 		var comps []domain.SBOMComponent
 		for base, v := range versions {
 			comps = append(comps, domain.SBOMComponent{TenantID: tenant, SBOMID: id, Ref: base, Purl: base + "@" + v, PurlBase: base, Name: base, Version: v})
 		}
-		run := &domain.IngestRun{ID: uuid.New(), TenantID: tenant, AssetID: asset, Track: track, ScannerFamily: "cyclonedx", Format: "cyclonedx",
+		run := &domain.IngestRun{ID: uuid.New(), TenantID: tenant, ApplicationID: shop.ID, AssetID: asset, Track: track, ScannerFamily: "cyclonedx", Format: "cyclonedx",
 			Status: domain.RunCompleted, CreatedAt: at}
 		if err := app.CreateIngestRun(ctx, run); err != nil {
 			t.Fatal(err)
@@ -51,7 +53,6 @@ func TestTakeSnapshots_OnPostgreSQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	shop := &domain.Application{ID: uuid.New(), TenantID: tenant, Slug: "shop", Name: "shop", CreatedAt: now}
 	empty := &domain.Application{ID: uuid.New(), TenantID: tenant, Slug: "empty", Name: "empty", CreatedAt: now}
 	for _, a := range []*domain.Application{shop, empty} {
 		if err := app.CreateApplication(ctx, a); err != nil {

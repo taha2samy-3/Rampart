@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -852,4 +853,176 @@ func TestOnDemandRound_OneFeedSyncsAndTheOthersWait_OnPostgreSQL(t *testing.T) {
 	close(release)
 	waitFor("cisa_kev", "success")
 	waitFor("first_epss", "success")
+}
+
+// Several sources describe and score one CVE, and the order they are believed in decides, not who wrote last (D203).
+func TestFeeds_SourcePrecedence_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	_, sys := setupStores(t, ctx)
+	const nvdVec, adpVec, ghsaVec, osvVec = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+		"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N", "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+
+	type row struct{ desc, descBy, vector, scoreBy, cwes, cweBy string }
+	type fixture struct {
+		*testing.T
+		id    string
+		order []string
+		sync  *enrich.FeedSyncer
+	}
+	fresh := func(t *testing.T, order ...string) *fixture {
+		n := uuid.New()
+		id := fmt.Sprintf("CVE-2098-%d", 1000000+(int(n[0])<<16|int(n[1])<<8|int(n[2]))%9000000)
+		return &fixture{T: t, id: id, order: order, sync: enrich.NewFeedSyncer(sys.Pool())}
+	}
+	read := func(f *fixture) (r row) {
+		f.Helper()
+		if err := sys.Pool().QueryRow(ctx, `SELECT COALESCE(description,''), COALESCE(description_source,''), COALESCE(cvss_best_vector,''),
+			COALESCE(cvss_source,''), array_to_string(cwes, ','), COALESCE(cwes_source,'') FROM vulnerability WHERE id = $1`, f.id).
+			Scan(&r.desc, &r.descBy, &r.vector, &r.scoreBy, &r.cwes, &r.cweBy); err != nil {
+			f.Fatal(err)
+		}
+		return r
+	}
+	// one runs a round of one feed against a server that answers with body.
+	one := func(f *fixture, feed string, body []byte) {
+		f.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+		defer srv.Close()
+		cfg := enrich.FeedConfig{AllowLoopback: true, Only: feed, NVDURL: srv.URL, NVDPageDelay: time.Millisecond, Mirror: func(context.Context) (*domain.FeedMirrorSpec, error) {
+			on := true
+			return &domain.FeedMirrorSpec{SourcePrecedence: f.order, NVD: &domain.NVDSource{Enabled: &on, URL: srv.URL}, Vulnrichment: &domain.FeedSource{Enabled: &on, URL: srv.URL}}, nil
+		}}
+		if err := f.sync.SyncAll(ctx, cfg, slog.Default()); err != nil {
+			f.Fatalf("%s: %v", feed, err)
+		}
+	}
+	nvd := func(f *fixture, desc, vector, cwe string) {
+		metrics, weak := `{}`, `[]`
+		if vector != "" {
+			metrics = `{"cvssMetricV31":[{"source":"nvd@nist.gov","type":"Primary","cvssData":{"version":"3.1","vectorString":"` + vector + `","baseScore":9.8}}]}`
+		}
+		if cwe != "" {
+			weak = `[{"description":[{"value":"CWE-` + cwe + `"}]}]`
+		}
+		one(f, "nvd", []byte(`{"resultsPerPage":1,"startIndex":0,"totalResults":1,"vulnerabilities":[{"cve":{"id":"`+f.id+`","descriptions":[{"lang":"en","value":"`+desc+`"}],"weaknesses":`+weak+`,"metrics":`+metrics+`}}]}`))
+	}
+	adp := func(f *fixture, vector, cwe string) {
+		one(f, "vulnrichment", osvArchive(f.T, map[string]string{"v/" + f.id + ".json": `{"cveMetadata":{"cveId":"` + f.id + `"},"containers":{"adp":[{"providerMetadata":{"shortName":"CISA-ADP"},
+			"metrics":[{"cvssV3_1":{"version":"3.1","vectorString":"` + vector + `","baseScore":9.1}}],"problemTypes":[{"descriptions":[{"cweId":"CWE-` + cwe + `"}]}]}]}}`}))
+	}
+	osv := func(f *fixture, id, desc, vector string) {
+		sev := `[]`
+		if vector != "" {
+			sev = `[{"type":"CVSS_V3","score":"` + vector + `"}]`
+		}
+		f.sync.SetPrecedence(f.order)
+		if _, err := f.sync.SyncOSV(ctx, strings.NewReader(`{"id":"`+id+f.id[9:]+`","aliases":["`+f.id+`"],"details":"`+desc+`","severity":`+sev+`,"modified":"2098-01-01T00:00:00Z"}`)); err != nil {
+			f.Fatal(err)
+		}
+	}
+	kev := func(f *fixture, desc string) {
+		f.sync.SetPrecedence(f.order)
+		if _, err := f.sync.SyncKEV(ctx, strings.NewReader(`{"vulnerabilities":[{"cveID":"`+f.id+`","vulnerabilityName":"n","shortDescription":"`+desc+`","dateAdded":"2098-01-01"}]}`)); err != nil {
+			f.Fatal(err)
+		}
+	}
+	check := func(f *fixture, want row) {
+		f.Helper()
+		if got := read(f); got != want {
+			f.Fatalf("\n got %+v\nwant %+v", got, want)
+		}
+	}
+
+	t.Run("the same result whoever writes first", func(t *testing.T) {
+		steps := []func(*fixture){
+			func(f *fixture) { kev(f, "from kev") },
+			func(f *fixture) { nvd(f, "from nvd", nvdVec, "79") },
+			func(f *fixture) { adp(f, adpVec, "80") },
+			func(f *fixture) { osv(f, "PYSEC-", "from osv", osvVec) },
+			func(f *fixture) { osv(f, "GHSA-", "from ghsa", ghsaVec) },
+		}
+		for _, order := range [][]int{{0, 1, 2, 3, 4}, {4, 3, 2, 1, 0}, {2, 4, 0, 3, 1}} {
+			f := fresh(t)
+			for _, i := range order {
+				steps[i](f)
+			}
+			check(f, row{"from ghsa", "ghsa", nvdVec, "nvd", "79", "nvd"})
+		}
+	})
+	t.Run("a source without a value takes nothing from another", func(t *testing.T) {
+		f := fresh(t)
+		adp(f, adpVec, "80")
+		osv(f, "GHSA-", "from ghsa", ghsaVec)
+		nvd(f, "awaiting analysis", "", "")
+		check(f, row{"from ghsa", "ghsa", adpVec, "vulnrichment", "80", "vulnrichment"})
+	})
+	t.Run("a source that drops its own value leaves room for the next", func(t *testing.T) {
+		f := fresh(t)
+		nvd(f, "from nvd", nvdVec, "79")
+		nvd(f, "from nvd", "", "")
+		check(f, row{"from nvd", "nvd", "", "", "", ""})
+		osv(f, "GHSA-", "", ghsaVec)
+		check(f, row{"from nvd", "nvd", ghsaVec, "ghsa", "", ""})
+	})
+	t.Run("a second advisory of a source without a score keeps the first one's", func(t *testing.T) {
+		f := fresh(t)
+		osv(f, "PYSEC-", "from pysec", osvVec)
+		osv(f, "GO-", "", "")
+		check(f, row{"from pysec", "osv", osvVec, "osv", "", ""})
+	})
+	t.Run("a source revises its own value", func(t *testing.T) {
+		f := fresh(t)
+		osv(f, "GHSA-", "first", ghsaVec)
+		osv(f, "GHSA-", "revised", osvVec)
+		check(f, row{"revised", "ghsa", osvVec, "ghsa", "", ""})
+	})
+	t.Run("the configured order wins, and applies at the next write", func(t *testing.T) {
+		f := fresh(t, "kev", "ghsa")
+		nvd(f, "from nvd", nvdVec, "79")
+		osv(f, "GHSA-", "from ghsa", ghsaVec)
+		kev(f, "from kev")
+		nvd(f, "from nvd", nvdVec, "79")
+		check(f, row{"from kev", "kev", ghsaVec, "ghsa", "79", "nvd"})
+		f.order = []string{"nvd"}
+		check(f, row{"from kev", "kev", ghsaVec, "ghsa", "79", "nvd"})
+		nvd(f, "from nvd", nvdVec, "79")
+		check(f, row{"from nvd", "nvd", nvdVec, "nvd", "79", "nvd"})
+	})
+	t.Run("two custom feeds nobody ranked do not replace each other", func(t *testing.T) {
+		f := fresh(t)
+		custom := func(feed, desc string) {
+			zip := osvArchive(t, map[string]string{"x.json": `{"id":"ACME-` + feed + f.id[9:] + `","aliases":["` + f.id + `"],"details":"` + desc + `","modified":"2098-01-01T00:00:00Z"}`})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(zip) }))
+			defer srv.Close()
+			if err := f.sync.SyncAll(ctx, enrich.FeedConfig{AllowLoopback: true, Only: feed, Mirror: func(context.Context) (*domain.FeedMirrorSpec, error) {
+				return &domain.FeedMirrorSpec{Custom: []domain.CustomFeed{{Name: feed, Format: domain.CustomFeedOSVZip, URL: srv.URL}}}, nil
+			}}, slog.Default()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		custom("one", "from one")
+		custom("two", "from two")
+		check(f, row{"from one", "one", "", "", "", ""})
+		custom("one", "revised")
+		check(f, row{"revised", "one", "", "", "", ""})
+		kev(f, "from kev")
+		check(f, row{"from kev", "kev", "", "", "", ""})
+	})
+	t.Run("a row of before D203 names no source", func(t *testing.T) {
+		f := fresh(t)
+		if _, err := sys.Pool().Exec(ctx, `INSERT INTO vulnerability (id, description, cwes, cvss, cvss_best_vector, cvss_best_score) VALUES ($1, 'old', '{79}', '[{"source":"nvd@nist.gov"}]', $2, 9.8)`, f.id, nvdVec); err != nil {
+			t.Fatal(err)
+		}
+		adp(f, adpVec, "80")
+		check(f, row{"old", "", nvdVec, "", "79", ""})
+		kev(f, "from kev")
+		check(f, row{"from kev", "kev", nvdVec, "", "79", ""})
+		g := fresh(t)
+		if _, err := sys.Pool().Exec(ctx, `INSERT INTO vulnerability (id, cvss, cvss_best_vector) VALUES ($1, '[{"source":"osv"}]', $2)`, g.id, osvVec); err != nil {
+			t.Fatal(err)
+		}
+		adp(g, adpVec, "80")
+		check(g, row{"", "", adpVec, "vulnrichment", "80", "vulnrichment"})
+	})
 }

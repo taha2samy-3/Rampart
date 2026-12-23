@@ -313,6 +313,8 @@ func TestCanonicalFamily(t *testing.T) {
 	for in, want := range map[string]string{
 		"cluster:kubebench":       "kube-bench",
 		"cluster:dependencycheck": "dependency-check",
+		"kubebench":               "kube-bench", // how a run with a format hint is recorded
+		"dependencycheck":         "dependency-check",
 		"cluster:semgrep":         "semgrep",
 		"Cluster:Trivy":           "trivy",
 		"kube-bench":              "kube-bench",
@@ -323,6 +325,9 @@ func TestCanonicalFamily(t *testing.T) {
 		if got := CanonicalFamily(in); got != want {
 			t.Errorf("CanonicalFamily(%q) = %q, want %q", in, got, want)
 		}
+	}
+	if got := strings.Join(CategoriesOf("dependencycheck", nil), ","); got != "sca" {
+		t.Errorf("a parser id evidences what its tool does: %q", got)
 	}
 	// what a clean kube-bench run is recorded as evidences a kube-bench rule
 	c := Control{ID: "1.1.1", Name: "x", Rules: []RuleMatch{{ScannerFamily: "kube-bench", RuleID: "1.1.1"}}}
