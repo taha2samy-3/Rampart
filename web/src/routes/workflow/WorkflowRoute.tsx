@@ -272,7 +272,7 @@ function HeldCloseDetail({ hc }: { hc: HeldClose }) {
   const toast = useToast();
   const qc = useQueryClient();
   const { canAnywhere } = useAccess();
-  const isMaintainer = canAnywhere('maintainer');
+  const mayDecide = canAnywhere('closes.decide');
   const isPending = !hc.decision;
 
   const mutation = useMutation({
@@ -328,7 +328,7 @@ function HeldCloseDetail({ hc }: { hc: HeldClose }) {
 
       {isPending && (
         <div className="mt-5 flex flex-wrap gap-2">
-          {isMaintainer ? (
+          {mayDecide ? (
             <>
               <Button variant="primary" loading={mutation.isPending} onClick={() => mutation.mutate('confirm')}>
                 Confirm Close
@@ -358,7 +358,7 @@ function Detail({ ra }: { ra: RiskAcceptance }) {
   const { can, canAnywhere } = useAccess();
   // The server checks the application of every finding; the screen offers it to someone who can decide somewhere. An exception also takes
   // findings that are still to come, so it needs the role on the whole tenant (D231).
-  const isAdmin = ra.exception_ref ? can(undefined, 'maintainer') : canAnywhere('maintainer');
+  const mayDecide = ra.exception_ref ? can(undefined, 'acceptances.decide') : canAnywhere('acceptances.decide');
   const isMe = (who: string) => !!me && who.replace(/^user:/, '').toLowerCase() === me.toLowerCase();
   const own = isMe(ra.requester);
   const mine = own || isMe(ra.owner);
@@ -376,8 +376,8 @@ function Detail({ ra }: { ra: RiskAcceptance }) {
   const problem = mutation.isError ? toProblem(mutation.error) : null;
   const pending = ra.status === 'pending';
   const live = ra.status === 'approved' || pending;
-  const canApprove = pending && isAdmin && !own;
-  const canRevoke = live && (isAdmin || mine);
+  const canApprove = pending && mayDecide && !own;
+  const canRevoke = live && (mayDecide || mine);
 
   return (
     <article aria-label={t('acceptance.detail')} className="px-4 py-3">
@@ -412,7 +412,7 @@ function Detail({ ra }: { ra: RiskAcceptance }) {
       )}
       {problem && <ProblemMessage className="mt-3" problem={{ ...problem, detail: problem.detail ?? (problem.status === 400 ? problem.title : undefined) }} title={t('acceptance.decisionFailed')} />}
 
-      <Proofs id={ra.id} canAdd={live && (isAdmin || mine)} />
+      <Proofs id={ra.id} canAdd={live && (mayDecide || mine)} />
 
       <div className="mt-4 flex flex-wrap gap-2">
         {!asking && canApprove && <Button variant="primary" loading={mutation.isPending} onClick={() => mutation.mutate('approve')}>{t('acceptance.approve')}</Button>}

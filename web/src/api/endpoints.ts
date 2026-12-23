@@ -1,5 +1,5 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, Role, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantLimits, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Proof, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
+import type { AppSummary, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantLimits, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 /** The same, with the sign-in methods of one tenant: its own identity providers are listed for it only. */
@@ -197,16 +197,20 @@ export const auditExportUrl = (format: 'csv' | 'ndjson', f: AuditFilter) => {
 };
 
 export async function getMyAccess(signal?: AbortSignal): Promise<MyAccess> {
-  const raw = await get<{ role: Role; applications?: Record<string, Role> | null; hierarchies?: Record<string, Role> | null }>('/api/v1/me/access', { signal });
-  return { role: raw.role, applications: raw.applications ?? {}, hierarchies: raw.hierarchies ?? {} };
+  const raw = await get<Pick<MyAccess, 'role'> & { [K in keyof Omit<MyAccess, 'role'>]?: MyAccess[K] | null }>('/api/v1/me/access', { signal });
+  return {
+    role: raw.role, permissions: raw.permissions ?? [], applications: raw.applications ?? {}, application_permissions: raw.application_permissions ?? {},
+    hierarchies: raw.hierarchies ?? {}, hierarchy_permissions: raw.hierarchy_permissions ?? {},
+  };
 }
+export const listRoles = (signal?: AbortSignal) => get<RoleCatalogue>('/api/v1/roles', { signal });
 export async function listBindings(signal?: AbortSignal): Promise<AccessBinding[]> {
   const raw = await get<{ items?: AccessBinding[] | null }>('/api/v1/access-bindings', { signal });
   return raw.items ?? [];
 }
 /** Where a role holds: one application, a node of the hierarchy, or the whole tenant. */
 export type BindingPlace = { applicationId: string } | { hierarchyPath: string } | { tenantScope: true };
-export const createBinding = (b: { subject: string; subjectKind: 'user' | 'group'; idp?: string; role: Role } & BindingPlace) => post<AccessBinding>('/api/v1/access-bindings', b);
+export const createBinding = (b: { subject: string; subjectKind: 'user' | 'group'; idp?: string; role: string } & BindingPlace) => post<AccessBinding>('/api/v1/access-bindings', b);
 export async function listHierarchy(signal?: AbortSignal): Promise<{ path: string; name: string }[]> {
   const raw = await get<{ items?: { path: string; name: string }[] | null }>('/api/v1/hierarchy', { signal });
   return raw.items ?? [];

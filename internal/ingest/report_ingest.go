@@ -131,7 +131,7 @@ func (g *Gateway) StartReportIngest(ctx context.Context, tenantID uuid.UUID, nam
 			return err
 		}
 		var serr error
-		runID, serr = g.startRunTx(ctx, st, tenantID, upload, cat)
+		runID, serr = g.startRunTx(ctx, st, tenantID, upload, cat, nil)
 		created = serr == nil
 		return serr
 	})

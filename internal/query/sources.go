@@ -5,7 +5,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 )
 
@@ -17,7 +16,7 @@ type ApplicationScanSourcesResponse struct {
 
 // handleApplicationSources returns all live ScanSources bound to the specified Application (D140).
 func (a *API) handleApplicationSources(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

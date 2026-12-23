@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/telemetry"
 )
@@ -26,7 +25,7 @@ type RefreshResponse struct {
 // handleRefreshVulnerabilities is POST /api/v1/applications/{id}/refresh-vulnerabilities.
 // Re-evaluates vulnerabilities on the application's newest SBOMs across active analyzers (docs/39 Slices A-D).
 func (a *API) handleRefreshVulnerabilities(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, scope, ok := a.requireAny(w, r, auth.RoleTriager)
+	tenantID, _, scope, ok := a.requireAny(w, r, domain.PermAnalyze)
 	if !ok {
 		return
 	}
@@ -39,7 +38,7 @@ func (a *API) handleRefreshVulnerabilities(w http.ResponseWriter, r *http.Reques
 		problem(w, http.StatusNotFound, "not-found", "No such application")
 		return
 	}
-	if !scope.allows(appID, auth.RoleTriager) {
+	if !scope.Allows(appID, domain.PermAnalyze) {
 		problem(w, http.StatusForbidden, "forbidden", "Refreshing needs the triager role on this application")
 		return
 	}

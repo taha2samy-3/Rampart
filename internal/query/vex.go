@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/httpjson"
 	"rampart/internal/normalize"
@@ -21,7 +20,7 @@ import (
 // handleExportVEX is GET /api/v1/applications/{id}/vex and /assets/{id}/vex (docs/05 section 7): the current
 // decisions on the vulnerabilities of an application or an asset, as OpenVEX or CycloneDX.
 func (a *API) handleExportVEX(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, user, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -128,7 +127,7 @@ func (a *API) humanDecisionAfter(r *http.Request, tenantID, id uuid.UUID, t time
 // handleImportVEX is POST /api/v1/vex?application=&dryRun=: OpenVEX or CycloneDX VEX decides findings. A
 // statement that matches nothing creates nothing; it is reported.
 func (a *API) handleImportVEX(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleTriager)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermTriage)
 	if !ok {
 		return
 	}
@@ -217,7 +216,7 @@ func (a *API) handleImportVEX(w http.ResponseWriter, r *http.Request) {
 				note += ". Action: " + st.Action
 			}
 			patch := PatchFindingRequest{State: string(st.State), Justification: st.Justification, ImpactStatement: st.Impact, Note: note}
-			if !scope.allows(f.ApplicationID, auth.RoleTriager) {
+			if !scope.Allows(f.ApplicationID, domain.PermTriage) {
 				rep.Failed = append(rep.Failed, BulkFailure{ID: f.ID.String(), Error: errForbiddenApp.Error()})
 				continue
 			}
@@ -231,7 +230,7 @@ func (a *API) handleImportVEX(w http.ResponseWriter, r *http.Request) {
 				rep.Applied++
 				continue
 			}
-			_, _, terr := a.triageOne(r.Context(), tenantID, f.ID, patch, nil, actor, scope.allowFor(auth.RoleTriager))
+			_, _, terr := a.triageOne(r.Context(), tenantID, f.ID, patch, nil, actor, allowFor(scope, domain.PermTriage))
 			var te *domain.TriageError
 			switch {
 			case terr == nil:

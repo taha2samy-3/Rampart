@@ -24,7 +24,7 @@ func (a *API) bindingStore(w http.ResponseWriter) (store.AccessBindings, bool) {
 // handleListBindings is GET /api/v1/access-bindings?application=: the bindings of the applications the caller
 // owns (an admin owns them all).
 func (a *API) handleListBindings(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, scope, ok := a.requireAny(w, r, auth.RoleOwner)
+	tenantID, _, scope, ok := a.requireAny(w, r, domain.PermManageAccess)
 	if !ok {
 		return
 	}
@@ -48,20 +48,29 @@ func (a *API) handleListBindings(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []domain.AccessBinding{}
 	for _, b := range all {
-		if b.TenantScope {
-			if scope.tenant.Rank() >= auth.RoleOwner.Rank() {
-				out = append(out, b)
-			}
-		} else if b.HierarchyPath != "" {
-			if scope.allowsHierarchy(b.HierarchyPath, auth.RoleOwner) {
-				out = append(out, b)
-			}
-		} else if scope.allows(b.ApplicationID, auth.RoleOwner) {
+		if heldAt(scope, &b).Has(domain.PermManageAccess) {
 			out = append(out, b)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
+
+// heldAt is what the caller holds in the place of a binding.
+func heldAt(scope auth.Scope, b *domain.AccessBinding) domain.Permissions {
+	switch {
+	case b.TenantScope:
+		return scope.Tenant.Permissions
+	case b.HierarchyPath != "":
+		return scope.OnHierarchy(b.HierarchyPath).Permissions
+	case b.ApplicationID != uuid.Nil:
+		return scope.On(b.ApplicationID).Permissions
+	}
+	return scope.Tenant.Permissions // a resource that names an application that is not there
+}
+
+// mayHandOut says whether someone who holds held may give or take away a role: nobody hands out more than they hold
+// themselves, or a role that only manages access could make its holder an owner (D234).
+func mayHandOut(held, role domain.Permissions) bool { return held&role == role }
 
 // BindingBody is POST /api/v1/access-bindings.
 type BindingBody struct {
@@ -76,7 +85,7 @@ type BindingBody struct {
 
 // handleCreateBinding gives a person or token a role on one application, hierarchy subtree, or tenant.
 func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleOwner)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermManageAccess)
 	if !ok {
 		return
 	}
@@ -90,9 +99,19 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	subject := strings.TrimSpace(body.Subject)
-	role, rok := auth.ParseRole(body.Role)
-	if !rok {
-		problem(w, http.StatusBadRequest, "validation", "unknown role")
+	role := strings.TrimSpace(body.Role)
+	if err := domain.ValidateBindingRole(role); err != nil {
+		problem(w, http.StatusBadRequest, "validation", err.Error())
+		return
+	}
+	roles, err := bs.CustomRoles(r.Context(), tenantID)
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "Failed to read the roles")
+		return
+	}
+	_, gives, missing := roles.Resolve(role)
+	if missing != "" {
+		problem(w, http.StatusBadRequest, "validation", missing)
 		return
 	}
 	body.SubjectKind = strings.ToLower(strings.TrimSpace(body.SubjectKind))
@@ -111,7 +130,7 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 
 	var b *domain.AccessBinding
 	if body.TenantScope {
-		if scope.tenant.Rank() < auth.RoleAdmin.Rank() {
+		if !scope.AllowsTenant(domain.PermAdminister) {
 			problem(w, http.StatusForbidden, "forbidden", "Only a tenant administrator can grant tenant-wide roles")
 			return
 		}
@@ -119,12 +138,12 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 			Subject:     subject,
 			SubjectKind: body.SubjectKind,
 			IdP:         body.IdP,
-			Role:        string(role),
+			Role:        role,
 			TenantScope: true,
 			CreatedBy:   actorOf(user),
 		}
 	} else if body.HierarchyPath != "" {
-		if role == auth.RoleAdmin {
+		if role == string(auth.RoleAdmin) {
 			problem(w, http.StatusBadRequest, "validation", "role is viewer, triager, maintainer or owner; admin belongs to the whole tenant")
 			return
 		}
@@ -132,7 +151,7 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusBadRequest, "validation", "hierarchyPath: "+err.Error())
 			return
 		}
-		if !scope.allowsHierarchy(body.HierarchyPath, auth.RoleOwner) {
+		if !scope.OnHierarchy(body.HierarchyPath).Permissions.Has(domain.PermManageAccess) {
 			problem(w, http.StatusForbidden, "forbidden", "Only an owner of this hierarchy node or an admin can give access to it")
 			return
 		}
@@ -140,7 +159,7 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 			Subject:       subject,
 			SubjectKind:   body.SubjectKind,
 			IdP:           body.IdP,
-			Role:          string(role),
+			Role:          role,
 			HierarchyPath: body.HierarchyPath,
 			CreatedBy:     actorOf(user),
 		}
@@ -150,11 +169,11 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusBadRequest, "validation", "applicationId is not an application id")
 			return
 		}
-		if role == auth.RoleAdmin {
+		if role == string(auth.RoleAdmin) {
 			problem(w, http.StatusBadRequest, "validation", "role is viewer, triager, maintainer or owner; admin belongs to the whole tenant")
 			return
 		}
-		if !scope.allows(app, auth.RoleOwner) {
+		if !scope.Allows(app, domain.PermManageAccess) {
 			problem(w, http.StatusForbidden, "forbidden", "Only an owner of the application, or an admin, can give access to it")
 			return
 		}
@@ -162,9 +181,29 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 			Subject:       subject,
 			SubjectKind:   body.SubjectKind,
 			IdP:           body.IdP,
-			Role:          string(role),
+			Role:          role,
 			ApplicationID: app,
 			CreatedBy:     actorOf(user),
+		}
+	}
+
+	held := heldAt(scope, b)
+	if !mayHandOut(held, gives) {
+		problem(w, http.StatusForbidden, "forbidden", "You cannot give more than you hold there yourself: "+(gives&^held).String())
+		return
+	}
+	// A second binding for the same subject and place replaces the first, so replacing one is also taking it away.
+	list, err := bs.ListAccessBindings(r.Context(), tenantID, nil)
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "Failed to read the bindings that are there")
+		return
+	}
+	for i := range list {
+		have := &list[i]
+		if have.Resource == "" && strings.EqualFold(have.Subject, b.Subject) && have.TenantScope == b.TenantScope && have.HierarchyPath == b.HierarchyPath &&
+			have.ApplicationID == b.ApplicationID && !mayHandOut(held, have.Permissions) {
+			problem(w, http.StatusForbidden, "forbidden", "The role this would replace is more than you hold there yourself")
+			return
 		}
 	}
 
@@ -188,7 +227,7 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 
 // handleDeleteBinding removes a binding; the caller must own its scope.
 func (a *API) handleDeleteBinding(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, scope, ok := a.requireAny(w, r, auth.RoleOwner)
+	tenantID, _, scope, ok := a.requireAny(w, r, domain.PermManageAccess)
 	if !ok {
 		return
 	}
@@ -209,20 +248,17 @@ func (a *API) handleDeleteBinding(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "not-found", "Access binding not found")
 		return
 	}
-	canManage := false
-	if b.TenantScope && scope.tenant.Rank() >= auth.RoleAdmin.Rank() {
-		canManage = true
-	} else if b.HierarchyPath != "" && scope.allowsHierarchy(b.HierarchyPath, auth.RoleOwner) {
-		canManage = true
-	} else if b.ApplicationID != uuid.Nil && scope.allows(b.ApplicationID, auth.RoleOwner) {
-		canManage = true
-	}
-	if !canManage {
+	held := heldAt(scope, b)
+	if !held.Has(domain.PermManageAccess) || b.TenantScope && !held.Has(domain.PermAdminister) {
 		problem(w, http.StatusNotFound, "not-found", "Access binding not found")
 		return
 	}
 	if b.Resource != "" {
 		problem(w, http.StatusConflict, "managed", "This role comes from the resource "+b.Resource+" and is changed there")
+		return
+	}
+	if !mayHandOut(held, b.Permissions) {
+		problem(w, http.StatusForbidden, "forbidden", "You cannot take away more than you hold there yourself: "+(b.Permissions&^held).String())
 		return
 	}
 	if err := bs.DeleteAccessBinding(r.Context(), tenantID, id); err != nil {
@@ -246,22 +282,35 @@ func grantOfResource(ctx context.Context, bs store.AccessBindings, tenantID, id 
 	return nil, store.ErrNotFound
 }
 
-// handleMyAccess is GET /api/v1/me/access: the caller's tenant role and the roles they hold on applications and hierarchies, so
-// the UI can offer a decision only where it will be accepted.
+// MyAccess is what the caller holds: on the tenant, and beyond it on applications and nodes of the hierarchy. The roles are
+// the built-in ones, for people to read; what the server checks is the permissions (D234).
+type MyAccess struct {
+	Role                   auth.Role            `json:"role"`
+	Permissions            []string             `json:"permissions"`
+	Applications           map[string]auth.Role `json:"applications"`
+	ApplicationPermissions map[string][]string  `json:"application_permissions"`
+	Hierarchies            map[string]auth.Role `json:"hierarchies"`
+	HierarchyPermissions   map[string][]string  `json:"hierarchy_permissions"`
+}
+
+// handleMyAccess is GET /api/v1/me/access, so that the UI offers a decision only where it will be accepted.
 func (a *API) handleMyAccess(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, user, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
 	sc := a.scopeOf(r.Context(), tenantID, user)
-	apps := map[string]string{}
-	for id, role := range sc.apps {
-		apps[id.String()] = string(role)
+	out := MyAccess{Role: sc.Tenant.Role, Permissions: sc.Tenant.Permissions.Names(), Applications: map[string]auth.Role{}, ApplicationPermissions: map[string][]string{},
+		Hierarchies: map[string]auth.Role{}, HierarchyPermissions: map[string][]string{}}
+	app := func(id uuid.UUID, g auth.Grant) {
+		out.Applications[id.String()], out.ApplicationPermissions[id.String()] = g.Role, g.Permissions.Names()
 	}
-	hierarchies := map[string]string{}
-	nodes := make([]string, 0, len(sc.hierarchies))
-	for path, role := range sc.hierarchies {
-		hierarchies[path] = string(role)
+	for id, g := range sc.Apps {
+		app(id, g)
+	}
+	nodes := make([]string, 0, len(sc.Hierarchies))
+	for path, g := range sc.Hierarchies {
+		out.Hierarchies[path], out.HierarchyPermissions[path] = g.Role, g.Permissions.Names()
 		nodes = append(nodes, path)
 	}
 	// The applications under a node are named too, so a client needs no rule of its own to know where a role holds.
@@ -272,9 +321,9 @@ func (a *API) handleMyAccess(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for id, path := range under {
-			sc.appPath = func(uuid.UUID) string { return path }
-			apps[id.String()] = string(sc.on(id))
+			sc.AppPath = func(uuid.UUID) string { return path }
+			app(id, sc.On(id))
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"role": sc.tenant, "applications": apps, "hierarchies": hierarchies})
+	writeJSON(w, http.StatusOK, out)
 }

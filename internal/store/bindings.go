@@ -26,6 +26,8 @@ type AccessBindings interface {
 	DeleteAccessBinding(ctx context.Context, tenantID, id uuid.UUID) error
 	// BindingsFor returns every binding that is for the caller (domain.BindingCaller.Is).
 	BindingsFor(ctx context.Context, tenantID uuid.UUID, who domain.BindingCaller) ([]domain.AccessBinding, error)
+	// CustomRoles returns the CustomRole resources of the tenant that are in force (D234).
+	CustomRoles(ctx context.Context, tenantID uuid.UUID) (domain.CustomRoles, error)
 	// ApplicationsUnder returns the applications under the hierarchy nodes, with the path of each.
 	ApplicationsUnder(ctx context.Context, tenantID uuid.UUID, nodes []string) (map[uuid.UUID]string, error)
 	// RetireAppliedBindings removes the rows that "rampart apply" wrote for these subjects before D213, when it kept no
@@ -120,7 +122,7 @@ func (s *PostgresStore) ListAccessBindings(ctx context.Context, tenantID uuid.UU
 				out = append(out, g)
 			}
 		}
-		return nil
+		return resolveRoles(ctx, tx, tenantID, out)
 	})
 	return out, err
 }
@@ -133,8 +135,15 @@ func (s *PostgresStore) GetAccessBinding(ctx context.Context, tenantID, id uuid.
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
-		out = &b
-		return err
+		if err != nil {
+			return err
+		}
+		one := []domain.AccessBinding{b}
+		if err := resolveRoles(ctx, tx, tenantID, one); err != nil {
+			return err
+		}
+		out = &one[0]
+		return nil
 	})
 	return out, err
 }
@@ -189,7 +198,7 @@ func (s *PostgresStore) BindingsFor(ctx context.Context, tenantID uuid.UUID, who
 				out = append(out, granted[i])
 			}
 		}
-		return nil
+		return resolveRoles(ctx, tx, tenantID, out)
 	})
 	return out, err
 }
@@ -230,6 +239,53 @@ func (s *PostgresStore) RetireAppliedBindings(ctx context.Context, tenantID uuid
 			tenantID, domain.ManagedByResource, lower)
 		return err
 	})
+}
+
+// resolveRoles fills in what each binding gives. The CustomRoles are read only when one is named.
+func resolveRoles(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, bs []domain.AccessBinding) error {
+	var roles domain.CustomRoles
+	for i := range bs {
+		if roles == nil && strings.HasPrefix(bs[i].Role, domain.CustomRolePrefix) {
+			var err error
+			if roles, err = customRoles(ctx, tx, tenantID); err != nil {
+				return err
+			}
+		}
+		bs[i].Resolve(roles)
+	}
+	return nil
+}
+
+func customRoles(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) (domain.CustomRoles, error) {
+	rows, err := tx.Query(ctx, `SELECT namespace, name, applied_spec FROM policy_object WHERE tenant_id = $1 AND kind = $2 AND applied_spec IS NOT NULL ORDER BY namespace, name`,
+		tenantID, domain.CustomRoleKind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var stored []domain.StoredCustomRole
+	for rows.Next() {
+		var r domain.StoredCustomRole
+		if err := rows.Scan(&r.Namespace, &r.Name, &r.Spec); err != nil {
+			return nil, err
+		}
+		stored = append(stored, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return domain.CustomRolesOf(stored), nil
+}
+
+// CustomRoles implements AccessBindings.
+func (s *PostgresStore) CustomRoles(ctx context.Context, tenantID uuid.UUID) (domain.CustomRoles, error) {
+	var out domain.CustomRoles
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		out, err = customRoles(ctx, tx, tenantID)
+		return err
+	})
+	return out, err
 }
 
 // resourceGrants is what the AccessBinding resources of the tenant and the ClusterAccessBindings grant in the tenant.

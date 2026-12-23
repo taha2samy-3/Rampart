@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"rampart/internal/auth"
+	"rampart/internal/domain"
 	"rampart/internal/provenance"
 	"rampart/internal/store"
 )
@@ -48,9 +49,9 @@ type ProvenanceList struct {
 	Issuers    []string                `json:"issuers"`
 }
 
-func (a *API) provenanceApp(w http.ResponseWriter, r *http.Request, min auth.Role) (uuid.UUID, *auth.ContextUser, buildProvenanceStore, provenance.Expectations, uuid.UUID, bool) {
+func (a *API) provenanceApp(w http.ResponseWriter, r *http.Request, need domain.Permissions) (uuid.UUID, *auth.ContextUser, buildProvenanceStore, provenance.Expectations, uuid.UUID, bool) {
 	var none provenance.Expectations
-	tenantID, user, scope, ok := a.requireAny(w, r, min)
+	tenantID, user, scope, ok := a.requireAny(w, r, need)
 	if !ok {
 		return uuid.Nil, nil, nil, none, uuid.Nil, false
 	}
@@ -59,8 +60,8 @@ func (a *API) provenanceApp(w http.ResponseWriter, r *http.Request, min auth.Rol
 		problem(w, http.StatusNotFound, "not-found", "Application not found")
 		return uuid.Nil, nil, nil, none, uuid.Nil, false
 	}
-	if !scope.allows(appID, min) {
-		problem(w, http.StatusForbidden, "forbidden", "Your role does not allow this on this application: it needs "+string(min))
+	if !scope.Allows(appID, need) {
+		refuse(w, need, " on this application")
 		return uuid.Nil, nil, nil, none, uuid.Nil, false
 	}
 	app, err := a.store.GetApplication(r.Context(), tenantID, appID)
@@ -84,7 +85,7 @@ func (a *API) provenanceApp(w http.ResponseWriter, r *http.Request, min auth.Rol
 // built. Rampart verifies it as SLSA asks a consumer to, and keeps it only if it verifies, with the level the roots of
 // trust give it. The same bundle sent again is the same record (200, not 201).
 func (a *API) handlePutProvenance(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, ps, exp, appID, ok := a.provenanceApp(w, r, auth.RoleMaintainer)
+	tenantID, user, ps, exp, appID, ok := a.provenanceApp(w, r, domain.PermEditApplication)
 	if !ok {
 		return
 	}
@@ -157,7 +158,7 @@ func (a *API) handlePutProvenance(w http.ResponseWriter, r *http.Request) {
 
 // handleListProvenance is GET /api/v1/applications/{id}/provenance?limit=: the verified provenance, newest first.
 func (a *API) handleListProvenance(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ps, _, appID, ok := a.provenanceApp(w, r, auth.RoleViewer)
+	tenantID, _, ps, _, appID, ok := a.provenanceApp(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -185,7 +186,7 @@ func (a *API) handleListProvenance(w http.ResponseWriter, r *http.Request) {
 // handleGetProvenanceBundle is GET /api/v1/applications/{id}/provenance/{pid}/bundle: the bundle as it was verified,
 // so an auditor can verify it again with "gh attestation verify --bundle".
 func (a *API) handleGetProvenanceBundle(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ps, _, appID, ok := a.provenanceApp(w, r, auth.RoleViewer)
+	tenantID, _, ps, _, appID, ok := a.provenanceApp(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

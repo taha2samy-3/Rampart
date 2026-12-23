@@ -63,9 +63,8 @@ function UploadForm({ onDone }: { onDone: () => void }) {
     queryFn: ({ signal }) => listApplications(signal),
     staleTime: 60_000,
   });
-  const accessibleApps = (appsQuery.data ?? []).filter((a) => can(a.id, 'triager'));
-  // Making an application is a maintainer's act (the server checks it too).
-  const mayCreate = can(undefined, 'maintainer');
+  const accessibleApps = (appsQuery.data ?? []).filter((a) => can(a.id, 'reports.upload'));
+  const mayCreate = can(undefined, 'applications.create');
   const creating = app === NEW_APP;
   const newSlug = toSlug(newName);
 

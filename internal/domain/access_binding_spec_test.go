@@ -10,6 +10,7 @@ import (
 
 func TestParseAccessBindingSpec(t *testing.T) {
 	ok := []string{
+		`{"role":"custom:sec.auditor-2","subjects":[{"kind":"User","name":"a@b"}],"scope":{"tenant":true}}`,
 		`{"role":"triager","subjects":[{"kind":"Group","idp":"okta","name":"Payments Devs"}],"scope":{"applications":["payments-api"]}}`,
 		`{"role":"admin","subjects":[{"kind":"User","name":"boss@acme.example"}],"scope":{"tenant":true}}`,
 		`{"role":"owner","subjects":[{"kind":"User","idp":"okta","subject":"00u1abcd"},{"kind":"ServiceAccount","subject":"ci-bot"}],"scope":{"hierarchy":["fintech","fintech.payments"],"applications":["a"]}}`,
@@ -21,8 +22,10 @@ func TestParseAccessBindingSpec(t *testing.T) {
 	}
 	const who = `"subjects":[{"kind":"User","name":"a@b"}]`
 	bad := map[string]string{
-		`{"role":"custom:auditor",` + who + `,"scope":{"tenant":true}}`:                                                    "not built",
-		`{"role":"platform-admin",` + who + `,"scope":{"tenant":true}}`:                                                    "not built",
+		`{"role":"custom:",` + who + `,"scope":{"tenant":true}}`:                                                           "the name of a CustomRole",
+		`{"role":"custom:Auditor",` + who + `,"scope":{"tenant":true}}`:                                                    "the name of a CustomRole",
+		`{"role":"custom:a b",` + who + `,"scope":{"tenant":true}}`:                                                        "the name of a CustomRole",
+		`{"role":"platform-admin",` + who + `,"scope":{"tenant":true}}`:                                                    "unknown role",
 		`{"role":"ingest",` + who + `,"scope":{"tenant":true}}`:                                                            "unknown role",
 		`{"role":"Viewer",` + who + `,"scope":{"tenant":true}}`:                                                            "unknown role",
 		`{` + who + `,"scope":{"tenant":true}}`:                                                                            "unknown role",

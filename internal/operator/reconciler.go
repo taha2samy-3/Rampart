@@ -432,6 +432,9 @@ type PolicyReconciler struct {
 	// statusOf, when set, writes the Ready condition of a valid namespaced resource from what the server did with it
 	// (a ReportIngest's run, D177) instead of the plain "reconciled".
 	statusOf func(ctx context.Context, tenantID uuid.UUID, cr *PolicyCR, spec []byte, status *PolicyStatus)
+	// notInForce, when set, says why a valid namespaced resource does nothing yet: the Ready condition with its reason and
+	// message. Without a reason it does what it says.
+	notInForce func(ctx context.Context, tenantID uuid.UUID, spec []byte) (ready, reason, message string)
 	// forget, when set, removes what the server keeps about a deleted namespaced resource.
 	forget func(ctx context.Context, tenantID uuid.UUID, namespace, name string) error
 }
@@ -527,8 +530,32 @@ func NewClusterAccessBindingReconciler(store apply.ConfigStore) *PolicyReconcile
 // NewAccessBindingReconciler reconciles AccessBinding resources: a role on the tenant, on parts of its hierarchy or on
 // its applications (D213).
 func NewAccessBindingReconciler(store apply.ConfigStore) *PolicyReconciler {
-	return &PolicyReconciler{store: store, kind: domain.AccessBindingKind, label: "AccessBinding",
+	r := &PolicyReconciler{store: store, kind: domain.AccessBindingKind, label: "AccessBinding",
 		parse: func(b []byte) error { _, err := domain.ParseAccessBindingSpec(b); return err }}
+	r.notInForce = func(ctx context.Context, tenantID uuid.UUID, raw []byte) (ready, reason, message string) {
+		spec, err := domain.ParseAccessBindingSpec(raw)
+		rs, ok := store.(interface {
+			CustomRoles(ctx context.Context, tenantID uuid.UUID) (domain.CustomRoles, error)
+		})
+		if err != nil || !ok || !strings.HasPrefix(spec.Role, domain.CustomRolePrefix) {
+			return "", "", ""
+		}
+		roles, err := rs.CustomRoles(ctx, tenantID)
+		if err != nil {
+			return "Unknown", "Pending", "reading the roles of the tenant failed: " + err.Error()
+		}
+		if _, _, problem := roles.Resolve(spec.Role); problem != "" {
+			return "False", "RoleNotFound", problem + ", so this binding gives nothing"
+		}
+		return "", "", ""
+	}
+	return r
+}
+
+// NewCustomRoleReconciler reconciles CustomRole resources: a role of one tenant (D234).
+func NewCustomRoleReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: domain.CustomRoleKind, label: "CustomRole",
+		parse: func(b []byte) error { _, err := domain.ParseCustomRoleSpec(b); return err }}
 }
 
 // NewClusterPackageRegistryReconciler reconciles ClusterPackageRegistry resources (docs/54 W2, D161).
@@ -906,6 +933,9 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 	if r.kind == domain.AccessBindingKind {
 		msg = r.label + " reconciled; it holds from the next request, and Administration lists it"
 	}
+	if r.kind == domain.CustomRoleKind {
+		msg = r.label + " reconciled; a binding that names custom:" + cr.Metadata.Name + " gives it from the next request, and Administration lists it"
+	}
 	if r.kind == automation.Kind {
 		msg = r.label + " reconciled; it runs on the next scan, and the Policies page shows what it does"
 	}
@@ -934,6 +964,12 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 	if r.statusOf != nil && statusTenant != uuid.Nil {
 		r.statusOf(ctx, statusTenant, cr, spec, status)
 		return status, nil
+	}
+	if r.notInForce != nil && statusTenant != uuid.Nil {
+		if ready, reason, why := r.notInForce(ctx, statusTenant, spec); reason != "" {
+			status.SetCondition("Ready", ready, reason, why)
+			return status, nil
+		}
 	}
 	status.SetCondition("Ready", "True", "Reconciled", msg)
 	return status, nil

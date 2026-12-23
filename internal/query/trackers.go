@@ -14,7 +14,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	trackerclient "rampart/internal/tracker/client"
 )
@@ -117,7 +116,7 @@ func trackerItemOf(o domain.StoredTrackerObject, boundCount int) trackerItem {
 
 // handleListTrackers handles GET /api/v1/trackers: cluster and tenant external tracker containers visible to the caller's tenant.
 func (a *API) handleListTrackers(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -173,7 +172,7 @@ func (a *API) handleListTrackers(w http.ResponseWriter, r *http.Request) {
 
 // handleTrackerEvents handles GET /api/v1/trackers/events for one tracker container.
 func (a *API) handleTrackerEvents(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -235,7 +234,7 @@ type trackerTestResult struct {
 
 // handleTestTracker handles POST /api/v1/trackers/test (Admin): probes HealthCheck + GetMetadata without secrets.
 func (a *API) handleTestTracker(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, ok := a.requireRole(w, r, auth.RoleAdmin)
+	tenantID, user, ok := a.requireRole(w, r, domain.PermManageIntegrations)
 	if !ok {
 		return
 	}
@@ -382,7 +381,7 @@ func describeTrackerProbeError(err error, timeout time.Duration) string {
 
 // handleListTickets handles GET /api/v1/tickets: returns opened tickets and pending/failed outbox entries.
 func (a *API) handleListTickets(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -427,7 +426,7 @@ func (a *API) handleListTickets(w http.ResponseWriter, r *http.Request) {
 
 // handleRetryTicket handles POST /api/v1/tickets/{id}/retry (Admin): puts a failed ticket outbox entry back to reserved.
 func (a *API) handleRetryTicket(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleAdmin)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermManageIntegrations)
 	if !ok {
 		return
 	}
@@ -455,7 +454,7 @@ func (a *API) handleRetryTicket(w http.ResponseWriter, r *http.Request) {
 
 // handleListTicketTrackers handles GET /api/v1/ticket-trackers: returns TicketTracker bindings for the caller's tenant.
 func (a *API) handleListTicketTrackers(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

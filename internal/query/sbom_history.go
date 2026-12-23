@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/store"
 )
@@ -21,7 +20,7 @@ const maxPurlBaseLen = 2048
 
 // historyApp resolves the caller, the history reader and the application of the path, or answers the error.
 func (a *API) historyApp(w http.ResponseWriter, r *http.Request) (uuid.UUID, *domain.Application, store.SBOMHistoryReader, bool) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return uuid.Nil, nil, nil, false
 	}

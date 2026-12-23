@@ -44,7 +44,7 @@ export function ComplianceRoute({ search }: { search?: ComplianceSearch } = {}) 
   const st = status.data;
   const [attesting, setAttesting] = useState<ControlStatus | null>(null);
   const { can } = useAccess();
-  const mayAttest = !at && can(app || undefined, 'maintainer');
+  const mayAttest = !at && can(app || undefined, 'compliance.attest');
 
   return (
     <div className="mx-auto max-w-[1080px] px-6 py-5">

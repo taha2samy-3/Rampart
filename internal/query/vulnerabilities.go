@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/enrich"
 	"rampart/internal/query/grammar"
@@ -79,7 +78,7 @@ func (a *API) handleGetVulnerability(w http.ResponseWriter, r *http.Request) {
 // within the cooldown (AGENTS.md section 4): a later click gets 429 with Retry-After. The upstream error is logged
 // with the request id and not echoed: it can carry upstream URLs and answers that are not the caller's to read.
 func (a *API) handleRefreshVulnerability(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := a.requireRole(w, r, auth.RoleTriager); !ok {
+	if _, _, ok := a.requireRole(w, r, domain.PermAnalyze); !ok {
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("id"))

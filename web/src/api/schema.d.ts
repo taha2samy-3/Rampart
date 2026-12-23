@@ -1114,15 +1114,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            applications: {
-                                [key: string]: string;
-                            };
-                            hierarchies: {
-                                [key: string]: string;
-                            };
-                            role: string;
-                        };
+                        "application/json": components["schemas"]["MyAccess"];
                     };
                 };
             };
@@ -4980,6 +4972,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             role: string;
+                            permissions: string[];
                             scopes: string[];
                         };
                     };
@@ -5351,6 +5344,54 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["TenantLimits"];
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The roles a binding can name, built-in and custom, and every permission with what it allows (D234) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The roles and the permissions */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["RoleItem"][];
+                            permissions: components["schemas"]["PermissionInfo"][];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -8899,6 +8940,8 @@ export interface components {
             subject_kind?: string;
             tenant_scope?: boolean;
             resource?: string;
+            extends?: string;
+            problem?: string;
         };
         ApplicationCoverageRow: {
             /** Format: uuid */
@@ -9379,6 +9422,39 @@ export interface components {
             resets_at: string;
             set_by: string;
             used: number;
+        };
+        MyAccess: {
+            application_permissions: {
+                [key: string]: string[];
+            };
+            applications: {
+                [key: string]: string;
+            };
+            hierarchies: {
+                [key: string]: string;
+            };
+            hierarchy_permissions: {
+                [key: string]: string[];
+            };
+            permissions: string[];
+            role: string;
+        };
+        PermissionInfo: {
+            description: string;
+            from: string;
+            name: string;
+            tenant_wide: boolean;
+        };
+        RoleItem: {
+            custom: boolean;
+            description?: string;
+            display_name?: string;
+            error?: string;
+            extends?: string;
+            permissions: string[];
+            problem?: string;
+            resource?: string;
+            role: string;
         };
     };
     responses: never;

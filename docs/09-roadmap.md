@@ -175,7 +175,7 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 - Dropped (D229): Dependency-Track forwarding and write-back, the DefectDojo-compatible API and the migration tool.
 - `collector` target for PolicyReport, OpenReports and Trivy Operator reports; `ClusterScanSource`.
 - Cross-tool merge; attestation verification (in-toto, SLSA, cosign) and code-to-cloud edges.
-- SCIM, custom roles and tenant self-service. Tenant quotas are built (D233).
+- SCIM and tenant self-service. Tenant quotas (D233) and custom roles (D234) are built.
 - Dropped (D229): API sources for SonarQube, GitHub Code Scanning, GitLab and Snyk, gRPC source plugins, and the Python and TypeScript SDKs. Their reports are uploaded in a standard format.
 - MCP server, SSVC, scheduled PDF reports, remediation campaigns.
 - `v1beta1` CRDs with conversion webhook.

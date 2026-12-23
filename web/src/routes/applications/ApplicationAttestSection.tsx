@@ -21,8 +21,8 @@ const READING: Record<string, string> = {
  */
 export function ApplicationAttestSection({ app }: { app: ApplicationPage }) {
   const { can } = useAccess();
-  const mayAttest = can(app.id, 'maintainer');
-  const mayRetry = can(undefined, 'admin'); // the ticket is opened on the tenant's tracker, with its credentials
+  const mayAttest = can(app.id, 'compliance.attest');
+  const mayRetry = can(undefined, 'integrations.manage'); // the ticket is opened on the tenant's tracker, with its credentials
   const qc = useQueryClient();
   const retry = useMutation({
     mutationFn: (attestationId: string) => retryAttestationTicket(attestationId),

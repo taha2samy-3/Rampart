@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/license"
 	"rampart/internal/store"
@@ -31,7 +30,7 @@ type licenseGroupItem struct {
 // the version of the SPDX licence list their ids are checked against. An empty list means none is installed: the
 // core ships no default groups (they live in the rampart-policies chart, docs/54 Q3).
 func (a *API) handleListLicenseGroups(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -68,7 +67,7 @@ type spdxLicenseReader interface {
 // handleListSPDXLicenses is GET /api/v1/licenses: the SPDX licence list as the spdxLicenses feed read it, with what the
 // OSI and the FSF say of each. An empty list means the feed is off or has not run, not that nothing is approved.
 func (a *API) handleListSPDXLicenses(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := a.requireRole(w, r, auth.RoleViewer); !ok {
+	if _, _, ok := a.requireRole(w, r, domain.PermRead); !ok {
 		return
 	}
 	list := store.SPDXLicenseList{Items: []store.SPDXLicense{}}

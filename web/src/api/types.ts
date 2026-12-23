@@ -48,6 +48,8 @@ export type Role = 'viewer' | 'triager' | 'maintainer' | 'owner' | 'admin';
 export interface Permissions {
   role: Role;
   scopes: string[];
+  /** what the role on the tenant allows, by name */
+  permissions?: string[];
 }
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info' | 'unknown';
@@ -684,7 +686,33 @@ export interface AuditFilter { actor?: string; action?: string }
 
 /** The caller's tenant role and the roles they hold on single applications (docs/16 D48). */
 /** The caller's role in the tenant, and the higher ones they hold: on applications (those under a node included) and on hierarchy nodes. */
-export interface MyAccess { role: Role; applications: Record<string, Role>; hierarchies?: Record<string, Role> }
+/** What the caller may do: on the whole tenant, on single applications, and under nodes of the hierarchy. The permissions decide; the roles are names to show. */
+export interface MyAccess {
+  role: Role;
+  permissions: string[];
+  applications: Record<string, string>;
+  application_permissions: Record<string, string[]>;
+  hierarchies: Record<string, string>;
+  hierarchy_permissions: Record<string, string[]>;
+}
+/** A role a binding can name (docs/16 D234): a built-in one, or `custom:<name>` from a CustomRole resource. */
+export interface RoleItem {
+  role: string;
+  display_name?: string;
+  description?: string;
+  custom: boolean;
+  /** the built-in role under a custom one */
+  extends?: string;
+  /** all it allows, what it takes from the role it extends included */
+  permissions: string[];
+  resource?: string;
+  /** why it gives nothing */
+  problem?: string;
+  /** why the last change of the resource was refused; what it said before stays in force */
+  error?: string;
+}
+export interface PermissionInfo { name: string; description: string; from: string; tenant_wide: boolean }
+export interface RoleCatalogue { items: RoleItem[]; permissions: PermissionInfo[] }
 /** A role for one person, token or group on one application, on a part of the hierarchy, or on the whole tenant (D48). */
 export interface AccessBinding {
   id: string;
@@ -692,7 +720,10 @@ export interface AccessBinding {
   subject_kind?: 'user' | 'group' | 'serviceaccount' | (string & {});
   /** the identity provider the subject must have signed in with; absent: any */
   idp?: string;
-  role: Role;
+  /** a built-in role, or custom:<name> */
+  role: string;
+  /** why it gives nothing: its custom role is not there */
+  problem?: string;
   /** one of these three says where */
   application_id?: string;
   hierarchy_path?: string;

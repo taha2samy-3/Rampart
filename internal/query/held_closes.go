@@ -13,7 +13,7 @@ import (
 
 // handleListHeldCloses lists the mass-closes held for review (D22, Section 3.2).
 func (a *API) handleListHeldCloses(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, _, ok := a.requireAny(w, r, auth.RoleViewer)
+	tenantID, _, _, ok := a.requireAny(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -35,7 +35,7 @@ func (a *API) handleListHeldCloses(w http.ResponseWriter, r *http.Request) {
 
 // handleConfirmHeldClose confirms a held close, closing those findings that are still open and absent (D22, Section 3.2).
 func (a *API) handleConfirmHeldClose(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleMaintainer)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermDecideClose)
 	if !ok {
 		return
 	}
@@ -54,7 +54,7 @@ func (a *API) handleConfirmHeldClose(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "not-found", "Ingest run not found")
 		return
 	}
-	if !scope.allows(run.ApplicationID, auth.RoleMaintainer) {
+	if !scope.Allows(run.ApplicationID, domain.PermDecideClose) {
 		problem(w, http.StatusForbidden, "forbidden", "Confirming a held close requires the maintainer role on the application")
 		return
 	}
@@ -92,7 +92,7 @@ func (a *API) handleConfirmHeldClose(w http.ResponseWriter, r *http.Request) {
 
 // handleDiscardHeldClose discards a held close without closing any findings (D22, Section 3.2).
 func (a *API) handleDiscardHeldClose(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleMaintainer)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermDecideClose)
 	if !ok {
 		return
 	}
@@ -111,7 +111,7 @@ func (a *API) handleDiscardHeldClose(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "not-found", "Ingest run not found")
 		return
 	}
-	if !scope.allows(run.ApplicationID, auth.RoleMaintainer) {
+	if !scope.Allows(run.ApplicationID, domain.PermDecideClose) {
 		problem(w, http.StatusForbidden, "forbidden", "Discarding a held close requires the maintainer role on the application")
 		return
 	}

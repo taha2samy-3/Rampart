@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"rampart/internal/auth"
 	"rampart/internal/automation"
+	"rampart/internal/domain"
 )
 
 // automationReader reads the automation policies and their results (D228).
@@ -42,7 +42,7 @@ type AutomationMatchesResponse struct {
 
 // handleListAutomationPolicies handles GET /api/v1/automation-policies.
 func (a *API) handleListAutomationPolicies(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -81,7 +81,7 @@ func (a *API) handleListAutomationPolicies(w http.ResponseWriter, r *http.Reques
 // handleListAutomationMatches handles GET /api/v1/automation-policies/matches: the findings that one policy matched,
 // newest first. The policy is a parameter because its reference holds a slash.
 func (a *API) handleListAutomationMatches(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

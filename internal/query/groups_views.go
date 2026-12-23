@@ -147,19 +147,16 @@ type groupMembersRequest struct {
 // maxGroupMembersPerCall bounds one add or remove call, so a request cannot make the server read without limit.
 const maxGroupMembersPerCall = 500
 
-// groupRole is the role the group's own scope needs: on its application, or on the tenant when it has none.
-func groupAllows(scope roleScope, g *domain.FindingGroup, min auth.Role) bool {
+// groupAllows checks a permission in the group's own scope: on its application, or, when it has none, as an administrator.
+func groupAllows(scope auth.Scope, g *domain.FindingGroup, need domain.Permissions) bool {
 	if g.ApplicationID == nil {
-		if min.Rank() < auth.RoleAdmin.Rank() {
-			min = auth.RoleAdmin
-		}
-		return scope.tenant.Rank() >= min.Rank()
+		return scope.AllowsTenant(domain.PermAdminister)
 	}
-	return scope.allows(*g.ApplicationID, min)
+	return scope.Allows(*g.ApplicationID, need)
 }
 
 func (a *API) handleListGroups(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -176,7 +173,7 @@ func (a *API) handleListGroups(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleMaintainer)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermManageGroups)
 	if !ok {
 		return
 	}
@@ -198,7 +195,7 @@ func (a *API) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		ID: uuid.New(), TenantID: tenantID, Name: req.Name, Description: req.Description,
 		Owner: actorOf(user), ApplicationID: req.ApplicationID,
 	}
-	if !groupAllows(scope, grp, auth.RoleMaintainer) {
+	if !groupAllows(scope, grp, domain.PermManageGroups) {
 		if grp.ApplicationID == nil {
 			problem(w, http.StatusForbidden, "forbidden", "A group with no application is tenant-wide and needs admin; give it an application_id")
 		} else {
@@ -241,7 +238,7 @@ func (a *API) loadGroup(w http.ResponseWriter, r *http.Request, tenantID uuid.UU
 }
 
 func (a *API) handleGetGroup(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
@@ -262,7 +259,7 @@ func (a *API) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, scope, ok := a.requireAny(w, r, auth.RoleMaintainer)
+	tenantID, _, scope, ok := a.requireAny(w, r, domain.PermManageGroups)
 	if !ok {
 		return
 	}
@@ -270,7 +267,7 @@ func (a *API) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !groupAllows(scope, grp, auth.RoleMaintainer) {
+	if !groupAllows(scope, grp, domain.PermManageGroups) {
 		problem(w, http.StatusForbidden, "forbidden", "Deleting this group needs maintainer on its application (admin for a tenant-wide group)")
 		return
 	}
@@ -304,7 +301,7 @@ func readMembers(w http.ResponseWriter, r *http.Request) ([]uuid.UUID, bool) {
 }
 
 func (a *API) handleAddGroupMembers(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, scope, ok := a.requireAny(w, r, auth.RoleTriager)
+	tenantID, _, scope, ok := a.requireAny(w, r, domain.PermTriage)
 	if !ok {
 		return
 	}
@@ -326,7 +323,7 @@ func (a *API) handleAddGroupMembers(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusUnprocessableEntity, "validation", "Finding "+id.String()+" belongs to another application than the group")
 			return
 		}
-		if !scope.allows(f.ApplicationID, auth.RoleTriager) {
+		if !scope.Allows(f.ApplicationID, domain.PermTriage) {
 			problem(w, http.StatusForbidden, "forbidden", "Adding finding "+id.String()+" needs triager on its application")
 			return
 		}
@@ -339,7 +336,7 @@ func (a *API) handleAddGroupMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleRemoveGroupMembers(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, scope, ok := a.requireAny(w, r, auth.RoleTriager)
+	tenantID, _, scope, ok := a.requireAny(w, r, domain.PermTriage)
 	if !ok {
 		return
 	}
@@ -355,9 +352,9 @@ func (a *API) handleRemoveGroupMembers(w http.ResponseWriter, r *http.Request) {
 		f, _, err := a.store.GetFinding(r.Context(), tenantID, id)
 		allowed := false
 		if err == nil && f != nil {
-			allowed = scope.allows(f.ApplicationID, auth.RoleTriager)
+			allowed = scope.Allows(f.ApplicationID, domain.PermTriage)
 		} else {
-			allowed = groupAllows(scope, grp, auth.RoleTriager)
+			allowed = groupAllows(scope, grp, domain.PermTriage)
 		}
 		if !allowed {
 			problem(w, http.StatusForbidden, "forbidden", "Removing finding "+id.String()+" needs triager on its application")
@@ -374,7 +371,7 @@ func (a *API) handleRemoveGroupMembers(w http.ResponseWriter, r *http.Request) {
 // handleGroupTicket reserves one ticket for the whole group (doc 11, docs/23 C8). The ticket sweeper opens it on
 // the tenant's tracker and links it to every member; nothing is sent to the tracker inside this request (D70).
 func (a *API) handleGroupTicket(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleMaintainer)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermManageGroups)
 	if !ok {
 		return
 	}
@@ -392,7 +389,7 @@ func (a *API) handleGroupTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, app := range apps {
-		if !scope.allows(app, auth.RoleMaintainer) {
+		if !scope.Allows(app, domain.PermManageGroups) {
 			problem(w, http.StatusForbidden, "forbidden", "Opening a ticket for this group needs maintainer on every application in it")
 			return
 		}

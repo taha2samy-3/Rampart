@@ -632,7 +632,7 @@ status: {tenantId: 0193..., observedGeneration: 1, conditions: [...]}
 kind: AccessBinding
 metadata: {name: payments-triage, namespace: team-payments}   # the tenant that owns the namespace
 spec:
-  role: triager                      # viewer | triager | maintainer | owner | admin (admin: scope.tenant only)
+  role: triager                      # viewer | triager | maintainer | owner | admin (scope.tenant only) | custom:<name>
   subjects:                          # 1 to 500
     - kind: Group                    # a name in the groups claim, compared exactly
       idp: okta                      # optional: only when this provider signed the person in
@@ -648,6 +648,19 @@ spec:
     # tenant: true
 ```
 
+### `CustomRole`
+```yaml
+kind: CustomRole
+metadata: {name: auditor, namespace: team-payments}           # bound as custom:auditor, in this tenant
+spec:
+  displayName: Auditor
+  description: Reads everything and the audit log, and changes nothing.
+  extends: viewer                    # viewer (the default) | triager | maintainer | owner
+  permissions: [audit.read, reports.download]                 # what is added
+```
+
+A role of the tenant's own: a built-in role and what is added to it (D234). The permissions are listed in [07-enterprise.md](07-enterprise.md) §2 and on the Administration page. An edit holds from the next request of everyone who has the role. A binding of a role that is not there gives nothing and says so (`Ready=False`, `RoleNotFound`), and so do both when two namespaces of a tenant have a role of the same name. What people may do follows at once; the status of the binding follows within five minutes.
+
 ### `ClusterAccessBinding`
 ```yaml
 kind: ClusterAccessBinding
@@ -658,6 +671,8 @@ spec:
   scope:
     tenants: [payments, retail]      # slugs, or allTenants: true
 ```
+
+A `ClusterAccessBinding` gives built-in roles only: a `CustomRole` belongs to one tenant.
 
 What a resource grants is worked out at each request, so an edit or a deletion takes effect at the next one. The Access screen shows it with the name of the resource and does not remove it (D213).
 
@@ -685,4 +700,5 @@ Allowed in `status`: conditions, ids, timestamps, counters by severity/band (fix
 | Connector | validate credentials (test call), register webhooks, upsert | Connected, webhook URL | yes (deregister webhook) |
 | ClusterFeedMirror | upsert feed config, schedule sync jobs | per-feed last sync | no |
 | AccessBinding / ClusterAccessBinding | store the resource; the roles are worked out from it at each request (D213) | `Ready` | no: a deletion ends the roles at the next request |
+| CustomRole | store the resource; the bindings that name it are worked out at each request (D234) | `Ready` | no: a deletion ends what it gave at the next request |
 | ScheduledScan | create CronJob with sidecar uploader | lastScheduleTime | yes |

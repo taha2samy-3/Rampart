@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 )
 
@@ -56,7 +55,7 @@ type TenantLimits struct {
 
 // handleGetLimits handles GET /api/v1/limits: what the tenant may send, and how much of it is used (D233).
 func (a *API) handleGetLimits(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

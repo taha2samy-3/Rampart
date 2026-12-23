@@ -31,7 +31,7 @@ function statusOf(a: AnalyzerItem): 'refused' | 'off' | 'ready' {
 export function AnalyzersView() {
   const { t } = useTranslation();
   const { can } = useAccess();
-  const mayManage = can(undefined, 'admin'); // a test calls out from the server: the API needs an administrator
+  const mayManage = can(undefined, 'integrations.manage'); // a test calls out from the server
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');

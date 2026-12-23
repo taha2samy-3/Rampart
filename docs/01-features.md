@@ -114,7 +114,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 |---|---|---|---|
 | H1 | Multi-tenancy with RLS; tenant ↔ namespace | P0 | |
 | H2 | AuthN: OIDC, API tokens with expiry, break-glass admin (P0); CI OIDC federation, SAML (P1); SCIM (P2) | P0 / P1 / P2 | |
-| H3 | AuthZ: roles (Viewer, Triager, Maintainer, Owner, Admin) × scopes (hierarchy node / application) | P0 | Custom roles P2 |
+| H3 | AuthZ: roles (Viewer, Triager, Maintainer, Owner, Admin) × scopes (hierarchy node / application) | P0 | Custom roles: the `CustomRole` resource (built, D234) |
 | H4 | SCIM 2.0 provisioning | P2 | |
 | H5 | Append-only audit log with export API | P0 | |
 | H6 | Rate limiting and per-token quotas | P1 | |

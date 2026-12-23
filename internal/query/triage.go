@@ -60,7 +60,7 @@ func (p PatchFindingRequest) toTriage() (domain.TriageRequest, error) {
 
 // requireRole authenticates the caller and checks it has at least min (docs/07: a viewer reads, a triager
 // decides). It answers the request itself and returns false when it refuses.
-func (a *API) requireRole(w http.ResponseWriter, r *http.Request, min auth.Role) (uuid.UUID, *auth.ContextUser, bool) {
+func (a *API) requireRole(w http.ResponseWriter, r *http.Request, need domain.Permissions) (uuid.UUID, *auth.ContextUser, bool) {
 	user, ok := auth.FromContext(r.Context())
 	if !ok {
 		var err error
@@ -74,18 +74,21 @@ func (a *API) requireRole(w http.ResponseWriter, r *http.Request, min auth.Role)
 			return uuid.Nil, nil, false
 		}
 	}
-	if user.Role.Rank() < min.Rank() {
-		// A binding on the whole tenant raises the tenant role, here as everywhere (D213).
-		if sc := a.scopeOf(r.Context(), user.TenantID, user); sc.tenant.Rank() >= min.Rank() {
+	if !user.Role.Permissions().Has(need) {
+		// A binding on the whole tenant adds to the tenant role, here as everywhere (D213).
+		if sc := a.scopeOf(r.Context(), user.TenantID, user); sc.AllowsTenant(need) {
 			raised := *user
-			raised.Role = sc.tenant
+			raised.Role = sc.Tenant.Role
 			return user.TenantID, &raised, true
 		}
-		problem(w, http.StatusForbidden, "forbidden", "Your role does not allow this: it needs "+string(min))
+		refuse(w, need, "")
 		return uuid.Nil, nil, false
 	}
 	return user.TenantID, user, true
 }
+
+// errForbiddenApp is returned for a decision on an application the caller's role does not reach.
+var errForbiddenApp = errors.New("your role does not allow this on that application")
 
 // actorOf names who decided, for the timeline.
 func actorOf(u *auth.ContextUser) string {
@@ -194,7 +197,7 @@ func triageProblem(w http.ResponseWriter, err error) {
 }
 
 func (a *API) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleTriager)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermTriage)
 	if !ok {
 		return
 	}
@@ -212,7 +215,7 @@ func (a *API) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 	if v, ok := ifMatch(r); ok {
 		expected = &v
 	}
-	finding, occs, err := a.triageOne(r.Context(), tenantID, id, p, expected, actorOf(user), scope.allowFor(auth.RoleTriager))
+	finding, occs, err := a.triageOne(r.Context(), tenantID, id, p, expected, actorOf(user), allowFor(scope, domain.PermTriage))
 	if err != nil {
 		triageProblem(w, err)
 		return
@@ -305,7 +308,7 @@ type BulkResponse struct {
 }
 
 func (a *API) handleBulkTriage(w http.ResponseWriter, r *http.Request) {
-	tenantID, user, scope, ok := a.requireAny(w, r, auth.RoleTriager)
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermTriage)
 	if !ok {
 		return
 	}
@@ -358,7 +361,7 @@ func (a *API) handleBulkTriage(w http.ResponseWriter, r *http.Request) {
 	resp := BulkResponse{Matched: len(ids), Failed: []BulkFailure{}}
 	actor := actorOf(user)
 	for _, id := range ids {
-		_, _, err := a.triageOne(r.Context(), tenantID, id, req.Patch, nil, actor, scope.allowFor(auth.RoleTriager))
+		_, _, err := a.triageOne(r.Context(), tenantID, id, req.Patch, nil, actor, allowFor(scope, domain.PermTriage))
 		switch {
 		case err == nil:
 			resp.Updated++
@@ -428,7 +431,7 @@ type EventsResponse struct {
 }
 
 func (a *API) handleFindingEvents(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

@@ -126,8 +126,9 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | `GET/POST/DELETE /tokens` | API tokens. Secret shown once |
 | `GET/POST /teams`, `GET/POST /bindings` | Teams and role bindings not managed by CRDs |
 | `GET /notifications`, `POST /notifications/read` | In-app notifications of the caller; mark all read (built, D45) |
-| `GET/POST /access-bindings`, `DELETE /access-bindings/{id}`, `GET /me/access` | Roles on single applications (built, D48) |
-| `GET /runs/{id}/report` | The raw report as the scanner wrote it; maintainer role; audited (built, D51) |
+| `GET/POST /access-bindings`, `DELETE /access-bindings/{id}`, `GET /me/access` | Roles on applications, parts of the hierarchy and the whole tenant (built, D48). `me/access` names what the caller may do in each place, permission by permission |
+| `GET /roles` | The built-in roles, the tenant's `CustomRole`s with what is wrong with them, and every permission with what it allows (built, D234) |
+| `GET /runs/{id}/report` | The raw report as the scanner wrote it; `reports.download`; audited (built, D51) |
 | `GET /audit` | Audit events with cursor; `format=csv\|ndjson` exports (built, D46) |
 | `GET /settings`, `PATCH /settings` | Tenant settings |
 | `GET /openapi.json` | Contract |

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"rampart/internal/auth"
+	"rampart/internal/domain"
 	"rampart/internal/store"
 
 	"github.com/google/uuid"
@@ -63,7 +63,7 @@ func verdictOf(open, atRisk, unread int) string {
 // handleApplicationCompliance answers "what does this application meet today": every framework that reads it, with
 // the number of controls clear, open and not read. A framework with a scope reads only the applications that list it.
 func (a *API) handleApplicationCompliance(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

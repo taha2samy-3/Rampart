@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"rampart/internal/auth"
 	"rampart/internal/domain"
 )
 
@@ -51,7 +50,7 @@ type ApplicationFreshnessResponse struct {
 // handleApplicationFreshness answers GET /api/v1/applications/{id}/freshness.
 // It returns truthful synchronization and analysis timestamps without mutating any state.
 func (a *API) handleApplicationFreshness(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, auth.RoleViewer)
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}

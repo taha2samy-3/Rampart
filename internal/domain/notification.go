@@ -61,11 +61,16 @@ type ExpiringAcceptance struct {
 
 // AccessBinding is a role on an application, hierarchy subtree, or tenant for a person, group or token (docs/04, docs/16 D8, D48).
 type AccessBinding struct {
-	ID              uuid.UUID `json:"id"`
-	Subject         string    `json:"subject"`                // an e-mail, the subject of a token, or the name of a group
-	SubjectKind     string    `json:"subject_kind,omitempty"` // user | group | serviceaccount
-	IdP             string    `json:"idp,omitempty"`
-	Role            string    `json:"role"` // viewer | triager | maintainer | owner | admin
+	ID          uuid.UUID `json:"id"`
+	Subject     string    `json:"subject"`                // an e-mail, the subject of a token, or the name of a group
+	SubjectKind string    `json:"subject_kind,omitempty"` // user | group | serviceaccount
+	IdP         string    `json:"idp,omitempty"`
+	Role        string    `json:"role"` // viewer | triager | maintainer | owner | admin | custom:<name>
+	// Extends is the built-in role under a CustomRole, and Permissions what the role allows in all (D234).
+	Extends     string      `json:"extends,omitempty"`
+	Permissions Permissions `json:"-"`
+	// Problem says why the role gives nothing, when it does not.
+	Problem         string    `json:"problem,omitempty"`
 	ApplicationID   uuid.UUID `json:"application_id,omitzero"`
 	ApplicationName string    `json:"application_name,omitempty"`
 	HierarchyPath   string    `json:"hierarchy_path,omitempty"` // prefix for hierarchy subtree
@@ -75,6 +80,23 @@ type AccessBinding struct {
 	Resource  string    `json:"resource,omitempty"`
 	CreatedBy string    `json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+// BaseRole is the built-in role that is held: the role itself, or the one a CustomRole extends. Empty when there is none.
+func (b AccessBinding) BaseRole() string {
+	if strings.HasPrefix(b.Role, CustomRolePrefix) {
+		return b.Extends
+	}
+	return b.Role
+}
+
+// Resolve fills in what the role allows.
+func (b *AccessBinding) Resolve(roles CustomRoles) {
+	base, set, problem := roles.Resolve(b.Role)
+	b.Permissions, b.Problem = set, problem
+	if base != b.Role {
+		b.Extends = base
+	}
 }
 
 // ExpiringAttestation is the current attestation of a control that ends soon; DaysLeft is the threshold announced (14 or 1).

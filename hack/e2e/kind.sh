@@ -350,6 +350,36 @@ kubectl -n "$TEAM_NS" delete exception sandbox --timeout=60s
 for _ in $(seq 1 30); do [ "$(db "select status from risk_acceptance where exception_ref = '$TEAM_NS/sandbox'")" = revoked ] && break; sleep 3; done
 assert_eq "$(db "select status from risk_acceptance where exception_ref = '$TEAM_NS/sandbox'")" "revoked" "deleting the resource ends it"
 
+log "A role of the tenant's own: a binding waits for it, and an unknown permission is refused (D234)"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: AccessBinding
+metadata: {name: auditors, namespace: $TEAM_NS}
+spec: {role: "custom:auditor", subjects: [{kind: Group, name: auditors}], scope: {tenant: true}}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready=false accessbinding/auditors --timeout=120s
+binding() { kubectl -n "$TEAM_NS" get accessbinding auditors -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'; }
+assert_eq "$(binding)" "RoleNotFound" "a binding says that its role is not there"
+if kubectl -n "$TEAM_NS" apply -f - 2>/dev/null <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: CustomRole
+metadata: {name: auditor}
+spec: {permissions: [administer]}
+YAML
+then fail "a role that gives administer was accepted"; fi
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: CustomRole
+metadata: {name: auditor, namespace: $TEAM_NS}
+spec: {displayName: Auditor, permissions: [audit.read, reports.download]}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready customrole/auditor --timeout=120s
+assert_eq "$(kubectl -n "$TEAM_NS" get customrole auditor -o jsonpath='{.spec.extends}')" "viewer" "a role that names no base starts from viewer"
+# The role holds at once; only the status of the binding waits for the next look (five minutes), or for a change like this one.
+kubectl -n "$TEAM_NS" patch accessbinding auditors --type merge -p '{"spec":{"subjects":[{"kind":"Group","name":"auditors"},{"kind":"Group","name":"reviewers"}]}}'
+kubectl -n "$TEAM_NS" wait --for=condition=Ready accessbinding/auditors --timeout=120s
+assert_eq "$(binding)" "Reconciled" "the binding holds once the role is there"
+
 log "Database: roles, bindings and encrypted secret material"
 pg() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
 assert_eq "$(pg "select count(*) from local_admin where username='admin' and password_hash like '\$argon2id\$%'")" "1" "the local administrator is stored as an argon2id hash"
