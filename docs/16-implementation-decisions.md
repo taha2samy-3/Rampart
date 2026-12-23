@@ -3734,7 +3734,7 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
   - a `javascript:` URL is dropped;
   - a plain-text answer is readable, and an answer over 4 MiB is refused.
 - `TestDeclarativeTrackerRefusesBeforeSending`: an undeclared host, http, a lookalike host and a userinfo trick each send nothing; a missing secret and a notifier spec are refused.
-- `TestDeclarativeTrackerUndeclaredOperations` and `TestDeclarativeTrackerParseRefusals` (21 refusals). `FuzzEscapeComponent` checks that only unreserved characters and `%XX` remain, that no output is a dot segment, and that the input round-trips.
+- `TestDeclarativeTrackerUndeclaredOperations` and `TestDeclarativeTrackerParseRefusals` (21 refusals). `FuzzEscapeComponent` (in the CI fuzz step) checks that only unreserved characters and `%XX` remain, that no output is a dot segment, and that the input round-trips.
 - `TestDocs25TrackerExampleInstalls`: the docs/25 example installs, its connector config validates, and it opens a ticket.
 - `TestPluginTrackerResolvesAndOpensATicket` (connectors, a real HTTP server):
   - it is resolved and opens a ticket with the auth header, the per-application project, the label and the deep link;
