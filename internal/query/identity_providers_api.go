@@ -7,6 +7,8 @@ import (
 	"github.com/google/uuid"
 
 	"rampart/internal/domain"
+	"rampart/internal/scim"
+	"rampart/internal/store"
 )
 
 // IdentityProviderReader lists tenant and cluster identity providers (Phase 4).
@@ -29,6 +31,19 @@ type IdentityProviderSummary struct {
 	// UnapprovedDomains are those of EmailDomains that a platform admin has not approved: their people are refused (D27).
 	UnapprovedDomains []string `json:"unapproved_domains,omitempty"`
 	SAMLMetadataEP    string   `json:"saml_metadata_endpoint,omitempty"`
+	// SCIM is there when the provider manages people and groups by itself (D235).
+	SCIM *IdentityProviderSCIM `json:"scim,omitempty"`
+}
+
+// IdentityProviderSCIM is where a provider sends people and groups, and what it sent to this tenant.
+type IdentityProviderSCIM struct {
+	Endpoint string `json:"endpoint"`
+	store.SCIMSummary
+}
+
+// SCIMSummaryReader counts what a provider sent.
+type SCIMSummaryReader interface {
+	SCIMSummaryOf(ctx context.Context, tenantID, idpID uuid.UUID) (store.SCIMSummary, error)
 }
 
 // handleListIdentityProviders handles GET /api/v1/identity-providers (Phase 4).
@@ -47,8 +62,16 @@ func (a *API) handleListIdentityProviders(w http.ResponseWriter, r *http.Request
 		problem(w, http.StatusInternalServerError, "internal", "Could not list identity providers")
 		return
 	}
+	tenant, err := a.store.GetTenant(r.Context(), tenantID)
+	if err != nil || tenant == nil {
+		problem(w, http.StatusInternalServerError, "internal", "Could not read the tenant")
+		return
+	}
 	out := make([]IdentityProviderSummary, 0, len(list))
 	for _, p := range list {
+		if p.TenantID == nil && !p.IsTenantAllowed(tenant.Slug) { // for other tenants: nobody of this one can sign in with it
+			continue
+		}
 		scope := "cluster"
 		if p.TenantID != nil {
 			scope = "tenant"
@@ -70,6 +93,14 @@ func (a *API) handleListIdentityProviders(w http.ResponseWriter, r *http.Request
 			item.EntityID = p.Spec.SAML.EntityID
 			item.MetadataURL = p.Spec.SAML.MetadataURL
 			item.SAMLMetadataEP = "/auth/saml/" + p.Name + "/metadata"
+		}
+		if sr, ok := a.store.(SCIMSummaryReader); ok && p.Spec.Provisioning.SCIM != nil {
+			sum, err := sr.SCIMSummaryOf(r.Context(), tenantID, p.ID)
+			if err != nil {
+				problem(w, http.StatusInternalServerError, "internal", "Could not count what the identity providers sent")
+				return
+			}
+			item.SCIM = &IdentityProviderSCIM{Endpoint: scim.Prefix + tenant.Slug + "/" + p.Name, SCIMSummary: sum}
 		}
 		out = append(out, item)
 	}

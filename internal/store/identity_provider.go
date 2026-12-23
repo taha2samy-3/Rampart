@@ -84,6 +84,15 @@ func (s *PostgresStore) SaveIdentityProvider(ctx context.Context, tenantID *uuid
 	})
 }
 
+// asTenant runs fn for a tenant when there is one: the server's database role sees a tenant's own providers only then (row-level
+// security), and the cluster's always.
+func (s *PostgresStore) asTenant(ctx context.Context, tenantID *uuid.UUID, fn func(tx pgx.Tx) error) error {
+	if tenantID == nil {
+		return s.withSystemTx(ctx, fn)
+	}
+	return s.withTenantTx(ctx, *tenantID, fn)
+}
+
 func (s *PostgresStore) GetIdentityProvider(ctx context.Context, tenantID *uuid.UUID, name string) (*domain.IdentityProvider, error) {
 	var idp domain.IdentityProvider
 	var tid *uuid.UUID
@@ -91,7 +100,7 @@ func (s *PostgresStore) GetIdentityProvider(ctx context.Context, tenantID *uuid.
 	var allowedTenants []string
 	var typeStr string
 
-	err := s.withSystemTx(ctx, func(tx pgx.Tx) error {
+	err := s.asTenant(ctx, tenantID, func(tx pgx.Tx) error {
 		var row pgx.Row
 		if tenantID != nil {
 			// First look for a tenant-scoped provider
@@ -137,7 +146,7 @@ func (s *PostgresStore) GetIdentityProvider(ctx context.Context, tenantID *uuid.
 func (s *PostgresStore) ListIdentityProviders(ctx context.Context, tenantID *uuid.UUID) ([]domain.IdentityProvider, error) {
 	var list []domain.IdentityProvider
 
-	err := s.withSystemTx(ctx, func(tx pgx.Tx) error {
+	err := s.asTenant(ctx, tenantID, func(tx pgx.Tx) error {
 		var rows pgx.Rows
 		var err error
 		if tenantID != nil {

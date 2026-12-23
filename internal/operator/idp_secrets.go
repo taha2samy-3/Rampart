@@ -37,7 +37,7 @@ func (f *idpSecretFailure) Error() string { return f.message }
 func sealIdPSecrets(ctx context.Context, secrets SecretProvider, sealer SecretSealer, namespace string, scope uuid.UUID,
 	name string, spec domain.IdentityProviderSpec, now time.Time) ([]byte, *idpSecretFailure) {
 	var out domain.IdPSecrets
-	needs := (spec.OIDC != nil && spec.OIDC.ClientSecretRef != nil) || (spec.SAML != nil && spec.SAML.SPKeyPairRef != nil)
+	needs := (spec.OIDC != nil && spec.OIDC.ClientSecretRef != nil) || (spec.SAML != nil && spec.SAML.SPKeyPairRef != nil) || spec.Provisioning.SCIM != nil
 	if !needs {
 		return nil, nil
 	}
@@ -87,6 +87,18 @@ func sealIdPSecrets(ctx context.Context, secrets SecretProvider, sealer SecretSe
 			return nil, &idpSecretFailure{"InvalidKeyPair", fmt.Sprintf("Secret %s/%s: %v", namespace, ref.Name, err)}
 		}
 		out.SPCertPEM, out.SPKeyPEM = cert, key
+	}
+	if spec.Provisioning.SCIM != nil {
+		ref := spec.Provisioning.SCIM.TokenSecretRef
+		v, f := read(ref.Name, ref.Key)
+		if f != nil {
+			return nil, f
+		}
+		v = strings.TrimSpace(v)
+		if len(v) < domain.MinSCIMTokenLength {
+			return nil, &idpSecretFailure{"SCIMTokenTooShort", fmt.Sprintf("Secret %s/%s, key %q: a SCIM token has at least %d characters, for example from: openssl rand -hex 32", namespace, ref.Name, ref.Key, domain.MinSCIMTokenLength)}
+		}
+		out.SCIMToken = v
 	}
 	plain, err := json.Marshal(out)
 	if err != nil {

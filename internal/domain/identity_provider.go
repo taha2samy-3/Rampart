@@ -14,6 +14,7 @@ var (
 	ErrMissingClientID   = errors.New("identity provider: oidc.clientId is required")
 	ErrTenantNotAllowed  = errors.New("identity provider: tenant not permitted by cluster allowlist")
 	ErrDomainNotApproved = errors.New("identity provider: email domain claim is not approved")
+	ErrSCIMToken         = errors.New("identity provider: provisioning.scim needs tokenSecretRef with name and key")
 	ErrSAMLMetadata      = errors.New("identity provider: saml needs exactly one of metadataURL and metadataXML")
 	// ErrSAMLIdPInitiated: IdP-initiated sign-in is designed (docs/14 section 5) but not built; accepting the field and
 	// ignoring it would hide that (D172).
@@ -88,6 +89,8 @@ type IdPProvisioningConfig struct {
 	JIT              *bool  `json:"jit,omitempty"`
 	GroupFilter      string `json:"groupFilter,omitempty"`
 	StripGroupPrefix string `json:"stripGroupPrefix,omitempty"`
+	// SCIM lets the provider manage people and groups by itself (D235); nil: it does not.
+	SCIM *SCIMConfig `json:"scim,omitempty"`
 }
 
 // IdPSessionConfig configures user session lifetimes.

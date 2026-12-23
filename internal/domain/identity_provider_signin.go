@@ -56,6 +56,9 @@ func (s *IdentityProviderSpec) validateSignIn() error {
 	if _, err := regexp.Compile(s.Provisioning.GroupFilter); err != nil {
 		return fmt.Errorf("identity provider: provisioning.groupFilter: %w", err)
 	}
+	if c := s.Provisioning.SCIM; c != nil && (c.TokenSecretRef == nil || strings.TrimSpace(c.TokenSecretRef.Name) == "" || strings.TrimSpace(c.TokenSecretRef.Key) == "") {
+		return ErrSCIMToken
+	}
 	if strings.TrimSpace(s.Session.RevalidateInterval) != "" {
 		return ErrRevalidateInterval
 	}

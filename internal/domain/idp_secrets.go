@@ -24,11 +24,13 @@ type IdPSecrets struct {
 	// Secret): the key signs AuthnRequests and LogoutRequests and decrypts encrypted assertions.
 	SPCertPEM string `json:"sp_cert,omitempty"`
 	SPKeyPEM  string `json:"sp_key,omitempty"`
+	// SCIMToken is what the provider sends to change people and groups (spec.provisioning.scim.tokenSecretRef, D235).
+	SCIMToken string `json:"scim_token,omitempty"`
 }
 
 // Empty is true when the provider has no secret at all.
 func (s IdPSecrets) Empty() bool {
-	return s.ClientSecret == "" && s.SPCertPEM == "" && s.SPKeyPEM == ""
+	return s.ClientSecret == "" && s.SPCertPEM == "" && s.SPKeyPEM == "" && s.SCIMToken == ""
 }
 
 // IdPSecretsName is the name the sealed secrets are bound to: the ciphertext of one provider cannot be moved to

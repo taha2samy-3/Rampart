@@ -71,6 +71,10 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 			if !m.handleAPIRateLimit(w, r) {
 				return
 			}
+		} else if strings.HasPrefix(path, "/scim/v2/") { // an identity provider, whose token is not one of the API's (D235)
+			if !m.allow(w, "scim:ip:"+ClientIP(r), m.apiRate, m.apiBurst) {
+				return
+			}
 		} else if strings.HasPrefix(path, "/ingest/v1") {
 			if !m.handleIngestRateLimitAndQuota(w, r) {
 				return
@@ -96,6 +100,11 @@ func (m *Middleware) handleAPIRateLimit(w http.ResponseWriter, r *http.Request) 
 		rate, burst = m.tighten(user.RateLimit)
 	}
 
+	return m.allow(w, key, rate, burst)
+}
+
+// allow counts one request of key and answers 429 when it is one too many.
+func (m *Middleware) allow(w http.ResponseWriter, key string, rate float64, burst int) bool {
 	allowed, retryAfter, limit, remaining := m.limiter.Allow(key, rate, burst)
 	WriteRateLimitHeaders(w, limit, remaining, retryAfter)
 
