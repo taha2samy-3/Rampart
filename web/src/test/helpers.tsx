@@ -124,7 +124,8 @@ export interface Scenario {
   ticketTrackers?: Array<{ id: string; namespace?: string; name: string; enabled: boolean; spec: { trackerRef: { scope?: string; namespace?: string; name: string }; defaultProject?: string; ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number } }; status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }> } }>;
   registries?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; ecosystem: string; url?: string; cacheValidity?: string; rateLimitPerMinute?: number }; error?: string }>;
   componentPolicies?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; mode?: 'enforce' | 'audit'; description?: string; category?: 'license' | 'supply_chain'; severity?: string; title?: string; condition: string }; error?: string }>;
-  snapshots?: Array<{ id: string; snapshot_date: string; critical: number; high: number; medium: number; low: number; info: number; posture_score: number; components_total: number; components_outdated: number; created_at: string }>;
+  snapshots?: Array<{ id: string; snapshot_date: string; critical: number; high: number; medium: number; low: number; info: number; posture_score: number; components_total: number; components_outdated: number; components_direct?: number | null; components_vulnerable?: number | null; license_groups?: Record<string, number> | null; created_at: string }>;
+  applicationSnapshots?: Scenario['snapshots']; // GET /api/v1/snapshots?application_id=
   coverage?: Array<{ application_id: string; slug: string; name: string; team?: string; on_call?: string; covered_categories: string[]; missing_categories: string[] }>;
   coverageStatus?: number; // an error status for /api/v1/coverage (501: the store cannot read it)
   releases?: { patterns: string[]; releases: unknown[] } | 'error'; // GET /api/v1/applications/{id}/releases (D173)
@@ -541,7 +542,8 @@ export function mockFetch(sc: Scenario): Calls {
       return json({ configured: true, items: sc.componentPolicies ?? [] });
     }
     if (path === '/api/v1/snapshots') {
-      return json({ configured: true, items: sc.snapshots ?? [] });
+      const app = new URL(url, 'http://x').searchParams.get('application_id');
+      return json({ configured: true, items: (app ? sc.applicationSnapshots : sc.snapshots) ?? [] });
     }
     if (path === '/api/v1/coverage') {
       if (sc.coverageStatus) return json({ type: 'unsupported', title: 'Scan coverage needs PostgreSQL', status: sc.coverageStatus, request_id: 'req_cov' }, sc.coverageStatus);

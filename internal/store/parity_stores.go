@@ -24,7 +24,12 @@ type TenantSnapshot struct {
 	PostureScore       int        `json:"posture_score"`
 	ComponentsTotal    int        `json:"components_total"`
 	ComponentsOutdated int        `json:"components_outdated"`
-	CreatedAt          time.Time  `json:"created_at"`
+	// The next three are null for a day that was counted before they were kept (D221). LicenseGroups has every group in force
+	// that day, also one with no component; a component can be in several.
+	ComponentsDirect     *int            `json:"components_direct"`
+	ComponentsVulnerable *int            `json:"components_vulnerable"`
+	LicenseGroups        *map[string]int `json:"license_groups"`
+	CreatedAt            time.Time       `json:"created_at"`
 }
 
 // SaveSnapshot upserts a daily tenant or application posture snapshot (W8).
@@ -34,35 +39,41 @@ func (s *PostgresStore) SaveSnapshot(ctx context.Context, snap TenantSnapshot) e
 	}
 	return s.withTenantTx(ctx, snap.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO tenant_snapshot (id, tenant_id, application_id, snapshot_date, critical, high, medium, low, info, posture_score, components_total, components_outdated, created_at)
-			VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11, $12, NOW())
+			INSERT INTO tenant_snapshot (id, tenant_id, application_id, snapshot_date, critical, high, medium, low, info, posture_score, components_total, components_outdated,
+			                             components_direct, components_vulnerable, license_groups, created_at)
+			VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
 			ON CONFLICT (tenant_id, application_id, snapshot_date)
 			DO UPDATE SET critical = EXCLUDED.critical, high = EXCLUDED.high, medium = EXCLUDED.medium,
 			              low = EXCLUDED.low, info = EXCLUDED.info, posture_score = EXCLUDED.posture_score,
-			              components_total = EXCLUDED.components_total, components_outdated = EXCLUDED.components_outdated`,
+			              components_total = EXCLUDED.components_total, components_outdated = EXCLUDED.components_outdated,
+			              components_direct = EXCLUDED.components_direct, components_vulnerable = EXCLUDED.components_vulnerable,
+			              license_groups = EXCLUDED.license_groups`,
 			snap.ID, snap.TenantID, snap.ApplicationID, snap.SnapshotDate,
 			snap.Critical, snap.High, snap.Medium, snap.Low, snap.Info,
 			snap.PostureScore, snap.ComponentsTotal, snap.ComponentsOutdated,
+			snap.ComponentsDirect, snap.ComponentsVulnerable, snap.LicenseGroups,
 		)
 		return err
 	})
 }
 
-// ListSnapshots returns snapshots for a tenant (all-tenant when appID is nil, or for one application), newest first.
-func (s *PostgresStore) ListSnapshots(ctx context.Context, tenantID uuid.UUID, appID *uuid.UUID, limit int) ([]TenantSnapshot, error) {
-	if limit <= 0 || limit > 365 {
-		limit = 90
+// ListSnapshots returns the rows of the last days, today included, of a tenant (when appID is nil) or of one application, newest first.
+// A day that was not counted has no row.
+func (s *PostgresStore) ListSnapshots(ctx context.Context, tenantID uuid.UUID, appID *uuid.UUID, days int) ([]TenantSnapshot, error) {
+	if days <= 0 || days > 365 {
+		days = 90
 	}
 	var out []TenantSnapshot
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT id, tenant_id, application_id, to_char(snapshot_date, 'YYYY-MM-DD'),
-			       critical, high, medium, low, info, posture_score, components_total, components_outdated, created_at
+			       critical, high, medium, low, info, posture_score, components_total, components_outdated,
+			       components_direct, components_vulnerable, license_groups, created_at
 			  FROM tenant_snapshot
 			 WHERE tenant_id = $1
 			   AND (($2::uuid IS NULL AND application_id IS NULL) OR application_id = $2)
-			 ORDER BY snapshot_date DESC
-			 LIMIT $3`, tenantID, appID, limit)
+			   AND snapshot_date > (now() AT TIME ZONE 'UTC')::date - $3::int
+			 ORDER BY snapshot_date DESC`, tenantID, appID, days)
 		if err != nil {
 			return err
 		}
@@ -71,7 +82,8 @@ func (s *PostgresStore) ListSnapshots(ctx context.Context, tenantID uuid.UUID, a
 			var it TenantSnapshot
 			if err := rows.Scan(&it.ID, &it.TenantID, &it.ApplicationID, &it.SnapshotDate,
 				&it.Critical, &it.High, &it.Medium, &it.Low, &it.Info,
-				&it.PostureScore, &it.ComponentsTotal, &it.ComponentsOutdated, &it.CreatedAt); err != nil {
+				&it.PostureScore, &it.ComponentsTotal, &it.ComponentsOutdated,
+				&it.ComponentsDirect, &it.ComponentsVulnerable, &it.LicenseGroups, &it.CreatedAt); err != nil {
 				return err
 			}
 			out = append(out, it)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -107,7 +108,16 @@ func (a *API) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 		}
 		appID = &id
 	}
-	items, err := sr.ListSnapshots(r.Context(), tenantID, appID, 90)
+	limit := 90
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 365 {
+			problem(w, http.StatusBadRequest, "validation", "limit is a number of days from 1 to 365")
+			return
+		}
+		limit = n
+	}
+	items, err := sr.ListSnapshots(r.Context(), tenantID, appID, limit)
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "internal", "Could not list snapshots")
 		return

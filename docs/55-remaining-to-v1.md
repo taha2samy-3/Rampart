@@ -49,7 +49,7 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 | W5 component policy (`ComponentPolicy`, `ClusterComponentPolicy`) | done (D202): evaluated on upload, on a change of the policy, the licence groups or the internal packages, and daily; a match is a finding. **Left:** age (W3) |
 | W6 licence groups | done, with the SPDX licence list as a feed (D158, D204) |
 | W7 component identity and internal packages | done (D160); `component.internal` is read by component policies (D202) |
-| W8 snapshots and trends | done for the daily counts (D201). **Left:** direct, vulnerable and per-licence-group counts, and a trend on the application page |
+| W8 snapshots and trends | done (D201, D221): the counts of each day, also direct, vulnerable and per licence group, and the chart on the application page |
 | W9 | see docs/54 |
 | Releases and tags (new, 2026-12-22) | done (D173, shown by D205) |
 

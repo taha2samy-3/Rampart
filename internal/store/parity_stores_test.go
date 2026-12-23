@@ -27,7 +27,7 @@ func TestParityStores_MetadataSnapshotsAndRepoBranch_OnPostgreSQL(t *testing.T) 
 
 	// W8: TenantSnapshot with RLS isolation
 	if err := appStore.SaveSnapshot(ctx, store.TenantSnapshot{
-		TenantID: tnA.ID, SnapshotDate: "2026-12-07", Critical: 2, High: 5, PostureScore: 720, ComponentsTotal: 40, ComponentsOutdated: 6,
+		TenantID: tnA.ID, SnapshotDate: time.Now().UTC().Format("2006-01-02"), Critical: 2, High: 5, PostureScore: 720, ComponentsTotal: 40, ComponentsOutdated: 6,
 	}); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}

@@ -50,7 +50,7 @@ type InventoryComponent struct {
 	AssetID               uuid.UUID `json:"asset_id"`
 	Asset                 string    `json:"asset_name"`
 	Application           string    `json:"application_name,omitempty"`
-	Vulnerabilities       int       `json:"vulnerabilities"` // open findings of this package on this asset
+	Vulnerabilities       int       `json:"vulnerabilities"` // open vulnerabilities of this package on this asset; not licence or policy findings
 
 	// The latest version the tenant's package registries report (docs/54 W2/W3, D175). Empty when no registry was
 	// asked yet, none is declared for the ecosystem, or none has the package; LatestError says why the last attempt
@@ -74,7 +74,7 @@ type InventoryComponent struct {
 	Internal bool `json:"internal"`
 }
 
-// PackageRisk is the open findings one package has on an asset, by severity band (info counts as low). Version is
+// PackageRisk is the open vulnerabilities one package has on an asset, by severity band (info counts as low). Version is
 // the version the findings were reported for; empty when a scanner did not say, which then covers every version.
 type PackageRisk struct {
 	PurlBase string
@@ -90,7 +90,7 @@ type PackageRiskReader interface {
 	ListPackageRisk(ctx context.Context, tenantID, assetID uuid.UUID, track string) ([]PackageRisk, error)
 }
 
-// ListPackageRisk returns, for the packages of one asset and track that have open findings, how many there are by
+// ListPackageRisk returns, for the packages of one asset and track that have open vulnerabilities, how many there are by
 // severity. A finding counts once however many occurrences it has.
 func (s *PostgresStore) ListPackageRisk(ctx context.Context, tenantID, assetID uuid.UUID, track string) ([]PackageRisk, error) {
 	out := []PackageRisk{}
@@ -108,6 +108,7 @@ func (s *PostgresStore) ListPackageRisk(ctx context.Context, tenantID, assetID u
 				FROM occurrence o JOIN finding f ON f.id = o.finding_id AND f.tenant_id = o.tenant_id
 				WHERE o.tenant_id = $1 AND o.asset_id = $2 AND o.track = $3 AND o.location ? 'package'
 				  AND f.state IN `+activeStates+` AND f.detection = 'present'
+				  AND f.category NOT IN `+notVulnerabilities+`
 			) x
 			WHERE pb <> ''
 			GROUP BY pb, ver
@@ -207,6 +208,7 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 				SELECT o.asset_id, o.track, o.location->'package'->>'purl_base' AS pb, count(DISTINCT o.finding_id) AS n
 				FROM occurrence o JOIN finding f ON f.id = o.finding_id AND f.tenant_id = o.tenant_id
 				WHERE o.tenant_id = $1 AND o.location ? 'package' AND f.state IN `+activeStates+` AND f.detection = 'present'
+				  AND f.category NOT IN `+notVulnerabilities+`
 				GROUP BY 1, 2, 3
 			)
 			SELECT comp.name, comp.version, comp.purl, comp.licenses, comp.direct, comp.asset_id, comp.track,

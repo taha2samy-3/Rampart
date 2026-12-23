@@ -1278,6 +1278,10 @@ export interface TenantSnapshotItem {
   posture_score: number;
   components_total: number;
   components_outdated: number;
+  /** Null for a day that was counted before these were kept (D221). */
+  components_direct: number | null;
+  components_vulnerable: number | null;
+  license_groups: Record<string, number> | null;
   created_at: string;
 }
 

@@ -21,6 +21,10 @@ type Aggregator interface {
 
 const activeStates = `('open', 'under_investigation', 'affected')`
 
+// notVulnerabilities are the categories of a finding on a package that says nothing about a vulnerability: a licence, or a
+// component policy (D202). They are not counted where a package's vulnerabilities are (D221).
+const notVulnerabilities = `('license', 'supply_chain')`
+
 func emptyBands() map[string]int {
 	m := map[string]int{}
 	for _, b := range domain.Bands {

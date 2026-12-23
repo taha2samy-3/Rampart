@@ -23,13 +23,15 @@ type parityStore struct {
 	*ingest.MemoryStore
 	policies  map[string][]domain.StoredPolicyObject
 	snapshots []store.TenantSnapshot
+	days      int // the limit of the last request
 }
 
 func (s *parityStore) ListPoliciesByKind(_ context.Context, _ uuid.UUID, kind string) ([]domain.StoredPolicyObject, error) {
 	return s.policies[kind], nil
 }
 
-func (s *parityStore) ListSnapshots(_ context.Context, _ uuid.UUID, _ *uuid.UUID, _ int) ([]store.TenantSnapshot, error) {
+func (s *parityStore) ListSnapshots(_ context.Context, _ uuid.UUID, _ *uuid.UUID, limit int) ([]store.TenantSnapshot, error) {
+	s.days = limit
 	return s.snapshots, nil
 }
 
@@ -71,6 +73,22 @@ func TestParityAPI_RegistriesComponentPoliciesAndSnapshots(t *testing.T) {
 		_ = json.Unmarshal(rec.Body.Bytes(), &body)
 		if body["configured"] != true || len(body["items"].([]any)) != 1 {
 			t.Fatalf("%s: unexpected body %v", tc.path, body)
+		}
+	}
+
+	// The number of days that the screen asks for is used, and one that makes no sense is refused.
+	for q, want := range map[string]int{"": 90, "?limit=14": 14, "?limit=1": 1, "?limit=365": 365, "?limit=0": 0, "?limit=366": 0, "?limit=x": 0, "?limit=-5": 0} {
+		st.days = 0
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/snapshots"+q, nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		code := http.StatusOK
+		if want == 0 {
+			code = http.StatusBadRequest
+		}
+		if rec.Code != code || st.days != want {
+			t.Errorf("snapshots%s: %d for %d days, want %d for %d", q, rec.Code, st.days, code, want)
 		}
 	}
 }
