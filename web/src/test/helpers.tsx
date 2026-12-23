@@ -54,6 +54,8 @@ export interface Scenario {
   inventory?: { assets?: unknown[]; components?: unknown[]; total?: number; truncated?: boolean; error?: boolean };
   /** GET /license-groups items (default: none installed); 'error' answers 500. */
   licenseGroups?: Record<string, unknown>[] | 'error';
+  /** GET /licenses items (default: the feed has not run); 'error' answers 500. */
+  spdxLicenses?: Record<string, unknown>[] | 'error';
   loggedIn?: boolean;
   /** Sign-in methods ui-config reports (default: one OIDC provider). */
   methods?: { id: string; name: string; type: string }[];
@@ -482,6 +484,11 @@ export function mockFetch(sc: Scenario): Calls {
           secrets: [], example: 'kind: Connector\nmetadata: {name: chat-sec}\nspec:\n  type: plugin\n',
           example_name: 'chat-sec', example_config: { name: 'google-chat' } },
       ] });
+    }
+    if (path === '/api/v1/licenses') {
+      if (sc.spdxLicenses === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      const items = sc.spdxLicenses ?? [];
+      return json({ items, list_version: items.length ? '3.29.0' : '', released_at: items.length ? '2026-09-16T00:00:00Z' : null });
     }
     if (path === '/api/v1/license-groups') {
       if (sc.licenseGroups === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);

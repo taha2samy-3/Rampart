@@ -4502,6 +4502,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/licenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The SPDX licence list as the spdxLicenses feed read it: what the OSI and the FSF say of each licence. Empty when the feed is off or has not run */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                id: string;
+                                name: string;
+                                osi_approved: boolean;
+                                /** @description null when the list does not say */
+                                fsf_libre: boolean | null;
+                                deprecated: boolean;
+                            }[];
+                            /** @description empty when no list was read */
+                            list_version: string;
+                            /** Format: date-time */
+                            released_at: string | null;
+                        };
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/license-groups": {
         parameters: {
             query?: never;

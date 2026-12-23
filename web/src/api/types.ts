@@ -1091,6 +1091,22 @@ export interface LicenseGroupItem {
   updated_at?: string;
 }
 
+/** One licence of the SPDX list (D204). fsf_libre is null when the list does not say. */
+export interface SPDXLicenseItem {
+  id: string;
+  name: string;
+  osi_approved: boolean;
+  fsf_libre: boolean | null;
+  deprecated: boolean;
+}
+
+/** GET /api/v1/licenses. No items: the feed is off or has not run, not that nothing is approved. */
+export interface SPDXLicenseList {
+  items: SPDXLicenseItem[];
+  list_version: string;
+  released_at: string | null;
+}
+
 export interface LicenseGroupList {
   items: LicenseGroupItem[];
   total: number;

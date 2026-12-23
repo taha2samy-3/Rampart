@@ -104,7 +104,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 85
+  minSchemaVersion: 86
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -188,6 +188,10 @@ feeds:
     euvd:
       enabled: true
       url: "https://euvdservices.enisa.europa.eu"
+    # The SPDX licence list: which licences the OSI approved and the FSF calls free (shown on an application's Licenses tab).
+    spdxLicenses:
+      enabled: true
+      url: "https://spdx.org/licenses/licenses.json"
     # VulnCheck answers no request without a token, so it is off until you give one (community tokens are free).
     vulncheckKev:
       enabled: false

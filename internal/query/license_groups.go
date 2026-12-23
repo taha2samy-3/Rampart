@@ -60,6 +60,28 @@ func (a *API) handleListLicenseGroups(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items), "spdx_list_version": license.ListVersion()})
 }
 
+// spdxLicenseReader is a store that keeps the SPDX licence list (D204).
+type spdxLicenseReader interface {
+	ListSPDXLicenses(ctx context.Context) (store.SPDXLicenseList, error)
+}
+
+// handleListSPDXLicenses is GET /api/v1/licenses: the SPDX licence list as the spdxLicenses feed read it, with what the
+// OSI and the FSF say of each. An empty list means the feed is off or has not run, not that nothing is approved.
+func (a *API) handleListSPDXLicenses(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := a.requireRole(w, r, auth.RoleViewer); !ok {
+		return
+	}
+	list := store.SPDXLicenseList{Items: []store.SPDXLicense{}}
+	if st, ok := a.store.(spdxLicenseReader); ok {
+		var err error
+		if list, err = st.ListSPDXLicenses(r.Context()); err != nil {
+			problem(w, http.StatusInternalServerError, "internal", "Could not read the SPDX licence list")
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
 // licenceGroupsFor reads the groups in force for a tenant; none when the store keeps no licence groups. A read error is
 // returned, not taken as "no group": a component would then read as in no group when that is not known.
 func (a *API) licenceGroupsFor(ctx context.Context, tenantID uuid.UUID) ([]license.Group, error) {

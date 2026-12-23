@@ -182,7 +182,7 @@ func (s *FeedMirrorSpec) Redacted() *FeedMirrorSpec {
 		k.URL = RedactFeedURL(k.URL)
 		cp.KEV = &k
 	}
-	for _, f := range []**FeedSource{&cp.Vulnrichment, &cp.ExploitDB, &cp.Metasploit, &cp.EUVD, &cp.VulnCheckKEV} {
+	for _, f := range []**FeedSource{&cp.Vulnrichment, &cp.ExploitDB, &cp.Metasploit, &cp.EUVD, &cp.VulnCheckKEV, &cp.SPDXLicenses} {
 		if *f != nil {
 			c := **f
 			c.URL, c.TokenFile = RedactFeedURL(c.URL), mask(c.TokenFile)
@@ -263,7 +263,7 @@ func ParseFeedMirrorSpec(raw []byte) (*FeedMirrorSpec, error) {
 	if s.CWE != nil {
 		return nil, fmt.Errorf("clusterfeedmirror: the cwe feed is not synced by this version; remove it")
 	}
-	for name, src := range map[string]*FeedSource{"vulnrichment": s.Vulnrichment, "exploitdb": s.ExploitDB, "metasploit": s.Metasploit, "euvd": s.EUVD, "vulncheckKev": s.VulnCheckKEV} {
+	for name, src := range map[string]*FeedSource{"vulnrichment": s.Vulnrichment, "exploitdb": s.ExploitDB, "metasploit": s.Metasploit, "euvd": s.EUVD, "vulncheckKev": s.VulnCheckKEV, "spdxLicenses": s.SPDXLicenses} {
 		if src == nil {
 			continue
 		}
@@ -394,7 +394,7 @@ func (s *FeedMirrorSpec) refusePublicAddresses() error {
 	for _, f := range []struct {
 		name string
 		src  *FeedSource
-	}{{"vulnrichment", s.Vulnrichment}, {"exploitdb", s.ExploitDB}, {"metasploit", s.Metasploit}, {"euvd", s.EUVD}, {"vulncheckKev", s.VulnCheckKEV}} {
+	}{{"vulnrichment", s.Vulnrichment}, {"exploitdb", s.ExploitDB}, {"metasploit", s.Metasploit}, {"euvd", s.EUVD}, {"vulncheckKev", s.VulnCheckKEV}, {"spdxLicenses", s.SPDXLicenses}} {
 		if f.src != nil && On(f.src.Enabled) {
 			pairs = append(pairs, struct{ name, url string }{f.name, f.src.URL})
 		}
@@ -414,6 +414,7 @@ var feedNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
 var builtinFeedNames = map[string]bool{
 	"cisa_kev": true, "first_epss": true, "nvd": true, "osv": true, "vulnrichment": true, "exploitdb": true,
 	"metasploit": true, "euvd": true, "vulncheck_kev": true, "vulncheck-kev": true, "cisa-kev": true,
+	"spdx_licenses": true, "spdx-licenses": true, "ghsa": true, // ghsa is a source inside OSV (D203)
 }
 
 func httpURL(raw string) bool {

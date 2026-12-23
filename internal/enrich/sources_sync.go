@@ -93,6 +93,7 @@ func optionalSources(m *domain.FeedMirrorSpec, secretsDir string) (srcs []option
 	add(SourceMetasploit, m.Metasploit, DefaultMetasploitURL)
 	add(SourceEUVD, m.EUVD, DefaultEUVDURL)
 	add(SourceVulnCheckKEV, m.VulnCheckKEV, DefaultVulnCheckURL)
+	add(SourceSPDXLicenses, m.SPDXLicenses, DefaultSPDXLicensesURL)
 	for _, c := range m.Custom {
 		if c.Off() {
 			continue
@@ -195,6 +196,8 @@ func (s *FeedSyncer) syncOptional(ctx context.Context, cfg FeedConfig, src optio
 		return s.syncVulnCheckKEV(ctx, cfg, src)
 	case src.name == SourceEUVD:
 		return s.syncEUVD(ctx, cfg, src)
+	case src.name == SourceSPDXLicenses:
+		return s.syncSPDXLicenses(ctx, cfg, src)
 	case src.name == SourceVulnrichment:
 		return s.syncVulnrichment(ctx, cfg, src)
 	case src.format == domain.CustomFeedIntelJSONL:
@@ -489,7 +492,10 @@ func (s *FeedSyncer) pruneSources(ctx context.Context, keep []string) error {
 	if keep == nil {
 		keep = []string{}
 	}
-	_, err := s.pool.Exec(ctx, `DELETE FROM vulnerability_exploitation WHERE source <> ALL($1::text[])`, keep)
+	if _, err := s.pool.Exec(ctx, `DELETE FROM vulnerability_exploitation WHERE source <> ALL($1::text[])`, keep); err != nil {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `DELETE FROM spdx_license WHERE $1 <> ALL($2::text[])`, SourceSPDXLicenses, keep)
 	return err
 }
 

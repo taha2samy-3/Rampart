@@ -16,7 +16,7 @@ the following external sources when enabled via ClusterFeed:
 - VulnCheck KEV — VulnCheck Community / Commercial Terms
 - GitHub Security Advisories (GHSA) — CC-BY 4.0 (GitHub Advisory Database) — declared in ClusterFeed, no reader yet (docs/56)
 - Japan Vulnerability Notes (MyJVN) — IPA / JPCERT/CC — declared in ClusterFeed, no reader yet (docs/56)
-- SPDX License List — CC0 1.0 (Linux Foundation / SPDX) — declared in ClusterFeed, no reader yet (docs/56)
+- SPDX License List (Linux Foundation / SPDX) — its repositories state no terms for the data (checked 2026-12-23)
 
 
 Third-party material embedded in Rampart

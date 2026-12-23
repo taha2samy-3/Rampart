@@ -197,6 +197,50 @@ describe('Application Route: Tags, Licenses & Dependency Graph Tabs', () => {
     expect(panel.queryByRole('option', { name: 'In no group' })).not.toBeInTheDocument();
   });
 
+  it('says what the OSI and the FSF say of each licence, from the synced list', async () => {
+    mockFetch({
+      loggedIn: true,
+      appPages: { [APP_ID]: appWithTags },
+      inventory: {
+        components: [
+          ...componentsList,
+          { ...componentsList[1], name: 'dual', purl: 'pkg:npm/dual@1.0.0', license: 'MIT OR BUSL-1.1', licenses: ['MIT OR BUSL-1.1'], license_expression: 'MIT OR BUSL-1.1', license_ids: ['MIT', 'BUSL-1.1'] },
+        ],
+      },
+      spdxLicenses: [
+        { id: 'MIT', name: 'MIT License', osi_approved: true, fsf_libre: true, deprecated: false },
+        { id: 'Apache-2.0', name: 'Apache License 2.0', osi_approved: true, fsf_libre: null, deprecated: false },
+        { id: 'BUSL-1.1', name: 'Business Source License 1.1', osi_approved: false, fsf_libre: null, deprecated: false },
+      ],
+    });
+    renderApp(`/applications/${APP_ID}?tab=licenses`);
+    expect(await screen.findByText(/is what the SPDX licence list 3\.29\.0 says/)).toBeInTheDocument();
+    const panel = within(screen.getByText('Distinct licences').closest<HTMLElement>('[role="tabpanel"]')!);
+    const table = within(panel.getAllByRole('table').find((t) => within(t).queryByRole('columnheader', { name: 'OSI' }))!);
+    const cells = (licence: string) => within(table.getByText(licence).closest('tr')!).getAllByRole('cell').map((c) => c.textContent);
+    expect(cells('MIT')).toEqual(expect.arrayContaining(['Approved', 'Free']));
+    expect(cells('Apache-2.0')).toEqual(expect.arrayContaining(['Approved', 'Not stated']));
+    expect(cells('MIT OR BUSL-1.1')).toEqual(expect.arrayContaining(['MIT: approved, BUSL-1.1: not approved', 'MIT: free, BUSL-1.1: not stated']));
+    expect(cells('GPL-3.0-only').filter((c) => c === 'Not stated')).toHaveLength(2); // not in the list read: nothing is claimed
+    expect(cells('Custom EULA').filter((c) => c === 'Not known')).toHaveLength(2);
+
+    await userEvent.selectOptions(panel.getByRole('combobox', { name: 'Show licences' }), 'notosi');
+    expect(table.getByText('MIT OR BUSL-1.1')).toBeInTheDocument();
+    expect(table.queryByText('GPL-3.0-only')).not.toBeInTheDocument();
+    expect(table.queryByText('MIT')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the feed has not run', undefined, /the SPDX licence list is not synced/],
+    ['the list cannot be read', 'error' as const, /The SPDX licence list could not be read/],
+  ])('shows no OSI or FSF column when %s', async (_name, spdxLicenses, words) => {
+    mockFetch({ loggedIn: true, appPages: { [APP_ID]: appWithTags }, inventory: { components: componentsList }, spdxLicenses });
+    renderApp(`/applications/${APP_ID}?tab=licenses`);
+    expect(await screen.findByText(words, undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'OSI', hidden: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /OSI did not approve/, hidden: true })).not.toBeInTheDocument();
+  }, 15000);
+
   it('says when the licence groups cannot be read', async () => {
     mockFetch({
       loggedIn: true,

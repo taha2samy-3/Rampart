@@ -4343,3 +4343,21 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 **Also corrected.** docs/04 said that NVD runs without a block. It is opt-in in the resource (docs/34 item 21, F4).
 
 **Tests.** `TestFeeds_SourcePrecedence_OnPostgreSQL` (three write orders with one result, no value, a dropped value, two advisories, a revision, a configured order, unranked custom feeds, old rows), `TestSourcePrecedence` and `TestAdvisorySource`. 12 mutants were caught; one survived at first and led to the test of the two custom feeds.
+
+## D204: the SPDX licence list is a feed, and the Licenses tab shows what the OSI and the FSF say (docs/54 W6, 2026-12-23)
+
+**Context.** `spdxLicenses` was a key of `ClusterFeed` that nothing read (docs/56 P6), so Rampart could not say which licences the OSI approved.
+
+**Decision.**
+- The feed reads `licenses.json` from spdx.org, or from `url`, and replaces the table `spdx_license` in one transaction. A file that is not the list is refused, and the last good list stays. Switched off, the list is removed. It is on in the chart, like the other free sources.
+- `isFsfLibre` is missing for most licences. We keep that as "Not stated". A missing flag is not a "no".
+- `GET /api/v1/licenses` gives the list. The Licenses tab shows an OSI and an FSF column, and a filter for licences the OSI did not approve. Without a list there are no columns, and the page says why.
+- For an expression with several licences the page names each one. It does not say whether the whole expression is open source.
+- The ids of an SBOM are still checked against the list embedded in go-spdx, not against the feed. An SBOM must read the same with and without a network.
+
+**Limits.**
+- The embedded list and the feed can be of different releases. A licence that only one of them has shows "Not stated" or "Not recognised".
+- A component policy cannot ask whether a licence is OSI approved. It can use a licence group.
+- The publisher's repositories state no terms for the data (checked 2026-12-23). `NOTICE` said CC0 1.0, and we found no source for that, so it is corrected.
+
+**Tests.** `TestParseSPDXLicenses`, `TestSPDXLicensesSource`, `TestSPDXLicenses_OnPostgreSQL` (flags, a bad file, an error, a new release, switched off, no write by the application) and three on the Licenses tab. The real file of 2026-09-16 (3.29.0, 740 licences) was read by hand to write the parser. No test downloads it.

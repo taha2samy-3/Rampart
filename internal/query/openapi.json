@@ -3949,6 +3949,88 @@
         }
       }
     },
+    "/api/v1/licenses": {
+      "get": {
+        "summary": "The SPDX licence list as the spdxLicenses feed read it: what the OSI and the FSF say of each licence. Empty when the feed is off or has not run",
+        "tags": [
+          "licenses"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "list_version",
+                    "released_at"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "osi_approved",
+                          "fsf_libre",
+                          "deprecated"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "osi_approved": {
+                            "type": "boolean"
+                          },
+                          "fsf_libre": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ],
+                            "description": "null when the list does not say"
+                          },
+                          "deprecated": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "list_version": {
+                      "type": "string",
+                      "description": "empty when no list was read"
+                    },
+                    "released_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/license-groups": {
       "get": {
         "summary": "The ClusterLicenseGroups and the tenant's LicenseGroups, with the version of the SPDX licence list their ids are checked against",

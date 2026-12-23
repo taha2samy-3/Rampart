@@ -108,8 +108,9 @@ spec:
                     tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
                 spdxLicenses:
                   type: object
+                  description: "The SPDX licence list: which licences the OSI approved and the FSF calls free. Without a url it is read from spdx.org."
                   properties:
-                    enabled: {type: boolean, default: true}
+                    enabled: {type: boolean, default: true, description: "false is the same as leaving the block out: the list is not read and is removed."}
                     url: {type: string, pattern: '^https?://'}
                     tokenFile: {type: string, pattern: '^/etc/rampart/feed-secrets/'}
                 sourcePrecedence:

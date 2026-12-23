@@ -221,6 +221,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("PUT /api/v1/applications/{id}/provenance", a.handlePutProvenance)                    // CI sends a Sigstore bundle
 	routes.HandleFunc("GET /api/v1/applications/{id}/provenance/{pid}/bundle", a.handleGetProvenanceBundle) // as verified, to verify again
 	routes.HandleFunc("GET /api/v1/applications/{id}/components/history", a.handleComponentHistory)         // one package over time (D159)
+	routes.HandleFunc("GET /api/v1/licenses", a.handleListSPDXLicenses)                                     // D204
 	routes.HandleFunc("GET /api/v1/license-groups", a.handleListLicenseGroups)                              // D158
 	routes.HandleFunc("PATCH /api/v1/applications/{id}", a.handleUpdateApplicationContext)                  // what the score knows about it (D136)
 	routes.HandleFunc("GET /api/v1/scoring", a.handleScoring)                                               // the version and what decides a score (D136)

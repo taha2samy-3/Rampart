@@ -508,6 +508,7 @@ spec:
   osv:  {url: https://mirror.internal/osv, ecosystems: [Go, PyPI, npm]}           # a base address; the ecosystems it reads
   vulnrichment: {}                  # optional sources: named means on; enabled: false switches one off
   euvd: {tokenFile: /etc/rampart/feed-secrets/euvd}
+  spdxLicenses: {}                  # which licences the OSI approved and the FSF calls free
   custom:
     - {name: inhouse, format: intel-jsonl, url: https://feeds.internal/x.jsonl}
   sourcePrecedence: [nvd]           # optional: who is believed about a description, a score or a CWE, first to last
