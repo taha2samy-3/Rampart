@@ -178,4 +178,6 @@ type Store interface {
 type QuotaStore interface {
 	IncrementQuota(ctx context.Context, tenantID uuid.UUID, key string, windowStart time.Time, amount int64) (int64, error)
 	GetQuotaUsage(ctx context.Context, tenantID uuid.UUID, key string, windowStart time.Time) (int64, error)
+	// TenantQuotas is Tenant.spec.quotas (D233).
+	TenantQuotas(ctx context.Context, tenantID uuid.UUID) (domain.TenantQuotas, error)
 }

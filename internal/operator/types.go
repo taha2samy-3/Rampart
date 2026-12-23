@@ -79,6 +79,8 @@ type TenantSpec struct {
 	DeletionPolicy string `json:"deletionPolicy,omitempty"`
 	// InternalPackages are purl patterns of the tenant's own packages, never sent outside the cluster (docs/54 W7, D160).
 	InternalPackages []string `json:"internalPackages,omitempty"`
+	// Quotas lower the platform's limits for this tenant (D233).
+	Quotas domain.TenantQuotas `json:"quotas,omitempty"`
 }
 
 type TenantStatus struct {

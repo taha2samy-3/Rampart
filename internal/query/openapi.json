@@ -5408,6 +5408,37 @@
         "x-schema-from": "handlePatchSettings"
       }
     },
+    "/api/v1/limits": {
+      "get": {
+        "summary": "The limits on what the tenant may upload, whose each limit is, and how much of this hour's uploads is used (D233)",
+        "tags": [
+          "settings"
+        ],
+        "responses": {
+          "200": {
+            "description": "The limits in force",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimits"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-schema-from": "handleGetLimits"
+      }
+    },
     "/api/v1/stream": {
       "get": {
         "summary": "Live updates as Server-Sent Events (the live_event table)",
@@ -15171,6 +15202,67 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/exception.Spec"
+      },
+      "SizeLimit": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "set_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "limit",
+          "set_by"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.SizeLimit"
+      },
+      "TenantLimits": {
+        "properties": {
+          "report_bytes": {
+            "$ref": "#/components/schemas/SizeLimit"
+          },
+          "requests_per_second": {
+            "type": "integer"
+          },
+          "uploads_per_hour": {
+            "$ref": "#/components/schemas/UploadLimit"
+          }
+        },
+        "required": [
+          "report_bytes",
+          "requests_per_second",
+          "uploads_per_hour"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.TenantLimits"
+      },
+      "UploadLimit": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "resets_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "set_by": {
+            "type": "string"
+          },
+          "used": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit",
+          "resets_at",
+          "set_by",
+          "used"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.UploadLimit"
       }
     }
   }

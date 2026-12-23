@@ -59,6 +59,24 @@ spec:
                     minLength: 6
                     maxLength: 512
                     pattern: '^pkg:[a-z][a-z0-9.+-]*/[^?#\s]+$'
+                quotas:
+                  description: >-
+                    Limits of this tenant (D233). Each one lowers the platform's limit and cannot raise it: a number above
+                    the platform's has no effect. One left out means the platform's limit applies.
+                  type: object
+                  properties:
+                    maxIngestsPerHour:
+                      description: >-
+                        How many reports the tenant may hand over in one clock hour, over every source, token and
+                        ReportIngest. Lowers limits.ingestPerHour.
+                      type: integer
+                      format: int64
+                      minimum: 1
+                    maxReportBytes:
+                      description: The size of the largest report that is accepted, in bytes. Lowers ingest.maxReportBytes.
+                      type: integer
+                      format: int64
+                      minimum: 1
               required:
                 - displayName
             status:

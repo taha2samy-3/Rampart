@@ -97,3 +97,11 @@ export function sinceShort(iso: string | undefined | null, now = Date.now()): st
   if (min < 24 * 60) return `${Math.floor(min / 60)} h ago`;
   return relativeDays(iso, now);
 }
+
+/** A size for a person: "900 B", "12 KB", "4.5 MB", "512 MB", "1 GB". */
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1 << 20) return `${Math.round(n / 1024)} KB`;
+  const [value, unit] = n < 1 << 30 ? [n / (1 << 20), 'MB'] : [n / (1 << 30), 'GB'];
+  return `${value.toFixed(1).replace(/\.0$/, '')} ${unit}`;
+}

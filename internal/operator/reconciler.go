@@ -125,6 +125,15 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, cr *TenantCR) (*Tenant
 		status.SetCondition("Ready", "False", "StorageError", err.Error())
 		return status, err
 	}
+	// D233: the same rule for the quotas. A mistyped one leaves the previous limit, not no limit.
+	if err := cr.Spec.Quotas.Validate(); err != nil {
+		status.SetCondition("Ready", "False", "InvalidQuotas", err.Error()+"; the previous quotas stay in force")
+		return status, nil
+	}
+	if err := r.store.SaveTenantQuotas(ctx, tenant.ID, cr.Spec.Quotas); err != nil {
+		status.SetCondition("Ready", "False", "StorageError", err.Error())
+		return status, err
+	}
 	status.SetCondition("Ready", "True", "Reconciled", "Tenant configuration reconciled successfully")
 	return status, nil
 }

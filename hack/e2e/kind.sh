@@ -114,9 +114,11 @@ kubectl apply -f - <<YAML
 apiVersion: rampart.aspm.dev/v1alpha1
 kind: Tenant
 metadata: {name: e2e}
-spec: {displayName: "E2E", namespaces: ["$TEAM_NS"]}
+spec: {displayName: "E2E", namespaces: ["$TEAM_NS"], quotas: {maxIngestsPerHour: 900}}
 YAML
 kubectl wait --for=condition=Ready tenant/e2e --timeout=120s
+assert_eq "$(kubectl get tenant e2e -o jsonpath='{.spec.quotas.maxIngestsPerHour}')" "900" "the tenant's quota is part of the resource (D233)"
+if kubectl patch tenant e2e --type merge -p '{"spec":{"quotas":{"maxIngestsPerHour":0}}}' 2>/dev/null; then fail "a quota of zero was accepted"; fi
 kubectl get namespace "$TEAM_NS" >/dev/null || fail "the operator did not create the tenant namespace"
 kubectl -n "$TEAM_NS" get rolebinding rampart-secret-reader >/dev/null || fail "the secret-reader binding is missing"
 assert_eq "$(kubectl -n "$TEAM_NS" get rolebinding rampart-secret-reader -o jsonpath='{.roleRef.kind}/{.roleRef.name}')" "ClusterRole/$REL-tenant-secret-reader" "binding references only the reader role"

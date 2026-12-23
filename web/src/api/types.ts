@@ -306,6 +306,12 @@ export interface AcceptanceOutcome {
   applied: number;
   skipped: { finding_id: string; reason: string }[];
 }
+/** What the tenant may upload (docs/16 D233). `set_by` says whose limit is in force. */
+export interface TenantLimits {
+  uploads_per_hour: { limit: number; used: number; set_by: 'platform' | 'tenant'; resets_at: string };
+  report_bytes: { limit: number; set_by: 'platform' | 'tenant' };
+  requests_per_second: number;
+}
 export interface TenantSettings {
   riskAcceptanceApproval: boolean;
   riskAcceptanceMaxDays: number;

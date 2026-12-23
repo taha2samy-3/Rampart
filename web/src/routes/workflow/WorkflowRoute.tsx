@@ -9,7 +9,7 @@ import { useSession } from '@/app/session';
 import { useAccess } from '@/app/useAccess';
 import { GroupsView } from './GroupsView';
 import { cn } from '@/lib/cn';
-import { absoluteDate } from '@/lib/format';
+import { absoluteDate, formatBytes } from '@/lib/format';
 
 export interface WorkflowSearch {
   tab?: 'acceptances' | 'held_closes' | 'groups';
@@ -484,10 +484,4 @@ function Proofs({ id, canAdd }: { id: string; canAdd: boolean }) {
       {problem && <ProblemMessage className="mt-2" problem={{ ...problem, detail: problem.detail ?? problem.title }} title={t('proofs.failed')} />}
     </section>
   );
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1 << 20) return `${Math.round(n / 1024)} KB`;
-  return `${(n / (1 << 20)).toFixed(1)} MB`;
 }

@@ -2140,6 +2140,16 @@ func (m *MemoryStore) TenantInternalPackages(ctx context.Context, tenantID uuid.
 	return nil, nil
 }
 
+// TenantQuotas returns the quotas of a tenant (D233). A tenant the in-memory store does not hold sets none.
+func (m *MemoryStore) TenantQuotas(ctx context.Context, tenantID uuid.UUID) (domain.TenantQuotas, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if t, ok := m.tenants[tenantID]; ok {
+		return t.Quotas, nil
+	}
+	return domain.TenantQuotas{}, nil
+}
+
 // InTenantTx runs fn directly: the in-memory store has no transactions, only locks per call.
 func (m *MemoryStore) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(Store) error) error {
 	return fn(m)

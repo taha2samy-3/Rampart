@@ -26,6 +26,7 @@ const (
 	ReportIngestObjectOutsideTenant = "ObjectOutsideTenant"
 	ReportIngestObjectNotFound      = "ObjectNotFound"
 	ReportIngestTooLarge            = "ReportTooLarge"
+	ReportIngestOverQuota           = "QuotaExceeded"
 	ReportIngestSHA256Mismatch      = "SHA256Mismatch"
 	ReportIngestUnknownParser       = "UnknownParser"
 	ReportIngestParserUnavailable   = "ParserUnavailable"
@@ -90,6 +91,17 @@ func (g *Gateway) StartReportIngest(ctx context.Context, tenantID uuid.UUID, nam
 	if size > g.maxReportBytes {
 		return uuid.Nil, &ReportIngestNotStarted{Reason: ReportIngestTooLarge, Message: fmt.Sprintf("the object is %d bytes; the limit is %d (ingest.maxReportBytes)", size, g.maxReportBytes), Permanent: true}
 	}
+	// The tenant's own limits (D233). Neither is final: the hour passes, and a quota can be raised without a change to this
+	// resource. An upload over HTTP is counted by the middleware; this one is counted when its run has started.
+	quotas := g.quotasOf(ctx, tenantID)
+	if limit, own := quotas.ReportBytes(g.maxReportBytes); own && size > limit {
+		return uuid.Nil, &ReportIngestNotStarted{Reason: ReportIngestOverQuota, Message: fmt.Sprintf("the object is %d bytes; the tenant accepts up to %d (Tenant.spec.quotas.maxReportBytes)", size, limit)}
+	}
+	hour := time.Now().UTC().Truncate(domain.UploadsQuotaWindow)
+	perHour, _ := quotas.UploadsPerHour(g.uploadsPerHour)
+	if used, err := g.store.GetQuotaUsage(ctx, tenantID, domain.UploadsQuotaKey, hour); err == nil && used >= perHour { // a counter that cannot be read blocks nothing (D73)
+		return uuid.Nil, &ReportIngestNotStarted{Reason: ReportIngestOverQuota, Message: fmt.Sprintf("the tenant has used its %d uploads of this hour; it is started after %s", perHour, hour.Add(domain.UploadsQuotaWindow).Format(time.RFC3339))}
+	}
 	sum, err := g.objectSHA256(ctx, sp.ObjectKey)
 	if err != nil {
 		return uuid.Nil, err
@@ -105,6 +117,7 @@ func (g *Gateway) StartReportIngest(ctx context.Context, tenantID uuid.UUID, nam
 	}
 	cat := g.categoryOf(ctx, upload)
 	var runID uuid.UUID
+	created := false
 	err = g.store.InTenantTx(ctx, tenantID, func(st Store) error {
 		if err := st.CreateUpload(ctx, upload); err != nil {
 			if errors.Is(err, store.ErrUploadExists) { // another replica started it between our read and now
@@ -119,6 +132,7 @@ func (g *Gateway) StartReportIngest(ctx context.Context, tenantID uuid.UUID, nam
 		}
 		var serr error
 		runID, serr = g.startRunTx(ctx, st, tenantID, upload, cat)
+		created = serr == nil
 		return serr
 	})
 	if errors.Is(err, ErrApplicationNotFound) {
@@ -127,6 +141,11 @@ func (g *Gateway) StartReportIngest(ctx context.Context, tenantID uuid.UUID, nam
 	}
 	if err != nil {
 		return uuid.Nil, err
+	}
+	if created {
+		if _, err := g.store.IncrementQuota(ctx, tenantID, domain.UploadsQuotaKey, hour, 1); err != nil {
+			slog.WarnContext(ctx, "an upload was not counted", "tenant", tenantID, "err", err)
+		}
 	}
 	if _, tx := g.queue.(jobs.TxParseEnqueuer); !tx && g.queue != nil && runID != uuid.Nil {
 		_ = g.queue.EnqueueParse(ctx, jobs.ParseJobArgs{IngestRunID: runID, TenantID: tenantID})

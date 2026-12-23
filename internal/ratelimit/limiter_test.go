@@ -9,11 +9,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"rampart/internal/domain"
 )
 
 type memoryQuotaStore struct {
-	mu    sync.Mutex
-	usage map[string]int64
+	mu        sync.Mutex
+	usage     map[string]int64
+	quotas    domain.TenantQuotas
+	quotasErr error
 }
 
 func newMemoryQuotaStore() *memoryQuotaStore {
@@ -26,6 +30,10 @@ func (m *memoryQuotaStore) IncrementQuota(ctx context.Context, tenantID uuid.UUI
 	mapKey := tenantID.String() + ":" + key + ":" + windowStart.Format(time.RFC3339)
 	m.usage[mapKey] += amount
 	return m.usage[mapKey], nil
+}
+
+func (m *memoryQuotaStore) TenantQuotas(context.Context, uuid.UUID) (domain.TenantQuotas, error) {
+	return m.quotas, m.quotasErr
 }
 
 func (m *memoryQuotaStore) GetQuotaUsage(ctx context.Context, tenantID uuid.UUID, key string, windowStart time.Time) (int64, error) {

@@ -619,10 +619,13 @@ metadata: {name: team-payments}
 spec:
   displayName: Payments
   namespaces: [team-payments]        # namespaces this tenant owns; created if missing. The binding comes only from this list
-  quotas: {maxIngestsPerHour: 500, maxReportBytes: 1Gi, retention: default}
-  features: [crossToolDedup, mcp]
-status: {tenantId: 0193..., applications: 12, findingsOpen: 2210, conditions: [...]}
+  internalPackages: ["pkg:npm/@acme/*"]        # never sent to an external analyzer (D160)
+  quotas: {maxIngestsPerHour: 500, maxReportBytes: 104857600}
+  deletionPolicy: Retain             # or Purge (D21)
+status: {tenantId: 0193..., observedGeneration: 1, conditions: [...]}
 ```
+
+`quotas` lower the platform's limits for this tenant and cannot raise them (D233). `maxIngestsPerHour` counts every report the tenant hands over in a clock hour, over HTTP or as a `ReportIngest`. `maxReportBytes` is a whole number of bytes. One that is left out means the platform's limit. Administration shows what is in force and how much of the hour is used.
 
 ### `AccessBinding`
 ```yaml

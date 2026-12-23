@@ -17,8 +17,10 @@ import (
 )
 
 type mockQuotaStore struct {
-	mu    sync.Mutex
-	usage map[string]int64
+	mu        sync.Mutex
+	usage     map[string]int64
+	quotas    domain.TenantQuotas
+	quotasErr error
 }
 
 func (m *mockQuotaStore) IncrementQuota(ctx context.Context, tenantID uuid.UUID, key string, windowStart time.Time, amount int64) (int64, error) {
@@ -27,6 +29,10 @@ func (m *mockQuotaStore) IncrementQuota(ctx context.Context, tenantID uuid.UUID,
 	mapKey := tenantID.String() + ":" + key + ":" + windowStart.Format(time.RFC3339)
 	m.usage[mapKey] += amount
 	return m.usage[mapKey], nil
+}
+
+func (m *mockQuotaStore) TenantQuotas(context.Context, uuid.UUID) (domain.TenantQuotas, error) {
+	return m.quotas, m.quotasErr
 }
 
 func (m *mockQuotaStore) GetQuotaUsage(ctx context.Context, tenantID uuid.UUID, key string, windowStart time.Time) (int64, error) {

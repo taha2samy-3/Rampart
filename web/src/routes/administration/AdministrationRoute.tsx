@@ -7,6 +7,7 @@ import { Button, EmptyState, Input, ProblemMessage, Skeleton, Table, TBody, Td, 
 import { useSession } from '@/app/session';
 import { useAccess } from '@/app/useAccess';
 import { AccessSection } from './AccessSection';
+import { LimitsSection } from './LimitsSection';
 import { cn } from '@/lib/cn';
 
 /** "PATCH /api/v1/findings/{id}" -> "PATCH findings/{id}": the route without the prefix every row repeats. */
@@ -105,6 +106,7 @@ export function AdministrationRoute() {
         )}
       </section>
       {canAnywhere('owner') && <AccessSection />}
+      <LimitsSection />
       <ApiAccessSection />
     </div>
   );

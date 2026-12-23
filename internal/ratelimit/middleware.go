@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"log/slog"
 	"math"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"rampart/internal/auth"
 	"rampart/internal/config"
+	"rampart/internal/domain"
 )
 
 // Middleware enforces rate limits on /api/v1 and /ingest/v1 and quotas across replicas.
@@ -26,11 +28,11 @@ type Middleware struct {
 func NewMiddleware(cfg config.LimitsConfig, store QuotaStore, authn *auth.Authenticator) *Middleware {
 	apiRate := float64(cfg.APIPerSecond)
 	if apiRate <= 0 {
-		apiRate = 50
+		apiRate = domain.DefaultRequestsPerSecond
 	}
 	quotaHourly := int64(cfg.IngestPerHour)
 	if quotaHourly <= 0 {
-		quotaHourly = 1000
+		quotaHourly = domain.DefaultUploadsPerHour
 	}
 	maxReportBytes := cfg.ReportBytes
 	if maxReportBytes <= 0 {
@@ -152,27 +154,34 @@ func (m *Middleware) handleIngestRateLimitAndQuota(w http.ResponseWriter, r *htt
 
 		if m.store != nil && user != nil && user.TenantID != uuid.Nil {
 			// A token's own quota is counted on its own counter and may only be lower than the tenant's (D79);
-			// the tenant's counter always applies, with the platform limit, so no token can raise it.
+			// the tenant's counter always applies, with the platform's limit or the tenant's own lower one (D233), so no token
+			// can raise it. When the tenant's quotas cannot be read, the platform's limit applies.
+			hourly := m.quotaHourly
+			if q, err := m.store.TenantQuotas(r.Context(), user.TenantID); err == nil {
+				hourly, _ = q.UploadsPerHour(m.quotaHourly)
+			} else {
+				slog.WarnContext(r.Context(), "the quotas of the tenant cannot be read; the platform's limit applies", "tenant", user.TenantID, "err", err)
+			}
 			counters := []struct {
 				key   string
 				limit int64
 				who   string
 			}{}
-			if user.Quota != nil && *user.Quota > 0 && *user.Quota < m.quotaHourly && user.Subject != "" {
+			if user.Quota != nil && *user.Quota > 0 && *user.Quota < hourly && user.Subject != "" {
 				counters = append(counters, struct {
 					key   string
 					limit int64
 					who   string
-				}{"ingest:uploads:token:" + user.Subject, *user.Quota, "token"})
+				}{domain.UploadsQuotaKey + ":token:" + user.Subject, *user.Quota, "token"})
 			}
 			counters = append(counters, struct {
 				key   string
 				limit int64
 				who   string
-			}{"ingest:uploads", m.quotaHourly, "tenant"})
+			}{domain.UploadsQuotaKey, hourly, "tenant"})
 
 			for _, c := range counters {
-				allowedQuota, quotaRetryAfter, _, err := CheckAndIncrementQuota(r.Context(), m.store, user.TenantID, c.key, time.Hour, c.limit, 1, time.Now())
+				allowedQuota, quotaRetryAfter, _, err := CheckAndIncrementQuota(r.Context(), m.store, user.TenantID, c.key, domain.UploadsQuotaWindow, c.limit, 1, time.Now())
 				if err != nil {
 					// Quota storage failure does not block ingest (D73); the in-memory limiter above still applies.
 					return true

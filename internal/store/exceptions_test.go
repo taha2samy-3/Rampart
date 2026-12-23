@@ -320,6 +320,35 @@ func TestException_TheLimitHolds(t *testing.T) {
 }
 
 // Changing it is a new decision, a refused change leaves the old one, and deleting it puts the findings back.
+// What an exception says after a change was approved by nobody: a scan that comes before the server has asked about it puts
+// nothing under the approval of what it said before.
+func TestException_AChangeTakesNothingOnTheOldApproval(t *testing.T) {
+	h := newUploadHarness(t)
+	h.member("sara@acme.example")
+	h.requireApproval()
+	h.scan(miniSARIF(map[string]string{"rule.a": "3.0"}), "main", "c1")
+	h.exception("low", nil)
+	h.sync()
+	first := *h.exceptionState("low").AcceptanceID
+	if code, b := h.callAs(h.tokenFor(auth.RoleMaintainer, "boss@acme.example"), "POST", "/api/v1/risk-acceptances/"+first.String()+"/approve", map[string]any{}, nil); code != http.StatusOK {
+		t.Fatalf("approve: %d %s", code, b)
+	}
+	h.want("approved", "a risk_accepted")
+
+	h.exception("low", map[string]any{"condition": "finding.severity in ['low', 'medium']"}) // wider, and not looked at yet
+	h.scan(miniSARIF(map[string]string{"rule.a": "3.0", "rule.m": "5.0"}), "main", "c2")
+	if f := findingOnTrack(t, h, "rule.m", "main"); f.RiskAcceptanceID != nil || f.State == domain.StateRiskAccepted {
+		t.Errorf("the wider condition took a finding on the old approval: %s under %v", f.State, f.RiskAcceptanceID)
+	}
+	h.sync()
+	if st := h.exceptionState("low"); st.Status != domain.AcceptancePending || *st.AcceptanceID == first {
+		t.Errorf("the change is a new request: %+v", st)
+	}
+	if f := findingOnTrack(t, h, "rule.m", "main"); f.State == domain.StateRiskAccepted {
+		t.Errorf("accepted before the decision")
+	}
+}
+
 func TestException_ChangedAndDeleted(t *testing.T) {
 	h := newUploadHarness(t)
 	ctx := context.Background()

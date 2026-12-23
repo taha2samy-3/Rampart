@@ -172,3 +172,91 @@ func TestReportIngest_StartsOneRunPerSpec(t *testing.T) {
 		t.Fatal("the message names the other tenant's object")
 	}
 }
+
+// D233: a ReportIngest is held to the tenant's own limits, and counted like an upload over HTTP. Neither refusal is final:
+// it starts once the quota allows it, with no change to the resource.
+func TestReportIngest_TheTenantsQuotas(t *testing.T) {
+	ctx := context.Background()
+	q := jobs.NewInMemJobQueue()
+	gw := ingest.NewGateway(q)
+	objects := objectstore.NewMemory()
+	gw.SetObjectStore(objects)
+	gw.SetRawBucket("rampart-raw")
+	tenant := uuid.New()
+	sarif, err := os.ReadFile("../testdata/reports/sarif/semgrep.sarif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quotas := func(perHour, bytes int64) {
+		t.Helper()
+		tn := domain.Tenant{ID: tenant, Slug: "team-a", DisplayName: "Team A"}
+		if perHour > 0 {
+			tn.Quotas.MaxIngestsPerHour = &perHour
+		}
+		if bytes > 0 {
+			tn.Quotas.MaxReportBytes = &bytes
+		}
+		if err := gw.Store().CreateTenant(ctx, &tn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	quotas(0, 0)
+	spec := domain.ApplicationSpec{DisplayName: "shop", Type: "repo", Repository: shopRepo, Branch: "main"}
+	app, err := spec.ToApplication(domain.NewID(), tenant, "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.Store().CreateApplication(ctx, &app); err != nil {
+		t.Fatal(err)
+	}
+	key := domain.ReportIngestObjectPrefix(tenant) + "reports/semgrep.sarif"
+	objects.Put(key, sarif)
+	src := &fakeReportIngests{tenant: tenant, state: map[string]domain.ReportIngestState{}}
+	round := func(name string) domain.ReportIngestState {
+		if name != "" {
+			src.put(name, map[string]any{"applicationSlug": "shop", "parser": "sarif", "objectKey": key, "repository": shopRepo, "branch": "main", "commitSha": name})
+		}
+		ingest.ReportIngestRound(ctx, gw, src, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		return src.state["team-a/"+name]
+	}
+	used := func() int64 {
+		n, err := gw.Store().GetQuotaUsage(ctx, tenant, domain.UploadsQuotaKey, time.Now().UTC().Truncate(domain.UploadsQuotaWindow))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	quotas(0, int64(len(sarif))-1)
+	if st := round("one"); st.IngestRunID != nil || st.Reason != ingest.ReportIngestOverQuota || !strings.Contains(st.Message, "maxReportBytes") || used() != 0 {
+		t.Fatalf("over the tenant's size: %+v, %d counted", st, used())
+	}
+	quotas(1, int64(len(sarif)))
+	round("")
+	if st := src.state["team-a/one"]; st.IngestRunID == nil || used() != 1 {
+		t.Fatalf("not started once the size was raised: %+v, %d counted", st, used())
+	}
+	for range 3 { // a refusal is not counted, or the hour would look busier with every round
+		if st := round("two"); st.IngestRunID != nil || st.Reason != ingest.ReportIngestOverQuota || !strings.Contains(st.Message, "its 1 uploads of this hour") {
+			t.Fatalf("over the hour: %+v", st)
+		}
+	}
+	if used() != 1 || len(q.ParseJobs) != 1 {
+		t.Fatalf("%d counted, %d jobs", used(), len(q.ParseJobs))
+	}
+	quotas(2, 0)
+	round("")
+	if st := src.state["team-a/two"]; st.IngestRunID == nil || used() != 2 {
+		t.Fatalf("not started once the hour allows it: %+v, %d counted", st, used())
+	}
+	round("")
+	if used() != 2 {
+		t.Fatalf("a resource that has its run was counted again: %d", used())
+	}
+
+	gw.SetUploadsPerHour(2) // the platform's limit holds for these too
+	quotas(100, 0)
+	if st := round("three"); st.Reason != ingest.ReportIngestOverQuota {
+		t.Fatalf("over the platform's limit: %+v", st)
+	}
+}

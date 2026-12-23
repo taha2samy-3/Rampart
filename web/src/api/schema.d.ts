@@ -5327,6 +5327,51 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The limits on what the tenant may upload, whose each limit is, and how much of this hour's uploads is used (D233) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The limits in force */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TenantLimits"];
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stream": {
         parameters: {
             query?: never;
@@ -9318,6 +9363,22 @@ export interface components {
             onExpiry?: string;
             owner: string;
             restartSlaOnExpiry?: boolean;
+        };
+        SizeLimit: {
+            limit: number;
+            set_by: string;
+        };
+        TenantLimits: {
+            report_bytes: components["schemas"]["SizeLimit"];
+            requests_per_second: number;
+            uploads_per_hour: components["schemas"]["UploadLimit"];
+        };
+        UploadLimit: {
+            limit: number;
+            /** Format: date-time */
+            resets_at: string;
+            set_by: string;
+            used: number;
         };
     };
     responses: never;
