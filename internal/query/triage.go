@@ -75,6 +75,12 @@ func (a *API) requireRole(w http.ResponseWriter, r *http.Request, min auth.Role)
 		}
 	}
 	if user.Role.Rank() < min.Rank() {
+		// A binding on the whole tenant raises the tenant role, here as everywhere (D213).
+		if sc := a.scopeOf(r.Context(), user.TenantID, user); sc.tenant.Rank() >= min.Rank() {
+			raised := *user
+			raised.Role = sc.tenant
+			return user.TenantID, &raised, true
+		}
 		problem(w, http.StatusForbidden, "forbidden", "Your role does not allow this: it needs "+string(min))
 		return uuid.Nil, nil, false
 	}

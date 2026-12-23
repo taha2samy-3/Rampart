@@ -401,7 +401,7 @@ func (r *SLAPolicyReconciler) Reconcile(ctx context.Context, cr *SLAPolicyCR) (*
 // says why. A namespaced policy belongs to the tenant that owns its namespace; a cluster policy to every tenant.
 type PolicyReconciler struct {
 	store   apply.ConfigStore
-	kind    string // risk | sla | feeds | compliance
+	kind    string // risk | sla | feeds | compliance | …
 	cluster bool
 	label   string // the resource kind, for messages
 	parse   func([]byte) error
@@ -504,6 +504,19 @@ func NewClusterLicenseGroupReconciler(store apply.ConfigStore) *PolicyReconciler
 func NewLicenseGroupReconciler(store apply.ConfigStore) *PolicyReconciler {
 	return &PolicyReconciler{store: store, kind: domain.LicenseGroupKind, label: "LicenseGroup",
 		parse: func(b []byte) error { _, err := domain.ParseLicenseGroupSpec(b); return err }}
+}
+
+// NewClusterAccessBindingReconciler reconciles ClusterAccessBinding resources: a role on whole tenants (D213).
+func NewClusterAccessBindingReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: domain.AccessBindingKind, cluster: true, label: "ClusterAccessBinding",
+		parse: func(b []byte) error { _, err := domain.ParseClusterAccessBindingSpec(b); return err }}
+}
+
+// NewAccessBindingReconciler reconciles AccessBinding resources: a role on the tenant, on parts of its hierarchy or on
+// its applications (D213).
+func NewAccessBindingReconciler(store apply.ConfigStore) *PolicyReconciler {
+	return &PolicyReconciler{store: store, kind: domain.AccessBindingKind, label: "AccessBinding",
+		parse: func(b []byte) error { _, err := domain.ParseAccessBindingSpec(b); return err }}
 }
 
 // NewClusterPackageRegistryReconciler reconciles ClusterPackageRegistry resources (docs/54 W2, D161).
@@ -789,6 +802,10 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 		status.SetCondition("Ready", "False", "InvalidSpec", obj.Error)
 		return status, nil
 	}
+	if rerr := apply.RetireAppliedBindings(ctx, r.store, r.kind, statusTenant, spec); rerr != nil {
+		status.SetCondition("Ready", "False", "StorageError", rerr.Error())
+		return status, rerr
+	}
 	msg := r.label + " reconciled; scores and due dates are recomputed in the background"
 	if r.kind == "compliance" {
 		msg = r.label + " reconciled; the compliance report reads it"
@@ -798,6 +815,9 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 	}
 	if r.kind == domain.TrackerKindExternal {
 		msg = r.label + " reconciled; the Ticketing tab lists it and can test it"
+	}
+	if r.kind == domain.AccessBindingKind {
+		msg = r.label + " reconciled; it holds from the next request, and Administration lists it"
 	}
 	if r.kind == domain.LicenseGroupKind {
 		msg = r.label + " reconciled; the Licenses tab of each application reads it"

@@ -12,19 +12,34 @@ import (
 	"rampart/internal/domain"
 )
 
-// AccessBindings stores the per-application roles of docs/16 D48. Only the PostgreSQL store implements it.
+// AccessBindings holds the scoped roles of docs/16 D48 and D213: the bindings made in the UI and the API, which are rows
+// of access_binding, and those of the AccessBinding and ClusterAccessBinding resources, which are worked out from the
+// stored resources when they are asked for.
 type AccessBindings interface {
-	// UpsertAccessBinding gives subject the role on the application; a second call for the same subject and
-	// application replaces the role.
+	// UpsertAccessBinding gives subject the role on the place; a second call for the same subject and place replaces the
+	// role. ErrBindingTaken: the row there is for another kind of subject, or is not managed the same way.
 	UpsertAccessBinding(ctx context.Context, tenantID uuid.UUID, b *domain.AccessBinding) error
+	// ListAccessBindings lists the bindings of the tenant, or of one application, those of the resources included.
 	ListAccessBindings(ctx context.Context, tenantID uuid.UUID, appID *uuid.UUID) ([]domain.AccessBinding, error)
 	GetAccessBinding(ctx context.Context, tenantID, id uuid.UUID) (*domain.AccessBinding, error)
+	// DeleteAccessBinding removes a row. What a resource grants is removed by changing the resource.
 	DeleteAccessBinding(ctx context.Context, tenantID, id uuid.UUID) error
-	// BindingsFor returns the bindings whose subject is one of subjects (case-insensitive).
-	BindingsFor(ctx context.Context, tenantID uuid.UUID, subjects []string) ([]domain.AccessBinding, error)
+	// BindingsFor returns every binding that is for the caller (domain.BindingCaller.Is).
+	BindingsFor(ctx context.Context, tenantID uuid.UUID, who domain.BindingCaller) ([]domain.AccessBinding, error)
+	// ApplicationsUnder returns the applications under the hierarchy nodes, with the path of each.
+	ApplicationsUnder(ctx context.Context, tenantID uuid.UUID, nodes []string) (map[uuid.UUID]string, error)
+	// RetireAppliedBindings removes the rows that "rampart apply" wrote for these subjects before D213, when it kept no
+	// resource: the resource that names them now says what they hold.
+	RetireAppliedBindings(ctx context.Context, tenantID uuid.UUID, subjects []string) error
 }
 
 const bindingCols = `b.id, b.subject, b.role, coalesce(b.application_id, '00000000-0000-0000-0000-000000000000'::uuid), coalesce(a.name, ''), b.managed_by, b.created_by, b.created_at, coalesce(b.hierarchy_path, ''), b.tenant_scope, b.subject_kind, b.idp`
+
+// bindingSame keeps an upsert to the row of the same subject. The unique indexes know the name in lower case only, not
+// its kind or its identity provider, so without this a group could take over the binding of a person of that name.
+const bindingSame = ` WHERE access_binding.subject_kind = EXCLUDED.subject_kind AND access_binding.idp = EXCLUDED.idp
+					AND access_binding.managed_by = EXCLUDED.managed_by
+					AND (EXCLUDED.subject_kind <> 'group' OR access_binding.subject = EXCLUDED.subject)`
 
 func scanBinding(row pgx.Row) (domain.AccessBinding, error) {
 	var b domain.AccessBinding
@@ -51,24 +66,27 @@ func (s *PostgresStore) UpsertAccessBinding(ctx context.Context, tenantID uuid.U
 			err = tx.QueryRow(ctx, `INSERT INTO access_binding (id, tenant_id, subject, role, application_id, managed_by, created_by, created_at, tenant_scope, subject_kind, idp)
 				VALUES ($1,$2,$3,$4,NULL,$5,$6,$7,TRUE,$8,$9)
 				ON CONFLICT (tenant_id, lower(subject)) WHERE tenant_scope = TRUE
-				DO UPDATE SET role = EXCLUDED.role, created_by = EXCLUDED.created_by
+				DO UPDATE SET role = EXCLUDED.role, created_by = EXCLUDED.created_by`+bindingSame+`
 				RETURNING id`, b.ID, tenantID, b.Subject, string(b.Role), b.ManagedBy, b.CreatedBy, b.CreatedAt, b.SubjectKind, b.IdP).Scan(&b.ID)
 		} else if b.HierarchyPath != "" {
 			err = tx.QueryRow(ctx, `INSERT INTO access_binding (id, tenant_id, subject, role, application_id, managed_by, created_by, created_at, hierarchy_path, subject_kind, idp)
 				VALUES ($1,$2,$3,$4,NULL,$5,$6,$7,$8,$9,$10)
 				ON CONFLICT (tenant_id, lower(subject), hierarchy_path) WHERE hierarchy_path IS NOT NULL
-				DO UPDATE SET role = EXCLUDED.role, created_by = EXCLUDED.created_by
+				DO UPDATE SET role = EXCLUDED.role, created_by = EXCLUDED.created_by`+bindingSame+`
 				RETURNING id`, b.ID, tenantID, b.Subject, string(b.Role), b.ManagedBy, b.CreatedBy, b.CreatedAt, b.HierarchyPath, b.SubjectKind, b.IdP).Scan(&b.ID)
 		} else {
 			err = tx.QueryRow(ctx, `INSERT INTO access_binding (id, tenant_id, subject, role, application_id, managed_by, created_by, created_at, subject_kind, idp)
 				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 				ON CONFLICT (tenant_id, lower(subject), application_id) WHERE application_id IS NOT NULL
-				DO UPDATE SET role = EXCLUDED.role, created_by = EXCLUDED.created_by
+				DO UPDATE SET role = EXCLUDED.role, created_by = EXCLUDED.created_by`+bindingSame+`
 				RETURNING id`, b.ID, tenantID, b.Subject, string(b.Role), b.ApplicationID, b.ManagedBy, b.CreatedBy, b.CreatedAt, b.SubjectKind, b.IdP).Scan(&b.ID)
 		}
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23503" { // foreign key: the application is not there
 			return ErrNotFound
+		}
+		if errors.Is(err, pgx.ErrNoRows) { // the row in the way is another subject's (bindingSame)
+			return ErrBindingTaken
 		}
 		return err
 	})
@@ -90,7 +108,19 @@ func (s *PostgresStore) ListAccessBindings(ctx context.Context, tenantID uuid.UU
 			}
 			out = append(out, b)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		granted, err := resourceGrants(ctx, tx, tenantID)
+		if err != nil {
+			return err
+		}
+		for _, g := range granted {
+			if appID == nil || g.ApplicationID == *appID {
+				out = append(out, g)
+			}
+		}
+		return nil
 	})
 	return out, err
 }
@@ -119,20 +149,21 @@ func (s *PostgresStore) DeleteAccessBinding(ctx context.Context, tenantID, id uu
 	})
 }
 
-func (s *PostgresStore) BindingsFor(ctx context.Context, tenantID uuid.UUID, subjects []string) ([]domain.AccessBinding, error) {
-	lower := make([]string, 0, len(subjects))
-	for _, s := range subjects {
-		if s = strings.ToLower(strings.TrimSpace(s)); s != "" {
-			lower = append(lower, s)
+func (s *PostgresStore) BindingsFor(ctx context.Context, tenantID uuid.UUID, who domain.BindingCaller) ([]domain.AccessBinding, error) {
+	names := make([]string, 0, 3+len(who.Groups))
+	for _, n := range append([]string{who.Email, who.Subject, who.IdPSubject}, who.Groups...) {
+		if n != "" {
+			names = append(names, strings.ToLower(n))
 		}
 	}
 	out := []domain.AccessBinding{}
-	if len(lower) == 0 {
+	if len(names) == 0 {
 		return out, nil
 	}
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		// The query finds the rows by name, with the index; who they are for is decided in one place, BindingCaller.Is.
 		rows, err := tx.Query(ctx, `SELECT `+bindingCols+` FROM access_binding b LEFT JOIN application a ON a.id = b.application_id
-			WHERE b.tenant_id = $1 AND lower(b.subject) = ANY($2)`, tenantID, lower)
+			WHERE b.tenant_id = $1 AND lower(b.subject) = ANY($2)`, tenantID, names)
 		if err != nil {
 			return err
 		}
@@ -142,9 +173,122 @@ func (s *PostgresStore) BindingsFor(ctx context.Context, tenantID uuid.UUID, sub
 			if err != nil {
 				return err
 			}
-			out = append(out, b)
+			if who.Is(&b) {
+				out = append(out, b)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		granted, err := resourceGrants(ctx, tx, tenantID)
+		if err != nil {
+			return err
+		}
+		for i := range granted {
+			if who.Is(&granted[i]) {
+				out = append(out, granted[i])
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (s *PostgresStore) ApplicationsUnder(ctx context.Context, tenantID uuid.UUID, nodes []string) (map[uuid.UUID]string, error) {
+	out := map[uuid.UUID]string{}
+	if len(nodes) == 0 {
+		return out, nil
+	}
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		// starts_with, not LIKE: a path may hold an underscore, which LIKE reads as any character.
+		rows, err := tx.Query(ctx, `SELECT a.id, a.hierarchy_path FROM application a WHERE a.tenant_id = $1 AND EXISTS (
+			SELECT 1 FROM unnest($2::text[]) n WHERE a.hierarchy_path = n OR starts_with(a.hierarchy_path, n || '.'))`, tenantID, nodes)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id uuid.UUID
+			var path string
+			if err := rows.Scan(&id, &path); err != nil {
+				return err
+			}
+			out[id] = path
 		}
 		return rows.Err()
 	})
 	return out, err
+}
+
+func (s *PostgresStore) RetireAppliedBindings(ctx context.Context, tenantID uuid.UUID, subjects []string) error {
+	lower := make([]string, 0, len(subjects))
+	for _, n := range subjects {
+		lower = append(lower, strings.ToLower(n))
+	}
+	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM access_binding WHERE tenant_id = $1 AND managed_by = $2 AND lower(subject) = ANY($3)`,
+			tenantID, domain.ManagedByResource, lower)
+		return err
+	})
+}
+
+// resourceGrants is what the AccessBinding resources of the tenant and the ClusterAccessBindings grant in the tenant.
+func resourceGrants(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) ([]domain.AccessBinding, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT 'cluster' AS origin, '' AS namespace, name, applied_spec, updated_at FROM cluster_policy WHERE kind = $2 AND applied_spec IS NOT NULL
+		UNION ALL
+		SELECT 'tenant', namespace, name, applied_spec, updated_at FROM policy_object WHERE tenant_id = $1 AND kind = $2 AND applied_spec IS NOT NULL
+		ORDER BY 1, 2, 3`, tenantID, domain.AccessBindingKind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var stored []domain.StoredAccessBinding
+	var slugs []string
+	for rows.Next() {
+		r := domain.StoredAccessBinding{InForce: true}
+		if err := rows.Scan(&r.Origin, &r.Namespace, &r.Name, &r.Spec, &r.UpdatedAt); err != nil {
+			return nil, err
+		}
+		if r.Origin == "tenant" {
+			if spec, err := domain.ParseAccessBindingSpec(r.Spec); err == nil {
+				slugs = append(slugs, spec.Scope.Applications...)
+			}
+		}
+		stored = append(stored, r)
+	}
+	if err := rows.Err(); err != nil || len(stored) == 0 {
+		return nil, err
+	}
+	var tenantSlug string
+	if err := tx.QueryRow(ctx, `SELECT slug FROM tenant WHERE id = $1`, tenantID).Scan(&tenantSlug); err != nil {
+		return nil, err
+	}
+	type app struct {
+		id   uuid.UUID
+		name string
+	}
+	apps := map[string]app{}
+	if len(slugs) > 0 {
+		rows, err := tx.Query(ctx, `SELECT slug, id, name FROM application WHERE tenant_id = $1 AND slug = ANY($2)`, tenantID, slugs)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var slug string
+			var a app
+			if err := rows.Scan(&slug, &a.id, &a.name); err != nil {
+				return nil, err
+			}
+			apps[slug] = a
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return domain.GrantsOf(stored, tenantSlug, func(slug string) (uuid.UUID, string, bool) {
+		a, ok := apps[slug]
+		return a.id, a.name, ok
+	}), nil
 }

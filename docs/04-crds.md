@@ -547,18 +547,36 @@ status: {tenantId: 0193..., applications: 12, findingsOpen: 2210, conditions: [.
 ### `AccessBinding`
 ```yaml
 kind: AccessBinding
+metadata: {name: payments-triage, namespace: team-payments}   # the tenant that owns the namespace
 spec:
-  role: triager                      # viewer | triager | maintainer | owner | admin | custom:<name>
-  subjects:
-    - kind: Group      # qualified by identity provider
-      idp: okta
+  role: triager                      # viewer | triager | maintainer | owner | admin (admin: scope.tenant only)
+  subjects:                          # 1 to 500
+    - kind: Group                    # a name in the groups claim, compared exactly
+      idp: okta                      # optional: only when this provider signed the person in
       name: payments-devs
-    - kind: User
+    - kind: User                     # name: an address, or subject: the provider's own id
       idp: okta
       subject: 00u1abcd
-  scope:
-    applications: [payments-api]     # or hierarchy: [fintech]  or  tenant: true
+    - kind: ServiceAccount           # the subject of an API token; no idp
+      name: ci-payments
+  scope:                             # at least one
+    applications: [payments-api]     # slugs
+    hierarchy: [fintech.payments]    # this node and everything under it
+    # tenant: true
 ```
+
+### `ClusterAccessBinding`
+```yaml
+kind: ClusterAccessBinding
+spec:
+  role: viewer
+  subjects:
+    - {kind: Group, idp: corp, name: security-team}
+  scope:
+    tenants: [payments, retail]      # slugs, or allTenants: true
+```
+
+What a resource grants is worked out at each request, so an edit or a deletion takes effect at the next one. The Access screen shows it with the name of the resource and does not remove it (D213).
 
 ## 6. Status and summaries: what may be written back
 
@@ -582,5 +600,5 @@ Allowed in `status`: conditions, ids, timestamps, counters by severity/band (fix
 | Policy | compile CEL (report compile errors as `Ready=False`), upsert | match counters | no |
 | Connector | validate credentials (test call), register webhooks, upsert | Connected, webhook URL | yes (deregister webhook) |
 | ClusterFeedMirror | upsert feed config, schedule sync jobs | per-feed last sync | no |
-| AccessBinding | upsert binding rows | — | no |
+| AccessBinding / ClusterAccessBinding | store the resource; the roles are worked out from it at each request (D213) | `Ready` | no: a deletion ends the roles at the next request |
 | ScheduledScan | create CronJob with sidecar uploader | lastScheduleTime | yes |

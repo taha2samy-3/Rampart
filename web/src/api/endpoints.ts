@@ -191,14 +191,20 @@ export const auditExportUrl = (format: 'csv' | 'ndjson', f: AuditFilter) => {
 };
 
 export async function getMyAccess(signal?: AbortSignal): Promise<MyAccess> {
-  const raw = await get<{ role: Role; applications?: Record<string, Role> | null }>('/api/v1/me/access', { signal });
-  return { role: raw.role, applications: raw.applications ?? {} };
+  const raw = await get<{ role: Role; applications?: Record<string, Role> | null; hierarchies?: Record<string, Role> | null }>('/api/v1/me/access', { signal });
+  return { role: raw.role, applications: raw.applications ?? {}, hierarchies: raw.hierarchies ?? {} };
 }
 export async function listBindings(signal?: AbortSignal): Promise<AccessBinding[]> {
   const raw = await get<{ items?: AccessBinding[] | null }>('/api/v1/access-bindings', { signal });
   return raw.items ?? [];
 }
-export const createBinding = (b: { subject: string; role: Role; applicationId: string }) => post<AccessBinding>('/api/v1/access-bindings', b);
+/** Where a role holds: one application, a node of the hierarchy, or the whole tenant. */
+export type BindingPlace = { applicationId: string } | { hierarchyPath: string } | { tenantScope: true };
+export const createBinding = (b: { subject: string; subjectKind: 'user' | 'group'; idp?: string; role: Role } & BindingPlace) => post<AccessBinding>('/api/v1/access-bindings', b);
+export async function listHierarchy(signal?: AbortSignal): Promise<{ path: string; name: string }[]> {
+  const raw = await get<{ items?: { path: string; name: string }[] | null }>('/api/v1/hierarchy', { signal });
+  return raw.items ?? [];
+}
 export const deleteBinding = (id: string) => del<null>(`/api/v1/access-bindings/${encodeURIComponent(id)}`);
 
 export async function listTaxonomies(signal?: AbortSignal): Promise<Taxonomy[]> {

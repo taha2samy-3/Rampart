@@ -97,6 +97,15 @@ type ContextUser struct {
 	Email     string
 	Name      string
 	SessionID uuid.UUID
+	// The identity provider of the sign-in, the person's subject there and the groups it gave (D213).
+	IdP        string
+	IdPSubject string
+	Groups     []string
+}
+
+// BindingCaller is the user as the access bindings see them.
+func (u *ContextUser) BindingCaller() domain.BindingCaller {
+	return domain.BindingCaller{Email: u.Email, Subject: u.Subject, IdP: u.IdP, IdPSubject: u.IdPSubject, Groups: u.Groups, Token: u.SessionID == uuid.Nil}
 }
 
 // FromContext extracts the authenticated user from the context.
@@ -305,6 +314,7 @@ func (a *Authenticator) authenticateSession(r *http.Request) (*ContextUser, erro
 	return &ContextUser{
 		Subject: p.Email, TenantID: p.Session.TenantID, Role: p.Role, Scopes: []string{"tenant"},
 		UserID: p.Session.UserID, Email: p.Email, Name: p.Name, SessionID: p.Session.ID,
+		IdP: p.Session.IdP.Name, IdPSubject: p.Session.IdP.Subject, Groups: p.Session.Groups,
 	}, nil
 }
 

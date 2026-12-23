@@ -646,7 +646,8 @@ func (e *Engine) closeScope(
 
 // MemoryStore provides a thread-safe, in-memory store for unit tests and local execution.
 type MemoryStore struct {
-	domain.PackageMap     // installed IntegrationPackages (D94)
+	accessResources       map[uuid.UUID][]domain.StoredAccessBinding // D213; made on first use
+	domain.PackageMap                                                // installed IntegrationPackages (D94)
 	mu                    sync.RWMutex
 	findings              map[string]*domain.Finding
 	occurrences           map[string]*domain.Occurrence
@@ -877,6 +878,9 @@ func (m *MemoryStore) UpsertAccessBinding(ctx context.Context, tenantID uuid.UUI
 				match = true
 			}
 			if match {
+				if o := mb.Binding; o.SubjectKind != b.SubjectKind || o.IdP != b.IdP || o.ManagedBy != b.ManagedBy || (b.SubjectKind == domain.SubjectGroup && o.Subject != b.Subject) {
+					return store.ErrBindingTaken // as the PostgreSQL store (D213)
+				}
 				b.ID = id
 				m.bindings[id] = memBinding{TenantID: tenantID, Binding: *b}
 				return nil
@@ -898,7 +902,65 @@ func (m *MemoryStore) ListAccessBindings(ctx context.Context, tenantID uuid.UUID
 			}
 		}
 	}
+	for _, g := range m.resourceGrants(tenantID) {
+		if appID == nil || g.ApplicationID == *appID {
+			out = append(out, g)
+		}
+	}
 	return out, nil
+}
+
+// SetAccessBindingResources gives the memory store the AccessBinding resources of a tenant, for tests: the control
+// plane writes them to the PostgreSQL store.
+func (m *MemoryStore) SetAccessBindingResources(tenantID uuid.UUID, stored []domain.StoredAccessBinding) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.accessResources == nil {
+		m.accessResources = map[uuid.UUID][]domain.StoredAccessBinding{}
+	}
+	m.accessResources[tenantID] = stored
+}
+
+// resourceGrants is called with the lock held.
+func (m *MemoryStore) resourceGrants(tenantID uuid.UUID) []domain.AccessBinding {
+	slug := ""
+	for _, t := range m.tenants {
+		if t.ID == tenantID {
+			slug = t.Slug
+		}
+	}
+	return domain.GrantsOf(m.accessResources[tenantID], slug, func(s string) (uuid.UUID, string, bool) {
+		for _, a := range m.applications {
+			if a.TenantID == tenantID && a.Slug == s {
+				return a.ID, a.Name, true
+			}
+		}
+		return uuid.Nil, "", false
+	})
+}
+
+func (m *MemoryStore) ApplicationsUnder(_ context.Context, tenantID uuid.UUID, nodes []string) (map[uuid.UUID]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := map[uuid.UUID]string{}
+	for _, a := range m.applications {
+		if a.TenantID == tenantID && slices.ContainsFunc(nodes, func(n string) bool { return a.HierarchyPath == n || strings.HasPrefix(a.HierarchyPath, n+".") }) {
+			out[a.ID] = a.HierarchyPath
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryStore) RetireAppliedBindings(_ context.Context, tenantID uuid.UUID, subjects []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, mb := range m.bindings {
+		if mb.TenantID == tenantID && mb.Binding.ManagedBy == domain.ManagedByResource &&
+			slices.ContainsFunc(subjects, func(s string) bool { return strings.EqualFold(s, mb.Binding.Subject) }) {
+			delete(m.bindings, id)
+		}
+	}
+	return nil
 }
 
 func (m *MemoryStore) GetAccessBinding(ctx context.Context, tenantID, id uuid.UUID) (*domain.AccessBinding, error) {
@@ -923,18 +985,18 @@ func (m *MemoryStore) DeleteAccessBinding(ctx context.Context, tenantID, id uuid
 	return nil
 }
 
-func (m *MemoryStore) BindingsFor(ctx context.Context, tenantID uuid.UUID, subjects []string) ([]domain.AccessBinding, error) {
+func (m *MemoryStore) BindingsFor(ctx context.Context, tenantID uuid.UUID, who domain.BindingCaller) ([]domain.AccessBinding, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := []domain.AccessBinding{}
 	for _, mb := range m.bindings {
-		if mb.TenantID == tenantID {
-			for _, s := range subjects {
-				if strings.EqualFold(mb.Binding.Subject, s) {
-					out = append(out, mb.Binding)
-					break
-				}
-			}
+		if mb.TenantID == tenantID && who.Is(&mb.Binding) {
+			out = append(out, mb.Binding)
+		}
+	}
+	for _, g := range m.resourceGrants(tenantID) {
+		if who.Is(&g) {
+			out = append(out, g)
 		}
 	}
 	return out, nil

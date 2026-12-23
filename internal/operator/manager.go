@@ -68,6 +68,8 @@ var (
 	gvkClusterExternalTracker  = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterExternalTracker"}
 	gvkTicketTracker           = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "TicketTracker"}
 	// D158: licence groups, for one tenant or for every tenant.
+	gvkAccessBinding          = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "AccessBinding"}
+	gvkClusterAccessBinding   = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterAccessBinding"}
 	gvkLicenseGroup           = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "LicenseGroup"}
 	gvkClusterLicenseGroup    = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterLicenseGroup"}
 	gvkPackageRegistry        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "PackageRegistry"}
@@ -214,6 +216,8 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	ticketTrackers := &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvkTicketTracker, reconcile: op.ReconcileTicketTracker, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: op.FinalizeTicketTracker}
 	licenseGroups := policyCR(gvkLicenseGroup, NewLicenseGroupReconciler(cfg.Store))
 	clusterLicenseGroups := policyCR(gvkClusterLicenseGroup, NewClusterLicenseGroupReconciler(cfg.Store))
+	accessBindings := policyCR(gvkAccessBinding, NewAccessBindingReconciler(cfg.Store))
+	clusterAccessBindings := policyCR(gvkClusterAccessBinding, NewClusterAccessBindingReconciler(cfg.Store))
 	packageRegistries := policyCR(gvkPackageRegistry, NewPackageRegistryReconciler(cfg.Store, secrets, cfg.SecretStore))
 	clusterPackageRegistries := policyCR(gvkClusterPackageRegistry, NewClusterPackageRegistryReconciler(cfg.Store))
 	componentPolicies := policyCR(gvkComponentPolicy, NewComponentPolicyReconciler(cfg.Store))
@@ -233,6 +237,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"clusterparser": {gvkClusterParser, clusterParsers}, "clustersbomparser": {gvkClusterSBOMParser, clusterSBOMs},
 		"clusterexternalanalyzer": {gvkClusterExternalAnalyzer, clusterExternalAnalyzers}, "clustersbomanalyzer": {gvkClusterSBOMAnalyzer, clusterSBOMAnalyzers},
 		"clusterexternaltracker":  {gvkClusterExternalTracker, clusterExternalTrackers},
+		"clusteraccessbinding":    {gvkClusterAccessBinding, clusterAccessBindings},
 		"clusterlicensegroup":     {gvkClusterLicenseGroup, clusterLicenseGroups},
 		"clusterpackageregistry":  {gvkClusterPackageRegistry, clusterPackageRegistries},
 		"clustercomponentpolicy":  {gvkClusterComponentPolicy, clusterComponentPolicies},
@@ -254,7 +259,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"externalanalyzer": {gvkExternalAnalyzer, externalAnalyzers}, "sbomanalyzer": {gvkSBOMAnalyzer, sbomAnalyzers},
 		"externaltracker": {gvkExternalTracker, externalTrackers}, "tickettracker": {gvkTicketTracker, ticketTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups},
 		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "reportingest": {gvkReportIngest, reportIngests},
-		"identityprovider": {gvkIdentityProvider, idps}} {
+		"identityprovider": {gvkIdentityProvider, idps}, "accessbinding": {gvkAccessBinding, accessBindings}} {
 		gvk := c.gvk
 		if err := ctrl.NewControllerManagedBy(mgr).Named(name).For(newObj(gvk), gen).
 			Watches(newObj(gvkTenant), handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {

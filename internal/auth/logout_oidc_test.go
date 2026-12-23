@@ -459,7 +459,7 @@ func TestSessionIDTokenIsSealedForItsSession(t *testing.T) {
 	ctx := context.Background()
 	tenant, user := domain.NewID(), domain.NewID()
 	link := auth.IdPLink{ID: domain.NewID(), Name: "okta", Subject: "u-1", Session: "sid-1"}
-	_, a, err := sm.CreateFederated(ctx, tenant, user, link, "header.payload.signature")
+	_, a, err := sm.CreateFederated(ctx, tenant, user, link, "header.payload.signature", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +472,7 @@ func TestSessionIDTokenIsSealedForItsSession(t *testing.T) {
 	if got, err := sm.OpenIDToken(a); err != nil || got != "header.payload.signature" {
 		t.Errorf("open: %q %v", got, err)
 	}
-	_, b, _ := sm.CreateFederated(ctx, tenant, user, link, "other")
+	_, b, _ := sm.CreateFederated(ctx, tenant, user, link, "other", nil)
 	moved := b
 	moved.IdP.Token = a.IdP.Token
 	if _, err := sm.OpenIDToken(moved); err == nil {
@@ -488,7 +488,7 @@ func TestSessionIDTokenIsSealedForItsSession(t *testing.T) {
 	}
 	// A local session carries no link, and a link without a provider id is dropped.
 	_, local, _ := sm.Create(ctx, tenant, user)
-	_, nolink, _ := sm.CreateFederated(ctx, tenant, user, auth.IdPLink{Name: "okta", Subject: "u"}, "tok")
+	_, nolink, _ := sm.CreateFederated(ctx, tenant, user, auth.IdPLink{Name: "okta", Subject: "u"}, "tok", nil)
 	if local.IdP.Federated() || nolink.IdP.Federated() || len(nolink.IdP.Token) != 0 {
 		t.Errorf("local %+v, without id %+v", local.IdP, nolink.IdP)
 	}

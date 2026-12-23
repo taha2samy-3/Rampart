@@ -1,6 +1,7 @@
 package query
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -90,17 +91,21 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 	}
 	subject := strings.TrimSpace(body.Subject)
 	role, rok := auth.ParseRole(body.Role)
-	if subject == "" || len(subject) > 254 || strings.ContainsAny(subject, " \t\r\n") {
-		problem(w, http.StatusBadRequest, "validation", "subject is an e-mail address or a token subject, with no spaces")
-		return
-	}
 	if !rok {
 		problem(w, http.StatusBadRequest, "validation", "unknown role")
 		return
 	}
 	body.SubjectKind = strings.ToLower(strings.TrimSpace(body.SubjectKind))
-	if body.SubjectKind != "" && body.SubjectKind != "user" && body.SubjectKind != "group" {
+	if body.SubjectKind == "" {
+		body.SubjectKind = domain.SubjectUser
+	}
+	if body.SubjectKind != domain.SubjectUser && body.SubjectKind != domain.SubjectGroup {
 		problem(w, http.StatusBadRequest, "validation", "subjectKind is user or group")
+		return
+	}
+	body.IdP = strings.TrimSpace(body.IdP)
+	if err := domain.ValidateBindingSubject(body.SubjectKind, body.IdP, subject); err != nil {
+		problem(w, http.StatusBadRequest, "validation", "subject is an e-mail address, a token subject, or the name of a group: "+err.Error())
 		return
 	}
 
@@ -121,6 +126,10 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 	} else if body.HierarchyPath != "" {
 		if role == auth.RoleAdmin {
 			problem(w, http.StatusBadRequest, "validation", "role is viewer, triager, maintainer or owner; admin belongs to the whole tenant")
+			return
+		}
+		if err := domain.ValidateHierarchyScope(body.HierarchyPath); err != nil {
+			problem(w, http.StatusBadRequest, "validation", "hierarchyPath: "+err.Error())
 			return
 		}
 		if !scope.allowsHierarchy(body.HierarchyPath, auth.RoleOwner) {
@@ -164,6 +173,10 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusNotFound, "not-found", "Target not found")
 			return
 		}
+		if errors.Is(err, store.ErrBindingTaken) {
+			problem(w, http.StatusConflict, "conflict", "This name already has a binding here, for another kind of subject or another identity provider. Remove that one first.")
+			return
+		}
 		problem(w, http.StatusInternalServerError, "internal", "Failed to save the binding")
 		return
 	}
@@ -189,6 +202,9 @@ func (a *API) handleDeleteBinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, err := bs.GetAccessBinding(r.Context(), tenantID, id)
+	if errors.Is(err, store.ErrNotFound) { // not a row: perhaps what a resource grants
+		b, err = grantOfResource(r.Context(), bs, tenantID, id)
+	}
 	if err != nil {
 		problem(w, http.StatusNotFound, "not-found", "Access binding not found")
 		return
@@ -205,8 +221,8 @@ func (a *API) handleDeleteBinding(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "not-found", "Access binding not found")
 		return
 	}
-	if b.ManagedBy != "api" {
-		problem(w, http.StatusConflict, "managed", "This binding is managed by "+b.ManagedBy+" and is changed there")
+	if b.Resource != "" {
+		problem(w, http.StatusConflict, "managed", "This role comes from the resource "+b.Resource+" and is changed there")
 		return
 	}
 	if err := bs.DeleteAccessBinding(r.Context(), tenantID, id); err != nil {
@@ -214,6 +230,20 @@ func (a *API) handleDeleteBinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// grantOfResource finds, by its id, what an AccessBinding or ClusterAccessBinding resource grants.
+func grantOfResource(ctx context.Context, bs store.AccessBindings, tenantID, id uuid.UUID) (*domain.AccessBinding, error) {
+	all, err := bs.ListAccessBindings(ctx, tenantID, nil)
+	if err != nil {
+		return nil, err
+	}
+	for i := range all {
+		if all[i].ID == id && all[i].Resource != "" {
+			return &all[i], nil
+		}
+	}
+	return nil, store.ErrNotFound
 }
 
 // handleMyAccess is GET /api/v1/me/access: the caller's tenant role and the roles they hold on applications and hierarchies, so
@@ -229,8 +259,22 @@ func (a *API) handleMyAccess(w http.ResponseWriter, r *http.Request) {
 		apps[id.String()] = string(role)
 	}
 	hierarchies := map[string]string{}
+	nodes := make([]string, 0, len(sc.hierarchies))
 	for path, role := range sc.hierarchies {
 		hierarchies[path] = string(role)
+		nodes = append(nodes, path)
+	}
+	// The applications under a node are named too, so a client needs no rule of its own to know where a role holds.
+	if bs, ok := a.store.(store.AccessBindings); ok && len(nodes) > 0 {
+		under, err := bs.ApplicationsUnder(r.Context(), tenantID, nodes)
+		if err != nil {
+			problem(w, http.StatusInternalServerError, "internal", "Failed to read where your roles hold")
+			return
+		}
+		for id, path := range under {
+			sc.appPath = func(uuid.UUID) string { return path }
+			apps[id.String()] = string(sc.on(id))
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"role": sc.tenant, "applications": apps, "hierarchies": hierarchies})
 }

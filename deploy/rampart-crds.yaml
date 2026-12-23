@@ -34,16 +34,19 @@ spec:
             spec:
               type: object
               description: >-
-                Role binding for users, groups, or tokens on applications, hierarchy nodes, or tenant (docs/04, docs/07, docs/14).
+                Gives a role to people, groups or tokens on the tenant, on parts of its hierarchy, or on applications (docs/04, D213). It holds from the next request; deleting it takes the role away.
               required:
                 - role
                 - subjects
               properties:
                 role:
                   type: string
-                  description: 'viewer | triager | maintainer | owner | admin | custom:<name>'
+                  enum: [viewer, triager, maintainer, owner, admin]
+                  description: 'admin needs scope.tenant alone. A role is never lowered: the highest one a person holds applies.'
                 subjects:
                   type: array
+                  minItems: 1
+                  maxItems: 500
                   items:
                     type: object
                     required:
@@ -54,10 +57,13 @@ spec:
                         enum: [User, Group, ServiceAccount]
                       idp:
                         type: string
+                        description: The IdentityProvider or ClusterIdentityProvider the person must have signed in with. Without it, any provider counts.
                       name:
                         type: string
+                        description: The e-mail address of a User, or the name of a Group as the provider's groups claim gives it (compared exactly).
                       subject:
                         type: string
+                        description: Instead of name, the stable id that the provider gives a User (OIDC sub, SAML NameID), or the subject of a ServiceAccount's token.
                 scope:
                   type: object
                   properties:
@@ -333,16 +339,19 @@ spec:
             spec:
               type: object
               description: >-
-                Cluster-scoped role binding for platform roles across tenants (docs/04, docs/07, docs/14).
+                Gives a role to people, groups or tokens on whole tenants (docs/04, D213). It holds from the next request; deleting it takes the role away.
               required:
                 - role
                 - subjects
               properties:
                 role:
                   type: string
-                  description: 'platform-admin | admin | viewer | custom:<name>'
+                  enum: [viewer, triager, maintainer, owner, admin]
+                  description: 'The role in each of the tenants. A role is never lowered: the highest one a person holds applies.'
                 subjects:
                   type: array
+                  minItems: 1
+                  maxItems: 500
                   items:
                     type: object
                     required:
@@ -353,10 +362,13 @@ spec:
                         enum: [User, Group, ServiceAccount]
                       idp:
                         type: string
+                        description: The IdentityProvider or ClusterIdentityProvider the person must have signed in with. Without it, any provider counts.
                       name:
                         type: string
+                        description: The e-mail address of a User, or the name of a Group as the provider's groups claim gives it (compared exactly).
                       subject:
                         type: string
+                        description: Instead of name, the stable id that the provider gives a User (OIDC sub, SAML NameID), or the subject of a ServiceAccount's token.
                 scope:
                   type: object
                   properties:

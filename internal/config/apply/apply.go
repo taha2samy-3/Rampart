@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
-	"rampart/internal/auth"
 	"rampart/internal/compliance"
 	"rampart/internal/domain"
 	"rampart/internal/risk"
@@ -147,10 +146,6 @@ func NewApplier(store ConfigStore) *Applier {
 }
 
 // ApplyDocument parses and reconciles a single JSON/YAML resource definition.
-type accessBindingStore interface {
-	UpsertAccessBinding(ctx context.Context, tenantID uuid.UUID, b *domain.AccessBinding) error
-}
-
 func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error) {
 	var generic map[string]any
 	if err := yaml.Unmarshal(raw, &generic); err != nil {
@@ -287,7 +282,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("parser.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
 
-	case "licensegroup", "packageregistry", "componentpolicy", "reportingest": // D158, D161, D163, A3
+	case "licensegroup", "packageregistry", "componentpolicy", "reportingest", "accessbinding": // D158, D161, D163, A3, D213
 		namespace := defaultNamespace(header.Metadata.Namespace)
 		tenant, err := a.store.GetTenantByNamespace(ctx, namespace)
 		if err != nil || tenant == nil {
@@ -300,6 +295,8 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParseAppliedPackageRegistrySpec(b); return err }
 		case "componentpolicy":
 			kind, parse = componentpolicy.Kind, func(b []byte) error { _, err := componentpolicy.Parse(b); return err }
+		case "accessbinding":
+			kind, parse = domain.AccessBindingKind, func(b []byte) error { _, err := domain.ParseAccessBindingSpec(b); return err }
 		case "reportingest":
 			kind, parse = domain.ReportIngestKind, func(b []byte) error { _, err := domain.ParseReportIngestSpec(b); return err }
 		default:
@@ -314,6 +311,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		if obj.Error != "" {
 			return "", fmt.Errorf("apply: %s %q was stored but is not applied: %s", lk, header.Metadata.Name, obj.Error)
+		}
+		if err := RetireAppliedBindings(ctx, a.store, kind, tenant.ID, header.Spec); err != nil {
+			return "", err
 		}
 		return fmt.Sprintf("%s.rampart.aspm.dev/%s configured", lk, header.Metadata.Name), nil
 
@@ -372,7 +372,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("tickettracker.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
 
-	case "clusterriskpolicy", "clusterslapolicy", "clusterfeedmirror", "clusterfeed", "clustercomplianceframework", "clusterparser", "clustersbomparser", "clusterexternalanalyzer", "clustersbomanalyzer", "clusterexternaltracker", "clusterlicensegroup", "clusterpackageregistry", "clustercomponentpolicy":
+	case "clusterriskpolicy", "clusterslapolicy", "clusterfeedmirror", "clusterfeed", "clustercomplianceframework", "clusterparser", "clustersbomparser", "clusterexternalanalyzer", "clustersbomanalyzer", "clusterexternaltracker", "clusterlicensegroup", "clusteraccessbinding", "clusterpackageregistry", "clustercomponentpolicy":
 		kind, parse := "risk", func(b []byte) error { _, err := risk.ParseRiskPolicySpec(b); return err }
 		if lk == "clustercomplianceframework" { // D102: a framework every tenant sees
 			name := header.Metadata.Name
@@ -396,6 +396,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		if lk == "clusterexternaltracker" {
 			kind, parse = domain.TrackerKindExternal, func(b []byte) error { _, err := domain.ParseExternalTrackerSpec(b, false); return err }
+		}
+		if lk == "clusteraccessbinding" { // D213: a role on whole tenants
+			kind, parse = domain.AccessBindingKind, func(b []byte) error { _, err := domain.ParseClusterAccessBindingSpec(b); return err }
 		}
 		if lk == "clusterlicensegroup" { // D158: a licence group every tenant sees
 			kind, parse = domain.LicenseGroupKind, func(b []byte) error { _, err := domain.ParseLicenseGroupSpec(b); return err }
@@ -421,6 +424,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		if obj.Error != "" {
 			return "", fmt.Errorf("apply: %s %q was stored but is not applied: %s", lk, header.Metadata.Name, obj.Error)
+		}
+		if err := RetireAppliedBindings(ctx, a.store, kind, uuid.Nil, header.Spec); err != nil {
+			return "", err
 		}
 		return fmt.Sprintf("%s.rampart.aspm.dev/%s configured", lk, header.Metadata.Name), nil
 
@@ -512,155 +518,6 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			}
 		}
 		return fmt.Sprintf("scansource.rampart.aspm.dev/%s configured (id=%s)", header.Metadata.Name, id), nil
-
-	case "accessbinding":
-		var spec struct {
-			Role     string `json:"role"`
-			Subjects []struct {
-				Kind    string `json:"kind"`
-				IDP     string `json:"idp"`
-				Name    string `json:"name"`
-				Subject string `json:"subject"`
-			} `json:"subjects"`
-			Scope struct {
-				Tenant       bool     `json:"tenant"`
-				Hierarchy    []string `json:"hierarchy"`
-				Applications []string `json:"applications"`
-			} `json:"scope"`
-		}
-		if err := json.Unmarshal(header.Spec, &spec); err != nil {
-			return "", fmt.Errorf("apply: accessbinding %q: %w", header.Metadata.Name, err)
-		}
-		namespace := defaultNamespace(header.Metadata.Namespace)
-		tenant, err := a.store.GetTenantByNamespace(ctx, namespace)
-		if err != nil || tenant == nil {
-			return "", fmt.Errorf("apply: no tenant owns namespace %q (TenantNotFound)", namespace)
-		}
-		bs, ok := a.store.(accessBindingStore)
-		if !ok {
-			return "", fmt.Errorf("apply: store does not support access bindings")
-		}
-		role, rok := auth.ParseRole(spec.Role)
-		if !rok {
-			return "", fmt.Errorf("apply: unknown role %q", spec.Role)
-		}
-
-		for _, sub := range spec.Subjects {
-			subject := sub.Subject
-			if subject == "" {
-				subject = sub.Name
-			}
-			if subject == "" {
-				continue
-			}
-
-			if spec.Scope.Tenant {
-				b := &domain.AccessBinding{
-					Subject:     subject,
-					SubjectKind: strings.ToLower(sub.Kind),
-					IdP:         sub.IDP,
-					Role:        string(role),
-					TenantScope: true,
-					ManagedBy:   "k8s",
-				}
-				if err := bs.UpsertAccessBinding(ctx, tenant.ID, b); err != nil {
-					return "", err
-				}
-			}
-			for _, h := range spec.Scope.Hierarchy {
-				b := &domain.AccessBinding{
-					Subject:       subject,
-					SubjectKind:   strings.ToLower(sub.Kind),
-					IdP:           sub.IDP,
-					Role:          string(role),
-					HierarchyPath: h,
-					ManagedBy:     "k8s",
-				}
-				if err := bs.UpsertAccessBinding(ctx, tenant.ID, b); err != nil {
-					return "", err
-				}
-			}
-			for _, appSlug := range spec.Scope.Applications {
-				app, err := a.store.GetApplicationBySlug(ctx, tenant.ID, appSlug)
-				if err != nil || app == nil {
-					return "", fmt.Errorf("apply: application %q not found", appSlug)
-				}
-				b := &domain.AccessBinding{
-					Subject:       subject,
-					SubjectKind:   strings.ToLower(sub.Kind),
-					IdP:           sub.IDP,
-					Role:          string(role),
-					ApplicationID: app.ID,
-					ManagedBy:     "k8s",
-				}
-				if err := bs.UpsertAccessBinding(ctx, tenant.ID, b); err != nil {
-					return "", err
-				}
-			}
-		}
-		return fmt.Sprintf("accessbinding.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
-
-	case "clusteraccessbinding":
-		var spec struct {
-			Role     string `json:"role"`
-			Subjects []struct {
-				Kind    string `json:"kind"`
-				IDP     string `json:"idp"`
-				Name    string `json:"name"`
-				Subject string `json:"subject"`
-			} `json:"subjects"`
-			Scope struct {
-				AllTenants bool     `json:"allTenants"`
-				Tenants    []string `json:"tenants"`
-			} `json:"scope"`
-		}
-		if err := json.Unmarshal(header.Spec, &spec); err != nil {
-			return "", fmt.Errorf("apply: clusteraccessbinding %q: %w", header.Metadata.Name, err)
-		}
-		role, rok := auth.ParseRole(spec.Role)
-		if !rok {
-			return "", fmt.Errorf("apply: unknown role %q", spec.Role)
-		}
-		bs, ok := a.store.(accessBindingStore)
-		if !ok {
-			return "", fmt.Errorf("apply: store does not support access bindings")
-		}
-		var tenantIDs []uuid.UUID
-		if spec.Scope.AllTenants {
-			if lister, ok := a.store.(interface {
-				ListTenantIDs(ctx context.Context) ([]uuid.UUID, error)
-			}); ok {
-				tenantIDs, _ = lister.ListTenantIDs(ctx)
-			}
-		} else {
-			for _, tSlug := range spec.Scope.Tenants {
-				t, err := a.store.GetTenantBySlug(ctx, tSlug)
-				if err == nil && t != nil {
-					tenantIDs = append(tenantIDs, t.ID)
-				}
-			}
-		}
-		for _, tID := range tenantIDs {
-			for _, sub := range spec.Subjects {
-				subject := sub.Subject
-				if subject == "" {
-					subject = sub.Name
-				}
-				if subject == "" {
-					continue
-				}
-				b := &domain.AccessBinding{
-					Subject:     subject,
-					SubjectKind: strings.ToLower(sub.Kind),
-					IdP:         sub.IDP,
-					Role:        string(role),
-					TenantScope: true,
-					ManagedBy:   "k8s",
-				}
-				_ = bs.UpsertAccessBinding(ctx, tID, b)
-			}
-		}
-		return fmt.Sprintf("clusteraccessbinding.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
 
 	case "identityprovider":
 		tenant, err := a.store.GetTenantByNamespace(ctx, header.Metadata.Namespace)
@@ -855,6 +712,47 @@ func defaultNamespace(ns string) string {
 		return "default"
 	}
 	return ns
+}
+
+// RetireAppliedBindings removes the rows that "rampart apply" wrote before D213 for the subjects a binding resource now
+// names: applied again, the resource alone says what they hold, so taking a subject out of it takes the role away. It does
+// nothing for another kind, or for a store that has no such rows. tenantID is uuid.Nil for a ClusterAccessBinding.
+func RetireAppliedBindings(ctx context.Context, st any, kind string, tenantID uuid.UUID, spec []byte) error {
+	rows, ok := st.(interface {
+		RetireAppliedBindings(ctx context.Context, tenantID uuid.UUID, subjects []string) error
+	})
+	if kind != domain.AccessBindingKind || !ok {
+		return nil
+	}
+	var who struct {
+		Subjects []domain.BindingSubject `json:"subjects"`
+	}
+	if err := json.Unmarshal(spec, &who); err != nil {
+		return err
+	}
+	names := make([]string, 0, len(who.Subjects))
+	for _, s := range who.Subjects {
+		names = append(names, s.ID())
+	}
+	tenants := []uuid.UUID{tenantID}
+	if tenantID == uuid.Nil {
+		lister, ok := st.(interface {
+			ListTenantIDs(ctx context.Context) ([]uuid.UUID, error)
+		})
+		if !ok {
+			return nil
+		}
+		var err error
+		if tenants, err = lister.ListTenantIDs(ctx); err != nil {
+			return err
+		}
+	}
+	for _, id := range tenants {
+		if err := rows.RetireAppliedBindings(ctx, id, names); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MemoryConfigStore provides an in-memory implementation of ConfigStore.

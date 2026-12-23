@@ -84,6 +84,9 @@ export interface Scenario {
   taxonomyStatus?: Record<string, { status: Record<string, unknown>[] }> | 'error' | { refused: string };
   /** GET /api/v1/me/access: roles on single applications (default none). */
   access?: Record<string, string>;
+  /** The hierarchy nodes the caller holds a role on, and the nodes GET /api/v1/hierarchy lists. */
+  hierarchyAccess?: Record<string, string>;
+  hierarchy?: { path: string; name: string }[];
   /** The access bindings GET /api/v1/access-bindings returns; POST and DELETE are recorded in the calls. */
   bindings?: Record<string, unknown>[] | 'error';
   /** GET /api/v1/notifications; POSTs to /read are recorded in the calls. */
@@ -306,7 +309,8 @@ export function mockFetch(sc: Scenario): Calls {
       const body = (sc.taxonomyStatus as Record<string, { status: Record<string, unknown>[] }> | undefined)?.[id] ?? { status: [] };
       return json({ id, name: id, version: '1', source: 'https://owasp.org/Top10/', kind: 'cwe', controls: body.status.length, evaluated_at: '2026-11-12T10:00:00Z', window_days: 30, ...body });
     }
-    if (path === '/api/v1/me/access') return json({ role: sc.role ?? 'triager', applications: sc.access ?? {} });
+    if (path === '/api/v1/me/access') return json({ role: sc.role ?? 'triager', applications: sc.access ?? {}, hierarchies: sc.hierarchyAccess ?? {} });
+    if (path === '/api/v1/hierarchy') return json({ items: sc.hierarchy ?? [] });
     if (path === '/api/v1/access-bindings') {
       if (sc.bindings === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
       if ((init?.method ?? 'GET') === 'POST') return json({ id: 'bn-new' }, 201);

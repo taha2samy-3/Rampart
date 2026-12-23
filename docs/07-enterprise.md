@@ -27,7 +27,7 @@
 | admin (tenant) | everything in the tenant, tokens, retention, audit export |
 | platform-admin | tenants, feed mirrors, cluster policies |
 
-  Scope = tenant, hierarchy node (inherits down), or application. Bindings come from `AccessBinding` CRs and/or SCIM groups. Evaluated in code: the rules are a handful of role comparisons, tested, so no policy engine was added (D48; casbin was the earlier plan). Attribute checks ("owner of the finding may…") are explicit in handlers.
+  Scope = tenant, hierarchy node (inherits down), or application. Bindings come from `AccessBinding` and `ClusterAccessBinding` resources or the Access screen, and name people, tokens or groups of the identity provider (D213). Evaluated in code: the rules are a handful of role comparisons, tested, so no policy engine was added (D48; casbin was the earlier plan). Attribute checks ("owner of the finding may…") are explicit in handlers.
 - **SCIM 2.0** (P2): `/scim/v2/Users` and `/Groups`; groups map to teams; deprovisioning disables users and revokes tokens.
 - **Audit**: append-only `audit_event` table (partitioned by month, no UPDATE/DELETE grants), covering auth events, every mutating API call, policy actions, connector pushes, admin changes. Export API (`GET /api/v1/audit?since=`) with cursor; optional streaming to a webhook / NATS subject for SIEM.
 

@@ -8709,6 +8709,7 @@ export interface components {
             subject: string;
             subject_kind?: string;
             tenant_scope?: boolean;
+            resource?: string;
         };
         ApplicationCoverageRow: {
             /** Format: uuid */

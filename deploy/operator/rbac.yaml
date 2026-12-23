@@ -43,6 +43,8 @@ rules:
       - tickettrackers
       - licensegroups
       - clusterlicensegroups
+      - accessbindings
+      - clusteraccessbindings
       - packageregistries
       - clusterpackageregistries
       - componentpolicies
@@ -63,6 +65,8 @@ rules:
       - tickettrackers/status
       - licensegroups/status
       - clusterlicensegroups/status
+      - accessbindings/status
+      - clusteraccessbindings/status
       - packageregistries/status
       - clusterpackageregistries/status
       - componentpolicies/status
@@ -95,6 +99,8 @@ rules:
       - tickettrackers/finalizers
       - licensegroups/finalizers
       - clusterlicensegroups/finalizers
+      - accessbindings/finalizers
+      - clusteraccessbindings/finalizers
       - packageregistries/finalizers
       - clusterpackageregistries/finalizers
       - componentpolicies/finalizers

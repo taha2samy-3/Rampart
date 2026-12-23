@@ -13302,6 +13302,9 @@
           },
           "tenant_scope": {
             "type": "boolean"
+          },
+          "resource": {
+            "type": "string"
           }
         },
         "required": [

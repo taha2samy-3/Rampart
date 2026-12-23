@@ -23,6 +23,9 @@ import (
 
 var (
 	ErrNotFound = errors.New("store: record not found")
+	// ErrBindingTaken: the name has an access binding in that place for another kind of subject or another identity
+	// provider, or one that is managed elsewhere (D213).
+	ErrBindingTaken = errors.New("store: another access binding has this name in this place")
 	// ErrVersionConflict: the finding changed since the caller read it (optimistic locking, docs/11).
 	ErrVersionConflict = errors.New("store: the finding was changed by someone else")
 )
