@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
 	"rampart/internal/domain"
 )
 
@@ -21,10 +19,7 @@ type loopStore struct {
 	looked   []string
 }
 
-func (s *loopStore) ListPoliciesByKind(_ context.Context, _ uuid.UUID, kind string) ([]domain.StoredPolicyObject, error) {
-	if kind != domain.ClusterScanSourceKind {
-		return nil, nil
-	}
+func (s *loopStore) ListClusterScanSources(context.Context) ([]domain.StoredPolicyObject, error) {
 	return s.objs, nil
 }
 
@@ -55,8 +50,7 @@ func TestRound_LooksWhenItIsDue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.objs = []domain.StoredPolicyObject{{Origin: "cluster", Name: "tools", Spec: b, InForce: true}, {Origin: "cluster", Name: "wrong", Spec: []byte(`{}`), InForce: false},
-			{Origin: "tenant", Namespace: "shop", Name: "theirs", Spec: b, InForce: true}}
+		s.objs = []domain.StoredPolicyObject{{Origin: "cluster", Name: "tools", Spec: b, InForce: true}, {Origin: "cluster", Name: "wrong", Spec: []byte(`{}`), InForce: false}}
 	}
 	set(func(sp *domain.ClusterScanSourceSpec) { sp.Interval = "10m" })
 	c := &Collector{Cluster: f.c, Ingest: f.s, Store: s, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return f.now }}

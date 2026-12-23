@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"rampart/internal/domain"
@@ -19,12 +18,12 @@ const (
 
 // SourceLister gives the ClusterScanSources.
 type SourceLister interface {
-	ListPoliciesByKind(ctx context.Context, tenantID uuid.UUID, kind string) ([]domain.StoredPolicyObject, error)
+	ListClusterScanSources(ctx context.Context) ([]domain.StoredPolicyObject, error)
 }
 
 // Round looks at every source that is due, and keeps how it went.
 func (c *Collector) Round(ctx context.Context, sources SourceLister) {
-	objs, err := sources.ListPoliciesByKind(ctx, uuid.Nil, domain.ClusterScanSourceKind)
+	objs, err := sources.ListClusterScanSources(ctx)
 	if err != nil {
 		c.Log.Warn("cluster reports: listing the sources failed", "err", err)
 		return
@@ -39,9 +38,6 @@ func (c *Collector) Round(ctx context.Context, sources SourceLister) {
 		last[statuses[i].Name] = &statuses[i]
 	}
 	for _, o := range objs {
-		if o.Origin != "cluster" {
-			continue
-		}
 		prev := last[o.Name]
 		delete(last, o.Name)
 		if !o.InForce || ctx.Err() != nil { // a changed spec that is wrong leaves the one before in force

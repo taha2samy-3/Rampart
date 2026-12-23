@@ -66,6 +66,20 @@ func (s *PostgresStore) DeleteClusterReportState(ctx context.Context, st domain.
 	})
 }
 
+// ListClusterScanSources gives the sources as the operator keeps them. They are of no tenant, so it is not asked for one.
+func (s *PostgresStore) ListClusterScanSources(ctx context.Context) ([]domain.StoredPolicyObject, error) {
+	rows, err := s.pool.Query(ctx, `SELECT name, COALESCE(applied_spec, spec), applied_spec IS NOT NULL,
+		CASE WHEN compiled_ok THEN '' ELSE coalesce(compile_error, '') END, updated_at FROM cluster_policy WHERE kind = $1 ORDER BY name`, domain.ClusterScanSourceKind)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.StoredPolicyObject, error) {
+		o := domain.StoredPolicyObject{Origin: "cluster"}
+		err := row.Scan(&o.Name, &o.Spec, &o.InForce, &o.Error, &o.UpdatedAt)
+		return o, err
+	})
+}
+
 // SaveClusterScanSourceStatus keeps what the last look of a source gave.
 func (s *PostgresStore) SaveClusterScanSourceStatus(ctx context.Context, st domain.ClusterScanSourceStatus) error {
 	b, err := json.Marshal(st)

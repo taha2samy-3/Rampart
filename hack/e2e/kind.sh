@@ -459,6 +459,12 @@ YAML
 then fail "a source that names every group was accepted"; fi
 in_cluster() { db "select count(*) from finding f join asset a on a.id = f.asset_id where a.type = 'workload' and a.key = 'e2e/$TEAM_NS/Deployment/scanned' and $1"; }
 for _ in $(seq 1 60); do [ "$(in_cluster "f.state = 'open'")" = 2 ] && break; sleep 3; done
+if [ "$(in_cluster "f.state = 'open'")" != 2 ]; then
+  kubectl get clusterscansource e2e-reports -o yaml || true
+  db "select name, status from cluster_scan_source_status" || true
+  db "select r.status, r.stats, r.error from ingest_run r where r.track = 'vulnerabilityreports.aquasecurity.github.io'" || true
+  kubectl -n "$NS" logs "deploy/$REL" --tail=400 | grep -i 'cluster report\|collector\|ingest' | tail -40 || true
+fi
 assert_eq "$(in_cluster "f.state = 'open' and f.track = 'vulnerabilityreports.aquasecurity.github.io'")" "2" "the findings are about the Deployment, not its ReplicaSet"
 assert_eq "$(db "select p.slug from asset a join application p on p.id = a.application_id where a.key = 'e2e/$TEAM_NS/Deployment/scanned'")" "checkout" "the label names the application"
 kubectl wait --for=condition=Ready clusterscansource/e2e-reports --timeout=180s
