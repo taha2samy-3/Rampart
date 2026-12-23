@@ -240,14 +240,9 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 			_ = rc.Close()
 			return Result{}, err
 		}
-		attrs, rawPayload := redactEvidence(raw) // D42: never store a secret, whatever the parser emitted (docs/51 1.1)
-		f.buf = append(f.buf, StagedRecord{
-			ScannerFamily: family, FindingKey: fp.FindingKey, LineageKey: fp.LineageKey, Category: raw.Category, RuleID: raw.RuleID, Title: raw.Title,
-			Description: raw.Description, ToolSeverity: raw.ToolSeverity, Severity: raw.Severity, Location: raw.Location, CWEs: raw.CWEs,
-			VulnID: canonicalVulnID(raw), CVSSVector: raw.CVSSVector, SecretVerified: raw.SecretVerified,
-			ContentHash: normalize.ComputeContentHash(raw.Title, raw.Description, raw.ToolSeverity, raw.CVSSVector, "", raw.Location.PrimaryPath()),
-			SeenAt:      pp.ScanFinished, Attributes: attrs, RawPayload: rawPayload,
-		})
+		rec := stagedRecord(raw, family, fp, pp.ScanFinished)
+		rec.Attributes, rec.RawPayload = redactEvidence(raw) // D42: never store a secret, whatever the parser emitted (docs/51 1.1)
+		f.buf = append(f.buf, rec)
 		if len(f.buf) >= p.batchRows {
 			if err := flush(f); err != nil {
 				_ = rc.Close()
@@ -969,6 +964,8 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 		if err != nil {
 			return err
 		}
+		var fresh []*domain.Finding
+		var added []*domain.IngestRunResult
 		for _, b := range buf {
 			ex, ok := existing[b.rec.FindingKey]
 			if ok && ex.FindingKey != b.rec.FindingKey { // found through an old key (D50): the baseline finding is present
@@ -977,14 +974,21 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 			isNew := !ok || ex.Detection != domain.DetectionPresent // absent from the baseline track (D26)
 			if isNew {
 				stats.Created++
+				fresh = append(fresh, newFinding(CloseScope{TenantID: run.TenantID, ScanSourceID: run.ScanSourceID, ScannerFamily: b.family, AssetID: run.AssetID, Track: run.Track},
+					run.ApplicationID, b.rec, b.rec.VulnID))
 			} else {
 				stats.Untouched++
 			}
-			results = append(results, &domain.IngestRunResult{
+			added = append(added, &domain.IngestRunResult{
 				TenantID: run.TenantID, IngestRunID: run.ID, FindingKey: b.rec.FindingKey, IsNew: isNew,
 				Severity: b.rec.Severity, Category: b.rec.Category, Location: b.rec.Location, CreatedAt: pp.ScanFinished,
 			})
 		}
+		items, decided, err := p.engine.previewAutomation(ctx, p.store, run.TenantID, run.ApplicationID, fresh)
+		if err != nil {
+			return err
+		}
+		results = append(results, afterPolicies(added, items, decided)...)
 		buf = buf[:0]
 		return nil
 	}
@@ -1021,7 +1025,7 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 			stats.SkippedMinSeverity++
 			continue
 		}
-		buf = append(buf, pending{family, StagedRecord{FindingKey: fp.FindingKey, Category: raw.Category, Severity: raw.Severity, Location: raw.Location}})
+		buf = append(buf, pending{family, stagedRecord(raw, family, fp, pp.ScanFinished)})
 		if len(buf) >= p.batchRows {
 			if err := flush(); err != nil {
 				_ = rc.Close()
@@ -1082,6 +1086,17 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 		status = domain.RunCompletedWithErrors
 	}
 	return Result{Status: status, Stats: stats}, nil
+}
+
+// stagedRecord is what the merge and the policies read of a reported finding. The evidence is added by who stores it.
+func stagedRecord(raw domain.RawFinding, family string, fp normalize.FingerprintResult, seenAt time.Time) StagedRecord {
+	return StagedRecord{
+		ScannerFamily: family, FindingKey: fp.FindingKey, LineageKey: fp.LineageKey, Category: raw.Category, RuleID: raw.RuleID, Title: raw.Title,
+		Description: raw.Description, ToolSeverity: raw.ToolSeverity, Severity: raw.Severity, Location: raw.Location, CWEs: raw.CWEs,
+		VulnID: canonicalVulnID(raw), CVSSVector: raw.CVSSVector, SecretVerified: raw.SecretVerified,
+		ContentHash: normalize.ComputeContentHash(raw.Title, raw.Description, raw.ToolSeverity, raw.CVSSVector, "", raw.Location.PrimaryPath()),
+		SeenAt:      seenAt,
+	}
 }
 
 // namedScanners asks the parser for the family of each tool whose results the report holds, and gives the list it fills (D226).

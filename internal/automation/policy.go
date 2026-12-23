@@ -239,7 +239,11 @@ func (a Actions) validate() error {
 	if a.SetState != nil && a.SetState.State == string(domain.StateOpen) {
 		state = domain.StateUnderInvestigation
 	}
-	try := &domain.Finding{ID: domain.NewID(), State: state, Severity: domain.SeverityInfo}
+	severity := domain.SeverityInfo // another one than the policy sets, or there would be nothing to change
+	if a.SetSeverity != nil && domain.ParseSeverity(a.SetSeverity.Severity) == severity {
+		severity = domain.SeverityHigh
+	}
+	try := &domain.Finding{ID: domain.NewID(), State: state, Severity: severity}
 	if _, err := domain.ApplyTriage(try, a.Request(try), "policy:check", time.Unix(0, 0)); err != nil {
 		return err
 	}

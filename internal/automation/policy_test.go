@@ -126,3 +126,20 @@ func TestRequest_AddsToTheTagsAndLeavesTheRest(t *testing.T) {
 }
 
 func quote(s string) string { return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"` }
+
+func TestParse_EverySeverityAndStateCanBeSet(t *testing.T) {
+	for _, s := range []string{"critical", "high", "medium", "low", "info"} {
+		if _, err := Parse([]byte(`{"condition":"true","actions":{"setSeverity":{"severity":"` + s + `","reason":"r"}}}`)); err != nil {
+			t.Errorf("severity %s: %v", s, err)
+		}
+	}
+	for _, s := range states {
+		extra := ""
+		if s == "not_affected" {
+			extra = `,"justification":"vulnerable_code_not_in_execute_path"`
+		}
+		if _, err := Parse([]byte(`{"condition":"true","actions":{"setState":{"state":"` + s + `","note":"n"` + extra + `}}}`)); err != nil {
+			t.Errorf("state %s: %v", s, err)
+		}
+	}
+}

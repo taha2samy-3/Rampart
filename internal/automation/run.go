@@ -17,6 +17,8 @@ type Named struct {
 	// Ref is cluster:<name> for a ClusterAutomationPolicy and <namespace>/<name> for a tenant's own.
 	Ref    string
 	Policy *Policy
+	// Refuse says why the actions cannot be carried out now, for example an owner who is not a member of the tenant.
+	Refuse string
 }
 
 // Actor is who the timeline says made a change of the policy.
@@ -41,19 +43,25 @@ type Match struct {
 	Detail    string
 }
 
+// Key names one policy on one finding.
+type Key struct {
+	PolicyRef string
+	FindingID uuid.UUID
+}
+
 // Item is a finding and what happened to it in the scan.
 type Item struct {
 	Finding *domain.Finding
 	Trigger string
 }
 
-// Result is what a run of the policies gave. Events and the changed findings are for the caller to store together.
+// Result is what a run of the policies gave.
 type Result struct {
 	Matches []Match
-	Events  []*domain.FindingEvent
+	// Events of each changed finding, by its id. The caller stores them with the finding, and gives it its new version.
+	Events map[uuid.UUID][]*domain.FindingEvent
 	// Decided are the findings a policy took out of the active states: they are not new for the CI gate.
 	Decided map[uuid.UUID]bool
-	Changed map[uuid.UUID]bool
 }
 
 // Sort puts the policies in the order they run: by priority, then by name.
@@ -63,13 +71,26 @@ func Sort(ps []Named) {
 	})
 }
 
+// overrules says why the policy may not act on f: a decision that stands, made by a person or by a policy that ran
+// before, is not replaced by another one. The same decision again is not a conflict.
+func (p *Policy) overrules(f *domain.Finding) string {
+	a := p.Spec.Actions
+	if a.SetState != nil && !f.State.IsActive() && string(f.State) != a.SetState.State {
+		return "the finding is already decided: " + string(f.State)
+	}
+	if a.SetSeverity != nil && f.SeverityOverrideReason != nil && f.Severity != domain.ParseSeverity(a.SetSeverity.Severity) {
+		return "the severity is already overridden: " + string(f.Severity)
+	}
+	return ""
+}
+
 // Run evaluates the policies, in order, on each finding of an application, and changes the findings that enforced ones
 // match. Each policy sees what those before it did.
 //
 // done reports whether a policy was already enforced on a finding. It acts once per finding, so that a person who undoes
 // what a policy did is not overruled by the next scan.
 func Run(policies []Named, items []Item, app risk.AppInput, now time.Time, done func(ref string, finding uuid.UUID) bool) Result {
-	res := Result{Decided: map[uuid.UUID]bool{}, Changed: map[uuid.UUID]bool{}}
+	res := Result{Decided: map[uuid.UUID]bool{}, Events: map[uuid.UUID][]*domain.FindingEvent{}}
 	for _, it := range items {
 		f := it.Finding
 		for _, p := range policies {
@@ -84,6 +105,16 @@ func Run(policies []Named, items []Item, app risk.AppInput, now time.Time, done 
 				continue
 			}
 			if !hit {
+				continue
+			}
+			if p.Refuse != "" {
+				m.Outcome, m.Detail = OutcomeRefused, p.Refuse
+				res.Matches = append(res.Matches, m)
+				continue
+			}
+			if why := p.Policy.overrules(f); why != "" {
+				m.Outcome, m.Detail = OutcomeRefused, why
+				res.Matches = append(res.Matches, m)
 				continue
 			}
 			target := f
@@ -102,9 +133,7 @@ func Run(policies []Named, items []Item, app risk.AppInput, now time.Time, done 
 				m.Outcome = OutcomeSimulated
 			default:
 				m.Outcome = OutcomeApplied
-				f.Version++
-				res.Events = append(res.Events, events...)
-				res.Changed[f.ID] = true
+				res.Events[f.ID] = append(res.Events[f.ID], events...)
 				if wasActive && !f.State.IsActive() {
 					res.Decided[f.ID] = true
 				}
