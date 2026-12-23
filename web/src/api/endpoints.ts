@@ -21,7 +21,9 @@ export async function getSession(): Promise<Session | null> {
 export const getPermissions = () => get<Permissions>('/api/v1/me/permissions');
 export const getTenants = async () => (await get<TenantRef[] | null>('/api/v1/me/tenants')) ?? [];
 export const switchTenant = (slug: string) => post<void>('/auth/tenant', { tenant: slug });
-export const logout = () => post<void>('/auth/logout');
+/** Ends the session. When it was made by an identity provider that has a logout of its own, the answer says where the
+ * browser goes next (the provider's logout page); otherwise there is no body. */
+export const logout = () => post<{ redirectTo?: string } | undefined>('/auth/logout');
 
 /**
  * Break-glass local administrator sign-in (docs/16 D3). JSON only; a 204 means the session cookie

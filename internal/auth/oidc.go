@@ -2,9 +2,12 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"sync"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -29,6 +32,10 @@ type Claims struct {
 	EmailVerified bool
 	Name          string
 	Groups        []string
+	// SessionID is the provider's session: the OIDC sid claim, or the SAML SessionIndex (D199). It may be empty.
+	SessionID string
+	// IDToken is the raw OIDC ID token, kept sealed with the session for the logout's id_token_hint (D199).
+	IDToken string
 }
 
 // OIDCClient is the OIDC relying party. Discovery is lazy and retried, so the platform can start
@@ -36,9 +43,11 @@ type Claims struct {
 type OIDCClient struct {
 	cfg OIDCConfig
 
-	mu       sync.Mutex
-	oauth    *oauth2.Config
-	verifier *oidc.IDTokenVerifier
+	mu         sync.Mutex
+	oauth      *oauth2.Config
+	verifier   *oidc.IDTokenVerifier
+	provider   *oidc.Provider
+	endSession string // the discovery document's end_session_endpoint, "" when the provider has none
 }
 
 // NewOIDCClient applies defaults. It does not contact the issuer.
@@ -70,6 +79,13 @@ func (c *OIDCClient) ready(ctx context.Context) (*oauth2.Config, *oidc.IDTokenVe
 		RedirectURL: c.cfg.RedirectURL, Scopes: c.cfg.Scopes,
 	}
 	c.verifier = p.Verifier(&oidc.Config{ClientID: c.cfg.ClientID})
+	c.provider = p
+	var meta struct {
+		EndSession string `json:"end_session_endpoint"`
+	}
+	if p.Claims(&meta) == nil {
+		c.endSession = meta.EndSession
+	}
 	return c.oauth, c.verifier, nil
 }
 
@@ -113,6 +129,8 @@ func (c *OIDCClient) Exchange(ctx context.Context, code, verifier, wantNonce str
 	cl.EmailVerified, _ = all["email_verified"].(bool)
 	cl.Name, _ = all["name"].(string)
 	cl.Groups = stringList(all[c.cfg.GroupsClaim])
+	cl.SessionID, _ = all["sid"].(string)
+	cl.IDToken = raw
 	if c.cfg.RequireEmailVerified && cl.Email != "" && !cl.EmailVerified {
 		return nil, ErrEmailUnverified
 	}
@@ -136,4 +154,102 @@ func stringList(v any) []string {
 		return []string{t}
 	}
 	return nil
+}
+
+// EndSessionURL is the RP-initiated logout request (OpenID Connect RP-Initiated Logout 1.0 section 2): the provider's
+// end_session_endpoint with id_token_hint, client_id and post_logout_redirect_uri. "" when the provider has no
+// end_session_endpoint, or discovery fails: logout then ends only Rampart's session.
+func (c *OIDCClient) EndSessionURL(ctx context.Context, idTokenHint, postLogoutRedirect string) string {
+	if _, _, err := c.ready(ctx); err != nil {
+		return ""
+	}
+	c.mu.Lock()
+	end := c.endSession
+	c.mu.Unlock()
+	u, err := url.Parse(end)
+	if end == "" || err != nil || u.Scheme != "https" && !isLoopback(u.Hostname()) {
+		return ""
+	}
+	q := u.Query()
+	if idTokenHint != "" {
+		q.Set("id_token_hint", idTokenHint)
+	}
+	q.Set("client_id", c.cfg.ClientID)
+	if postLogoutRedirect != "" {
+		q.Set("post_logout_redirect_uri", postLogoutRedirect)
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func isLoopback(host string) bool { return host == "localhost" || host == "127.0.0.1" || host == "::1" }
+
+// LogoutToken is a verified OIDC Back-Channel Logout token: the provider ended the session sid, or every session of
+// sub (OpenID Connect Back-Channel Logout 1.0 section 2.4).
+type LogoutToken struct {
+	Issuer    string
+	Subject   string
+	SessionID string
+	JTI       string
+	IssuedAt  time.Time
+}
+
+// backchannelLogoutEvent is the member of the events claim that makes a JWT a logout token.
+const backchannelLogoutEvent = "http://schemas.openid.net/event/backchannel-logout"
+
+// logoutTokenMaxAge bounds how old (or how far in the future) a logout token's iat may be.
+const logoutTokenMaxAge = 5 * time.Minute
+
+// VerifyLogoutToken validates a logout token as section 2.6 says: the signature with the provider's keys, iss, aud,
+// iat, exp when present, a sub or a sid, the back-channel logout event, and no nonce (so an ID token is never taken
+// for a logout token). jti is required, for the caller's replay check.
+func (c *OIDCClient) VerifyLogoutToken(ctx context.Context, raw string, now time.Time) (*LogoutToken, error) {
+	if _, _, err := c.ready(ctx); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	p := c.provider
+	c.mu.Unlock()
+	// A logout token need not carry exp, which the ID token check requires: it is checked below when present.
+	v := p.Verifier(&oidc.Config{ClientID: c.cfg.ClientID, SkipExpiryCheck: true})
+	tok, err := v.Verify(ctx, raw)
+	if err != nil {
+		return nil, fmt.Errorf("logout token: %w", err)
+	}
+	var cl struct {
+		SID    string                     `json:"sid"`
+		JTI    string                     `json:"jti"`
+		Nonce  *json.RawMessage           `json:"nonce"`
+		Events map[string]json.RawMessage `json:"events"`
+		IAT    *float64                   `json:"iat"`
+		EXP    *float64                   `json:"exp"`
+	}
+	if err := tok.Claims(&cl); err != nil {
+		return nil, fmt.Errorf("logout token claims: %w", err)
+	}
+	ev, ok := cl.Events[backchannelLogoutEvent]
+	var evObj map[string]json.RawMessage
+	if !ok || json.Unmarshal(ev, &evObj) != nil || evObj == nil {
+		return nil, errors.New("logout token: no back-channel logout event")
+	}
+	if cl.Nonce != nil {
+		return nil, errors.New("logout token: a nonce is present")
+	}
+	if tok.Subject == "" && cl.SID == "" {
+		return nil, errors.New("logout token: neither sub nor sid")
+	}
+	if cl.JTI == "" {
+		return nil, errors.New("logout token: no jti")
+	}
+	if cl.IAT == nil {
+		return nil, errors.New("logout token: no iat")
+	}
+	iat := time.Unix(int64(*cl.IAT), 0)
+	if d := now.Sub(iat); d > logoutTokenMaxAge || d < -logoutTokenMaxAge {
+		return nil, fmt.Errorf("logout token: iat %s is not within %s of now", iat.UTC().Format(time.RFC3339), logoutTokenMaxAge)
+	}
+	if cl.EXP != nil && !now.Before(time.Unix(int64(*cl.EXP), 0)) {
+		return nil, errors.New("logout token: expired")
+	}
+	return &LogoutToken{Issuer: tok.Issuer, Subject: tok.Subject, SessionID: cl.SID, JTI: cl.JTI, IssuedAt: iat}, nil
 }

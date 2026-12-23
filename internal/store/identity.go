@@ -82,9 +82,11 @@ func (s *PostgresStore) ListUserTenants(ctx context.Context, userID uuid.UUID) (
 func (s *PostgresStore) CreateSession(ctx context.Context, r auth.SessionRecord) error {
 	return s.withTenantTx(ctx, r.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO session (id, tenant_id, user_id, token_hash, expires_at, last_seen_at, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			r.ID, r.TenantID, r.UserID, r.TokenHash, r.ExpiresAt, r.LastSeenAt, r.CreatedAt)
+			INSERT INTO session (id, tenant_id, user_id, token_hash, expires_at, last_seen_at, created_at,
+			                     idp_id, idp_name, idp_subject, idp_session, idp_token)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, ''), nullif($10, ''), nullif($11, ''), $12)`,
+			r.ID, r.TenantID, r.UserID, r.TokenHash, r.ExpiresAt, r.LastSeenAt, r.CreatedAt,
+			nullUUID(r.IdP.ID), r.IdP.Name, r.IdP.Subject, r.IdP.Session, r.IdP.Token)
 		return err
 	})
 }
@@ -94,17 +96,23 @@ func (s *PostgresStore) CreateSession(ctx context.Context, r auth.SessionRecord)
 func (s *PostgresStore) LookupSession(ctx context.Context, tenantID uuid.UUID, tokenHash string) (*auth.SessionPrincipal, error) {
 	var p auth.SessionPrincipal
 	var role string
+	var idpID *uuid.UUID
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			SELECT s.id, s.tenant_id, s.user_id, s.token_hash, s.expires_at, s.last_seen_at, s.created_at,
-			       coalesce(u.email, ''), coalesce(u.display_name, ''), m.role
+			       coalesce(u.email, ''), coalesce(u.display_name, ''), m.role,
+			       s.idp_id, coalesce(s.idp_name, ''), coalesce(s.idp_subject, ''), coalesce(s.idp_session, ''), s.idp_token
 			FROM session s
 			JOIN app_user u ON u.id = s.user_id AND u.status = 'active'
 			JOIN tenant_member m ON m.tenant_id = s.tenant_id AND m.user_id = s.user_id
 			WHERE s.tenant_id = $1 AND s.token_hash = $2`, tenantID, tokenHash).Scan(
 			&p.Session.ID, &p.Session.TenantID, &p.Session.UserID, &p.Session.TokenHash,
-			&p.Session.ExpiresAt, &p.Session.LastSeenAt, &p.Session.CreatedAt, &p.Email, &p.Name, &role)
+			&p.Session.ExpiresAt, &p.Session.LastSeenAt, &p.Session.CreatedAt, &p.Email, &p.Name, &role,
+			&idpID, &p.Session.IdP.Name, &p.Session.IdP.Subject, &p.Session.IdP.Session, &p.Session.IdP.Token)
 	})
+	if idpID != nil {
+		p.Session.IdP.ID = *idpID
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, auth.ErrUnauthorized
 	}
@@ -131,6 +139,33 @@ func (s *PostgresStore) DeleteSession(ctx context.Context, tenantID, sessionID u
 	})
 }
 
+// RevokeIdPSessions ends the sessions an identity provider says are over (D199): those signed in with provider idpID
+// for subject, and, when sessions is not empty, only those with one of these session ids (OIDC sid, SAML
+// SessionIndex). One of subject and sessions must be given: a request naming neither never ends every session of a
+// provider. Sessions span tenants for a cluster-wide provider, so this runs on the system connection.
+func (s *PostgresStore) RevokeIdPSessions(ctx context.Context, idpID uuid.UUID, subject string, sessions []string) (int64, error) {
+	if idpID == uuid.Nil {
+		return 0, errors.New("revoke: no identity provider")
+	}
+	if subject == "" && len(sessions) == 0 {
+		return 0, errors.New("revoke: neither a subject nor a session id")
+	}
+	if sessions == nil {
+		sessions = []string{}
+	}
+	var n int64
+	err := s.withSystemTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			DELETE FROM session
+			WHERE idp_id = $1
+			  AND ($2 = '' OR idp_subject = $2)
+			  AND (cardinality($3::text[]) = 0 OR idp_session = ANY($3::text[]))`, idpID, subject, sessions)
+		n = tag.RowsAffected()
+		return err
+	})
+	return n, err
+}
+
 // IsTenantMemberEmail says whether an active person with this e-mail (any case) is a member of the tenant (D59).
 func (s *PostgresStore) IsTenantMemberEmail(ctx context.Context, tenantID uuid.UUID, email string) (bool, error) {
 	var ok bool
@@ -153,4 +188,12 @@ func (s *PostgresStore) ConsumeSAMLAssertion(ctx context.Context, key string, ex
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// nullUUID is NULL for the nil UUID.
+func nullUUID(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
 }

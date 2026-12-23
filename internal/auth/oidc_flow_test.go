@@ -30,6 +30,10 @@ type fakeIdP struct {
 	nonce     string
 	claims    map[string]any
 	tokenErr  bool
+	// endSession is the discovery document's end_session_endpoint; "" leaves it out.
+	endSession string
+	// lastIDToken is the last ID token the token endpoint issued.
+	lastIDToken string
 }
 
 func newFakeIdP(t *testing.T) *fakeIdP {
@@ -43,10 +47,14 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		doc := map[string]any{
 			"issuer": f.srv.URL, "authorization_endpoint": f.srv.URL + "/authorize", "token_endpoint": f.srv.URL + "/token",
 			"jwks_uri": f.srv.URL + "/jwks", "id_token_signing_alg_values_supported": []string{"RS256"},
-		})
+		}
+		if f.endSession != "" {
+			doc["end_session_endpoint"] = f.endSession
+		}
+		_ = json.NewEncoder(w).Encode(doc)
 	})
 	mux.HandleFunc("/jwks", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"}}})
@@ -61,6 +69,7 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 		sig, _ := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: key, KeyID: "k1"}}, (&jose.SignerOptions{}).WithType("JWT"))
 		std := jwt.Claims{Issuer: f.srv.URL, Audience: jwt.Audience{"rampart"}, IssuedAt: jwt.NewNumericDate(time.Now()), Expiry: jwt.NewNumericDate(time.Now().Add(time.Hour))}
 		raw, _ := jwt.Signed(sig).Claims(std).Claims(f.claims).Claims(map[string]any{"nonce": f.nonce}).Serialize()
+		f.lastIDToken = raw
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "at", "token_type": "Bearer", "id_token": raw})
 	})

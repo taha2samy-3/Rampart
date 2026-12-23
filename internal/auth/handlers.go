@@ -52,7 +52,10 @@ type HandlerDeps struct {
 	LocalLoginEnabled bool
 	Local             LocalAdminStore
 	Audit             AuditStore
-	LocalLimiter      *RateLimiter // default: 10 attempts per client address per minute
+	// Revoker ends sessions an identity provider ends (SAML Single Logout, OIDC Back-Channel Logout, D199). It works
+	// across tenants; without it those requests are refused.
+	Revoker      SessionRevoker
+	LocalLimiter *RateLimiter // default: 10 attempts per client address per minute
 
 	DeviceAuth *DeviceAuthManager
 
@@ -168,6 +171,9 @@ func (h *Handlers) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/oidc/{idp}/callback", h.callback)
 	mux.HandleFunc("GET /auth/saml/{idp}/metadata", h.samlMetadata)
 	mux.HandleFunc("POST /auth/saml/{idp}/acs", h.samlACS)
+	mux.HandleFunc("GET /auth/saml/{idp}/slo", h.samlSLO)
+	mux.HandleFunc("POST /auth/saml/{idp}/slo", h.samlSLO)
+	mux.HandleFunc("POST /auth/oidc/{idp}/backchannel-logout", h.oidcBackchannelLogout)
 	mux.HandleFunc("POST /auth/local/login", h.localLogin)
 	mux.HandleFunc("GET /auth/session", h.session)
 	mux.HandleFunc("POST /auth/logout", h.logout)
@@ -475,7 +481,15 @@ func (h *Handlers) logout(w http.ResponseWriter, r *http.Request) {
 			problem(w, r, http.StatusForbidden, "forbidden", "Missing or invalid CSRF token", "Reload the page and try again.")
 			return
 		}
+		// Where the identity provider's own logout goes (D199) is worked out before the session is deleted; the
+		// session ends here whatever the provider does.
+		next := h.federatedLogout(w, r, p)
 		_ = h.Sessions.Delete(r.Context(), p.Session)
+		h.Sessions.ClearCookie(w)
+		if next != "" {
+			writeJSON(w, http.StatusOK, map[string]string{"redirectTo": next})
+			return
+		}
 	}
 	h.Sessions.ClearCookie(w)
 	w.WriteHeader(http.StatusNoContent)
@@ -507,7 +521,15 @@ func (h *Handlers) switchTenant(w http.ResponseWriter, r *http.Request) {
 		problem(w, r, http.StatusForbidden, "forbidden", "You are not a member of that tenant", "")
 		return
 	}
-	value, rec, err := h.Sessions.Create(r.Context(), tenant.ID, u.UserID)
+	// The new session keeps the identity provider link, so the provider can still end it and logout still reaches
+	// the provider (D199).
+	var link IdPLink
+	var idToken string
+	if p, err := h.Sessions.Principal(r); err == nil && p.Session.ID == u.SessionID {
+		link = p.Session.IdP
+		idToken, _ = h.Sessions.OpenIDToken(p.Session)
+	}
+	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, u.UserID, link, idToken)
 	if err != nil {
 		problem(w, r, http.StatusInternalServerError, "internal", "Cannot switch tenant", "")
 		return
@@ -564,6 +586,10 @@ func clientIP(r *http.Request) string {
 }
 
 func (h *Handlers) audit(r *http.Request, tenantID uuid.UUID, actor, action string, detail map[string]any) {
+	h.auditAs(r, tenantID, actor, action, "session", "local", detail)
+}
+
+func (h *Handlers) auditAs(r *http.Request, tenantID uuid.UUID, actor, action, resourceType, resourceID string, detail map[string]any) {
 	if h.Audit == nil {
 		return
 	}
@@ -572,7 +598,7 @@ func (h *Handlers) audit(r *http.Request, tenantID uuid.UUID, actor, action stri
 		ua = ua[:200]
 	}
 	err := h.Audit.RecordAudit(r.Context(), AuditEvent{
-		TenantID: tenantID, Actor: actor, Action: action, ResourceType: "session", ResourceID: "local",
+		TenantID: tenantID, Actor: actor, Action: action, ResourceType: resourceType, ResourceID: resourceID,
 		Detail: detail, IP: clientIP(r), UserAgent: ua, RequestID: telemetry.RequestID(r.Context()),
 	})
 	if err != nil {
@@ -990,7 +1016,11 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method st
 		loginErrorFor(w, r, method, "internal")
 		return
 	}
-	value, rec, err := h.Sessions.Create(r.Context(), tenant.ID, userID)
+	var link IdPLink
+	if idpObj != nil {
+		link = IdPLink{ID: idpObj.ID, Name: idpObj.Name, Subject: claims.Subject, Session: claims.SessionID}
+	}
+	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, userID, link, claims.IDToken)
 	if err != nil {
 		h.Logger.Error("create session", "err", err)
 		loginErrorFor(w, r, method, "internal")

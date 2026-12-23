@@ -71,6 +71,12 @@ func (m *SessionManager) cookie(base string) string {
 // Create stores a new session and returns the cookie value: <tenant-uuid-hex>.<256-bit secret>.
 // The tenant is in the cookie so the lookup can run under that tenant's row-level security.
 func (m *SessionManager) Create(ctx context.Context, tenantID, userID uuid.UUID) (string, SessionRecord, error) {
+	return m.CreateFederated(ctx, tenantID, userID, IdPLink{}, "")
+}
+
+// CreateFederated is Create for a sign-in through an identity provider: the session keeps the link to the provider
+// (D199), and the OIDC ID token, if any, sealed for this session only.
+func (m *SessionManager) CreateFederated(ctx context.Context, tenantID, userID uuid.UUID, link IdPLink, idToken string) (string, SessionRecord, error) {
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
 		return "", SessionRecord{}, err
@@ -80,6 +86,16 @@ func (m *SessionManager) Create(ctx context.Context, tenantID, userID uuid.UUID)
 	rec := SessionRecord{
 		ID: domain.NewID(), TenantID: tenantID, UserID: userID, TokenHash: HashToken(raw),
 		ExpiresAt: now.Add(m.cfg.Absolute), LastSeenAt: now, CreatedAt: now,
+	}
+	if link.Federated() {
+		rec.IdP = IdPLink{ID: link.ID, Name: link.Name, Subject: link.Subject, Session: link.Session}
+		if idToken != "" {
+			sealed, err := m.sealIDToken(rec.ID, idToken)
+			if err != nil {
+				return "", SessionRecord{}, err
+			}
+			rec.IdP.Token = sealed
+		}
 	}
 	if err := m.store.CreateSession(ctx, rec); err != nil {
 		return "", SessionRecord{}, err
@@ -174,6 +190,53 @@ func (m *SessionManager) ClearCookie(w http.ResponseWriter) {
 	})
 }
 
+// idTokenAEAD seals the ID tokens kept with sessions. Its key is derived apart from the login state's, so a sealed
+// token cannot be passed off as a login state, nor the reverse.
+func (m *SessionManager) idTokenAEAD() (cipher.AEAD, error) {
+	key, err := hkdf.Key(sha256.New, m.cfg.Key, nil, "rampart/session-id-token/v1", 32)
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// sealIDToken seals an ID token for one session: the session id is the additional data, so the bytes copied to
+// another session's row do not open.
+func (m *SessionManager) sealIDToken(sessionID uuid.UUID, token string) ([]byte, error) {
+	g, err := m.idTokenAEAD()
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, g.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return g.Seal(nonce, nonce, []byte(token), sessionID[:]), nil
+}
+
+// OpenIDToken opens the ID token sealed with a session; "" when there is none.
+func (m *SessionManager) OpenIDToken(rec SessionRecord) (string, error) {
+	if len(rec.IdP.Token) == 0 {
+		return "", nil
+	}
+	g, err := m.idTokenAEAD()
+	if err != nil {
+		return "", err
+	}
+	if len(rec.IdP.Token) < g.NonceSize() {
+		return "", errors.New("session: sealed ID token is too short")
+	}
+	plain, err := g.Open(nil, rec.IdP.Token[:g.NonceSize()], rec.IdP.Token[g.NonceSize():], rec.ID[:])
+	if err != nil {
+		return "", errors.New("session: the ID token does not open for this session")
+	}
+	return string(plain), nil
+}
+
 // loginState is what the login redirect remembers until the callback (doc 14 section 2, step 1).
 type loginState struct {
 	State    string    `json:"s"`
@@ -226,6 +289,16 @@ func (m *SessionManager) setSAMLLoginState(w http.ResponseWriter, st loginState)
 // takeSAMLLoginState reads, opens and clears the SAML login state. It is single use.
 func (m *SessionManager) takeSAMLLoginState(w http.ResponseWriter, r *http.Request) (loginState, error) {
 	return m.takeStateCookie(w, r, m.loginCookieName()+"_saml", "/auth/saml/", m.samlStateSameSite())
+}
+
+// setSAMLLogoutState remembers Rampart's LogoutRequest until the IdP's LogoutResponse comes back (D199).
+func (m *SessionManager) setSAMLLogoutState(w http.ResponseWriter, st loginState) error {
+	return m.setStateCookie(w, m.loginCookieName()+"_slo", "/auth/saml/", m.samlStateSameSite(), st)
+}
+
+// takeSAMLLogoutState reads, opens and clears the SAML logout state. It is single use.
+func (m *SessionManager) takeSAMLLogoutState(w http.ResponseWriter, r *http.Request) (loginState, error) {
+	return m.takeStateCookie(w, r, m.loginCookieName()+"_slo", "/auth/saml/", m.samlStateSameSite())
 }
 
 func (m *SessionManager) setStateCookie(w http.ResponseWriter, name, path string, sameSite http.SameSite, st loginState) error {

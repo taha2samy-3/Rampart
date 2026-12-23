@@ -15,7 +15,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Dependency-Track parity | W5 and W8 are skeletons (nothing calls them); W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are modelled (D173) | 4 |
 | Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
 | P1 features (v1.0 exit) | of 20: 19 done, 1 in part (H13), 0 not working | 6 |
-| Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), without SLO or encryption | 7 |
+| Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), with Single Logout and encryption (D199) | 7 |
 
 ## 2. Open pull requests
 
@@ -117,7 +117,7 @@ Totals, of 20 (corrected 2026-12-23, after D196): done 19 (A3, A9, A10, A11, A18
 | Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml`; the kind e2e runs 3 replicas and an operator failover (D178). Several nodes and zones are not tested. |
 | Backup, point-in-time recovery, tested disaster-recovery runbook | in part | the drill runs in CI (D183, H13) |
 | Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | done | H12, D196 |
-| SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); not built: Single Logout, encrypted assertions, IdP-initiated sign-in; not tried with a real IdP |
+| SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); Single Logout, encrypted assertions and signed requests (D199); Secrets read and sealed (D198); not built: IdP-initiated sign-in; not tried with a real IdP |
 | Integration SDK part 2 | deferred (Phase 5) | WASM parsers built; CLI / public catalogue / declarative trackers deferred per owner decision |
 | Query SLO on the 5M-finding dataset | **not run** | `perf-slo.yml` has never run; the script times its own three queries as the superuser, not the API's as `rampart_app` (docs/56 C2) |
 | Parser fuzzing | in part | 11 fuzz targets on untrusted inputs run in CI, each checking a property (D184); WASM parser fuzzing lives in the parser repositories |

@@ -532,7 +532,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	// Sign-in, sessions, ui-config and /me (doc 13 section 3, doc 14 section 2).
 	if isAll || contains(targetList, "query-api") {
-		h, err := r.buildAuthHandlers(storeBackend, authn)
+		h, err := r.buildAuthHandlers(storeBackend, systemBackend, authn)
 		if err != nil {
 			return err
 		}
@@ -680,7 +680,7 @@ func (r *Runner) autoApplyDefaultResources(ctx context.Context, configStore stor
 // buildAuthHandlers wires the browser auth endpoints. Sessions exist when there is a way to sign in:
 // an OIDC provider and/or the local administrator. With neither, the endpoints still exist (ui-config
 // reports no sign-in method) so the UI can say so instead of failing.
-func (r *Runner) buildAuthHandlers(st store.Store, authn *auth.Authenticator) (*auth.Handlers, error) {
+func (r *Runner) buildAuthHandlers(st, sys store.Store, authn *auth.Authenticator) (*auth.Handlers, error) {
 	tenants, ok := st.(auth.TenantLookup)
 	if !ok {
 		return nil, fmt.Errorf("the store cannot look up tenants by slug")
@@ -689,6 +689,13 @@ func (r *Runner) buildAuthHandlers(st store.Store, authn *auth.Authenticator) (*
 		Identity: st, Tenants: tenants, Authn: authn, Logger: r.logger,
 		Product: "Rampart", Version: version.Version, Local: st, Audit: st,
 		IdPs: st, PublicURL: r.cfg.Server.PublicURL,
+	}
+	// An identity provider ends sessions in any tenant (D199): only the system connection can, since row-level
+	// security hides other tenants' sessions from the application role. Without it those requests are refused.
+	if rv, ok := sys.(auth.SessionRevoker); ok && sys != nil {
+		deps.Revoker = rv
+	} else {
+		r.logger.Warn("no system database connection: SAML Single Logout and OIDC back-channel logout are refused")
 	}
 	if rs, ok := st.(auth.SAMLReplayStore); ok {
 		deps.SAMLReplay = rs // the PostgreSQL store; without it SAML sign-in is refused (D172)

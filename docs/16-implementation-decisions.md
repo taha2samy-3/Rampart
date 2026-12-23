@@ -3151,7 +3151,7 @@ The tests checked parsing and listing, so CI stayed green. Two of these hold inv
   - refused: nothing signed, only the response signed, a key not in the metadata, the NameID changed after signing, another audience, an expired assertion, another request's `InResponseTo`, a SHA-1 signature, no state cookie, another RelayState, and `SAMLart`;
   - the metadata uses `publicUrl` even under a forged Host header.
 
-**Not built.** Single Logout (`/slo`), encrypted assertions and signed AuthnRequests (`spKeyPairRef`), and IdP-initiated sign-in.
+**Not built.** IdP-initiated sign-in. Single Logout, encrypted assertions and signed AuthnRequests were added in D199.
 
 **Not verified.** No sign-in with a real IdP (Okta, Entra ID, Keycloak); the tests use a test IdP and the same signing library. The OWASP cheat sheet was cited from its known content and not re-read for this entry. The library's checks were read in its source (`service_provider.go`, `validateAssertion`); they were not audited further.
 
@@ -4221,3 +4221,40 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 **Not verified.**
 - A sign-in against a real OIDC or SAML provider with the opened secret. The kind test stops at the database; the OIDC flow tests use a test issuer, not a provider reconciled on a cluster.
 - The 15-minute requeue on a cluster. It is the setting connectors use; no test waits for it.
+
+## D199: logout reaches the identity provider, and the provider's logout reaches Rampart (2026-12-23)
+
+**Problem.**
+- docs/14 §2 said that logout performs RP-initiated logout and that OIDC Back-Channel Logout revokes sessions. Neither existed. `oidc.backchannelLogout` was in the CRD and ignored.
+- SAML had no Single Logout, no signed requests, and refused encrypted assertions (D172).
+- A session did not record which provider made it, so no provider could have ended it.
+
+**Decision.**
+- A session records its provider: the provider's id and name, the person (`sub` or NameID) and the provider's session (`sid` or SessionIndex). Migration 00083, expand-only. Schema 83. Switching tenant keeps the record.
+- The OIDC ID token is kept for `id_token_hint`. It is sealed with AES-256-GCM, under a key derived from the session key for this use only, and bound to the session's id.
+- `POST /auth/logout` ends Rampart's session first in every case, whatever the provider does. It then answers 200 with `redirectTo` when the provider can take the logout, and 204 otherwise. The web UI follows `redirectTo` only when it is an http or https address.
+  - The logout stays local when the provider was removed or replaced since the sign-in, when an OIDC provider has no `end_session_endpoint` (or a plain http one off loopback), and when a SAML provider has no key pair or no HTTP-Redirect logout service.
+- With `saml.spKeyPairRef`, AuthnRequests and logout messages are signed with RSA-SHA256, encrypted assertions open, and the metadata publishes the certificate for both uses. The assertion inside an encrypted one must still be signed: anyone can encrypt to a published certificate.
+- `/auth/saml/<idp>/slo` takes the IdP's signed LogoutRequest and answers with a LogoutResponse. If the sessions could not be ended, the answer is `Responder`, not `Success`.
+- `/auth/oidc/<idp>/backchannel-logout` checks the logout token as OpenID Connect Back-Channel Logout 1.0 §2.6 says: signature, `iss`, `aud`, `iat`, `exp` when present, the logout event, a `sub` or a `sid`, no `nonce`, and `jti` used once. `iat` must be within 5 minutes; that number is ours.
+- These two calls arrive without a Rampart cookie. A tenant's provider name is unique only within its tenant, so its addresses carry `?tenant=<slug>`. A tenant's address never reaches a cluster-wide provider of the same name.
+- Ending sessions runs on the system connection, because a cluster-wide provider's sessions are in many tenants and row-level security hides them from the application role. Without that connection, back-channel logout is refused and SAML answers `Responder`.
+- A request that names neither a person nor a session is refused, so it can never end every session of a provider.
+
+**Limits.**
+- A session from the static `auth.oidc` configuration has no provider record: its logout is local.
+- Sessions made before this change have no record either. They end at their own timeout, 24 hours at most by default.
+- SAML logout started in Rampart needs the IdP's HTTP-Redirect logout service. An IdP with HTTP-POST only can still start a logout itself, and is answered by HTTP-POST.
+- The LogoutRequest names the person by NameID value, with the format from the configuration, not the one in the assertion.
+- A logout from a cluster-wide provider is in the server log, not in a tenant's audit log.
+
+**Tests.**
+- `internal/auth/logout_oidc_test.go`: logout to the provider, local logout in three cases, back-channel logout by `sid`, by `sub` and by both, replay, 20 refusals, the audit record, and the sealed ID token.
+- `internal/auth/logout_saml_test.go`: metadata and signatures, four encrypted-assertion cases, logout in both directions, nine refused LogoutRequests, five refused LogoutResponses, and the HTTP-POST answer with its content security policy.
+- 32 mutants of this code were caught. Three survived at first, and each led to a new case or assertion.
+- `internal/store/session_idp_link_test.go` (PostgreSQL, CI): the record round-trips, sessions end in two tenants, nobody else's do, and the application role cannot end them.
+- `web/src/app/logout.test.tsx`: the redirect is followed, and a `javascript:` address is not.
+
+**Not verified.**
+- A logout with a real provider (Okta, Entra ID, Keycloak). The tests use a test provider and a test IdP.
+- The specification sections are cited from known content; the texts were not re-read for this entry.

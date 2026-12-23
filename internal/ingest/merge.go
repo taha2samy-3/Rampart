@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -2232,6 +2233,31 @@ func (m *MemoryStore) TouchSession(ctx context.Context, tenantID, sessionID uuid
 		}
 	}
 	return nil
+}
+
+// RevokeIdPSessions ends the sessions of an identity provider for subject and/or session ids, in every tenant, as
+// the PostgreSQL store does (D199).
+func (m *MemoryStore) RevokeIdPSessions(ctx context.Context, idpID uuid.UUID, subject string, sessions []string) (int64, error) {
+	if idpID == uuid.Nil {
+		return 0, errors.New("revoke: no identity provider")
+	}
+	if subject == "" && len(sessions) == 0 {
+		return 0, errors.New("revoke: neither a subject nor a session id")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var n int64
+	for k, r := range m.sessions {
+		if r.IdP.ID != idpID || (subject != "" && r.IdP.Subject != subject) {
+			continue
+		}
+		if len(sessions) > 0 && !slices.Contains(sessions, r.IdP.Session) {
+			continue
+		}
+		delete(m.sessions, k)
+		n++
+	}
+	return n, nil
 }
 
 func (m *MemoryStore) DeleteSession(ctx context.Context, tenantID, sessionID uuid.UUID) error {

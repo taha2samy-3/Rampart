@@ -31,6 +31,8 @@ export function finding(i: number, band: 'critical' | 'high' | 'medium' | 'low' 
 }
 
 export interface Scenario {
+  /** What POST /auth/logout answers: 200 with this redirectTo, instead of 204. */
+  logoutRedirect?: string;
   /** The occurrences GET /findings/{id} returns (the package a scanner named), and the vulnerability record and impact. */
   occurrences?: unknown[];
   /** The compliance controls GET /findings/{id} says the finding counts against. */
@@ -234,6 +236,7 @@ export function mockFetch(sc: Scenario): Calls {
       return st === 204 ? json(null, 204) : json({ type: 'u', title: 'x', status: st, detail: st === 429 ? 'Try again in 15 minutes.' : undefined, request_id: 'req_local' }, st);
     }
     if (path === '/auth/session') return sc.loggedIn ? json(SESSION) : json({ type: 'u', title: 'Authentication required', status: 401 }, 401);
+    if (path === '/auth/logout' && sc.logoutRedirect !== undefined) return json({ redirectTo: sc.logoutRedirect });
     if (path === '/auth/tenant' || path === '/auth/logout') return json(null, 204);
     if (path === '/api/v1/me/permissions') return json({ role: sc.role ?? 'triager', scopes: ['tenant'] });
     if (path === '/api/v1/me/tenants') return json([{ id: 't1', slug: 'acme', name: 'Acme' }, { id: 't2', slug: 'globex', name: 'Globex' }]);

@@ -32,7 +32,24 @@ type SessionRecord struct {
 	ExpiresAt  time.Time // absolute lifetime
 	LastSeenAt time.Time // idle timeout
 	CreatedAt  time.Time
+	// The identity provider the person signed in with, when they did (D199). It lets the provider end the session
+	// (SAML Single Logout, OIDC Back-Channel Logout) and lets logout reach the provider.
+	IdP IdPLink
 }
+
+// IdPLink ties a session to the identity provider sign-in that made it. The zero value is a session made without one
+// (the local administrator).
+type IdPLink struct {
+	ID      uuid.UUID // identity_provider.id at sign-in
+	Name    string    // the provider's name, to load it again
+	Subject string    // OIDC sub or SAML NameID
+	Session string    // OIDC sid or SAML SessionIndex
+	// Token is the OIDC ID token, sealed by the session manager for this session id. It is never stored readable.
+	Token []byte
+}
+
+// Federated says whether the session was made by an identity provider sign-in.
+func (l IdPLink) Federated() bool { return l.ID != uuid.Nil && l.Name != "" }
 
 // SessionPrincipal is a session joined with the person and the role they hold in the session's tenant.
 // A removed membership or a disabled user makes the lookup fail, which revokes the session.
