@@ -45,7 +45,9 @@ jobs:
           POSTGRES_DB: rampart
         ports:
           - 5433:5432
+        # A parallel VACUUM and parallel queries keep their state in /dev/shm, which is 64 MB in a container by default.
         options: >-
+          --shm-size=1g
           --health-cmd "pg_isready -U rampart_owner -d rampart"
           --health-interval 2s --health-timeout 5s --health-retries 30
     env:

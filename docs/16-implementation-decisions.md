@@ -4563,4 +4563,21 @@ Only installations that read a distribution's ecosystem in the OSV feed were aff
 
 **Tests.** `internal/analyzer/matcher/distro_test.go`.
 
-**Also fixed.** The nightly query SLO never measured anything on 5 million findings: a multiplication in its seed left the range of an integer after 271,000 rows. The run on pull requests has 200,000 and passed.
+**Also fixed.** The nightly query SLO never measured anything on 5 million findings: a multiplication in its seed left the range of an integer after 271,000 rows. The run on pull requests has 200,000 and passed. After that, the database container had too little shared memory for a parallel vacuum of 5 million rows.
+
+## D215: a distribution's advisory is about the CVE it names (2026-12-23)
+
+**What was wrong.** OSV's records for the distributions have no aliases. They name the vulnerability in `upstream`, which was not read. So a finding on a Debian package was called `DEBIAN-CVE-2025-15467`: it had no KEV entry, no EPSS score and no NVD score, and did not agree with the same CVE reported by another scanner. A Red Hat advisory about ten CVEs was one finding.
+
+**Decision.**
+- A record about one CVE takes the name of that CVE. Its own id becomes an alias.
+- A record about several (RHSA, ALSA, USN) keeps its id and lists the CVEs. The matcher gives one finding for each, with the CVE's own text and score. The advisory's score is used for a CVE that has none.
+- An alias still wins over `upstream`.
+- What a distribution says of the vulnerability itself is a copy. It fills a description or a score that nobody else gave, under the source name `distribution`, and every other source replaces it.
+- The matcher gives one finding for a package and a vulnerability. Two advisories, or the range and the version list of one, used to give two.
+
+**Why not a row for each CVE of an advisory.** A Red Hat kernel advisory can name hundreds of CVEs and dozens of packages. Splitting when the matcher asks keeps the table at one row for a package and an advisory.
+
+**After the update.** The OSV archives are read in full once. With a distribution's ecosystem on, the next analysis replaces the findings named after an advisory with findings named after the CVE. A decision made on the old ones does not carry over.
+
+**Tests.** `internal/enrich/identify_test.go`, `internal/store/distribution_advisories_test.go` on PostgreSQL, `TestMatcher_OneFindingForAPackageAndAVulnerability`.

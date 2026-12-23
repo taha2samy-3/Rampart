@@ -3,6 +3,7 @@ package matcher
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"rampart/internal/domain"
 )
@@ -129,6 +130,9 @@ func (m *Matcher) MatchComponentsReport(ctx context.Context, components []domain
 
 	// 3. Match candidate version ranges against installed component versions
 	var findings []domain.RawFinding
+	// Several advisories, or the range and the version list of one, may say the same of a package: that is one finding.
+	type pair struct{ ref, purl, version, id string }
+	found := map[pair]int{}
 	for _, adv := range advisories {
 		for _, t := range byBase[adv.PurlBase] {
 			comp := t.comp
@@ -138,6 +142,21 @@ func (m *Matcher) MatchComponentsReport(ctx context.Context, components []domain
 			} else if !about || !report.decide(adv, comp.Purl, t.version) {
 				continue
 			}
+
+			key := pair{comp.Ref, comp.Purl, comp.Version, adv.ID}
+			if i, ok := found[key]; ok {
+				f := &findings[i]
+				for _, id := range adv.Aliases {
+					if !slices.Contains(f.VulnIDs, id) {
+						f.VulnIDs = append(f.VulnIDs, id)
+					}
+				}
+				if f.Location.Package.FixedVersion == "" {
+					f.Location.Package.FixedVersion = adv.Fixed
+				}
+				continue
+			}
+			found[key] = len(findings)
 
 			sev := domain.ParseSeverity(adv.Severity)
 			// An advisory that names no severity word is graded by its CVSS score. A word the parser does not know comes back as unknown.

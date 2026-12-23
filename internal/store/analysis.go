@@ -243,16 +243,25 @@ func (s *PostgresStore) CountAnalysesInFlight(ctx context.Context, staleAfter ti
 // feed loaded. A range with no "introduced" starts at the first version; one with neither "fixed" nor a limit has no end. A withdrawn
 // advisory is left out. A row of range type VERSIONS lists the exact versions that are affected. The vulnerability table has a CVSS
 // score but no severity word, so the matcher takes the severity from the score.
+//
+// An advisory of a distribution about several CVEs is kept under its own id and lists them. It gives one advisory for each CVE, with
+// the CVE's own text and score, because a finding is about one vulnerability (D215). An advisory with a CVE for its id is about that
+// one, whatever else its row lists.
 func (s *PostgresStore) FindCandidatesByPurlBase(ctx context.Context, purlBases []string) ([]matcher.Advisory, error) {
 	if len(purlBases) == 0 {
 		return nil, nil
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT va.vulnerability_id, va.source_id, va.ecosystem, va.package_name, va.purl_base, va.range_type,
+		SELECT coalesce(about.cve, va.vulnerability_id), va.source_id, va.ecosystem, va.package_name, va.purl_base, va.range_type,
 		       coalesce(va.introduced, ''), coalesce(va.fixed, ''), coalesce(va.last_affected, ''), va.versions,
-		       coalesce(v.summary, ''), coalesce(v.description, ''), coalesce(v.cvss_best_score, 0)::float8, coalesce(v.cvss_best_vector, '')
+		       coalesce(CASE WHEN about.cve IS NULL THEN v.summary ELSE c.summary END, ''),
+		       coalesce(CASE WHEN about.cve IS NULL THEN v.description ELSE c.description END, ''),
+		       coalesce(c.cvss_best_score, v.cvss_best_score, 0)::float8,
+		       coalesce(CASE WHEN c.cvss_best_score IS NULL THEN v.cvss_best_vector ELSE c.cvss_best_vector END, '')
 		  FROM vulnerability_affected va
 		  LEFT JOIN vulnerability v ON v.id = va.vulnerability_id
+		  LEFT JOIN LATERAL (SELECT a AS cve FROM unnest(v.aliases) a WHERE a LIKE 'CVE-%' AND va.vulnerability_id NOT LIKE 'CVE-%') about ON TRUE
+		  LEFT JOIN vulnerability c ON c.id = about.cve
 		 WHERE va.purl_base = ANY($1) AND va.withdrawn IS NULL AND va.range_type IN ('SEMVER', 'ECOSYSTEM', 'VERSIONS')`, purlBases)
 	if err != nil {
 		return nil, err

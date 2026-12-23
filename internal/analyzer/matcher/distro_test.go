@@ -143,3 +143,24 @@ func TestMatcher_ALanguagePackageHasNoRelease(t *testing.T) {
 		t.Fatalf("%+v, %+v, %v", findings, report, err)
 	}
 }
+
+// Two advisories, and the range and the version list of one, that say the same of a package make one finding, with every id and the
+// version that fixes it. Another component keeps its own.
+func TestMatcher_OneFindingForAPackageAndAVulnerability(t *testing.T) {
+	base := "pkg:npm/lodash"
+	m := matcher.New(&mockAdvisoryStore{advisories: []matcher.Advisory{
+		{ID: "CVE-1", Aliases: []string{"GHSA-1"}, Ecosystem: "npm", RangeType: "VERSIONS", Versions: []string{"4.17.20"}, PurlBase: base},
+		{ID: "CVE-1", Aliases: []string{"GHSA-1"}, Ecosystem: "npm", RangeType: "SEMVER", Introduced: "0", Fixed: "4.17.21", PurlBase: base},
+		{ID: "CVE-1", Aliases: []string{"OTHER-1"}, Ecosystem: "npm", RangeType: "SEMVER", Introduced: "0", Fixed: "4.17.22", PurlBase: base},
+		{ID: "CVE-2", Ecosystem: "npm", RangeType: "SEMVER", Introduced: "0", PurlBase: base},
+	}})
+	a, b := installed(t, "pkg:npm/lodash@4.17.20", "4.17.20"), installed(t, "pkg:npm/lodash@4.17.20", "4.17.20")
+	a.Ref, b.Ref = "a", "b"
+	findings, err := m.MatchComponentsWith(context.Background(), []domain.SBOMComponent{a, b}, matcher.Options{Comparison: matcher.CompareEcosystem})
+	if err != nil || len(findings) != 4 {
+		t.Fatalf("%d findings, want two vulnerabilities on two components (%v)", len(findings), err)
+	}
+	if f := findings[0]; strings.Join(f.VulnIDs, ",") != "CVE-1,GHSA-1,OTHER-1" || f.Location.Package.FixedVersion != "4.17.21" {
+		t.Errorf("%v, fixed in %q", f.VulnIDs, f.Location.Package.FixedVersion)
+	}
+}
