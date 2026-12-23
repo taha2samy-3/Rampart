@@ -116,6 +116,7 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
   });
   const listItems = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
   const total = query.data?.pages[0]?.total;
+  const totalMore = query.data?.pages[0]?.totalMore;
 
   const singleFindingQuery = useQuery({
     queryKey: ['findings', 'single', selectedId],
@@ -228,6 +229,7 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
           sort={sort}
           onSortChange={(s) => setSearch({ sort: s })}
           total={total}
+          totalMore={totalMore}
           onOpenFilters={tablet ? () => setSheetOpen(true) : undefined}
         />
         {list}
@@ -236,6 +238,7 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
             ids={[...checked]}
             all={allMatching}
             total={total}
+            totalMore={totalMore}
             q={q}
             onSelectAll={() => setAllMatching(true)}
             onClear={clearChecked}

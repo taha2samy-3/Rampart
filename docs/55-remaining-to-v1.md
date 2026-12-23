@@ -119,7 +119,7 @@ Totals, of 20 (corrected 2026-12-23, after D196): done 19 (A3, A9, A10, A11, A18
 | Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | done | H12, D196 |
 | SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); Single Logout, encrypted assertions and signed requests (D199); Secrets read and sealed (D198); not built: IdP-initiated sign-in; not tried with a real IdP |
 | Integration SDK part 2 | deferred (Phase 5) | WASM parsers built; CLI / public catalogue / declarative trackers deferred per owner decision |
-| Query SLO on the 5M-finding dataset | **not run** | `perf-slo.yml` has never run; the script times its own three queries as the superuser, not the API's as `rampart_app` (docs/56 C2) |
+| Query SLO on the 5M-finding dataset | done | measured through the API as `rampart_app` (D219): the searches that the screens offer meet the budget. Free text and two orders that only the API has take seconds and carry no promise |
 | Parser fuzzing | in part | 11 fuzz targets on untrusted inputs run in CI, each checking a property (D184); WASM parser fuzzing lives in the parser repositories |
 | External security review | in part | the checklist exists, every box unchecked; the SAML lines now match D172 |
 | Upgrade and rollback tests across one minor version | done (D179) | CI job `upgrade` installs the last `v*` tag, upgrades to the commit, checks data and schema, rolls back and checks the old operator still reconciles |

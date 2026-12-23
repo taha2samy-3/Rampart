@@ -27,6 +27,9 @@ import (
 	"rampart/internal/domain"
 	"rampart/internal/enrich"
 	"rampart/internal/query"
+	"rampart/internal/query/grammar"
+	"rampart/internal/query/sqlbuilder"
+	"rampart/internal/store"
 )
 
 func envInt(name string, def int) int {
@@ -115,6 +118,16 @@ func TestQuerySLO(t *testing.T) {
 	t0 := time.Now()
 	seedPerfTenant(t, ctx, owner, appStore, tenant, 50, findings)
 	seedPerfTenant(t, ctx, owner, appStore, other, 5, noise) // another tenant's rows: the tenant filter and RLS must skip them
+	small := &domain.Application{ID: uuid.New(), TenantID: tenant, Slug: "perf-small", Name: "Small", CreatedAt: time.Now().UTC()}
+	if err := appStore.CreateApplication(ctx, small); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `
+		INSERT INTO finding (id, tenant_id, finding_key, asset_id, application_id, category, rule_scanner_family, rule_id, title, location, tool_severity, severity, content_hash)
+		SELECT gen_random_uuid(), $1, 'small-' || g, (SELECT id FROM asset WHERE tenant_id = $1 LIMIT 1), $2, 'sast', 'perf', 'rules.small', 'Small ' || g, '{}'::jsonb, 'low', 'low', md5(g::text)
+		  FROM generate_series(1, 200) AS g`, tenant, small.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := owner.Exec(ctx, `VACUUM ANALYZE finding`); err != nil {
 		t.Fatal(err)
 	}
@@ -164,12 +177,38 @@ func TestQuerySLO(t *testing.T) {
 		{"default (all, -score)", url.Values{}, true, true},
 		{"open, -score", url.Values{"q": {"state:open"}}, true, true},
 		{"open critical", url.Values{"q": {"state:open severity:critical"}}, true, true},
-		{"open critical,high, -seen", url.Values{"q": {"state:open severity:critical,high"}, "sort": {"-seen"}}, true, true},
+		{"open critical,high, -seen", url.Values{"q": {"state:open severity:critical,high"}, "sort": {"-seen"}}, true, false}, // no index, and no screen offers it (D219)
 		{"one application", url.Values{"q": {"app:app-007 state:open"}}, true, true},
+		{"a small application", url.Values{"q": {"app:perf-small state:open"}}, false, true}, // 200 findings of the lowest score among all the others (D219)
 		{"one rule", url.Values{"q": {"rule:rules.r42"}}, false, true},
 		{"one CVE", url.Values{"q": {"cve:CVE-2024-10042"}}, false, true},
 		{"score >= 900, age", url.Values{"q": {"score:>=900"}, "sort": {"age"}}, true, true},
+		{"open, by severity", url.Values{"q": {"state:open"}, "sort": {"severity"}}, true, false},
 		{"free text", url.Values{"q": {"number 4242"}}, false, false},
+	}
+
+	// A query over the budget is shown with its plans, so the run says why.
+	explain := func(params url.Values) {
+		parsed, err := grammar.Parse(params.Get("q"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := owner.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err := store.ApplicationsByID(ctx, tx, tenant, &parsed)
+		_ = tx.Rollback(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, pageArgs, err := sqlbuilder.BuildFindingQuery(tenant, "id", q, params.Get("sort"), 50, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count, countArgs := sqlbuilder.BuildCountQuery(tenant, q)
+		t.Logf("page:\n%s", planAsServer(t, ctx, appStore.Pool(), tenant, "(ANALYZE, BUFFERS) "+page, pageArgs...))
+		t.Logf("count:\n%s", planAsServer(t, ctx, appStore.Pool(), tenant, "(ANALYZE, BUFFERS) "+count, countArgs...))
 	}
 
 	failed := false
@@ -189,6 +228,7 @@ func TestQuerySLO(t *testing.T) {
 			}
 		}
 		durs := make([]time.Duration, 0, samples)
+		var spent time.Duration
 		for range samples {
 			p := url.Values{}
 			for k, v := range c.params {
@@ -199,6 +239,9 @@ func TestQuerySLO(t *testing.T) {
 			}
 			d, _ := get(p)
 			durs = append(durs, d)
+			if spent += d; spent > 20*time.Second && len(durs) >= 5 {
+				break // far over the budget: more samples say nothing new
+			}
 		}
 		sort.Slice(durs, func(i, j int) bool { return durs[i] < durs[j] })
 		p50, p95 := durs[len(durs)/2], durs[(len(durs)*95+99)/100-1]
@@ -211,6 +254,9 @@ func TestQuerySLO(t *testing.T) {
 		}
 		t.Logf("SLO %-28s total=%-8d p50=%-10s p95=%-10s budget=%s  %s", c.name, first.Total,
 			p50.Round(time.Millisecond), p95.Round(time.Millisecond), p95Limit, verdict)
+		if p95 > p95Limit {
+			explain(c.params)
+		}
 	}
 	if failed {
 		t.Fatalf("at least one query is over the p95 budget of %s", p95Limit)

@@ -10587,6 +10587,9 @@
           },
           "total": {
             "type": "integer"
+          },
+          "total_more": {
+            "type": "boolean"
           }
         },
         "required": [

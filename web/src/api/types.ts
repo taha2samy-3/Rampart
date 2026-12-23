@@ -184,6 +184,8 @@ export interface Page<T> {
   items: T[];
   nextCursor: string;
   total?: number;
+  /** There are more than `total`: the server stops counting at 10,000 (docs/16 D219). */
+  totalMore?: boolean;
 }
 
 export type RunStatus =

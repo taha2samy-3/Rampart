@@ -194,7 +194,7 @@ func TestSearchFilters_OnPostgreSQL(t *testing.T) {
 		}
 		return b.String()
 	}
-	if p := plan(`SELECT id FROM finding WHERE tenant_id = $1 AND rule_id = $2`, tenant.ID, "X"); !strings.Contains(p, "idx_finding_tenant_rule") {
+	if p := plan(`SELECT id FROM finding WHERE tenant_id = $1 AND rule_id = $2`, tenant.ID, "X"); !strings.Contains(p, "idx_finding_list_rule") {
 		t.Errorf("rule: does not use its index:\n%s", p)
 	}
 	for _, c := range []struct{ index, sql string }{

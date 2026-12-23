@@ -121,7 +121,7 @@ func TestBuildFindingQueryWithCursor(t *testing.T) {
 		t.Fatalf("build query with cursor failed: %v", err)
 	}
 
-	if !strings.Contains(sqlStr, "risk_score < $") || !strings.Contains(sqlStr, "id < $") {
+	if !strings.Contains(sqlStr, "(risk_score, id) < ($2, $3)") {
 		t.Errorf("expected keyset cursor clause in sql, got: %s", sqlStr)
 	}
 	if len(args) < 3 {

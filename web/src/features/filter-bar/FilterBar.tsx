@@ -15,6 +15,7 @@ export function FilterBar({
   sort,
   onSortChange,
   total,
+  totalMore,
   onOpenFilters,
 }: {
   q: string;
@@ -22,6 +23,8 @@ export function FilterBar({
   sort?: string;
   onSortChange?: (sort: string) => void;
   total: number | undefined;
+  /** There are more than total. */
+  totalMore?: boolean;
   onOpenFilters?: () => void;
 }) {
   const { t } = useTranslation();
@@ -74,7 +77,7 @@ export function FilterBar({
         />
         <SavedViewsBar q={draft} onQueryChange={commit} sort={sort} onSortChange={onSortChange} />
         <p className="shrink-0 text-13 text-ink-2 tnum" aria-live="polite">
-          {total === undefined ? '' : t('findings.count', { count: total })}
+          {total === undefined ? '' : t(totalMore ? 'findings.countMore' : 'findings.count', { count: total })}
         </p>
       </div>
       <p id="query-help" className="sr-only">

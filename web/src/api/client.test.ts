@@ -42,7 +42,9 @@ describe('api client', () => {
   });
   it('listFindings reads next_cursor, and null items are an empty list', async () => {
     respond(200, { items: null, total: 0, next_cursor: 'abc' });
-    expect(await listFindings({ q: '', sort: '-score' })).toEqual({ items: [], nextCursor: 'abc', total: 0 });
+    expect(await listFindings({ q: '', sort: '-score' })).toEqual({ items: [], nextCursor: 'abc', total: 0, totalMore: false });
+    respond(200, { items: [], total: 10000, total_more: true });
+    expect(await listFindings({ q: '', sort: '-score' })).toMatchObject({ total: 10000, totalMore: true });
   });
   it('puts q, sort, limit and cursor in the query string', async () => {
     const f = vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200 }));
