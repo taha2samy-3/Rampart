@@ -9,7 +9,7 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | `/compat/defectdojo/api/v2` (shim, after v1.0) | `ingest-gateway` | legacy pipelines, DT's DefectDojo integration | `Authorization: Token` |
 | `/auth` | `query-api` | browsers, CLI device login | session cookie, PKCE |
 | `/api/v1` | `query-api` | UI, CLI, MCP, automation | OIDC session or API token |
-| `/scim/v2` | `query-api` | IdP | SCIM bearer token |
+| `/scim/v2/{tenant}/{idp}` | `query-api` | IdP | the token of that provider (built, D235; [14-sso-and-identity.md](14-sso-and-identity.md) §6) |
 | `/healthz`, `/readyz`, `/metrics` | every target | platform | none / network policy |
 
 ## Conventions
@@ -127,6 +127,8 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | `GET/POST /teams`, `GET/POST /bindings` | Teams and role bindings not managed by CRDs |
 | `GET /notifications`, `POST /notifications/read` | In-app notifications of the caller; mark all read (built, D45) |
 | `GET/POST /access-bindings`, `DELETE /access-bindings/{id}`, `GET /me/access` | Roles on applications, parts of the hierarchy and the whole tenant (built, D48). `me/access` names what the caller may do in each place, permission by permission |
+| `GET /people` | Who is in the tenant: members, people an identity provider sent who have not signed in, and those it switched off. `?q=`, `?limit=`, `?cursor=`. For those with `access.manage` in some place, or `integrations.manage` (built, D235) |
+| `GET /identity-providers` | The providers this tenant can sign in with, without secrets; for one with SCIM, its address and what it sent. Needs `integrations.manage` |
 | `GET /roles` | The built-in roles, the tenant's `CustomRole`s with what is wrong with them, and every permission with what it allows (built, D234) |
 | `GET /runs/{id}/report` | The raw report as the scanner wrote it; `reports.download`; audited (built, D51) |
 | `GET /audit` | Audit events with cursor; `format=csv\|ndjson` exports (built, D46) |

@@ -109,6 +109,10 @@ func (s *PostgresStore) CreateSession(ctx context.Context, r auth.SessionRecord)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, ''), nullif($10, ''), nullif($11, ''), $12, $13, $14)`,
 			r.ID, r.TenantID, r.UserID, r.TokenHash, r.ExpiresAt, r.LastSeenAt, r.CreatedAt,
 			nullUUID(r.IdP.ID), r.IdP.Name, r.IdP.Subject, r.IdP.Session, r.IdP.Token, nonNil(r.Groups), int64(r.Idle/time.Second))
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE tenant_member SET last_sign_in_at = $3 WHERE tenant_id = $1 AND user_id = $2`, r.TenantID, r.UserID, r.CreatedAt)
 		return err
 	})
 }

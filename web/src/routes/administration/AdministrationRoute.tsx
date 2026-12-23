@@ -7,6 +7,7 @@ import { Button, EmptyState, Input, ProblemMessage, Skeleton, Table, TBody, Td, 
 import { useAccess } from '@/app/useAccess';
 import { AccessSection } from './AccessSection';
 import { LimitsSection } from './LimitsSection';
+import { PeopleSection } from './PeopleSection';
 import { RolesSection } from './RolesSection';
 import { cn } from '@/lib/cn';
 
@@ -104,6 +105,7 @@ export function AdministrationRoute() {
           </>
         )}
       </section>
+      {(canAnywhere('access.manage') || can(undefined, 'integrations.manage')) && <PeopleSection />}
       {canAnywhere('access.manage') && <AccessSection />}
       <RolesSection />
       <LimitsSection />

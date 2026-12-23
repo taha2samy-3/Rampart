@@ -7185,6 +7185,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The people of the tenant: its members, whoever an identity provider sent that has not signed in, and whoever it switched off (D235). For those who give roles somewhere, or manage the integrations */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description part of a name or of an e-mail address */
+                    q?: string;
+                    limit?: number;
+                    /** @description next_cursor of the page before */
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["Person"][];
+                            next_cursor: string;
+                            total: number;
+                        };
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -8032,6 +8096,7 @@ export interface components {
             scope: string;
             type: string;
             unapproved_domains?: string[];
+            scim?: components["schemas"]["IdentityProviderSCIM"];
         };
         ImageSelector: {
             repository: string;
@@ -9455,6 +9520,26 @@ export interface components {
             problem?: string;
             resource?: string;
             role: string;
+        };
+        IdentityProviderSCIM: {
+            endpoint: string;
+            groups: number;
+            /** Format: date-time */
+            last_change?: string;
+            switched_off: number;
+            users: number;
+        };
+        Person: {
+            email: string;
+            groups: string[];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            last_sign_in?: string;
+            name: string;
+            provider?: string;
+            role?: string;
+            state: string;
         };
     };
     responses: never;

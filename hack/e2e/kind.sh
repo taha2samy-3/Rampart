@@ -279,6 +279,29 @@ assert_eq "$(pg_idp "select count(*) from identity_provider where position('$IDP
 assert_eq "$(pg_idp "select count(*) from identity_provider where position('PRIVATE KEY'::bytea in sealed_secrets) > 0 or spec::text like '%PRIVATE KEY%'")" "0" "no SP private key is stored in plaintext"
 case "$(kubectl -n "$NS" logs "deploy/$REL" -c rampart --tail=2000)" in *"$IDP_SECRET"*) fail "the client secret is in the application log" ;; esac
 
+log "The identity provider sends a person and switches them off (SCIM, D235)"
+SCIM_TOKEN="$(openssl rand -hex 32)"
+kubectl -n "$TEAM_NS" create secret generic e2e-scim --from-literal=token="$SCIM_TOKEN" --from-literal=short=too-short >/dev/null
+scim() { # scim <method> <path> [body]: the status, then the answer
+  curl -s -w '\n%{http_code}' -X "$1" -H "Authorization: Bearer $SCIM_TOKEN" -H 'Content-Type: application/scim+json' ${3:+-d "$3"} "http://127.0.0.1:18080/scim/v2/e2e/corp-oidc$2"
+}
+assert_eq "$(scim GET /Users | tail -1)" "401" "a provider without scim"
+kubectl -n "$TEAM_NS" patch identityprovider corp-oidc --type merge -p '{"spec":{"provisioning":{"scim":{"tokenSecretRef":{"name":"e2e-scim","key":"short"}}}}}'
+wait_until 60 "a short token is refused" bash -c "[ \"\$(kubectl -n $TEAM_NS get identityprovider corp-oidc -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].reason}')\" = SCIMTokenTooShort ]"
+kubectl -n "$TEAM_NS" patch identityprovider corp-oidc --type merge -p '{"spec":{"provisioning":{"scim":{"tokenSecretRef":{"name":"e2e-scim","key":"token"}}}}}'
+kubectl -n "$TEAM_NS" wait --for=condition=Ready identityprovider/corp-oidc --timeout=120s
+assert_contains "$(scim GET /ServiceProviderConfig)" '"patch":{"supported":true}' "the server says what it can do"
+made="$(scim POST /Users '{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"e2e@example.com","externalId":"e2e-1","active":true}')"
+assert_eq "$(tail -1 <<<"$made")" "201" "a person is created"
+scim_id="$(head -1 <<<"$made" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)"
+assert_contains "$(scim GET '/Users?filter=userName%20eq%20%22e2e@example.com%22')" "$scim_id" "the person is found by name"
+off='{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"Replace","path":"active","value":"False"}]}'
+assert_contains "$(scim PATCH "/Users/$scim_id" "$off")" '"active":false' "the person is switched off"
+assert_eq "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${SCIM_TOKEN}x" http://127.0.0.1:18080/scim/v2/e2e/corp-oidc/Users)" "401" "another token"
+assert_eq "$(pg_idp "select string_agg(action, ',' order by at) from audit_event where resource_id='$scim_id'")" "scim.user.create,scim.user.deactivate" "the changes were audited"
+assert_eq "$(pg_idp "select count(*) from identity_provider where position('$SCIM_TOKEN'::bytea in sealed_secrets) > 0 or spec::text like '%$SCIM_TOKEN%'")" "0" "the SCIM token is not stored in plaintext"
+case "$(kubectl -n "$NS" logs "deploy/$REL" -c rampart --tail=2000)" in *"$SCIM_TOKEN"*) fail "the SCIM token is in the application log" ;; esac
+
 log "A component policy is compiled when it is applied: a misspelt field is refused and says so (D202)"
 kubectl apply -f - <<YAML
 apiVersion: rampart.aspm.dev/v1alpha1

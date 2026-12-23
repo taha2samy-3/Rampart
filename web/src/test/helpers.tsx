@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AutomationMatch, AutomationPolicyItem, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role, RoleItem } from '@/api/types';
+import type { AutomationMatch, AutomationPolicyItem, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -98,6 +98,8 @@ export interface Scenario {
   accessFails?: boolean;
   /** The CustomRoles GET /api/v1/roles lists after the built-in ones. */
   customRoles?: RoleItem[] | 'error';
+  /** GET /api/v1/people: one page after the other, whatever the search. */
+  people?: { items: Person[]; total: number; next_cursor?: string }[] | 'error';
   /** The hierarchy nodes the caller holds a role on, and the nodes GET /api/v1/hierarchy lists. */
   hierarchyAccess?: Record<string, string>;
   hierarchy?: { path: string; name: string }[];
@@ -151,7 +153,7 @@ export interface Scenario {
   coverageStatus?: number; // an error status for /api/v1/coverage (501: the store cannot read it)
   releases?: { patterns: string[]; releases: unknown[] } | 'error'; // GET /api/v1/applications/{id}/releases (D173)
   provenance?: { items: unknown[]; configured: boolean; issuers: string[] }; // GET /api/v1/applications/{id}/provenance (D194)
-  identityProviders?: Array<{ id: string; scope: 'cluster' | 'tenant'; name: string; display_name?: string; type: 'oidc' | 'saml'; enabled: boolean; issuer?: string; entity_id?: string; metadata_url?: string; email_domains?: string[]; unapproved_domains?: string[]; saml_metadata_endpoint?: string }>;
+  identityProviders?: IdentityProviderSummary[];
 }
 
 export const analyzerKey = (a: Pick<AnalyzerItem, 'kind' | 'scope' | 'namespace' | 'name'>) => [a.kind, a.scope, a.namespace ?? '', a.name].join('/');
@@ -342,6 +344,11 @@ export function mockFetch(sc: Scenario): Calls {
         role: tenant, permissions: [...permissionsOf(tenant, sc), ...(sc.tenantPermissions ?? [])], applications: sc.access ?? {}, application_permissions: held(sc.access),
         hierarchies: sc.hierarchyAccess ?? {}, hierarchy_permissions: held(sc.hierarchyAccess),
       });
+    }
+    if (path === '/api/v1/people') {
+      if (sc.people === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      const pages = sc.people ?? [{ items: [], total: 0 }];
+      return json(pages[Number(new URL(url, 'http://x').searchParams.get('cursor') ?? 0)]);
     }
     if (path === '/api/v1/roles') {
       if (sc.customRoles === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);

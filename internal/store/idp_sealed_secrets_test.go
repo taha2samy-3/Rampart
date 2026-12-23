@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 func TestIdentityProviderSealedSecrets_OnPostgreSQL(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	_, sysStore := setupStores(t, ctx)
+	appStore, sysStore := setupStores(t, ctx)
 
 	now := time.Now().UTC()
 	tn := &domain.Tenant{ID: uuid.New(), Slug: "idps-" + uuid.NewString()[:8], DisplayName: "idps", CreatedAt: now}
@@ -50,6 +51,21 @@ func TestIdentityProviderSealedSecrets_OnPostgreSQL(t *testing.T) {
 	got, err = sysStore.GetIdentityProvider(ctx, nil, clusterName)
 	if err != nil || got == nil || string(got.SealedSecrets) != "cluster-sealed" {
 		t.Fatalf("Get cluster: %v %+v", err, got)
+	}
+	// The server reads with a role that row-level security holds to one tenant: it has to say which one, or a tenant's own provider is
+	// not there and nobody signs in with it (D235).
+	if got, err := appStore.GetIdentityProvider(ctx, &tn.ID, tenantName); err != nil || got == nil || !bytes.Equal(got.SealedSecrets, sealed) {
+		t.Fatalf("the server does not find the tenant's provider: %v %+v", err, got)
+	}
+	if got, err := appStore.GetIdentityProvider(ctx, &tn.ID, clusterName); err != nil || got == nil || got.TenantID != nil {
+		t.Fatalf("the server does not find the cluster's provider: %v %+v", err, got)
+	}
+	far := uuid.New()
+	if got, err := appStore.GetIdentityProvider(ctx, &far, tenantName); err != nil || got != nil {
+		t.Fatalf("another tenant finds the provider: %v %+v", err, got)
+	}
+	if list, err := appStore.ListIdentityProviders(ctx, &tn.ID); err != nil || !slices.ContainsFunc(list, func(p domain.IdentityProvider) bool { return p.Name == tenantName }) {
+		t.Fatalf("the sign-in page does not list the tenant's provider: %v", err)
 	}
 	list, err := sysStore.ListIdentityProviders(ctx, &tn.ID)
 	if err != nil {

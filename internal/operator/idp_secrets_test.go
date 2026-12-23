@@ -201,6 +201,13 @@ func TestIdentityProviderSecretRefusals(t *testing.T) {
 	oldCert, oldKey := selfSigned(t, "rsa2048", now.Add(-48*time.Hour), now.Add(-time.Hour))
 	otherCert, _ := selfSigned(t, "rsa2048", now.Add(-time.Hour), now.Add(time.Hour))
 
+	scim := func(ref *domain.SecretKeyRef) func() *operator.IdentityProviderCR {
+		return func() *operator.IdentityProviderCR {
+			cr := oidcCR("a", "payments", nil)
+			cr.Spec.Provisioning.SCIM = &domain.SCIMConfig{TokenSecretRef: ref}
+			return cr
+		}
+	}
 	cases := []struct {
 		name    string
 		storage bool
@@ -223,6 +230,11 @@ func TestIdentityProviderSecretRefusals(t *testing.T) {
 		{"ref without key", true, map[string]string{"payments/s:k": "v"}, func() *operator.IdentityProviderCR {
 			return oidcCR("a", "payments", &domain.SecretKeyRef{Name: "s"})
 		}, "InvalidSpec"},
+		{"SCIM without a token", true, nil, scim(nil), "InvalidSpec"},
+		{"SCIM without the key of the token", true, nil, scim(&domain.SecretKeyRef{Name: "s"}), "InvalidSpec"},
+		{"SCIM, no secret storage", false, nil, scim(&domain.SecretKeyRef{Name: "s", Key: "k"}), "SecretsUnavailable"},
+		{"SCIM, missing Secret", true, nil, scim(&domain.SecretKeyRef{Name: "s", Key: "k"}), "SecretNotFound"},
+		{"SCIM, a token that can be guessed", true, map[string]string{"payments/s:k": " " + strings.Repeat("x", 31) + "\n"}, scim(&domain.SecretKeyRef{Name: "s", Key: "k"}), "SCIMTokenTooShort"},
 		{"key pair without tls.key", true, map[string]string{"payments/kp:tls.crt": goodCert}, func() *operator.IdentityProviderCR {
 			return &operator.IdentityProviderCR{Metadata: operator.Metadata{Name: "a", Namespace: "payments"}, Spec: samlSpec("kp")}
 		}, "SecretNotFound"},
@@ -265,6 +277,37 @@ func TestIdentityProviderSecretRefusals(t *testing.T) {
 	idp, _ := e.store.GetIdentityProvider(e.ctx, &e.tenant, "a")
 	if s := e.open(t, e.tenant, idp); s.SPCertPEM != goodCert || s.SPKeyPEM != goodKey {
 		t.Error("the key pair did not survive sealing")
+	}
+}
+
+// The token of SCIM is sealed next to the client secret (D235), without the newline of the file it came from.
+func TestSCIMTokenIsSealed(t *testing.T) {
+	e := newIdPEnv(t, true)
+	token := strings.Repeat("t", 32)
+	e.secrets.Secrets["payments/okta:client"], e.secrets.Secrets["payments/okta:scim"] = []byte("c"), []byte(token+"\n")
+	cr := oidcCR("okta", "payments", &domain.SecretKeyRef{Name: "okta", Key: "client"})
+	cr.Spec.Provisioning.SCIM = &domain.SCIMConfig{TokenSecretRef: &domain.SecretKeyRef{Name: "okta", Key: "scim"}}
+	if c := idpReady(t)(e.op.ReconcileIdentityProvider(e.ctx, cr)); c.Status != "True" {
+		t.Fatalf("%+v", c)
+	}
+	idp, _ := e.store.GetIdentityProvider(e.ctx, &e.tenant, "okta")
+	if s := e.open(t, e.tenant, idp); s.SCIMToken != token || s.ClientSecret != "c" {
+		t.Errorf("sealed %+v", s)
+	}
+	if b, _ := json.Marshal(idp); bytes.Contains(b, []byte(token)) {
+		t.Error("the token can be read in the provider")
+	}
+	// A provider that has only SCIM's Secret, and then none.
+	cr.Spec.OIDC.ClientSecretRef = nil
+	idpReady(t)(e.op.ReconcileIdentityProvider(e.ctx, cr))
+	idp, _ = e.store.GetIdentityProvider(e.ctx, &e.tenant, "okta")
+	if s := e.open(t, e.tenant, idp); s.SCIMToken != token || s.ClientSecret != "" {
+		t.Errorf("sealed %+v", s)
+	}
+	cr.Spec.Provisioning.SCIM = nil
+	idpReady(t)(e.op.ReconcileIdentityProvider(e.ctx, cr))
+	if idp, _ = e.store.GetIdentityProvider(e.ctx, &e.tenant, "okta"); len(idp.SealedSecrets) != 0 {
+		t.Error("the token stays after scim was taken out")
 	}
 }
 

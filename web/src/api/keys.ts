@@ -14,6 +14,7 @@ export const qk = {
   settings: () => ['settings'] as const,
   limits: () => ['limits'] as const,
   roles: () => ['roles'] as const,
+  people: (search: string) => ['people', search] as const,
   audit: (f: { actor?: string; action?: string }) => ['audit', f.actor ?? '', f.action ?? ''] as const,
   access: () => ['access'] as const,
   bindings: () => ['bindings'] as const,

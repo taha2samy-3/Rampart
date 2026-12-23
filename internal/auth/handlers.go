@@ -55,7 +55,10 @@ type HandlerDeps struct {
 	Audit             AuditStore
 	// Revoker ends sessions an identity provider ends (SAML Single Logout, OIDC Back-Channel Logout, D199). It works
 	// across tenants; without it those requests are refused.
-	Revoker      SessionRevoker
+	Revoker SessionRevoker
+	// SCIM says who an identity provider switched off, and the groups it pushed (D235). Without it nobody signs in with a provider that
+	// has provisioning.scim.
+	SCIM         SCIMStore
 	LocalLimiter *RateLimiter // default: 10 attempts per client address per minute
 
 	DeviceAuth *DeviceAuthManager
@@ -995,8 +998,40 @@ func (h *Handlers) deviceToken(w http.ResponseWriter, r *http.Request) {
 // finishLogin is the part of a sign-in that follows a verified identity, the same for OIDC and SAML (doc 14 section 2
 // step 4): who the provider's settings let in, the tenant, the person, their role and the session.
 func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method string, idpObj *domain.IdentityProvider, claims Claims, tenantSlug, returnTo string) {
+	tenant, err := h.Tenants.GetTenantBySlug(r.Context(), tenantSlug)
+	if err != nil || tenant == nil {
+		loginErrorFor(w, r, method, "tenant_not_found")
+		return
+	}
+	person := User{Issuer: claims.Issuer, Subject: claims.Subject, Email: claims.Email, Name: claims.Name}
 	newMembers, idle, absolute := true, time.Duration(0), time.Duration(0)
-	if idpObj != nil { // D27, D227
+	var sent domain.SCIMSignIn // what the provider said of the person before they came (D235)
+	if idpObj != nil {         // D27, D227
+		if idpObj.TenantID != nil {
+			if *idpObj.TenantID != tenant.ID { // the lookup never gives one; a tenant's provider signs nobody in elsewhere
+				loginErrorFor(w, r, method, "no_access")
+				return
+			}
+			person.Tenant = tenant.ID
+		}
+		if idpObj.Spec.Provisioning.SCIM != nil {
+			if h.SCIM == nil {
+				h.Logger.Error("sign-in refused: this server cannot read who the identity provider switched off", "idp", idpObj.Name)
+				loginErrorFor(w, r, method, "internal")
+				return
+			}
+			if sent, err = h.SCIM.SCIMSignInOf(r.Context(), SCIMConnection(tenant.ID, idpObj), person.IssuerKey(), claims.Subject, claims.Email, claims.Groups); err != nil {
+				h.Logger.Error("read what the identity provider sent about the person", "idp", idpObj.Name, "err", err)
+				loginErrorFor(w, r, method, "internal")
+				return
+			}
+			if sent.ID != nil && !sent.Active {
+				h.Logger.Warn("sign-in refused: the identity provider switched the person off", "idp", idpObj.Name, "subject", claims.Subject)
+				loginErrorFor(w, r, method, "deactivated")
+				return
+			}
+			claims.Groups = sent.Groups
+		}
 		if err := idpObj.AdmitLogin(claims.Email, claims.Groups); err != nil {
 			code := "no_access"
 			switch {
@@ -1015,20 +1050,6 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method st
 		newMembers = idpObj.Spec.Provisioning.CreatesMembers()
 		idle, absolute = idpObj.Spec.Session.Timeouts()
 	}
-
-	tenant, err := h.Tenants.GetTenantBySlug(r.Context(), tenantSlug)
-	if err != nil || tenant == nil {
-		loginErrorFor(w, r, method, "tenant_not_found")
-		return
-	}
-	person := User{Issuer: claims.Issuer, Subject: claims.Subject, Email: claims.Email, Name: claims.Name}
-	if idpObj != nil && idpObj.TenantID != nil {
-		if *idpObj.TenantID != tenant.ID { // the lookup never gives one; a tenant's provider signs nobody in elsewhere
-			loginErrorFor(w, r, method, "no_access")
-			return
-		}
-		person.Tenant = tenant.ID
-	}
 	userID, err := h.Identity.UpsertUser(r.Context(), person)
 	if err != nil {
 		h.Logger.Error("upsert user", "err", err)
@@ -1041,7 +1062,12 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method st
 		return
 	}
 	role := h.Policy.Resolve(claims.Email, claims.Subject, claims.Groups, existing)
-	if existing == "" && !newMembers { // provisioning.jit: false
+	switch {
+	case sent.ID != nil: // the provider sent them: that lets them in, and more than reading comes from a role somebody gave
+		if role == "" {
+			role = RoleViewer
+		}
+	case existing == "" && !newMembers: // provisioning.jit: false
 		role = ""
 	}
 	if role == "" {
@@ -1065,6 +1091,19 @@ func (h *Handlers) finishLogin(w http.ResponseWriter, r *http.Request, method st
 		h.Logger.Error("create session", "err", err)
 		loginErrorFor(w, r, method, "internal")
 		return
+	}
+	if sent.ID != nil {
+		in, err := h.SCIM.LinkSCIMUser(r.Context(), SCIMConnection(tenant.ID, idpObj), *sent.ID, userID)
+		if err != nil {
+			h.Logger.Error("link the person to what the identity provider sent", "err", err)
+			_ = h.Identity.DeleteSession(r.Context(), tenant.ID, rec.ID)
+			loginErrorFor(w, r, method, "internal")
+			return
+		}
+		if !in {
+			loginErrorFor(w, r, method, "deactivated")
+			return
+		}
 	}
 	h.Sessions.SetCookie(w, value, rec.ExpiresAt)
 	telemetry.RecordLogin(r.Context(), method, "success")

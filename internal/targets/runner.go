@@ -13,6 +13,7 @@ import (
 	"os"
 	"rampart/internal/objectstore"
 	"rampart/internal/operator"
+	"rampart/internal/scim"
 	"rampart/internal/scoring"
 	"rampart/internal/secrets"
 	"rampart/internal/workflow"
@@ -545,6 +546,13 @@ func (r *Runner) Run(ctx context.Context) error {
 			return err
 		}
 		h.RegisterRoutes(mux)
+		// The identity providers that manage people and groups by themselves (D235).
+		if people, ok := storeBackend.(scim.Store); ok {
+			scim.New(scim.Deps{
+				Store: people, Tenants: h.Tenants, IdPs: storeBackend, Audit: storeBackend, OpenIdPSecrets: h.OpenIdPSecrets,
+				PublicURL: r.cfg.Server.PublicURL, Logger: r.logger,
+			}).RegisterRoutes(mux)
+		}
 	}
 
 	// The SPA owns every path the backend does not (deep links fall back to index.html).
@@ -715,6 +723,9 @@ func (r *Runner) buildAuthHandlers(st, sys store.Store, authn *auth.Authenticato
 		deps.Revoker = rv
 	} else {
 		r.logger.Warn("no system database connection: SAML Single Logout and OIDC back-channel logout are refused")
+	}
+	if ps, ok := st.(auth.SCIMStore); ok {
+		deps.SCIM = ps
 	}
 	if rs, ok := st.(auth.SAMLReplayStore); ok {
 		deps.SAMLReplay = rs // the PostgreSQL store; without it SAML sign-in is refused (D172)

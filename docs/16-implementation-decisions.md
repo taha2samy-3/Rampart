@@ -5053,3 +5053,33 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **After the update.** Migration 98 widens two checks of the database. During a rolling update a server of the old version gives nothing for a role `custom:<name>`.
 
 **Tests.** `permission_test.go` and `custom_role_crd_test.go` (the resource offers what the server grants), `custom_roles_test.go` on PostgreSQL (by resource, by the API, two tenants, two roles of one name, giving more than one holds, uploads on both paths), `roles.test.tsx`, and the cluster test. `web/src/test/roles.json` is written by a Go test from the server's own list, so the tests of the screen cannot use a permission that does not exist.
+
+## D235: the identity provider manages people and groups, SCIM 2.0 (2026-12-23)
+
+**Context.** docs/01 (H4) and docs/14 section 6 plan SCIM. Until now somebody who left the company kept their session for up to a day and stayed a member for good, and a change of a group counted from the next sign-in only.
+
+**Decision.**
+- **`provisioning.scim.tokenSecretRef` on `IdentityProvider` and `ClusterIdentityProvider`**, and nothing else to set. The operator seals the token with the provider's other secrets (D198) and refuses one under 32 characters: whoever has it can let people in and lock them out.
+- **The address names the tenant and the provider:** `/scim/v2/<tenant>/<provider>`. docs/14 had one address and one token for a tenant. A tenant can have two providers, and each has to see only what it sent: the standard makes the server answer "taken" for a user name that another one uses. An unknown tenant, an unknown provider, one without `scim` and a wrong token get the same answer.
+- **Sent is not signed in.** What the provider sends is stored as it is and gives a membership at the first sign-in. So nobody has a role in a tenant because of an e-mail address that was never proven.
+- **Switched off is out at once:** the sessions, the tokens of the device login, and the membership. A deleted person leaves a mark, because without it their next sign-in would be that of somebody new, and `jit` would let them in again.
+- **A sign-in and a switch-off that cross** end with the person outside: the sign-in looks once more after it has made the session.
+- **For a group that is pushed, what was pushed counts**, and the claim for the others. docs/14 said that a person who was sent has only pushed groups. Okta pushes only the groups an administrator picks, so the others would have been lost without a word.
+- **What a `PUT` leaves out stays.** RFC 7644 section 3.5.1 leaves this to the server. The other choice would switch somebody on again with a request that does not speak of `active`.
+- **Only `eq` and `and` in a filter.** Okta and Entra ID send nothing else. A filter that is not understood is refused: a provider that got everybody as the answer would take the first one for the person it looked for.
+- **When it cannot be told whether somebody was switched off, they are not let in.**
+- **Not built:** bulk requests, sorting, ETags, groups in groups, two valid tokens at once, and SCIM for the provider in the server's configuration file (`auth.oidc`), which has no resource. `ServiceProviderConfig` says so to the provider.
+
+**The people, on the screen.** Administration, "People" and `GET /api/v1/people`: members, people who were sent and have not come, and people who were switched off, with role, groups and last sign-in. It is for those who give roles in some place or manage the integrations. The last sign-in is the one to this tenant (`tenant_member.last_sign_in_at`): the date on the person is that of all tenants and would tell one tenant about another. Nobody is edited there. The page "Identity providers" has the address to copy, and how many people and groups came.
+
+**Tenant self-service** (docs/09) is closed with this. A tenant makes its roles, providers, bindings, policies, sources and exceptions in its own namespaces, and sees its limits and people. Creating a tenant stays with the platform: it decides which namespaces belong to whom (D20).
+
+**Found on the way.**
+- **Nobody could sign in with a tenant's own `IdentityProvider`.** The server read the providers without saying for which tenant, and row-level security then hides those of a tenant. Only a `ClusterIdentityProvider` and `auth.oidc` worked. The tests used the operator's database role, which sees everything, or the store in memory. They now use the server's role.
+- The page of the identity providers listed cluster providers that are for other tenants only.
+
+**Not verified.** Neither Okta nor Entra ID has been connected. The requests in the tests are those in their documentation. Entra's documentation asks new gallery applications for OAuth in place of a long-lived token; an application that a company adds by itself can use a token.
+
+**Migration 99** adds three tables and one column. A server of the old version during the update does not read them, so it does not refuse somebody who is switched off in that minute; the new one ends their session when the provider says so.
+
+**Tests.** `internal/scim`: the filter, `PATCH` and refusals, with fuzzing. `internal/store/scim_test.go` on PostgreSQL with a real sign-in: the requests of Okta and of Entra ID, switching off, somebody who was there before, groups in open sessions, two providers, two tenants, pages and each refusal. `internal/auth/scim_test.go`, the operator, `people_test.go`, `people.test.tsx`, and the cluster test.

@@ -17,7 +17,7 @@ export interface LoginSearch {
 
 const KNOWN = [
   'invalid_state', 'invalid_response', 'idp_error', 'idp_not_found', 'email_unverified', 'domain_unverified', 'domain_not_allowed',
-  'group_required', 'acr_not_met', 'tenant_not_found', 'no_access', 'internal',
+  'group_required', 'deactivated', 'acr_not_met', 'tenant_not_found', 'no_access', 'internal',
 ];
 
 /** An illustration made of the product's own claim: a real score bar, not artwork. */

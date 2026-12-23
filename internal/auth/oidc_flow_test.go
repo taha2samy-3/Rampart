@@ -87,6 +87,11 @@ type env struct {
 
 func newEnv(t *testing.T, policy auth.RolePolicy) *env {
 	t.Helper()
+	return newEnvWith(t, policy, func(*auth.HandlerDeps) {})
+}
+
+func newEnvWith(t *testing.T, policy auth.RolePolicy, change func(*auth.HandlerDeps)) *env {
+	t.Helper()
 	idp := newFakeIdP(t)
 	st := ingest.NewMemoryStore()
 	tenant := domain.NewID()
@@ -99,10 +104,12 @@ func newEnv(t *testing.T, policy auth.RolePolicy) *env {
 	sm.SetClock(func() time.Time { return e.now })
 	authn := auth.NewAuthenticatorWithStore(st)
 	authn.SetSessions(sm)
-	h := auth.NewHandlers(auth.HandlerDeps{
+	deps := auth.HandlerDeps{
 		OIDC:     auth.NewOIDCClient(auth.OIDCConfig{Issuer: idp.srv.URL, ClientID: "rampart", ClientSecret: "s", RedirectURL: "http://rampart.test/auth/oidc/default/callback", RequireEmailVerified: true}),
 		Sessions: sm, Identity: st, Tenants: st, IdPs: st, Authn: authn, Policy: policy, Version: "9.9.9",
-	})
+	}
+	change(&deps)
+	h := auth.NewHandlers(deps)
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	e.h = mux

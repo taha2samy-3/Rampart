@@ -33,6 +33,11 @@ func (s openingIdPStore) GetIdentityProvider(ctx context.Context, tenantID *uuid
 	return idp, nil
 }
 
+// OpenIdPStore is a store of identity providers that gives each one with its secrets opened.
+func OpenIdPStore(inner IdPStore, open IdPSecretOpener) IdPStore {
+	return openingIdPStore{inner: inner, open: open}
+}
+
 // ListIdentityProviders lists providers for the sign-in page: no secret is opened for a list.
 func (s openingIdPStore) ListIdentityProviders(ctx context.Context, tenantID *uuid.UUID) ([]domain.IdentityProvider, error) {
 	return s.inner.ListIdentityProviders(ctx, tenantID)

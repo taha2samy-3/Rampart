@@ -180,8 +180,9 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/risk-acceptances/{id}/proofs", a.handleListProofs)
 	routes.HandleFunc("GET /api/v1/risk-acceptances/{id}/proofs/{proof}", a.handleGetProof)
 	routes.HandleFunc("GET /api/v1/settings", a.handleGetSettings)
-	routes.HandleFunc("GET /api/v1/limits", a.handleGetLimits) // D233
-	routes.HandleFunc("GET /api/v1/roles", a.handleListRoles)  // D234
+	routes.HandleFunc("GET /api/v1/limits", a.handleGetLimits)  // D233
+	routes.HandleFunc("GET /api/v1/roles", a.handleListRoles)   // D234
+	routes.HandleFunc("GET /api/v1/people", a.handleListPeople) // D235
 	routes.HandleFunc("PATCH /api/v1/settings", a.handlePatchSettings)
 	routes.HandleFunc("GET /api/v1/applications", a.handleListApplications)
 	routes.HandleFunc("GET /api/v1/applications/{id}/summary", a.handleApplicationSummary)

@@ -139,6 +139,22 @@ spec:
                     stripGroupPrefix:
                       type: string
                       description: "Removed from the start of each group that groupFilter keeps. Access bindings name the group without it."
+                    scim:
+                      type: object
+                      required: [tokenSecretRef]
+                      description: "Lets the provider create, change and switch off people, and keep groups, by itself (SCIM 2.0) at /scim/v2/<tenant>/<name of this resource>. Absent: it cannot."
+                      properties:
+                        tokenSecretRef:
+                          type: object
+                          required: [name, key]
+                          description: "The token the provider sends: a key of a Secret in this resource's namespace, at least 32 characters. The operator reads and seals it; the provider is not Ready while it cannot."
+                          properties:
+                            name:
+                              type: string
+                              minLength: 1
+                            key:
+                              type: string
+                              minLength: 1
                 session:
                   type: object
                   properties:

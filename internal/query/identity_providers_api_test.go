@@ -43,6 +43,9 @@ func TestListIdentityProvidersEndpoint(t *testing.T) {
 			},
 		},
 	}
+	if err := st.CreateTenant(context.Background(), &domain.Tenant{ID: tenantID, Slug: "acme"}); err != nil {
+		t.Fatal(err)
+	}
 	authn := auth.NewAuthenticatorWithStore(st)
 	tok := auth.FormatToken(tenantID, "admin_tok_idp")
 	authn.RegisterToken(tok, &auth.TokenRecord{
