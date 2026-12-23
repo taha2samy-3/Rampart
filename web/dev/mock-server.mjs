@@ -35,11 +35,19 @@ const AUTOMATION = [
 ];
 // Exceptions (D231): one in force, one that waits, one that matches too much.
 const CLUSTER_SOURCES = [
-  { name: 'cluster-scanners', cluster: 'prod-eu', interval: '5m0s', checked_at: new Date(Date.now() - 140e3).toISOString(), resources: [
+  { name: 'cluster-scanners', cluster: 'prod-eu', interval: '5m0s', running_images: true, checked_at: new Date(Date.now() - 140e3).toISOString(), resources: [
     { resource: 'vulnerabilityreports.aquasecurity.github.io', parser: 'trivyoperator', workloads: 18, reports: 27, read_at: new Date(Date.now() - 52 * 60e3).toISOString() },
     { resource: 'configauditreports.aquasecurity.github.io', parser: 'trivyoperator', workloads: 18, reports: 18, read_at: new Date(Date.now() - 26 * 3600e3).toISOString() },
     { resource: 'policyreports.wgpolicyk8s.io', parser: 'policyreport', workloads: 0, reports: 0, reason: 'NotInCluster' },
   ] },
+];
+
+const RUNNING = [
+  { workload: { cluster: 'prod-eu', namespace: 'payments', apiVersion: 'apps/v1', kind: 'Deployment', name: 'checkout' }, container: 'web', reference: 'ghcr.io/acme/checkout:2.14.1', digest: 'sha256:09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e', pods: 6, source: 'cluster-scanners', first_seen: new Date(Date.now() - 3 * 86400e3).toISOString(), seen_at: new Date(Date.now() - 140e3).toISOString(),
+    build: { verified: true, level: 3, repository: 'https://github.com/acme/checkout', commit: '2f28d66fec4786d7e0fe6e549407932b73435b81', ref: 'refs/heads/main', at: new Date(Date.now() - 3.1 * 86400e3).toISOString() } },
+  { workload: { cluster: 'prod-eu', namespace: 'payments', apiVersion: 'batch/v1', kind: 'CronJob', name: 'settlement-report-generator' }, container: 'job', reference: 'ghcr.io/acme/settlement-report-generator:2026-12-01', digest: 'sha256:5b8e4131aafbac111d3404970ccc0a936f77654bba5f691e09e70fd99387e52b', pods: 1, source: 'cluster-scanners', first_seen: new Date(Date.now() - 21 * 86400e3).toISOString(), seen_at: new Date(Date.now() - 140e3).toISOString(),
+    build: { verified: false, repository: 'git@gitlab.acme.example:payments/settlement.git', commit: '81c0ffee4786d7e0fe6e549407932b73435b8100', ref: 'main', at: new Date(Date.now() - 22 * 86400e3).toISOString() } },
+  { workload: { cluster: 'prod-eu', namespace: 'payments', apiVersion: 'apps/v1', kind: 'StatefulSet', name: 'ledger-cache' }, container: 'redis', reference: 'docker.io/library/redis:7.2', digest: 'sha256:c41131aafbac111d3404970ccc0a936f77654bba5f691e09e70fd99387e52be0', pods: 3, source: 'cluster-scanners', first_seen: new Date(Date.now() - 88 * 86400e3).toISOString(), seen_at: new Date(Date.now() - 140e3).toISOString() },
 ];
 
 const EXCEPTIONS = [
@@ -1454,6 +1462,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET') {
       if (p === '/api/v1/hierarchy') return json(res, { items: [] });
       if (p === '/api/v1/snapshots') return json(res, { configured: true, items: snapshots(url.searchParams) });
+      if (/^\/api\/v1\/(applications|findings)\/[^/]+\/running$/.test(p)) return json(res, scenario === 'populated' ? { items: p.includes('/findings/') ? RUNNING.slice(0, 1) : RUNNING, configured: true } : { items: [], configured: false });
       if (p === '/api/v1/cluster-sources') return json(res, { items: scenario === 'populated' ? CLUSTER_SOURCES : [], configured: true });
       if (p === '/api/v1/exceptions') return json(res, { items: scenario === 'populated' ? EXCEPTIONS : [], configured: true });
       if (p === '/api/v1/dedup-policies') return json(res, scenario === 'populated' ? { configured: true, set_aside: 37, items: [

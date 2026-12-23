@@ -5143,3 +5143,30 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Migration 101** adds one column, two indexes and one table, and widens two checks. Its way back opens again what a policy set aside.
 
 **Tests.** `internal/crosstool`: a table, and every combination of three findings, where the result needs no second change and nothing is hidden behind something less severe. `internal/store/crosstool_test.go` on PostgreSQL: the second tool, its own closing, the first one gone, severity, tickets, people's decisions, code, the policy on and off, the cluster's policy, aliases, and three tools at the same moment. The operator, `rampart apply`, the API, `DedupPolicies.test.tsx`, and the cluster test.
+
+## D238: what runs in the cluster, and the commit it was built from (2026-12-23)
+
+**Context.** docs/01 (B8) and docs/03 plan a graph from repository to image to workload, with stored edges. The question behind it is short: does this flaw run anywhere, and which commit is it that runs. The build side was there: verified provenance (D194), and uploads that name the digest of the image. What was missing is the running side.
+
+**Decision.**
+- **The pods say what runs**, not the templates of the workloads. A template names a tag, and a tag is moved. The status of a container has the digest that the node pulled. During an update a workload runs two versions, and both are shown.
+- **`runningImages` of a `ClusterScanSource`, off by default**, with its own value in the chart. A list of pods is more than a list of reports: Kubernetes cannot give it without the environment variables that are written in the pod. The server keeps the names, the images and the owners.
+- **The digest joins the two sides, and only the digest.** A tag that is the same proves nothing.
+- **Signed first, said second.** A verified provenance is shown with its SLSA level. Without one, the newest upload that named the digest and a commit is shown as "said by the upload, not signed". Without either, the screen says that it is not known.
+- **It is worked out when it is read.** Stored edges would have to be made again when provenance arrives late, when a build is sent twice, and when an application is deleted. One table holds what was seen; indexes on the digest find the rest. The table `asset_edge` of docs/12 stays unused.
+- **Whose image it is.** The label `rampart.aspm.dev/application` on the workload or its namespace, or provenance for the digest that was sent to the application, or the image among the application's assets.
+- **All of the list or nothing.** When the list of the pods fails half-way, or an owner cannot be asked, what was seen before stays: a part would look like workloads that are gone. A source that no longer asks for the pods forgets them.
+- **Nothing is scored by it.** An image that is not seen may run in another cluster, so "not running" is not a reason to lower a risk. For the same reason a finding says where it runs, and says nothing when no place is known.
+
+**On the screen.** The overview of an application has "Running in the cluster": workload, image, digest, pods, commit, and who says so. A finding has "Runs in", for an image, for a repository whose builds run, and for a workload. The tab "From the cluster" says whether the pods are read, and why not.
+
+**Not built.**
+- Signatures of images, and in-toto predicates other than SLSA provenance. An admission policy in the cluster checks them at the moment that counts, when the image starts, and its reports are read by D236.
+- Labels and annotations inside the image, such as `org.opencontainers.image.revision`. Reading them needs access to every registry, and nobody signs them.
+- Provenance of builders other than GitHub Actions (D194).
+
+**Not verified.** That the digest a node reports is the one a provenance names has been checked against the documentation and in tests, not on a real build. For an image of several architectures a runtime could report the digest of one architecture while the provenance names the index. The build is then "not known", never a wrong one.
+
+**Migration 102** adds one table and two indexes. A server of the old version does not read them.
+
+**Tests.** `internal/collector/running_test.go`: owners, two versions, tags that moved, namespaces of nobody, each failure, switching off. The Kubernetes client against an HTTP server. `internal/store/running_image_test.go` on PostgreSQL with two tenants: each way to an application and to a finding, signed over said, the ways a repository is written, and a look from end to end. The API, `running.test.tsx`, `hack/helm-tests/collector.sh`, and the cluster test: a Deployment with its digest and application, forgotten when it is deleted.

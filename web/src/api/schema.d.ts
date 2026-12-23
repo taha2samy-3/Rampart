@@ -1464,6 +1464,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/applications/{id}/running": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The images of an application that run in the cluster, by workload, each with the commit and the build it comes from (D238) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What runs */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunningImagesResponse"];
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings/{id}/running": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where the image of a finding runs, or what was built from its repository (D238) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What runs */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunningImagesResponse"];
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dedup-policies": {
         parameters: {
             query?: never;
@@ -9630,6 +9720,8 @@ export interface components {
             name: string;
             reason?: string;
             resources: components["schemas"]["ClusterSourceResource"][];
+            running_images?: boolean;
+            running_reason?: string;
         };
         ClusterSourceResource: {
             parser: string;
@@ -9664,6 +9756,34 @@ export interface components {
             namespace?: string;
             origin: string;
             ref: string;
+        };
+        ImageBuild: {
+            /** Format: date-time */
+            at: string;
+            commit?: string;
+            level?: number;
+            ref?: string;
+            repository?: string;
+            run?: string;
+            verified: boolean;
+        };
+        RunningImageView: {
+            build?: components["schemas"]["ImageBuild"];
+            container: string;
+            digest?: string;
+            /** Format: date-time */
+            first_seen: string;
+            pods: number;
+            reference: string;
+            /** Format: date-time */
+            seen_at: string;
+            source: string;
+            workload: components["schemas"]["Workload"];
+        };
+        RunningImagesResponse: {
+            configured: boolean;
+            items: components["schemas"]["RunningImageView"][];
+            more?: boolean;
         };
     };
     responses: never;

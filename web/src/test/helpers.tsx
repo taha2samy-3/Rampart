@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AutomationMatch, AutomationPolicyItem, DedupPolicies, ClusterSourceItem, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
+import type { AutomationMatch, AutomationPolicyItem, DedupPolicies, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -144,6 +144,7 @@ export interface Scenario {
   exceptions?: ExceptionItem[];
   clusterSources?: ClusterSourceItem[];
   clusterSourcesFail?: boolean;
+  running?: Partial<RunningImages> | 'error'; // GET /api/v1/applications/{id}/running and /api/v1/findings/{id}/running (D238)
   exceptionsFail?: boolean;
   limits?: TenantLimits | 'error';
   /** The pages of matches by the ref of the policy. */
@@ -311,6 +312,9 @@ export function mockFetch(sc: Scenario): Calls {
       if (path.endsWith('/impact')) return json(sc.vuln?.impact ?? { id, findings: 0, open: 0, applications: [] });
       const record = sc.vuln?.record;
       return json(record ? { id, known: true, record, links: (record as { links?: string[] }).links ?? [] } : { id, known: false, links: [`https://nvd.nist.gov/vuln/detail/${id}`] });
+    }
+    if (/^\/api\/v1\/(applications|findings)\/[^/]+\/running$/.test(path)) {
+      return sc.running === 'error' ? json({ type: 'u', title: 'boom', status: 500 }, 500) : json(sc.running ?? { items: [], configured: false });
     }
     if (path.startsWith('/api/v1/findings/') && path.endsWith('/events')) return json({ items: sc.events?.length ? sc.events : null });
     if (path === '/api/v1/findings/bulk' && init?.method === 'POST') {

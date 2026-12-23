@@ -150,6 +150,14 @@ A `ClusterScanSource` names resources of the cluster that hold reports, and the 
 
 What a parser makes of each kind of report is in the README of the parsers repository.
 
+**What runs.** With `runningImages: true` a look lists the pods as well (D238), and keeps which workload runs which image. The digest of a running image is compared with what the builds said:
+
+1. A verified provenance for this digest (D194): repository, commit, SLSA level.
+2. Else the newest upload whose context had this `image_digest` and a `commit`. It is shown as said by the upload, not signed.
+3. Else it is not known.
+
+It is worked out when it is read, so provenance that arrives after the image started counts at once. When the pods cannot be listed, what was seen last stays.
+
 ## 9. CI gate
 
 `POST /api/v1/gate` with `{source, context{commit|imageDigest}, expect[], wait: true}`: waits for the declared runs (and linked Dependency-Track sync runs) to reach a final, scored status, compares the run's *new* and *reactivated* findings with `failOn` and with the automation policies that have `failGate` (D230), returns `{pass: bool, reasons[], summary, url}` and the SARIF subset for PR annotation. `rampart gate --wait` in CLI.

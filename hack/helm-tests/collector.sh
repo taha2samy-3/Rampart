@@ -15,7 +15,14 @@ grep -qF '{"apiGroups":["reports.example.com"],"resources":["vulnerabilityreport
 grep -qF '{"apiGroups":["apps"],"resources":["deployments","replicasets","statefulsets","daemonsets"],"verbs":["get"]}' <<<"$got" || fail "the workloads are not in the role: $got"
 [ "$(yq -p=json '[.[].verbs[]] | unique | join(",")' <<<"$got")" = "get,list" ] || fail "the collector may do more than read: $got"
 if grep -qE 'secrets|configmaps' <<<"$got"; then fail "the collector may read Secrets or ConfigMaps: $got"; fi
+if grep -qF '"resources":["pods"],"verbs":["list"]' <<<"$got"; then fail "the collector may list pods without collector.runningImages: $got"; fi
 echo "ok   reads what is listed, and only reads"
+
+got="$(rules --set collector.enabled=true --set collector.runningImages=true)"
+grep -qF '{"apiGroups":[""],"resources":["pods"],"verbs":["list"]}' <<<"$got" || fail "the pods are not in the role: $got"
+if grep -qE 'pods/|secrets|configmaps' <<<"$got"; then fail "the collector may do more with pods than list them: $got"; fi
+[ -z "$(rules --set collector.runningImages=true)" ] || fail "the pods may be listed although the collector is off"
+echo "ok   lists pods only when it is asked to (D238)"
 
 token() { helm template t "$CHART" --namespace rampart --show-only templates/deployment.yaml "$@" | sed -n 's/.*automountServiceAccountToken: //p'; }
 [ "$(token --set operator.enabled=false)" = false ] || fail "a token without the operator and the collector"

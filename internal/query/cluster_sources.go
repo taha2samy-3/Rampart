@@ -27,6 +27,9 @@ type ClusterSourceItem struct {
 	Reason    string                  `json:"reason,omitempty"`
 	CheckedAt *time.Time              `json:"checked_at,omitempty"`
 	Resources []ClusterSourceResource `json:"resources"`
+	// RunningImages is true when the source reads the pods too, and RunningReason why it cannot (D238).
+	RunningImages bool   `json:"running_images,omitempty"`
+	RunningReason string `json:"running_reason,omitempty"`
 }
 
 // ClusterSourceResource is one kind of report.
@@ -84,10 +87,14 @@ func clusterSourceItem(p domain.StoredPolicyObject, statuses []domain.ClusterSca
 		return it
 	}
 	it.Cluster, it.Interval, it.Reason = sp.Cluster, sp.Every().String(), "Pending"
+	it.RunningImages = sp.RunningImages
 	reasons := map[string]string{}
 	for _, st := range statuses {
 		if st.Name == p.Name && st.SpecHash == collector.SpecHash(sp) {
 			it.Reason, it.CheckedAt = st.Reason, &st.CheckedAt
+			if st.Running != nil {
+				it.RunningReason = st.Running.Reason
+			}
 			for _, r := range st.Resources {
 				reasons[r.Resource] = r.Reason
 			}

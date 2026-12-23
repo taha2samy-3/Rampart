@@ -74,7 +74,8 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | `GET /applications/{id}/sbom?format=cyclonedx\|spdx` | Merged SBOM |
 | `GET /applications/{id}/vex?format=openvex\|cyclonedx` | Current triage as VEX (built, D47; csaf not built) |
 | `GET /hierarchy`, `GET /hierarchy/{id}/rollup` | Business-unit tree and roll-ups |
-| `GET /assets`, `GET /assets/{id}`, `GET /assets/{id}/graph` | Assets and code-to-cloud edges |
+| `GET /applications/{id}/running`, `GET /findings/{id}/running` | The images that run in the cluster, each with its workload and the build it comes from (`build.verified`: signed, or only said by an upload). `configured: false`: nothing reads the pods. At most 500, then `more` (D238) |
+| `GET /assets`, `GET /assets/{id}` | Assets |
 | `GET /components?purl=` | "Where is this package used" across the tenant |
 | `GET /coverage` | Assets without recent scans per category |
 

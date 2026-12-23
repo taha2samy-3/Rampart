@@ -137,6 +137,11 @@ rules:
     resources: {{ toJson .resources }}
     verbs: [get, list]
   {{- end }}
+  {{- if .Values.collector.runningImages }}
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  {{- end }}
   {{- range .Values.collector.workloads }}
   - apiGroups: [{{ .group | quote }}]
     resources: {{ toJson .resources }}

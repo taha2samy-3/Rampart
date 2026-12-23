@@ -17,13 +17,12 @@ import (
 
 // api is the part of a Kubernetes API that is read.
 type api struct {
-	t    *testing.T
-	seen []string
-	kind map[string]bool // kinds of apps/v1 that are served
+	t      *testing.T
+	kind   map[string]bool // kinds of apps/v1 that are served
+	noPods bool
 }
 
 func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	a.seen = append(a.seen, r.Method+" "+r.URL.Path)
 	if r.Method != http.MethodGet {
 		a.t.Errorf("%s %s: the collector only reads", r.Method, r.URL.Path)
 	}
@@ -43,6 +42,21 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	const reports = "/apis/reports.example.com/v1/"
 	switch r.URL.Path {
+	case "/api/v1/pods":
+		if a.noPods {
+			fail(http.StatusForbidden, "Forbidden")
+			return
+		}
+		if r.URL.Query().Get("continue") == "" {
+			_, _ = fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","metadata":{"continue":"next"},"items":[{"kind":"Pod","apiVersion":"v1",
+				"metadata":{"name":"web-1-x","namespace":"shop","labels":{"a":"b"},"ownerReferences":[{"apiVersion":"apps/v1","kind":"ReplicaSet","name":"web-1","uid":"x","controller":true}]},
+				"spec":{"nodeName":"n1","initContainers":[{"name":"init","image":"init:1"}],"containers":[{"name":"web","image":"acme/web:1"},{"name":"late","image":"acme/late:1"}]},
+				"status":{"phase":"Running","initContainerStatuses":[{"name":"init","image":"init:1","imageID":"init@sha256:0"}],
+					"containerStatuses":[{"name":"late","image":"acme/late:1","imageID":"","ready":false,"restartCount":0},{"name":"web","image":"docker.io/acme/web:1","imageID":"docker.io/acme/web@sha256:1","ready":true,"restartCount":3,"started":true}]}}]}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","metadata":{},"items":[{"kind":"Pod","apiVersion":"v1","metadata":{"name":"debug","namespace":"shop"},
+			"spec":{"containers":[]},"status":{"containerStatuses":[{"name":"eph","image":"busybox:1","imageID":"busybox@sha256:2"}]}},{"kind":"Pod","apiVersion":"v1","metadata":{"name":"waiting","namespace":"shop"}}]}`)
 	case "/api/v1/namespaces":
 		list("", object(map[string]any{"name": "kube-system", "uid": "the-cluster"}), object(map[string]any{"name": "shop", "labels": map[string]any{"team": "a"}}))
 	case reports + "vulnerabilityreports":
@@ -173,5 +187,34 @@ func TestFind(t *testing.T) {
 	}
 	if _, err := find("apps/v1", "Deployment", "shop", "none"); !errors.Is(err, collector.ErrNotServed) {
 		t.Errorf("the kind is not served any more: %v", err)
+	}
+}
+
+// The image is the one the pod names, and the id is what the node pulled. A container that has not started has none.
+func TestPods(t *testing.T) {
+	c, a := newCluster(t)
+	var got []collector.Pod
+	each := func(p collector.Pod) error { got = append(got, p); return nil }
+	if err := c.Pods(t.Context(), each); err != nil || len(got) != 3 {
+		t.Fatalf("both pages: %+v %v", got, err)
+	}
+	if p := got[0]; p.Name != "web-1-x" || p.Namespace != "shop" || p.Labels["a"] != "b" || len(p.Owners) != 1 || p.Owners[0].Kind != "ReplicaSet" || !p.Owners[0].Controller ||
+		len(p.Containers) != 1 || p.Containers[0] != (collector.Container{Name: "web", Image: "acme/web:1", ImageID: "docker.io/acme/web@sha256:1"}) {
+		t.Errorf("the pod is %+v", p)
+	}
+	if p := got[1]; len(p.Containers) != 1 || p.Containers[0].Image != "busybox:1" {
+		t.Errorf("a container that the pod does not name: %+v", p)
+	}
+	if len(got[2].Containers) != 0 {
+		t.Errorf("a pod without a status: %+v", got[2])
+	}
+	stop := errors.New("stop")
+	n := 0
+	if err := c.Pods(t.Context(), func(collector.Pod) error { n++; return stop }); !errors.Is(err, stop) || n != 1 {
+		t.Errorf("it went on after %d: %v", n, err)
+	}
+	a.noPods = true
+	if err := c.Pods(t.Context(), each); !errors.Is(err, collector.ErrForbidden) {
+		t.Errorf("a refusal: %v", err)
 	}
 }

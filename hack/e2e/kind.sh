@@ -54,7 +54,7 @@ helm_args=(
   --set database.cnpg.instances=1 --set database.cnpg.storage.size=1Gi --set seaweedfs.persistence.size=1Gi
   --set "operator.clusterIdentityProviderSecrets={e2e-cluster-oidc}"
   -f "$CHART/values-parsers-v1-init.yaml" # the published modules, for the reports of the cluster (D236)
-  --set collector.enabled=true --set 'collector.reports[0].group=aquasecurity.github.io' --set 'collector.reports[0].resources={vulnerabilityreports,configauditreports}'
+  --set collector.enabled=true --set collector.runningImages=true --set 'collector.reports[0].group=aquasecurity.github.io' --set 'collector.reports[0].resources={vulnerabilityreports,configauditreports}'
 )
 
 log "Install the CloudNativePG operator (the chart's bundled database needs it)"
@@ -436,13 +436,15 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {name: scanned, namespace: $TEAM_NS, labels: {rampart.aspm.dev/application: checkout}}
 spec:
-  replicas: 0 # the report is about it, and nothing has to run
+  replicas: 1 # one pod, for what runs (D238)
   selector: {matchLabels: {app: scanned}}
-  template: {metadata: {labels: {app: scanned}}, spec: {containers: [{name: web, image: registry.k8s.io/pause:3.10}]}}
+  # Always: an image that came with the node, and was not pulled, has no digest of its registry.
+  template: {metadata: {labels: {app: scanned}}, spec: {terminationGracePeriodSeconds: 1, containers: [{name: web, image: registry.k8s.io/pause:3.10, imagePullPolicy: Always}]}}
 YAML
 kubectl wait --for=condition=Established crd/vulnerabilityreports.aquasecurity.github.io --timeout=60s
 wait_until 60 "the ReplicaSet of the workload" bash -c "[ -n \"\$(kubectl -n $TEAM_NS get rs -l app=scanned -o name)\" ]"
 rs="$(kubectl -n "$TEAM_NS" get rs -l app=scanned -o jsonpath='{.items[0].metadata.name}')"
+kubectl -n "$TEAM_NS" rollout status deployment/scanned --timeout=180s
 kubectl apply -f - <<YAML
 apiVersion: aquasecurity.github.io/v1alpha1
 kind: VulnerabilityReport
@@ -464,6 +466,7 @@ metadata: {name: e2e-reports}
 spec:
   cluster: e2e
   interval: 1m
+  runningImages: true
   reports: [{group: aquasecurity.github.io, version: v1alpha1, resources: [vulnerabilityreports, configauditreports], parser: trivyoperator}]
 YAML
 if kubectl apply -f - 2>/dev/null <<YAML
@@ -483,6 +486,14 @@ if [ "$(in_cluster "f.state = 'open'")" != 2 ]; then
 fi
 assert_eq "$(in_cluster "f.state = 'open' and f.track = 'vulnerabilityreports.aquasecurity.github.io'")" "2" "the findings are about the Deployment, not its ReplicaSet"
 assert_eq "$(db "select p.slug from asset a join application p on p.id = a.application_id where a.key = 'e2e/$TEAM_NS/Deployment/scanned'")" "checkout" "the label names the application"
+running() { db "select $1 from running_image r left join application a on a.id = r.application_id where r.workload_key = 'e2e/$TEAM_NS/Deployment/scanned'"; }
+for _ in $(seq 1 40); do [ "$(running "count(*)")" = 1 ] && break; sleep 3; done
+if [ "$(running "count(*)")" != 1 ]; then
+  kubectl -n "$TEAM_NS" get pods -l app=scanned -o wide || true
+  db "select status from cluster_scan_source_status where name = 'e2e-reports'" || true
+fi
+assert_eq "$(running "r.container || ' ' || r.reference || ' ' || r.pods || ' ' || a.slug")" "web registry.k8s.io/pause:3.10 1 checkout" "what runs is known by its Deployment, and belongs to the application of the label (D238)"
+case "$(running "r.digest")" in sha256:????????????????????????????????????????????????????????????????) echo "ok   the digest is the one that the node pulled" ;; *) fail "no digest of the image that runs: '$(running "r.digest")'" ;; esac
 kubectl wait --for=condition=Ready clusterscansource/e2e-reports --timeout=180s
 source_ready() { kubectl get clusterscansource e2e-reports -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}: {.status.conditions[?(@.type=="Ready")].message}'; }
 assert_contains "$(source_ready)" "PartlyRead" "one of the two resources is not in the cluster"
@@ -499,6 +510,8 @@ kubectl apply -f /tmp/report.json
 kubectl -n "$TEAM_NS" delete deployment scanned --cascade=foreground --timeout=60s
 for _ in $(seq 1 60); do [ "$(in_cluster "f.state = 'fixed' and f.resolution = 'deleted_asset'")" = 2 ] && break; sleep 3; done
 assert_eq "$(in_cluster "f.state = 'fixed' and f.resolution = 'deleted_asset'")" "2" "the findings end with the workload, and not as fixed"
+for _ in $(seq 1 40); do [ "$(running "count(*)")" = 0 ] && break; sleep 3; done
+assert_eq "$(running "count(*)")" "0" "what does not run any more is forgotten"
 kubectl delete clusterscansource e2e-reports --timeout=60s
 
 log "Database: roles, bindings and encrypted secret material"

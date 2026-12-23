@@ -34,7 +34,7 @@ export function ClusterSourcesView() {
 function Source({ source: s }: { source: ClusterSourceItem }) {
   const { t } = useTranslation();
   const why = (reason: string) => t([`clusterSources.reasons.${reason}`, 'clusterSources.reasons.default'], { reason });
-  const failing = Boolean(s.reason) || s.resources.some((r) => r.reason);
+  const failing = Boolean(s.reason) || Boolean(s.running_reason) || s.resources.some((r) => r.reason);
   return (
     <section aria-labelledby={`cluster-source-${s.name}`} className="mt-6">
       <h2 id={`cluster-source-${s.name}`} className="m-0 text-14 font-semibold">{s.name}</h2>
@@ -73,6 +73,11 @@ function Source({ source: s }: { source: ClusterSourceItem }) {
             </TBody>
           </Table>
         </div>
+      )}
+      {s.running_images && !s.reason && (
+        <p className="m-0 mt-2 text-13">
+          {s.running_reason ? <span className="font-semibold">{t('clusterSources.podsNotRead')} {why(s.running_reason)}</span> : t('clusterSources.podsRead')}
+        </p>
       )}
       {failing && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-12 text-ink-2">

@@ -175,7 +175,7 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 - Dropped (D229): Dependency-Track forwarding and write-back, the DefectDojo-compatible API and the migration tool.
 - Reports of tools in the cluster: the `collector` target and `ClusterScanSource` are built (D236). Not built: other clusters through a kubeconfig, and workload selectors on an `Application`.
 - One issue from several tools: `DedupPolicy` and `ClusterDedupPolicy` are built (D237).
-- Attestation verification (in-toto, SLSA, cosign) and code-to-cloud edges.
+- Code-to-cloud: SLSA provenance is verified (D194), and joined to the images that run in the cluster (D238). Not built: other in-toto predicates, and signatures of images. An admission policy checks those where the image starts, and its reports are read (D236).
 - Tenant quotas (D233), custom roles (D234), SCIM and the list of people (D235) are built. What a tenant does by itself is what these and its own resources give; creating a tenant stays with the platform (D235).
 - Dropped (D229): API sources for SonarQube, GitHub Code Scanning, GitLab and Snyk, gRPC source plugins, and the Python and TypeScript SDKs. Their reports are uploaded in a standard format.
 - MCP server, SSVC, scheduled PDF reports, remediation campaigns.

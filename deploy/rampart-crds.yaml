@@ -2115,7 +2115,7 @@ spec:
             metadata: {type: object}
             spec:
               type: object
-              required: [cluster, reports]
+              required: [cluster]
               properties:
                 cluster:
                   type: string
@@ -2129,8 +2129,7 @@ spec:
                   default: 5m
                 reports:
                   type: array
-                  description: The resources that hold reports, and the parser (ClusterParser) that reads them.
-                  minItems: 1
+                  description: The resources that hold reports, and the parser (ClusterParser) that reads them. Needed without runningImages.
                   maxItems: 20
                   items:
                     type: object
@@ -2149,6 +2148,12 @@ spec:
                         maxItems: 30
                         items: {type: string, pattern: '^[a-z][a-z0-9]{0,62}$'}
                       parser: {type: string, minLength: 1, maxLength: 253}
+                runningImages:
+                  type: boolean
+                  description: >-
+                    Reads the pods too, and keeps which workload runs which image, so that Rampart can say from which commit it was built and
+                    where a finding runs. The server needs list on pods (collector.runningImages in the Helm values).
+                  default: false
                 tenants:
                   type: array
                   description: >-

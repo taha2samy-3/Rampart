@@ -38,6 +38,8 @@ type fakeCluster struct {
 	finds      int
 	extra      map[string]any // put into every report's metadata
 	content    string
+	pods       []Pod
+	podErr     error
 }
 
 func (f *fakeCluster) Namespaces(context.Context) (map[string]map[string]string, string, error) {
@@ -62,6 +64,15 @@ func (f *fakeCluster) Get(_ context.Context, r Resource, namespace, name string)
 		}
 	}
 	return nil, ErrGone
+}
+
+func (f *fakeCluster) Pods(_ context.Context, each func(Pod) error) error {
+	for _, p := range f.pods {
+		if err := each(p); err != nil {
+			return err
+		}
+	}
+	return f.podErr
 }
 
 func (f *fakeCluster) Find(_ context.Context, w domain.Workload) (Object, error) {
@@ -92,6 +103,8 @@ type fakeStore struct {
 	goneErr  error
 	saveErr  error
 	storeErr error
+	running  map[string][]*domain.RunningImage
+	runErr   error
 }
 
 func stateKey(st domain.ClusterReportState) string {
@@ -113,6 +126,16 @@ func (f *fakeStore) ListClusterReportStates(_ context.Context, source, resource 
 		}
 	}
 	return out, f.storeErr
+}
+
+func (f *fakeStore) SaveRunningImages(_ context.Context, source string, images []*domain.RunningImage) error {
+	if f.runErr == nil {
+		if f.running == nil {
+			f.running = map[string][]*domain.RunningImage{}
+		}
+		f.running[source] = images
+	}
+	return f.runErr
 }
 
 func (f *fakeStore) SaveClusterReportState(_ context.Context, st domain.ClusterReportState) error {
