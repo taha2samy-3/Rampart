@@ -117,6 +117,10 @@ export const qk = {
   registries: {
     list: () => ['registries', 'list'] as const,
   },
+  exceptions: {
+    all: () => ['exceptions'] as const,
+    list: () => ['exceptions', 'list'] as const,
+  },
   automationPolicies: {
     list: () => ['automation-policies', 'list'] as const,
     matches: (ref: string) => ['automation-policies', 'matches', ref] as const,

@@ -57,7 +57,7 @@ func (a *API) handleAddProof(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := actorOf(user)
-	if ra.Requester != actor && ra.Owner != actor && !a.allowedOnFindings(r.Context(), tenantID, scope, auth.RoleMaintainer, ra.FindingIDs) {
+	if !isParty(ra, actor) && !a.maintains(r.Context(), tenantID, scope, ra) {
 		problem(w, http.StatusForbidden, "forbidden", "Only the person who asked for this risk acceptance, its owner, or a maintainer of its applications can add proof")
 		return
 	}

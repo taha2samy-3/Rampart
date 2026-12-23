@@ -38,6 +38,7 @@ type Operator struct {
 	compPolicies   *PolicyReconciler
 	clusterCompPol *PolicyReconciler
 	reportIngests  *PolicyReconciler
+	exceptions     *PolicyReconciler
 }
 
 // NewOperator creates a new Rampart operator instance.
@@ -73,6 +74,7 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		clusterLicGr:   NewClusterLicenseGroupReconciler(store),
 		pkgRegistries:  NewPackageRegistryReconciler(store, secrets, secretStore),
 		clusterPkgReg:  NewClusterPackageRegistryReconciler(store),
+		exceptions:     NewExceptionReconciler(store),
 		autoPolicies:   NewAutomationPolicyReconciler(store),
 		clusterAutoPol: NewClusterAutomationPolicyReconciler(store),
 		compPolicies:   NewComponentPolicyReconciler(store),
@@ -302,6 +304,12 @@ func (op *Operator) ReconcileClusterPackageRegistry(ctx context.Context, cr *Pol
 }
 func (op *Operator) FinalizeClusterPackageRegistry(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
 	return op.clusterPkgReg.Finalize(ctx, cr)
+}
+func (op *Operator) ReconcileException(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.exceptions.Reconcile(ctx, cr)
+}
+func (op *Operator) FinalizeException(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.exceptions.Finalize(ctx, cr)
 }
 func (op *Operator) ReconcileAutomationPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
 	return op.autoPolicies.Reconcile(ctx, cr)

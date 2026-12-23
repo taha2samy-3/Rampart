@@ -1472,6 +1472,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exceptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the exceptions of the tenant: the risks accepted for every finding a condition matches, until a date, with what became of each (D231) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Exception list */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            configured: boolean;
+                            items: components["schemas"]["ExceptionItem"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/automation-policies/matches": {
         parameters: {
             query?: never;
@@ -9097,6 +9136,7 @@ export interface components {
             status: string;
             /** Format: uuid */
             tenant_id: string;
+            exception_ref?: string;
         };
         TaxonomyStatus: {
             /** Format: uuid */
@@ -9248,6 +9288,36 @@ export interface components {
         Notify: {
             connectors?: string[];
             message?: string;
+        };
+        ExceptionItem: {
+            /** Format: uuid */
+            acceptance_id?: string;
+            approver?: string;
+            /** Format: date-time */
+            checked_at?: string;
+            /** Format: date-time */
+            decided_at?: string;
+            decision_note?: string;
+            error?: string;
+            findings: number;
+            held: number;
+            name: string;
+            namespace: string;
+            problem?: string;
+            ref: string;
+            spec: components["schemas"]["ExceptionSpec"];
+            status: string;
+        };
+        ExceptionSpec: {
+            condition: string;
+            /** Format: date-time */
+            expiresAt: string;
+            impactStatement?: string;
+            justification: string;
+            maxFindings?: number;
+            onExpiry?: string;
+            owner: string;
+            restartSlaOnExpiry?: boolean;
         };
     };
     responses: never;

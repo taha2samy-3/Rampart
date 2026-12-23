@@ -103,4 +103,5 @@ What is built (D228, D230): `AutomationPolicy` and `ClusterAutomationPolicy` wit
 2. If `tenant.settings.riskAcceptanceApproval = true`, a user with role ≥ maintainer on the scope (and not the requester) approves; otherwise auto-approved.
 3. On approval: state → `risk_accepted` / `not_affected`, SLA paused, ticket (if any) commented and transitioned per connector mapping.
 4. Scheduler: 14 d and 1 d before expiry → notification; on expiry → `onExpiry` (`reactivate` → state `open`, SLA resumed or restarted; `notify_only`).
-5. Everything is in `FindingEvent` and `AuditEvent`; exports include acceptance history for auditors (SOC 2 / ISO 27001 evidence).
+5. An `Exception` resource asks for the same for every finding that a condition matches, also those of later scans ([04](04-crds.md), D231). Its request is approved by a maintainer of the whole tenant.
+6. Everything is in `FindingEvent` and `AuditEvent`; exports include acceptance history for auditors (SOC 2 / ISO 27001 evidence).

@@ -45,6 +45,8 @@ type RiskAcceptance struct {
 	CreatedAt          time.Time            `json:"created_at"`
 	DecidedAt          *time.Time           `json:"decided_at,omitempty"`
 	FindingIDs         []uuid.UUID          `json:"finding_ids"`
+	// ExceptionRef names the Exception it comes from, <namespace>/<name>. Empty for one that a person asked for (D231).
+	ExceptionRef string `json:"exception_ref,omitempty"`
 }
 
 // TenantSettings are the per-tenant switches the workflow reads (docs/06 section 6). The zero value is not
@@ -102,6 +104,21 @@ func NewRiskAcceptance(req RiskAcceptanceRequest, requester string, settings Ten
 		}
 		seen[id] = true
 	}
+	return newAcceptance(req, requester, settings, now)
+}
+
+// NewExceptionAcceptance builds a pending acceptance for an exception, whose findings are those its condition matches: there
+// may be none yet, and the exception has its own limit (D231).
+func NewExceptionAcceptance(ref string, req RiskAcceptanceRequest, settings TenantSettings, now time.Time) (*RiskAcceptance, error) {
+	ra, err := newAcceptance(req, "user:"+req.Owner, settings, now)
+	if err != nil {
+		return nil, err
+	}
+	ra.ExceptionRef, ra.Owner = ref, ra.Requester
+	return ra, nil
+}
+
+func newAcceptance(req RiskAcceptanceRequest, requester string, settings TenantSettings, now time.Time) (*RiskAcceptance, error) {
 	just := strings.TrimSpace(req.Justification)
 	if just == "" {
 		return nil, &TriageError{Msg: "a risk acceptance needs a justification: why is this risk acceptable?"}

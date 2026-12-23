@@ -89,7 +89,8 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 
 | Method and path | Purpose |
 |---|---|
-| `GET/POST /risk-acceptances`, `POST /risk-acceptances/{id}/approve\|reject\|revoke` | Exception workflow |
+| `GET/POST /risk-acceptances`, `POST /risk-acceptances/{id}/approve\|reject\|revoke` | Risk acceptance workflow. `exception_ref` names the `Exception` one comes from; deciding on it needs the maintainer role on the tenant (D231) |
+| `GET /exceptions` | The exceptions of the tenant with what became of each: its status, how many findings it holds, and what stands in the way (D231) |
 | `GET/POST /risk-acceptances/{id}/proofs`, `GET /risk-acceptances/{id}/proofs/{proof}` | Proof files: multipart `file` (PDF, PNG, JPEG, text, Markdown, .eml; ≤ 10 MiB; ≤ 10); download as an attachment, audited (built, D60) |
 | `GET/POST /groups`, `POST /groups/{id}/ticket` | Finding groups and one ticket per group |
 | `POST /findings/{id}/tickets` | Create or link a ticket through a connector |

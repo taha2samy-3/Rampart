@@ -9,11 +9,13 @@ import (
 	"rampart/internal/automation"
 	"rampart/internal/componentpolicy"
 	"rampart/internal/integrations/declarative"
+	"slices"
 	"strings"
 	"time"
 
 	"rampart/internal/config/apply"
 	"rampart/internal/domain"
+	"rampart/internal/exception"
 	"rampart/internal/risk"
 	"rampart/internal/secrets"
 
@@ -598,6 +600,69 @@ func NewClusterAutomationPolicyReconciler(store apply.ConfigStore) *PolicyReconc
 func NewAutomationPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
 	return &PolicyReconciler{store: store, kind: automation.Kind, label: "AutomationPolicy",
 		parse: func(b []byte) error { _, err := automation.Parse(b); return err }}
+}
+
+// NewExceptionReconciler reconciles Exception resources (D231). The server asks for the risk acceptance; the status says how
+// far it is.
+func NewExceptionReconciler(store apply.ConfigStore) *PolicyReconciler {
+	r := &PolicyReconciler{store: store, kind: exception.Kind, label: "Exception",
+		parse: func(b []byte) error { _, err := exception.Parse(b); return err }}
+	r.statusOf = func(ctx context.Context, tenantID uuid.UUID, cr *PolicyCR, raw []byte, status *PolicyStatus) {
+		e, err := exception.Parse(raw)
+		if err != nil {
+			return // refused before
+		}
+		exceptionStatus(ctx, store, tenantID, exception.Ref(cr.Metadata.Namespace, cr.Metadata.Name), e, status)
+	}
+	return r
+}
+
+// exceptionStatus sets Ready from the risk acceptance of an exception: True while it is approved, Unknown while it waits for
+// the server or for a person, and False when it accepts nothing, with the reason.
+func exceptionStatus(ctx context.Context, store apply.ConfigStore, tenantID uuid.UUID, ref string, e *exception.Exception, status *PolicyStatus) {
+	es, ok := store.(interface {
+		ExceptionStates(ctx context.Context, tenantID uuid.UUID) ([]exception.State, error)
+	})
+	if !ok {
+		status.SetCondition("Ready", "Unknown", "Pending", "the server records what it does with this resource; this store cannot read it")
+		return
+	}
+	states, err := es.ExceptionStates(ctx, tenantID)
+	if err != nil {
+		status.SetCondition("Ready", "Unknown", "Pending", "reading the server's state failed: "+err.Error())
+		return
+	}
+	i := slices.IndexFunc(states, func(st exception.State) bool { return st.Ref() == ref && st.SpecHash == e.Hash() })
+	if i < 0 {
+		status.SetCondition("Ready", "Unknown", "Pending", "waiting for the server to ask for the risk acceptance")
+		return
+	}
+	st := states[i]
+	by := func(what string) string {
+		msg := what + " by " + st.Approver
+		if st.DecisionNote != "" {
+			msg += ": " + st.DecisionNote
+		}
+		return msg
+	}
+	switch {
+	case st.AcceptanceID == nil:
+		status.SetCondition("Ready", "False", "NotAccepted", st.Problem)
+	case st.Status == domain.AcceptancePending:
+		status.SetCondition("Ready", "Unknown", "AwaitingApproval", fmt.Sprintf("%d findings match; the Workflow page shows the request to those who may approve it", st.Findings))
+	case st.Status == domain.AcceptanceApproved:
+		msg := fmt.Sprintf("%d findings are accepted until %s", st.Held, e.Spec.ExpiresAt.Format(time.RFC3339))
+		if st.Problem != "" {
+			msg += "; " + st.Problem
+		}
+		status.SetCondition("Ready", "True", "Approved", msg)
+	case st.Status == domain.AcceptanceExpired:
+		status.SetCondition("Ready", "False", "Expired", "it ended on "+e.Spec.ExpiresAt.Format(time.RFC3339))
+	case st.Status == domain.AcceptanceRejected:
+		status.SetCondition("Ready", "False", "Rejected", by("rejected"))
+	default:
+		status.SetCondition("Ready", "False", "Revoked", by("revoked"))
+	}
 }
 
 // NewClusterComponentPolicyReconciler reconciles ClusterComponentPolicy resources (docs/54 W5, D163).

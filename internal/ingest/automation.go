@@ -13,7 +13,9 @@ import (
 	"rampart/internal/automation"
 	"rampart/internal/connectors"
 	"rampart/internal/domain"
+	"rampart/internal/exception"
 	"rampart/internal/risk"
+	"rampart/internal/workflow"
 )
 
 // automationStore keeps the automation policies and what they did (PostgreSQL; the in-memory store has none).
@@ -82,10 +84,10 @@ func automationPolicies(ctx context.Context, st automationStore, tenantID uuid.U
 	return out, nil
 }
 
-// afterPolicies is what the CI gate sees of the new findings once the policies ran: one that a policy decided is not new
-// work, as a decision that a person made, one whose severity a policy set is judged by that severity, and one for which a
+// afterPolicies is what the CI gate sees of the new findings once the exceptions and the policies ran: one that either decided is
+// not new work, as a decision that a person made, one whose severity a policy set is judged by that severity, and one for which a
 // policy fails the gate carries the reason.
-func afterPolicies(fresh []*domain.IngestRunResult, items []automation.Item, res automation.Result) []*domain.IngestRunResult {
+func afterPolicies(fresh []*domain.IngestRunResult, items []automation.Item, res automation.Result, accepted map[uuid.UUID]bool) []*domain.IngestRunResult {
 	byKey := make(map[string]*domain.Finding, len(items))
 	for _, it := range items {
 		byKey[it.Finding.FindingKey] = it.Finding
@@ -100,24 +102,63 @@ func afterPolicies(fresh []*domain.IngestRunResult, items []automation.Item, res
 		}
 		b := res.Blocked[f.ID]
 		r.GatePolicy, r.GateReason = b.PolicyRef, b.Reason
-		return res.Decided[f.ID]
+		return res.Decided[f.ID] || accepted[f.ID]
 	})
 }
 
-// previewAutomation applies the enforced policies to the new findings of a pull request, which are never stored: only
-// the CI gate sees them, and it must answer as it will once the change is merged. Nothing is recorded, and nobody is told.
-func (e *Engine) previewAutomation(ctx context.Context, st Store, tenantID, applicationID uuid.UUID, items []automation.Item) (res automation.Result, err error) {
+// holdExceptions returns the exceptions in force of a tenant, and keeps them so until the transaction ends (D231).
+func holdExceptions(ctx context.Context, st Store, tenantID uuid.UUID) ([]*exception.InForce, error) {
+	es, ok := st.(workflow.ExceptionStore)
+	if !ok {
+		return nil, nil
+	}
+	in, err := es.HoldExceptions(ctx, tenantID, time.Now().UTC())
+	if err != nil {
+		return nil, fmt.Errorf("ingest: reading the exceptions: %w", err)
+	}
+	return in, nil
+}
+
+// coverFindings puts the findings of a batch under the exceptions in force that match them, before the policies run: a
+// risk that was accepted is a decision, and a policy does not replace it. It returns the findings it accepted.
+func (e *Engine) coverFindings(ctx context.Context, st Store, tenantID uuid.UUID, in []*exception.InForce, items []automation.Item) (map[uuid.UUID]bool, error) {
+	if len(in) == 0 || len(items) == 0 {
+		return nil, nil
+	}
+	findings := make([]*domain.Finding, len(items))
+	for i, it := range items {
+		findings[i] = it.Finding
+	}
+	svc := workflow.New(st)
+	if e.scorer != nil {
+		svc.SetScorer(e.scorer)
+	}
+	accepted, _, err := svc.CoverFindings(ctx, st.(workflow.ExceptionStore), tenantID, in, findings, time.Now().UTC())
+	if err != nil {
+		return nil, fmt.Errorf("ingest: putting findings under an exception: %w", err)
+	}
+	return accepted, nil
+}
+
+// previewAutomation applies the exceptions and the enforced policies to the new findings of a pull request, which are never
+// stored: only the CI gate sees them, and it must answer as it will once the change is merged. Nothing is recorded, and
+// nobody is told.
+func (e *Engine) previewAutomation(ctx context.Context, st Store, tenantID, applicationID uuid.UUID, items []automation.Item) (res automation.Result, accepted map[uuid.UUID]bool, err error) {
 	as, ok := st.(automationStore)
 	if !ok || len(items) == 0 {
-		return res, nil
+		return res, nil, nil
+	}
+	exceptions, err := holdExceptions(ctx, st, tenantID)
+	if err != nil {
+		return res, nil, err
 	}
 	policies, err := automationPolicies(ctx, as, tenantID)
 	if err != nil {
-		return res, err
+		return res, nil, err
 	}
 	policies = slices.DeleteFunc(policies, func(n automation.Named) bool { return n.Policy.Spec.Mode != automation.ModeEnforce })
-	if len(policies) == 0 {
-		return res, nil
+	if len(policies) == 0 && len(exceptions) == 0 {
+		return res, nil, nil
 	}
 	fresh := make([]*domain.Finding, len(items))
 	for i, it := range items {
@@ -125,14 +166,23 @@ func (e *Engine) previewAutomation(ctx context.Context, st Store, tenantID, appl
 	}
 	if e.scorer != nil {
 		if err := e.scorer.ScoreBatch(ctx, tenantID, applicationID, fresh); err != nil {
-			return res, fmt.Errorf("ingest: scoring for the automation policies failed: %w", err)
+			return res, nil, fmt.Errorf("ingest: scoring for the automation policies failed: %w", err)
 		}
 	}
 	app, err := automationApp(ctx, as, tenantID, applicationID)
 	if err != nil {
-		return res, err
+		return res, nil, err
 	}
-	return automation.Run(policies, items, app, time.Now().UTC(), func(string, uuid.UUID) bool { return false }), nil
+	now := time.Now().UTC()
+	accepted = map[uuid.UUID]bool{}
+	for _, f := range fresh {
+		if x, _ := exception.Pick(exceptions, f, app, now); x != nil {
+			x.Acceptance.FindingIDs = append(x.Acceptance.FindingIDs, f.ID)
+			f.PreviousState, f.State = f.State, domain.StateRiskAccepted
+			accepted[f.ID] = true
+		}
+	}
+	return automation.Run(policies, items, app, now, func(string, uuid.UUID) bool { return false }), accepted, nil
 }
 
 // automationApp is what a condition reads of the application.

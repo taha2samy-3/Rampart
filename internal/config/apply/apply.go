@@ -19,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 	"rampart/internal/compliance"
 	"rampart/internal/domain"
+	"rampart/internal/exception"
 	"rampart/internal/risk"
 )
 
@@ -287,7 +288,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("parser.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
 
-	case "licensegroup", "packageregistry", "componentpolicy", "automationpolicy", "reportingest", "accessbinding": // D158, D161, D163, A3, D213
+	case "licensegroup", "packageregistry", "componentpolicy", "automationpolicy", "exception", "reportingest", "accessbinding": // D158, D161, D163, A3, D213
 		namespace := defaultNamespace(header.Metadata.Namespace)
 		tenant, err := a.store.GetTenantByNamespace(ctx, namespace)
 		if err != nil || tenant == nil {
@@ -300,6 +301,8 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParseAppliedPackageRegistrySpec(b); return err }
 		case "automationpolicy": // D228
 			kind, parse = automation.Kind, func(b []byte) error { _, err := automation.Parse(b); return err }
+		case "exception": // D231
+			kind, parse = exception.Kind, func(b []byte) error { _, err := exception.Parse(b); return err }
 		case "componentpolicy":
 			kind, parse = componentpolicy.Kind, func(b []byte) error { _, err := componentpolicy.Parse(b); return err }
 		case "accessbinding":

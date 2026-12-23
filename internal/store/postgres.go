@@ -2306,13 +2306,13 @@ func nonEmpty(s string) *string {
 }
 
 const acceptanceCols = `id, tenant_id, decision, justification, coalesce(impact_statement, ''), owner, requester, coalesce(approver, ''),
-	status, expires_at, on_expiry, restart_sla_on_expiry, coalesce(decision_note, ''), created_at, decided_at`
+	status, expires_at, on_expiry, restart_sla_on_expiry, coalesce(decision_note, ''), created_at, decided_at, coalesce(exception_ref, '')`
 
 func scanAcceptance(row pgx.Row) (*domain.RiskAcceptance, error) {
 	var ra domain.RiskAcceptance
 	var status string
 	if err := row.Scan(&ra.ID, &ra.TenantID, &ra.Decision, &ra.Justification, &ra.ImpactStatement, &ra.Owner, &ra.Requester, &ra.Approver,
-		&status, &ra.ExpiresAt, &ra.OnExpiry, &ra.RestartSLAOnExpiry, &ra.DecisionNote, &ra.CreatedAt, &ra.DecidedAt); err != nil {
+		&status, &ra.ExpiresAt, &ra.OnExpiry, &ra.RestartSLAOnExpiry, &ra.DecisionNote, &ra.CreatedAt, &ra.DecidedAt, &ra.ExceptionRef); err != nil {
 		return nil, err
 	}
 	ra.Status = domain.RiskAcceptanceStatus(status)
@@ -2324,10 +2324,10 @@ func (s *PostgresStore) CreateRiskAcceptance(ctx context.Context, tenantID uuid.
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO risk_acceptance (id, tenant_id, decision, justification, impact_statement, owner, requester, approver, status,
-				expires_at, on_expiry, restart_sla_on_expiry, decision_note, created_at, decided_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+				expires_at, on_expiry, restart_sla_on_expiry, decision_note, created_at, decided_at, exception_ref)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
 			ra.ID, tenantID, ra.Decision, ra.Justification, nonEmpty(ra.ImpactStatement), ra.Owner, ra.Requester, nonEmpty(ra.Approver),
-			string(ra.Status), ra.ExpiresAt, ra.OnExpiry, ra.RestartSLAOnExpiry, nonEmpty(ra.DecisionNote), ra.CreatedAt, ra.DecidedAt); err != nil {
+			string(ra.Status), ra.ExpiresAt, ra.OnExpiry, ra.RestartSLAOnExpiry, nonEmpty(ra.DecisionNote), ra.CreatedAt, ra.DecidedAt, nonEmpty(ra.ExceptionRef)); err != nil {
 			return err
 		}
 		batch := &pgx.Batch{}

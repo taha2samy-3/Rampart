@@ -170,7 +170,51 @@ var ErrPolicy = errors.New("automation policy refused")
 // Policy is a compiled policy.
 type Policy struct {
 	Spec Spec
-	prog cel.Program
+	cond *Condition
+}
+
+// Condition is a compiled CEL condition over a finding and its application. Exceptions use the same one (D231).
+type Condition struct{ prog cel.Program }
+
+// Compile compiles a condition, and refuses one that reads a field that does not exist or is not true or false.
+func Compile(text string) (*Condition, error) {
+	if celEnvErr != nil {
+		return nil, celEnvErr
+	}
+	if strings.TrimSpace(text) == "" || len(text) > MaxConditionLen {
+		return nil, fmt.Errorf("condition must be a CEL condition of at most %d characters", MaxConditionLen)
+	}
+	ast, iss := celEnv.Compile(text)
+	if iss != nil && iss.Err() != nil {
+		return nil, fmt.Errorf("condition: %w", iss.Err())
+	}
+	// A field of `app` has no declared type, so a bare one is only known to be a boolean once it is read.
+	if ast.OutputType() != cel.BoolType && ast.OutputType() != cel.DynType {
+		return nil, fmt.Errorf("condition must be true or false, not %s", ast.OutputType())
+	}
+	prog, err := celEnv.Program(ast, cel.CostLimit(CostLimit))
+	if err != nil {
+		return nil, fmt.Errorf("condition: %w", err)
+	}
+	c := &Condition{prog: prog}
+	// Run once with every field set: a misspelt field of `app` fails here and not on a finding.
+	if _, err := c.Match(probe, risk.FullAppInput()); err != nil {
+		return nil, fmt.Errorf("condition: %w", err)
+	}
+	return c, nil
+}
+
+// Match evaluates the condition. An error is a condition that could not be decided, never a "no".
+func (c *Condition) Match(f Finding, app risk.AppInput) (bool, error) {
+	out, _, err := c.prog.Eval(map[string]any{"finding": f, "app": app.Activation()})
+	if err != nil {
+		return false, err
+	}
+	hit, ok := out.Value().(bool)
+	if !ok {
+		return false, fmt.Errorf("the condition gave %s, not true or false", out.Type().TypeName())
+	}
+	return hit, nil
 }
 
 var celEnv, celEnvErr = newEnv()
@@ -184,9 +228,6 @@ func newEnv() (*cel.Env, error) {
 
 // Parse reads a spec as JSON (the CRD's spec), fills the defaults, and refuses what could not be done.
 func Parse(raw []byte) (*Policy, error) {
-	if celEnvErr != nil {
-		return nil, celEnvErr
-	}
 	refuse := func(format string, a ...any) (*Policy, error) {
 		return nil, fmt.Errorf("%w: "+format, append([]any{ErrPolicy}, a...)...)
 	}
@@ -220,27 +261,11 @@ func Parse(raw []byte) (*Policy, error) {
 	if err := s.Actions.validate(); err != nil {
 		return refuse("actions: %v", err)
 	}
-	if strings.TrimSpace(s.Condition) == "" || len(s.Condition) > MaxConditionLen {
-		return refuse("condition must be a CEL condition of at most %d characters", MaxConditionLen)
-	}
-	ast, iss := celEnv.Compile(s.Condition)
-	if iss != nil && iss.Err() != nil {
-		return refuse("condition: %v", iss.Err())
-	}
-	// A field of `app` has no declared type, so a bare one is only known to be a boolean once it is read.
-	if ast.OutputType() != cel.BoolType && ast.OutputType() != cel.DynType {
-		return refuse("condition must be true or false, not %s", ast.OutputType())
-	}
-	prog, err := celEnv.Program(ast, cel.CostLimit(CostLimit))
+	cond, err := Compile(s.Condition)
 	if err != nil {
-		return refuse("condition: %v", err)
+		return refuse("%v", err)
 	}
-	p := &Policy{Spec: s, prog: prog}
-	// Run once with every field set: a misspelt field of `app` fails here and not on a finding.
-	if _, err := p.Match(probe, risk.FullAppInput()); err != nil {
-		return refuse("condition: %v", err)
-	}
-	return p, nil
+	return &Policy{Spec: s, cond: cond}, nil
 }
 
 var probe = Finding{Category: "sca", Severity: "high", ToolSeverity: "HIGH", RiskBand: "high", RiskScore: 700, State: "open", Scanner: "s", RuleID: "r", Title: "t",
@@ -334,15 +359,5 @@ func (p *Policy) looksAt(it Item) bool {
 	return p.On(it.Trigger) || it.Reopened && p.On(TriggerReopened)
 }
 
-// Match evaluates the condition. An error is a condition that could not be decided, never a "no".
-func (p *Policy) Match(f Finding, app risk.AppInput) (bool, error) {
-	out, _, err := p.prog.Eval(map[string]any{"finding": f, "app": app.Activation()})
-	if err != nil {
-		return false, err
-	}
-	hit, ok := out.Value().(bool)
-	if !ok {
-		return false, fmt.Errorf("the condition gave %s, not true or false", out.Type().TypeName())
-	}
-	return hit, nil
-}
+// Match evaluates the condition of the policy.
+func (p *Policy) Match(f Finding, app risk.AppInput) (bool, error) { return p.cond.Match(f, app) }

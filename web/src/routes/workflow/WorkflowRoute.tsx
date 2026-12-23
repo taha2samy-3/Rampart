@@ -67,7 +67,7 @@ function AcceptancesView({ search, set }: { search: WorkflowSearch; set: (patch:
     list = (
       <div className="min-h-0 flex-1 overflow-auto">
         <Table role="grid" aria-label={t('acceptance.tableLabel')} aria-rowcount={rows.length}>
-          <colgroup><col /><col className="w-[160px]" /><col className="w-[110px]" /><col className="w-[72px]" /></colgroup>
+          <colgroup><col /><col className="w-[160px]" /><col className="w-[140px]" /><col className="w-[110px]" /></colgroup>
           <THead className="sticky top-0 z-10">
             <tr role="row">
               <Th>{t('acceptance.colWhy')}</Th>
@@ -95,7 +95,10 @@ function AcceptancesView({ search, set }: { search: WorkflowSearch; set: (patch:
               >
                 <Td className={cn('py-0', r.id === selected?.id && 'shadow-[inset_3px_0_0_var(--accent)]')}>
                   <span className="block truncate font-medium">{r.justification}</span>
-                  <span className="block truncate text-[11.5px] leading-4 text-ink-2">{r.owner}</span>
+                  <span className="block truncate text-[11.5px] leading-4 text-ink-2">
+                    {r.owner.replace(/^user:/, '')}
+                    {r.exception_ref && `, ${t('acceptance.fromException', { ref: r.exception_ref })}`}
+                  </span>
                 </Td>
                 <Td>{t(`acceptance.status.${r.status}`)}</Td>
                 <Td className="text-ink-2">{t('acceptance.covers', { count: (r.finding_ids ?? []).length })}</Td>
@@ -352,11 +355,13 @@ function Detail({ ra }: { ra: RiskAcceptance }) {
   const [note, setNote] = useState('');
   const noteId = useId();
   const me = session.user.email;
-  const { canAnywhere } = useAccess();
-  // The server checks the application of every finding; the screen offers it to someone who can decide somewhere.
-  const isAdmin = canAnywhere('maintainer');
-  const mine = ra.requester === `user:${me}` || ra.owner === `user:${me}` || ra.requester === me || ra.owner === me;
-  const own = ra.requester === `user:${me}` || ra.requester === me;
+  const { can, canAnywhere } = useAccess();
+  // The server checks the application of every finding; the screen offers it to someone who can decide somewhere. An exception also takes
+  // findings that are still to come, so it needs the role on the whole tenant (D231).
+  const isAdmin = ra.exception_ref ? can(undefined, 'maintainer') : canAnywhere('maintainer');
+  const isMe = (who: string) => !!me && who.replace(/^user:/, '').toLowerCase() === me.toLowerCase();
+  const own = isMe(ra.requester);
+  const mine = own || isMe(ra.owner);
 
   const mutation = useMutation({
     mutationFn: (action: 'approve' | 'reject' | 'revoke') => decideAcceptance(ra.id, action, note.trim() || undefined).then(() => action),
@@ -388,6 +393,14 @@ function Detail({ ra }: { ra: RiskAcceptance }) {
         {ra.decision_note && (<><dt className="text-ink-2">{t('acceptance.note')}</dt><dd className="m-0">{ra.decision_note}</dd></>)}
       </dl>
       <p className="mt-3 text-13 text-ink-2">{t(`acceptance.endsAction.${ra.on_expiry}`)}</p>
+      {ra.exception_ref && (
+        <p className="mt-2 text-13">
+          {t(pending ? 'acceptance.exceptionPending' : 'acceptance.exception', { ref: ra.exception_ref })} <Link to="/policies">{t('acceptance.exceptionLink')}</Link>
+        </p>
+      )}
+      {(ra.finding_ids ?? []).length > 0 && (
+        <p className="mt-2 text-13"><Link to="/findings" search={{ q: `acceptance:${ra.id}` }}>{t('acceptance.showFindings')}</Link></p>
+      )}
       {pending && own && <p className="mt-2 text-13">{t('acceptance.ownRequest')}</p>}
 
       {asking && (

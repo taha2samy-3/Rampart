@@ -995,11 +995,11 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 				Severity: b.rec.Severity, Category: b.rec.Category, Location: b.rec.Location, CreatedAt: pp.ScanFinished,
 			})
 		}
-		policies, err := p.engine.previewAutomation(ctx, p.store, run.TenantID, run.ApplicationID, items)
+		policies, accepted, err := p.engine.previewAutomation(ctx, p.store, run.TenantID, run.ApplicationID, items)
 		if err != nil {
 			return err
 		}
-		results = append(results, afterPolicies(added, items, policies)...)
+		results = append(results, afterPolicies(added, items, policies, accepted)...)
 		buf = buf[:0]
 		return nil
 	}

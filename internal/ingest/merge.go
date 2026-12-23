@@ -185,6 +185,11 @@ func (e *Engine) mergeBatch(
 	}
 	sort.Strings(keys)
 
+	// Held before any finding is locked, as whoever ends one does: the acceptance first, then its findings.
+	exceptions, err := holdExceptions(ctx, st, scope.TenantID)
+	if err != nil {
+		return outcome, err
+	}
 	// 2. Fetch existing findings for update
 	existingFindings, err := st.GetFindingsByKeys(ctx, scope.TenantID, keys)
 	if err != nil {
@@ -286,8 +291,10 @@ func (e *Engine) mergeBatch(
 				outcome.Updated++
 				toScore = append(toScore, targetFinding)
 				addEvent(targetFinding, "updated", rec.SeenAt)
-			} else if existing.ContentHash != rec.ContentHash {
-				// Updated: scanner changed title, description, or location
+			} else if existing.ContentHash != rec.ContentHash ||
+				opts.FieldMerge != "keep" && existing.SeverityOverrideReason == nil && existing.Severity != rec.Severity {
+				// Updated: scanner changed title, description, or location. The severity is compared by itself, because a tool can
+				// raise the score of a rule and say nothing else about it (D232).
 				if opts.FieldMerge != "keep" {
 					targetFinding.Title = rec.Title
 					targetFinding.Description = rec.Description
@@ -407,11 +414,15 @@ func (e *Engine) mergeBatch(
 		}
 		items = append(items, automation.Item{Finding: f, Trigger: trigger, Reopened: reopened[f.ID]})
 	}
+	accepted, err := e.coverFindings(ctx, st, scope.TenantID, exceptions, items)
+	if err != nil {
+		return outcome, err
+	}
 	policies, err := e.runAutomation(ctx, st, scope.TenantID, applicationID, runID, items)
 	if err != nil {
 		return outcome, err
 	}
-	outcome.Fresh = afterPolicies(outcome.Fresh, items, policies)
+	outcome.Fresh = afterPolicies(outcome.Fresh, items, policies, accepted)
 
 	// Ticket-on-critical automation (docs/09, docs/16 D25, D29, D66):
 	// A critical finding reserves ticket creation in action_ledger so duplicate tickets are prevented.
