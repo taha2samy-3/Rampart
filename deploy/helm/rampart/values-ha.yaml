@@ -1,6 +1,10 @@
 # High Availability (HA) Rampart profile (Phase 4 — simple-scalable mode).
 # Runs 3 Rampart replicas behind a PodDisruptionBudget with pod anti-affinity,
 # and a 3-instance CloudNativePG cluster with preferred pod anti-affinity.
+#
+# The CloudNativePG operator is installed apart from this chart, and it is what moves the primary to another instance. Its
+# chart runs one copy: when that copy is on the node that is lost, the database has no primary until Kubernetes starts it
+# elsewhere, after more than five minutes. Install it with `replicaCount: 2` and a pod anti-affinity (docs/16 D217).
 
 replicaCount: 3
 

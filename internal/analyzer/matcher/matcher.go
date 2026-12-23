@@ -139,7 +139,7 @@ func (m *Matcher) MatchComponentsReport(ctx context.Context, components []domain
 			if about, err := t.applies(adv); err != nil {
 				report.notCompared(adv, comp.Purl, t.version, err)
 				continue
-			} else if !about || !report.decide(adv, comp.Purl, t.version) {
+			} else if !about || !report.decide(t.boundsFor(adv), comp.Purl, t.version) {
 				continue
 			}
 

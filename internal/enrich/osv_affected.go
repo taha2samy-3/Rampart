@@ -2,6 +2,7 @@ package enrich
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -37,6 +38,31 @@ type osvAffected struct {
 		} `json:"events"`
 	} `json:"ranges"`
 	Versions []string `json:"versions"`
+	// Extra is database_specific, whose shape is each publisher's own.
+	Extra json.RawMessage `json:"database_specific"`
+}
+
+// statedCVEs is the list of CVEs that the publisher says this element is about, in capitals; nil when it does not say.
+// Ubuntu puts it in cves_map. An empty list there is not a statement: the notice of Shellshock has one for the very
+// release it fixes (USN-2363-1).
+func (e osvAffected) statedCVEs() []string {
+	var extra struct {
+		Map struct {
+			CVEs []struct {
+				ID string `json:"id"`
+			} `json:"cves"`
+		} `json:"cves_map"`
+	}
+	if len(e.Extra) == 0 || json.Unmarshal(e.Extra, &extra) != nil {
+		return nil
+	}
+	var out []string
+	for _, c := range extra.Map.CVEs {
+		if id := strings.ToUpper(strings.TrimSpace(c.ID)); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // osvSeverity is an element of the severity array of an OSV record: a CVSS vector.
@@ -58,11 +84,16 @@ type affectedRow struct {
 	RangeType                                 string
 	Introduced, Fixed, LastAffected, Limit    string
 	Versions                                  []string
+	// CVEs are those of the advisory's CVEs that concern this row; nil means all of them.
+	CVEs []string
 }
 
 // affectedRows turns the affected array of a record into rows. A GIT range is not stored: its events are commit
 // hashes, which a component with a version cannot be compared to. An element without a package name is skipped.
-func affectedRows(raw json.RawMessage) []affectedRow {
+//
+// about are the CVEs that a distribution's advisory names. An element that says it concerns only some of them keeps the
+// list, and one that says it concerns none of them is skipped.
+func affectedRows(raw json.RawMessage, about []string) []affectedRow {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -73,7 +104,7 @@ func affectedRows(raw json.RawMessage) []affectedRow {
 	var rows []affectedRow
 	seen := map[string]bool{}
 	add := func(r affectedRow) {
-		key := strings.Join([]string{r.Ecosystem, r.Name, r.RangeType, r.Introduced, r.Fixed, r.LastAffected, r.Limit, strings.Join(r.Versions, "\x00")}, "\x01")
+		key := strings.Join([]string{r.Ecosystem, r.Name, r.RangeType, r.Introduced, r.Fixed, r.LastAffected, r.Limit, strings.Join(r.Versions, "\x00"), strings.Join(r.CVEs, "\x00")}, "\x01")
 		if !seen[key] {
 			seen[key] = true
 			rows = append(rows, r)
@@ -88,10 +119,24 @@ func affectedRows(raw json.RawMessage) []affectedRow {
 				continue
 			}
 		}
+		var cves []string
+		if stated := e.statedCVEs(); len(about) > 0 && len(stated) > 0 {
+			for _, id := range about {
+				if slices.Contains(stated, id) {
+					cves = append(cves, id)
+				}
+			}
+			if len(cves) == 0 {
+				continue
+			}
+			if len(cves) == len(about) {
+				cves = nil
+			}
+		}
 		base := PurlBaseOf(eco, name, e.Package.Purl)
 		norm := NormalisePackageName(eco, name)
 		mk := func(rt string) affectedRow {
-			return affectedRow{Ecosystem: eco, Name: name, NameNormalised: norm, PurlBase: base, RangeType: rt}
+			return affectedRow{Ecosystem: eco, Name: name, NameNormalised: norm, PurlBase: base, RangeType: rt, CVEs: cves}
 		}
 		for _, rg := range e.Ranges {
 			rt := strings.ToUpper(rg.Type)
@@ -182,12 +227,12 @@ var purlTypes = map[string]string{
 	"packagist": "composer", "rubygems": "gem", "hex": "hex", "pub": "pub", "swifturl": "swift", "cran": "cran",
 }
 
-// PurlBaseOf returns pkg:type/namespace/name for a package, the form the SBOM components carry as purl_base, or "".
+// PurlBaseOf returns pkg:type/namespace/name for a package, the form that the matcher looks a component up by, or "".
 // A purl in the record wins; otherwise it is built from the ecosystem and the name when the ecosystem has a purl type.
 func PurlBaseOf(ecosystem, name, purl string) string {
 	if purl != "" {
 		if _, base, err := normalize.CanonicalPURL(purl); err == nil && base != "" {
-			return base
+			return normalize.AdvisoryPurlBase(base)
 		}
 	}
 	t := purlTypes[strings.ToLower(ecosystem)]
@@ -213,7 +258,7 @@ func PurlBaseOf(ecosystem, name, purl string) string {
 	}
 	p := packageurl.NewPackageURL(t, ns, n, "", nil, "").ToString()
 	if _, base, err := normalize.CanonicalPURL(p); err == nil && base != "" {
-		return base
+		return normalize.AdvisoryPurlBase(base)
 	}
 	return ""
 }

@@ -176,6 +176,9 @@ spec:
               value: {{ include "rampart.serviceAccountName" . | quote }}
             - name: RAMPART_OPERATOR_SECRET_READER_CLUSTER_ROLE
               value: {{ printf "%s-tenant-secret-reader" (include "rampart.fullname" .) | quote }}
+            # The pod gets its stop signal at the moment it leaves the Service, so it goes on answering for a little (D217).
+            - name: RAMPART_SERVER_DRAIN_DELAY
+              value: 5s
             # Browser sign-in (doc 14). The session key is generated once into a Secret and mounted as a file.
             - name: RAMPART_SERVER_PUBLIC_URL
               value: {{ .Values.server.publicUrl | quote }}

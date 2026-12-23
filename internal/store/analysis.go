@@ -246,7 +246,7 @@ func (s *PostgresStore) CountAnalysesInFlight(ctx context.Context, staleAfter ti
 //
 // An advisory of a distribution about several CVEs is kept under its own id and lists them. It gives one advisory for each CVE, with
 // the CVE's own text and score, because a finding is about one vulnerability (D215). An advisory with a CVE for its id is about that
-// one, whatever else its row lists.
+// one, whatever else its row lists. A row that names its own CVEs concerns only those (D216).
 func (s *PostgresStore) FindCandidatesByPurlBase(ctx context.Context, purlBases []string) ([]matcher.Advisory, error) {
 	if len(purlBases) == 0 {
 		return nil, nil
@@ -260,7 +260,8 @@ func (s *PostgresStore) FindCandidatesByPurlBase(ctx context.Context, purlBases 
 		       coalesce(CASE WHEN c.cvss_best_score IS NULL THEN v.cvss_best_vector ELSE c.cvss_best_vector END, '')
 		  FROM vulnerability_affected va
 		  LEFT JOIN vulnerability v ON v.id = va.vulnerability_id
-		  LEFT JOIN LATERAL (SELECT a AS cve FROM unnest(v.aliases) a WHERE a LIKE 'CVE-%' AND va.vulnerability_id NOT LIKE 'CVE-%') about ON TRUE
+		  LEFT JOIN LATERAL (SELECT a AS cve FROM unnest(v.aliases) a WHERE a LIKE 'CVE-%' AND va.vulnerability_id NOT LIKE 'CVE-%'
+		                       AND (va.cves IS NULL OR a = ANY(va.cves))) about ON TRUE
 		  LEFT JOIN vulnerability c ON c.id = about.cve
 		 WHERE va.purl_base = ANY($1) AND va.withdrawn IS NULL AND va.range_type IN ('SEMVER', 'ECOSYSTEM', 'VERSIONS')`, purlBases)
 	if err != nil {

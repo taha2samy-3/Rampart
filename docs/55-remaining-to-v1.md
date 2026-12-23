@@ -12,8 +12,8 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 |---|---|---|
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
-| Dependency-Track parity | W5 is evaluated (D202), without age; W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; releases and tags are modelled (D173) | 4 |
-| Before Phase 4 | matcher corpus E1; UI pass (G6 is done, D209) | 5 |
+| Dependency-Track parity | W1, W3, W5 and W8 are done (D216, D222, D202, D221); W2 lacks a few extras; releases and tags are modelled (D173) | 4 |
+| Before Phase 4 | UI pass (E1 is done, D216; G6 is done, D209) | 5 |
 | P1 features (v1.0 exit) | of 20: all done (H13 on 2026-12-23, when its drill passed in CI) | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), with Single Logout and encryption (D199) | 7 |
 
@@ -42,7 +42,7 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 
 | Workstream | State |
 |---|---|
-| W1 version comparison per ecosystem | in part: the comparators are built and the default is `ecosystem`; `corpus_test.go` has 16 hand-written cases, which is not E1 (real SBOMs against Grype, Trivy and osv-scanner), and no shadow release ran (docs/56 P5) |
+| W1 version comparison per ecosystem | in part: the comparators are built and the default is `ecosystem`; real SBOMs are compared with Grype, Trivy and osv-scanner (D216). No shadow release ran |
 | W2 package metadata (`ClusterPackageRegistry`, `PackageRegistry`) | done for the latest version (D175): 7 ecosystems asked in-process, private registries with Secrets, internal packages kept off public registries, per-tenant `package_latest` with RLS. **Left:** Check now, integrity hashes, 6 more ecosystems, a run against a real private registry |
 | W3 outdated packages (latest version, distance, age) | done (D175, D222): the latest version, how far behind, and the age of the installed version, in the inventory API and UI |
 | W4 component history and SBOM retention | merged (#3). **Left:** a load test on a large tenant |
@@ -76,8 +76,8 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | D7: new feed sources (GHSA REST if kept, JVN, VulnCheck) | closed (D203): GitHub's advisories come through OSV, JVN is not built, VulnCheck KEV exists (D88); the `ghsa` and `jvn` keys are removed | docs/35 |
 | D8: NOTICE file and per-feed licence attribution | done (#11: `NOTICE`, feed attribution in `internal/query/feeds.go`) | docs/35 |
 | D9: source precedence for description, CVSS, CWE | done (D203): each field records its source, and the order decides | docs/35 |
-| E1: matcher corpus (15 to 20 real SBOMs) compared with Grype, Trivy and osv-scanner | not started; it is also the evidence W1's switch needs | docs/35 |
-| Parser modules: one shared module for the domain types and the fingerprint, with a golden test in each parser repository | open (docs/34 F32) | docs/35 |
+| E1: matcher corpus (15 to 20 real SBOMs) compared with Grype, Trivy and osv-scanner | done (D216) | docs/35 |
+| Parser modules: the code that the parsers share with the server | done (D223): five files, compared in CI. The other copies, the fingerprint among them, had no user and are deleted | docs/35 |
 | 1.2: a CI token's VEX as requests a triager approves | deferred post-v1.0 (D166) | docs/51 |
 | 1.5: `ClusterAdvisorySource` and the sweeper | done (D168): deleted, and Refresh honours `ClusterFeed` `egress: deny` | docs/51 |
 | Generated API client (G6) | **done (D209).** Every registered `/api/v1` operation is in `openapi.json` (D182). Its response schemas are written from the Go types the handlers send, the TypeScript types from the document, and CI fails when either is stale or when a screen reads what the API does not send. Request schemas are still written by hand. | docs/01 G6, docs/13 |
@@ -108,13 +108,19 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | done | the bundle lists the rendered chart's pinned images and is built in CI (D181). The saved images keep their digests through `mirror.sh` to a registry (tested in CI). The profile denies feed egress, and its NetworkPolicy opens nothing to the internet. CI installs it on kind, where the operator reaches the API and the pod cannot reach the internet (D196) |
 | H13 | Backups and PITR via CNPG; disaster recovery runbook | done (D183) | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests. It passed on 2026-12-23 (run 51286136194). |
 
+**Rows that this table left out (found 2026-12-23).** docs/01 has 13 more rows with a P1 part next to a P0 or P2 one: A6, A8, A16, C3, D3, F2, F10, G1, G2, G4, H2, H9, H11. They were searched for in the code, not tried.
+- A8: reading CSAF VEX is **not built**. The export answers that it is not, and no reader accepts it.
+- A16 no longer applies: the integration with Dependency-Track was removed (D129, D156), and its work is done inside Rampart.
+- F10: the command line of the SDK and the public catalogue are in Phase 5 by the owner's decision (section 7).
+- The others have code. Each is to be checked in the review of the decisions.
+
 Totals, of 20 (corrected 2026-12-23, after D196): done 19 (A3, A9, A10, A11, A18, B4, B6, B7, C7, C8, D4, F1, F3, F4, F8, F9, G3, H6, H12); in part 1 (H13); not working 0.
 
 ## 7. Phase 4 itself (docs/09)
 
 | Item | State | Note |
 |---|---|---|
-| Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml`; the kind e2e runs 3 replicas and an operator failover (D178). Several nodes and zones are not tested. |
+| Simple-scalable mode, high availability | done (D178, D217) | `ha.yml` runs `values-ha.yaml` on three nodes in three zones: a node is drained, and the node of the database primary is lost. The bundled object store has one replica, so production uses an S3 service |
 | Backup, point-in-time recovery, tested disaster-recovery runbook | done | the drill passed in CI (D183, H13) |
 | Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | done | H12, D196 |
 | SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); Single Logout, encrypted assertions and signed requests (D199); Secrets read and sealed (D198); not built: IdP-initiated sign-in; not tried with a real IdP |

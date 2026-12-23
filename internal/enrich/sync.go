@@ -501,14 +501,14 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 		}
 
 		withdrawn := parseWithdrawn(rec.Withdrawn)
-		for _, r := range affectedRows(rec.Affected) {
+		for _, r := range affectedRows(rec.Affected, ids.about) {
 			batch.Queue(`
 					INSERT INTO vulnerability_affected (
 						vulnerability_id, source_id, ecosystem, package_name, package_name_normalised, purl_base,
-						range_type, introduced, fixed, last_affected, "limit", versions, withdrawn, updated_at
-					) VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), $12, $13, NOW())
+						range_type, introduced, fixed, last_affected, "limit", versions, withdrawn, cves, updated_at
+					) VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), $12, $13, $14, NOW())
 				`, id, osvID, r.Ecosystem, r.Name, r.NameNormalised, r.PurlBase, r.RangeType,
-				r.Introduced, r.Fixed, r.LastAffected, r.Limit, nonNilStrings(r.Versions), withdrawn)
+				r.Introduced, r.Fixed, r.LastAffected, r.Limit, nonNilStrings(r.Versions), withdrawn, r.CVEs)
 		}
 	}
 
@@ -574,6 +574,8 @@ type vulnIDs struct {
 	all, registerable []string
 	// distribution: the record is a distribution's advisory about the one CVE that is the canonical id.
 	distribution bool
+	// about are the CVEs that a distribution's advisory names, sorted; nil for any other record.
+	about []string
 }
 
 // identify names an OSV record. A distribution's advisory has no aliases: it names the vulnerabilities it is about in
@@ -594,10 +596,10 @@ func identify(osvID string, aliases, upstream []string) vulnIDs {
 	}
 	if len(about) == 1 {
 		canon, all, registerable := canonicalVulnID(osvID, append(slices.Clone(aliases), about[0]))
-		return vulnIDs{canonical: canon, all: all, registerable: registerable, distribution: true}
+		return vulnIDs{canonical: canon, all: all, registerable: registerable, distribution: true, about: about}
 	}
 	canon, all, registerable := canonicalVulnID(osvID, aliases)
-	return vulnIDs{canonical: canon, all: append(all, about...), registerable: registerable}
+	return vulnIDs{canonical: canon, all: append(all, about...), registerable: registerable, about: about}
 }
 
 // canonicalVulnID picks the canonical id for an OSV record (docs/03, D11, docs/33 section 5.1).

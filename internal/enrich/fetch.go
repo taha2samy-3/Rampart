@@ -433,7 +433,7 @@ const (
 	osvCursorVersion = 1
 	// osvRowsVersion changes when what is written for a record changes (a new column filled, a new rule); bump it and
 	// every ecosystem is rewritten once.
-	osvRowsVersion = 2 // 2: `upstream` is read (D215)
+	osvRowsVersion = 3 // 2: `upstream` is read (D215); 3: the package URLs of NuGet are in small letters, and a row knows its CVEs (D216)
 )
 
 func (s *FeedSyncer) loadOSVCursor(ctx context.Context, full bool) osvCursor {

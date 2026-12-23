@@ -577,6 +577,17 @@ func (r *Runner) Run(ctx context.Context) error {
 		return err
 	}
 
+	// Requests still arrive for a moment after the signal: the pod leaves the Service at the same time, not before (D217).
+	r.ops.SetReady(false)
+	if d := r.cfg.Server.DrainDelay; d > 0 {
+		r.logger.Info("not ready; still answering while traffic moves away", "for", d)
+		select {
+		case <-time.After(d):
+		case err := <-errHTTPChan:
+			return err
+		}
+	}
+
 	// Graceful shutdown with 10s deadline
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

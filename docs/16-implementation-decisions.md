@@ -70,6 +70,7 @@ Environment prefix `RAMPART_`, nested keys joined with `_`. File `/etc/rampart/c
 | `server.http.addr` | `:8080` | API, ingest, UI |
 | `server.ops.addr` | `:9090` | `/metrics`, `/healthz`, `/readyz` (separate port, never exposed through the Gateway) |
 | `server.publicUrl` | — | external base URL for links, redirects, cookies |
+| `server.drainDelay` | `0` (the chart sets `5s`) | how long the server goes on answering after the stop signal (D217) |
 | `database.url` / `database.directUrl` / `database.readUrl` | — | pooled, direct, replica (all as `rampart_app` / `rampart_ro`) |
 | `database.migrateUrl` | — | `rampart_owner`; used only by migrations (D30) |
 | `database.systemUrl` | — | `rampart_system`; tenant bootstrap, feed sync, maintenance (D30) |
@@ -2384,7 +2385,7 @@ Following the migration from monolithic hardcoded parsers to dynamic Kubernetes 
 3. **Where a document gives no data, the reader gives none.** A reader does not make up edges. The one inference that exists is made once, by the graph view, and is marked (D132).
 4. **The sibling repositories** were brought level, uncommitted: `sbom-parsers` has `sbom-cyclonedx` and `sbom-spdx` as in this tree (the VDR option, nested components, the relationship types, SPDX refusing a document that is not SPDX), the new `sbom-syft` (Syft is an SBOM reader there, not a finding parser; the old `syft` module is removed), their YAML specs with `options`, and the README; `parsers` has the per-record error protocol (`RAMPART_RECORD_ERRORS`, four lines in each of the 13 `main.go`). The import paths are rewritten; the `.wasm` files are rebuilt from the same sources.
 
-**Still open.** The `pkg/` copies of the domain and the fingerprint in the two repositories can drift from this tree (docs/34 F32): one shared module and a fingerprint golden test in each repository are not done.
+**Closed by D223.** The `pkg/` copies of the domain and the fingerprint in the two repositories could drift from this tree (docs/34 F32).
 
 ## D134: the feed scheduler keeps syncing: per-feed due checks, retry, and no stop on a panic (2026-11-18)
 
@@ -4582,6 +4583,45 @@ Only installations that read a distribution's ecosystem in the OSV feed were aff
 
 **Tests.** `internal/enrich/identify_test.go`, `internal/store/distribution_advisories_test.go` on PostgreSQL, `TestMatcher_OneFindingForAPackageAndAVulnerability`.
 
+## D216: the matcher is compared with Grype, Trivy and osv-scanner on 20 real SBOMs (2026-12-23)
+
+**Context.** docs/30 set a condition before the built-in matcher was trusted: it finds at least 98% of what two other scanners agree on, and every difference is explained. The comparison had never run (docs/56 P5). These three were chosen by the plan, after Dependency-Track was removed from the reference set; results are not compared with Dependency-Track here.
+
+**How.** `matcher-corpus.yml` runs weekly and on a pull request that touches the matcher.
+- 20 SBOMs of public images, kept in `internal/testdata/sbom-corpus`: Debian, Ubuntu, Alpine, Rocky, AlmaLinux and Red Hat, and Go, npm, PyPI, Maven, NuGet, Composer, RubyGems and Cargo applications.
+- Grype, Trivy and osv-scanner read the same SBOMs, at pinned versions, with the advisories of the day.
+- The matcher runs as in production: the shipped SBOM reader, the OSV feed's own code, PostgreSQL.
+- A pair is a package and a CVE. Two scanners that agree make a pair that is expected. A pair that OSV has no record of is counted apart: the matcher cannot find it, whatever its code does.
+
+**Result** (run 51344302938).
+
+| | |
+|---|---|
+| Pairs that two scanners agree on | 4,634 |
+| Found by the matcher | 4,302 (92.8%) |
+| OSV has no record | 331 |
+| Found, of those on record | 4,302 of 4,303 |
+
+The workflow fails under 98% of what is on record.
+
+**What it found, and is fixed.**
+- *Rocky.* Its advisories name the source package in some records and the installed one in others. Both are looked up, and the source is read from the name of the `.src.rpm`.
+- *Epochs.* The file name of a source RPM leaves the epoch out. When its version is the one compared, the epoch of the advisory is left out too.
+- *NuGet.* A name has no case, and the advisories of one package write it in more than one way.
+- *Kernel headers.* They are built from the kernel's source and hold none of its code. They made hundreds of findings on an image without a kernel. They are left out, as Grype does.
+- *Ubuntu.* One notice covers several releases, and says in `cves_map` which of its CVEs concern each. That was not read, so 24.04 was reported for CVEs that the notice gives to 25.10 only. In OSV's archive of the day this was 16,114 of 722,803 pairs of a release and a CVE. Migration 00093 keeps the list with the release's row.
+  - An empty map is not a statement: the notice of Shellshock has one for the very release that it fixes.
+  - What the map leaves out is not lost. In a sample of 1,500 pairs, Ubuntu's own record of the CVE named the package and the release in 501, and the matcher reads that record too.
+
+**What is left.**
+- *Debian 11.* OSV's data starts at Debian 12. An image on Debian 11 shows only what the applications in it have. 305 of the 331 pairs without a record are here.
+- *Rocky.* 26 pairs have no advisory of Rocky in OSV.
+- *One pair is missed, and rightly:* a CVE of curl in Grafana starts at 8.5.0, and the image has 8.0.1. osv-scanner agrees.
+- *An SBOM made by Trivy* gives the source package in a property and not in the package URL. For the same nginx image the matcher finds 202 pairs from Trivy's SBOM and 583 from Syft's. The reader has to learn the property.
+- *Found by the matcher alone:* 43 pairs. OSV's own service, asked about each, confirms 42. The other is a CVE of Airflow whose two records in OSV disagree about the first version. Before the Ubuntu fix there were 122, and the fix removed 79 that were all wrong.
+
+**Tests.** `internal/analyzer/matcher/distro_test.go`, `TestAffectedRowsKeepTheCVEsOfTheirRelease`, `TestDistributionAdvisories_OnPostgreSQL`, `hack/corpus/compare`, and the workflow itself.
+
 ## D218: `cve:` finds the ids first, and an index is checked as the role the server uses (2026-12-23)
 
 **Context.** D197 gave `cve:` an index on `upper(vulnerability_id)`. At 200k findings the search still took 189 ms (p95) to return 10 rows (run 51309133107), so it still grew with the table. The plan, read as `rampart_app`, shows why:
@@ -4657,6 +4697,34 @@ D28 asks for 500 ms. The run fails at 250 ms.
 
 **Tests.** `TestFindingListPagesAndTotal` on PostgreSQL: seven orders page by page against the whole list, the total at its limit and one over, the plans read as `rampart_app`, and applications by slug, by name, by shared name, negated, unknown and of another tenant.
 
+## D217: three replicas on three nodes, and what a lost node costs (2026-12-23)
+
+**Context.** `values-ha.yaml` sets three replicas and three database instances, and nothing had run it on more than one node. `hack/e2e/ha.sh` now does, on a kind cluster of three workers in three zones: it drains nodes as for maintenance, and stops the node of the database primary without warning, while a pod reads the API several times a second.
+
+**What it found.**
+- *The CloudNativePG operator has to be on two nodes.* It is what promotes another instance. Its chart runs one copy, and in the first run that copy was on the node that was lost: after 180 s there was still no primary, because Kubernetes moves a pod off a silent node only after five minutes. With two copies on two nodes another instance was the primary after 66 s.
+- *The server closed its listener at the moment of the stop signal.* Kubernetes sends the signal and takes the pod out of the Service at the same time, so a request could still reach a closed port. No request failed for this in the test; the code allowed it.
+
+**Decision.**
+- `values-ha.yaml` says that the operator needs `replicaCount: 2` and a pod anti-affinity. It is installed apart from this chart, so the chart cannot set it.
+- `server.drainDelay` (`RAMPART_SERVER_DRAIN_DELAY`): after the stop signal the server reports not ready and goes on answering for that time, and then finishes the open requests for up to 10 s. The chart sets 5 s, inside the default grace period of 30 s. The default of the binary is 0, so that stopping it by hand is immediate. More than 15 s is refused.
+
+**What to expect** (two runs, the last 51314853617).
+
+| Event | Failed requests | Longest gap |
+|---|---|---|
+| A node without the primary is drained | none | – |
+| The primary's node is drained | a few (2 of 136) | 3 to 5 s: PostgreSQL stops and another instance is promoted |
+| The primary's node is lost without warning | those of the outage | 74 to 76 s, of which 40 s pass before Kubernetes calls the node lost |
+
+Nothing that was written was lost in either case. The test accepts up to 30 s and 180 s.
+
+**Limits.**
+- The bundled object store (SeaweedFS) has one replica. While its node is down, uploads and stored reports are not available. A production installation uses an S3 service (`seaweedfs.enabled: false`, `objectStorage`).
+- Database replication is asynchronous, CloudNativePG's default. A primary that is lost can lose the writes of the last moment. The test does not write at that moment.
+
+**Tests.** `hack/e2e/ha.sh` in `.github/workflows/ha.yml` (weekly, and on a pull request that touches the chart or the shutdown), `TestRunnerAnswersWhileItDrains`, `TestServerDrainDelay`.
+
 ## D221: a day also keeps the direct and vulnerable components and those of each licence group (docs/54 W8, 2026-12-23)
 
 **Context.** D201 kept two counts of components, all and outdated. The plan also asked for direct, vulnerable and per licence group, and for a chart on the application page.
@@ -4708,3 +4776,22 @@ D28 asks for 500 ms. The run fails at 250 ms.
 **Tests.** `published_test.go`, `sweep_test.go`, `TestVersionsPublished_OnPostgreSQL`, `TestPolicy_ReadsTheTenantsFacts`, `inventory.test.tsx`.
 
 **Not verified.** A private registry (Nexus, Artifactory). They may not serve every one of these addresses; the version then has no age.
+
+## D223: the parsers share five files with the server, and CI compares them (2026-12-23)
+
+**Context.** The two parser repositories carried copies of `internal/domain` and `internal/normalize`, the finding key among them (docs/34 F32). They had drifted: `application_spec.go` by 193 lines, `entities.go` by about 80. docs/34 asked for one shared module and a golden test of the finding key in each repository.
+
+**What was found.** Almost nothing in the copies had a user.
+- The server computes the finding key itself, from what a parser emits. The parsers' copy was called by tests only, which asked that the key was not empty. A golden test would have guarded code that never runs.
+- The SBOM readers use one function, `CanonicalPURL`.
+
+**Decision.**
+- The copies without a user are deleted: about 1,400 lines in `parsers` and 3,400 in `sbom-parsers`.
+- What a parser is given and what it emits is one file, `internal/domain/contract.go`. The parsers have the same file, and `enums.go`, `id.go`, `location.go` and `normalize.go`. The SBOM readers have `normalize.go` only.
+- `hack/parser-contract.sh` compares them, apart from the import path. It runs wherever CI builds the parser modules. It also refuses a file in those packages that it does not compare, so a new copy cannot come in unseen.
+
+**Why not a module that all three import.** The server would depend on a parser repository, or a fourth repository would be needed, with a release for every new field. For five files that seldom change, a comparison gives the same guarantee.
+
+**To change the contract:** change it here and in `parsers`, then move the pins in `.github/parser-modules.env`. CI refuses one without the other.
+
+**Tests.** `hack/parsercontract`: the script accepts the copies as they are. It refuses a field less, a changed function in `sbom-parsers`, a missing file, a new file and a new package. `TestRawFindingReadsWhatPublishedParsersWrite` holds the JSON names, which the parsers already published depend on.
