@@ -82,7 +82,7 @@ Occurrences that are no longer present are deleted after the retention period. R
 
 **FindingEvent**: `id`, `finding_id`, `at`, `actor` (user | system:parser | system:policy | connector:jira), `type` (created, reactivated, closed_by_rescan, state_changed, severity_changed, risk_changed, sla_breached, risk_accepted, risk_acceptance_expired, ticket_created, ticket_synced, note_added, owner_changed, merged_into, split_from), `from` (jsonb), `to` (jsonb), `note`.
 
-**FindingGroup**: `id`, `name`, `group_by` (component | rule | file | cve | manual), `key`, `application_id`, `finding_ids[]`, `ticket_links[]`.
+**FindingGroup**: `id`, `name`, `group_by` (component | rule | file | cve | manual), `key`, `application_id`, `finding_ids[]`, `ticket_links[]`, and for a campaign `due_on`, `contact`, `query` (what it was made from), `closed_at`, `closed_by` (D240).
 
 **RiskAcceptance**: `id`, `name`, `scope` (findings[] | rule + asset selector | vulnerability + application), `decision` (accept | mitigate | transfer | avoid), `justification` (OpenVEX justification enum when `not_affected`), `impact_statement`, `owner`, `approver?`, `status` (pending | approved | rejected | expired | revoked), `proof_files[]`, `expires_at`, `on_expiry` (reactivate | notify_only), `restart_sla_on_expiry`, `created_by`, `created_at`.
 

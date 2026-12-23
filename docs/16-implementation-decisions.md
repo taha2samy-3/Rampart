@@ -5200,3 +5200,31 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Sources.** CISA BOD 26-04 and its implementation guidance; the tables as data from CERT/CC, `cisa_bod_26_04_1_0_0.csv` and `cisa_coordinator_2_0_3.csv`, kept in `internal/risk/testdata` with their licence.
 
 **Tests.** Each preset is compared with every row of the published table, 16 and 36. `internal/risk`: refused tables, a condition that fails, deadlines. The reader of CISA's answers, `rampart apply`, the operator, the filter and the automation condition. `internal/store/decision_test.go` on PostgreSQL: the answer, the exposure, the catalogue and the policy change one after the other. `decision.test.tsx`.
+
+## D240: remediation campaigns (2026-12-24)
+
+**Context.** docs/01 (F7) plans campaigns: findings that are fixed together, with progress. Groups were there (D76, D90), with one ticket for all their findings. They had no end, no progress, and no way to be filled from the screen. GitHub's security campaigns were read as the model: a campaign is made from a filter, has a manager, a day and a contact link, holds at most 1000 alerts, shows open, in progress, fixed and dismissed for each repository, and is closed or opened again.
+
+**Decision.**
+- **A campaign is a group with a day.** A second kind of list, with the same members and the same ticket, would be one more thing to learn.
+- **It keeps the findings it was made with.** A list that grows by itself has no end, and its progress would go down while people work. What matches later is added when somebody asks for it.
+- **From a filter, only what is open.** What is closed already is not work to do, and would show progress that nobody made. At most 1000, as for a bulk change (D59).
+- **Four numbers**: not started, in progress (under investigation, or known to affect us), fixed, dismissed (not affected, out of scope, or accepted). "Done" counts both of the last two, and the bar and the page show them apart.
+- **A duplicate is as far as the finding that stands for it.** Otherwise a `DedupPolicy` (D237) could finish a campaign without a fix.
+- **A finding that was deleted is told apart**, and is neither fixed nor left.
+- **Late is a fact, "at risk" is a guess.** The screen says how many days are left and what is left. It gives no forecast.
+- **Reminders** when it starts, within 7 days of its end, within 1 day, and when it is late: once each, in the app and through the notifiers, as the event `campaign`. Nobody is reminded of one that is closed or has nothing left. The message and the note that it was sent are one transaction.
+- **Who may**: as for groups (D90). A campaign whose findings are all of one application belongs to it, and its maintainer may start it. One of several applications needs an administrator.
+- **The contact link** is http, https or mailto, checked by the server and again by the screen, because others follow it.
+
+**On the screen.** Findings are picked in the list, or all that match, and "Start a campaign" makes one. The tab "Groups and campaigns" shows how far each is and when it ends; its page has the progress, the applications and the findings by name. A finding says which campaigns it is part of. `group:<id>` is a filter.
+
+**Found on the way.** The page of a group listed the ids of its findings. It has their titles and states now.
+
+**Not built.** Drafts, templates, and a ticket for each application. A chart of the progress over time would need the state of each finding on each day.
+
+**Migration 104** adds six columns and one index. A server of the old version does not read them.
+
+**Sources.** GitHub's documentation (about, creating and managing, and tracking security campaigns) and its REST description (`campaign-summary`).
+
+**Tests.** `internal/store/campaign_test.go` on PostgreSQL: progress as findings change, duplicates, deleted ones, applications, the filter, another tenant, who may start one, what is refused and leaves nothing behind, and each reminder by its day. `campaigns.test.tsx`.

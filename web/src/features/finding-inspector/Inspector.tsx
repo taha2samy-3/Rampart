@@ -11,6 +11,7 @@ import { locationOf, whereText } from '@/lib/location';
 import { DecisionLine } from './DecisionLine';
 import { DuplicateLine } from './DuplicateLine';
 import { RunsIn } from '@/features/running/RunsIn';
+import { CampaignsOfFinding } from '@/features/campaigns/CampaignsOfFinding';
 import { EvidenceSection } from './EvidenceSection';
 import { ScannerEvidenceSection } from './ScannerEvidenceSection';
 import { VulnerabilitySection } from './VulnerabilitySection';
@@ -151,6 +152,7 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
         </dl>
       </section>
 
+      <CampaignsOfFinding findingId={f.id} />
       <RunsIn findingId={f.id} />
 
       <EvidenceSection finding={f} />

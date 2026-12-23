@@ -17,6 +17,7 @@ import {
   TabsTrigger,
 } from '@/components';
 import { RunsIn } from '@/features/running/RunsIn';
+import { CampaignsOfFinding } from '@/features/campaigns/CampaignsOfFinding';
 import { DecisionLine } from '@/features/finding-inspector/DecisionLine';
 import { DuplicateLine } from '@/features/finding-inspector/DuplicateLine';
 import { ScannerEvidenceSection } from '@/features/finding-inspector/ScannerEvidenceSection';
@@ -209,6 +210,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
 
         <DecisionLine decision={row.risk?.decision} />
         <DuplicateLine finding={f} />
+        <CampaignsOfFinding findingId={f.id} />
         <RunsIn findingId={f.id} />
 
         {/* VEX Exploitability Statement */}

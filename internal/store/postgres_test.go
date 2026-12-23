@@ -122,6 +122,11 @@ func setupStores(t *testing.T, ctx context.Context) (appStore, sysStore *store.P
 			t.Fatalf("provision %s: %v", role, err)
 		}
 	}
+	// Tickets that earlier tests asked for and never opened. A sweep takes the 50 oldest of every tenant, so enough of them would keep
+	// the tickets of this test out of its first sweep. No store test runs beside another.
+	if _, err := conn.Exec(ctx, `UPDATE action_ledger SET status = 'skipped' WHERE status = 'reserved'`); err != nil {
+		t.Fatalf("clearing the tickets of earlier tests: %v", err)
+	}
 	_ = conn.Close(ctx)
 
 	appStore, err = store.ConnectPostgres(ctx, appURL)

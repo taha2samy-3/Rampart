@@ -179,7 +179,8 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 - Tenant quotas (D233), custom roles (D234), SCIM and the list of people (D235) are built. What a tenant does by itself is what these and its own resources give; creating a tenant stays with the platform (D235).
 - Dropped (D229): API sources for SonarQube, GitHub Code Scanning, GitLab and Snyk, gRPC source plugins, and the Python and TypeScript SDKs. Their reports are uploaded in a standard format.
 - SSVC and the timelines of CISA BOD 26-04: built, as decision tables in the `SLAPolicy` (D239).
-- MCP server, scheduled PDF reports, remediation campaigns.
+- Remediation campaigns: built (D240).
+- MCP server, scheduled PDF reports.
 - `v1beta1` CRDs with conversion webhook.
 
 ## How we work

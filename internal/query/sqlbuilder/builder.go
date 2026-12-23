@@ -498,6 +498,14 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 				curIdx++
 			}
 		}
+	case "group": // the findings of a group or campaign (D240)
+		for _, v := range term.Values {
+			if uid, err := uuid.Parse(v.Raw); err == nil {
+				orClauses = append(orClauses, fmt.Sprintf("EXISTS (SELECT 1 FROM finding_group_member g WHERE g.finding_id = finding.id AND g.tenant_id = finding.tenant_id AND g.group_id = $%d)", curIdx))
+				args = append(args, uid)
+				curIdx++
+			}
+		}
 	case "run":
 		for _, v := range term.Values {
 			if uid, err := uuid.Parse(v.Raw); err == nil {

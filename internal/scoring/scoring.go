@@ -483,7 +483,10 @@ func RunSweeper(ctx context.Context, sc *Scorer, sys store.Store, pool *pgxpool.
 		case <-ctx.Done():
 			return
 		case <-fast.C:
-			locked(func() { RecomputeChanged(ctx, sc, sys, log) })
+			locked(func() {
+				RecomputeChanged(ctx, sc, sys, log)
+				announceCampaigns(ctx, sc, sys, log)
+			})
 		case <-slow.C:
 			locked(sweep)
 		}

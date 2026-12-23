@@ -252,20 +252,21 @@ describe('held mass-closes on workflow page', () => {
 
 describe('finding groups on workflow page', () => {
   it('lists finding groups and displays findings in inspector when selected', async () => {
-    const grp = findingGroup(1, { id: 'grp-1', name: 'Log4j Remediation Squad', member_count: 2, application_id: 'app-1' });
-    mockFetch({ loggedIn: true, role: 'maintainer', apps: [app(1)], groups: [grp], groupFindings: { 'grp-1': ['f-1', 'f-2'] } });
+    const grp = findingGroup(1, { id: 'grp-1', name: 'Log4j Remediation Squad', member_count: 2, application_id: 'app-1', progress: { open: 1, in_progress: 0, fixed: 1, dismissed: 0 } });
+    mockFetch({ loggedIn: true, role: 'maintainer', apps: [app(1)], groups: [grp], findings: [finding(1), finding(2)], groupFindings: { 'grp-1': ['f-1', 'f-2'] } });
     const { container } = renderApp('/workflow?tab=groups');
 
     expect(await screen.findByRole('grid', { name: 'Finding groups table' })).toBeInTheDocument();
     expect(screen.getByText('Log4j Remediation Squad')).toBeInTheDocument();
-    expect(screen.getByText('2 findings')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 done')).toBeInTheDocument();
 
     // Select row
     await userEvent.click(screen.getByText('Log4j Remediation Squad'));
     const detail = await screen.findByRole('complementary', { name: 'Finding group details' });
     expect(within(detail).getByRole('heading', { name: 'Log4j Remediation Squad' })).toBeInTheDocument();
-    expect(await within(detail).findByText('f-1')).toBeInTheDocument();
-    expect(within(detail).getByText('f-2')).toBeInTheDocument();
+    expect(await within(detail).findByText('Finding 1')).toBeInTheDocument();
+    expect(within(detail).getByText('Finding 2')).toBeInTheDocument();
+    expect(within(detail).queryByText('f-1')).not.toBeInTheDocument(); // the id says nothing to a person
     expect(within(detail).getByRole('button', { name: 'Delete group' })).toBeInTheDocument();
 
     expect(await axe(container)).toHaveNoViolations();
