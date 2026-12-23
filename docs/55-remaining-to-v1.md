@@ -114,7 +114,7 @@ Totals, of 20 (corrected 2026-12-23, after D196): done 19 (A3, A9, A10, A11, A18
 
 | Item | State | Note |
 |---|---|---|
-| Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml`; the kind e2e runs 3 replicas and an operator failover (D178). Several nodes and zones are not tested. |
+| Simple-scalable mode, high availability | done (D178, D217) | `ha.yml` runs `values-ha.yaml` on three nodes in three zones: a node is drained, and the node of the database primary is lost. The bundled object store has one replica, so production uses an S3 service |
 | Backup, point-in-time recovery, tested disaster-recovery runbook | done | the drill passed in CI (D183, H13) |
 | Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | done | H12, D196 |
 | SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); Single Logout, encrypted assertions and signed requests (D199); Secrets read and sealed (D198); not built: IdP-initiated sign-in; not tried with a real IdP |

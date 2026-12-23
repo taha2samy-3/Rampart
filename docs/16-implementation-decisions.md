@@ -70,6 +70,7 @@ Environment prefix `RAMPART_`, nested keys joined with `_`. File `/etc/rampart/c
 | `server.http.addr` | `:8080` | API, ingest, UI |
 | `server.ops.addr` | `:9090` | `/metrics`, `/healthz`, `/readyz` (separate port, never exposed through the Gateway) |
 | `server.publicUrl` | — | external base URL for links, redirects, cookies |
+| `server.drainDelay` | `0` (the chart sets `5s`) | how long the server goes on answering after the stop signal (D217) |
 | `database.url` / `database.directUrl` / `database.readUrl` | — | pooled, direct, replica (all as `rampart_app` / `rampart_ro`) |
 | `database.migrateUrl` | — | `rampart_owner`; used only by migrations (D30) |
 | `database.systemUrl` | — | `rampart_system`; tenant bootstrap, feed sync, maintenance (D30) |
@@ -4656,3 +4657,31 @@ D28 asks for 500 ms. The run fails at 250 ms.
 **What changes for a client.** `total` no longer exceeds 10,000. A client that needs all the matches follows `next_cursor` or uses the export.
 
 **Tests.** `TestFindingListPagesAndTotal` on PostgreSQL: seven orders page by page against the whole list, the total at its limit and one over, the plans read as `rampart_app`, and applications by slug, by name, by shared name, negated, unknown and of another tenant.
+
+## D217: three replicas on three nodes, and what a lost node costs (2026-12-23)
+
+**Context.** `values-ha.yaml` sets three replicas and three database instances, and nothing had run it on more than one node. `hack/e2e/ha.sh` now does, on a kind cluster of three workers in three zones: it drains nodes as for maintenance, and stops the node of the database primary without warning, while a pod reads the API several times a second.
+
+**What it found.**
+- *The CloudNativePG operator has to be on two nodes.* It is what promotes another instance. Its chart runs one copy, and in the first run that copy was on the node that was lost: after 180 s there was still no primary, because Kubernetes moves a pod off a silent node only after five minutes. With two copies on two nodes another instance was the primary after 66 s.
+- *The server closed its listener at the moment of the stop signal.* Kubernetes sends the signal and takes the pod out of the Service at the same time, so a request could still reach a closed port. No request failed for this in the test; the code allowed it.
+
+**Decision.**
+- `values-ha.yaml` says that the operator needs `replicaCount: 2` and a pod anti-affinity. It is installed apart from this chart, so the chart cannot set it.
+- `server.drainDelay` (`RAMPART_SERVER_DRAIN_DELAY`): after the stop signal the server reports not ready and goes on answering for that time, and then finishes the open requests for up to 10 s. The chart sets 5 s, inside the default grace period of 30 s. The default of the binary is 0, so that stopping it by hand is immediate. More than 15 s is refused.
+
+**What to expect.**
+
+| Event | Failed requests | Longest gap |
+|---|---|---|
+| A node without the primary is drained | none | – |
+| The primary's node is drained | a few | about 5 s: PostgreSQL stops and another instance is promoted |
+| The primary's node is lost without warning | those of the outage | 76 s, of which 40 s pass before Kubernetes calls the node lost |
+
+Nothing that was written was lost in either case. The test accepts up to 30 s and 180 s.
+
+**Limits.**
+- The bundled object store (SeaweedFS) has one replica. While its node is down, uploads and stored reports are not available. A production installation uses an S3 service (`seaweedfs.enabled: false`, `objectStorage`).
+- Database replication is asynchronous, CloudNativePG's default. A primary that is lost can lose the writes of the last moment. The test does not write at that moment.
+
+**Tests.** `hack/e2e/ha.sh` in `.github/workflows/ha.yml` (weekly, and on a pull request that touches the chart or the shutdown), `TestRunnerAnswersWhileItDrains`, `TestServerDrainDelay`.
