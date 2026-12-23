@@ -2,7 +2,8 @@
 # The high-availability profile (values-ha.yaml) on a cluster of three workers in three zones (docs/16 D217). It runs in CI.
 #
 #   1. The replicas and the database instances are on different nodes.
-#   2. A node is drained, as for maintenance: no request fails.
+#   2. A node is drained, as for maintenance: no request fails. When it holds the database primary, another instance takes over
+#      first, which takes some seconds.
 #   3. The node of the database primary is cut off without warning: the service comes back by itself, and nothing that was
 #      written is lost.
 #
@@ -21,6 +22,8 @@ PROBE_IMAGE=curlimages/curl:8.10.1
 # The longest outage accepted when a node dies. Kubernetes waits 40 s before it calls a silent node lost, and the database
 # fails over after that.
 MAX_OUTAGE="${MAX_OUTAGE:-180}"
+# The longest gap accepted when the primary's node is drained: PostgreSQL stops, and another instance is promoted.
+MAX_HANDOVER="${MAX_HANDOVER:-30}"
 
 ctx="$(kubectl config current-context)"
 server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
@@ -135,25 +138,37 @@ kubectl -n "$NS" wait --for=condition=Ready pod/prober --timeout=120s
 answers() { [ "$(kubectl -n "$NS" logs prober --tail=5 | grep -c ' 200$')" = 5 ]; }
 wait_until 60 "the prober's requests succeed" answers
 
-log "Drain the node of the operator's leader: nothing fails"
-lease="$(kubectl -n "$NS" get lease -o name | grep 'rampart-operator' | head -1)"
-holder="$(kubectl -n "$NS" get "$lease" -o jsonpath='{.spec.holderIdentity}')"
-drained="$(kubectl -n "$NS" get pod "${holder%%_*}" -o jsonpath='{.spec.nodeName}')"
-start=$(date +%s)
-kubectl drain "$drained" --ignore-daemonsets --delete-emptydir-data --timeout=300s
-sleep 10
-read -r requests failed gap <<<"$(outage "$start" "$(date +%s)")"
-echo "drained $drained: $requests requests, $failed failed, longest gap ${gap}s"
-[ "$requests" -gt 20 ] || fail "the prober made $requests requests only"
+node_of() { kubectl -n "$NS" get pod "$1" -o jsonpath='{.spec.nodeName}'; }
+drain() { # drain <node> <name of an application to create meanwhile>: sets failed and gap
+  local start requests; start=$(date +%s)
+  kubectl drain "$1" --ignore-daemonsets --delete-emptydir-data --timeout=300s
+  sleep 10
+  read -r requests failed gap <<<"$(outage "$start" "$(date +%s)")"
+  echo "drained $1: $requests requests, $failed failed, longest gap ${gap}s"
+  [ "$requests" -gt 20 ] || fail "the prober made $requests requests only"
+  new_application "$2"
+  kubectl uncordon "$1"
+  wait_until 300 "three replicas after the drain" kubectl -n "$NS" rollout status "deploy/$REL" --timeout=5s
+  wait_until 300 "three database instances after the drain" healthy_database
+  wait_until 60 "the prober's requests succeed" answers
+}
+
+log "Drain a node that does not hold the primary: nothing fails"
+other="$(nodes_of "cnpg.io/cluster=$REL-postgres" | grep -vx "$(node_of "$(primary)")" | head -1)"
+drain "$other" while-drained
 drain_failed=$failed
-new_application while-drained
-kubectl uncordon "$drained"
-wait_until 300 "three replicas after the drain" kubectl -n "$NS" rollout status "deploy/$REL" --timeout=5s
-wait_until 300 "three database instances after the drain" healthy_database
+assert_eq "$drain_failed" "0" "requests that failed while a node without the primary was drained"
+
+log "Drain the node of the primary: a short handover"
+before="$(primary)"
+drain "$(node_of "$before")" while-handed-over
+handover_failed=$failed handover_gap=$gap
+[ "$(primary)" != "$before" ] || fail "the primary is still $before"
+[ "$handover_gap" -le "$MAX_HANDOVER" ] || fail "no good answer for ${handover_gap}s; the most is ${MAX_HANDOVER}s"
 
 log "Cut off the node of the database primary without warning"
 old_primary="$(primary)"
-lost="$(kubectl -n "$NS" get pod "$old_primary" -o jsonpath='{.spec.nodeName}')"
+lost="$(node_of "$old_primary")"
 rows="$(sql "select count(*) from application")"
 start=$(date +%s)
 docker stop --time 0 "$lost" >/dev/null
@@ -176,6 +191,5 @@ wait_until 300 "three replicas again" kubectl -n "$NS" rollout status "deploy/$R
 wait_until 60 "the prober's requests succeed" answers
 
 { echo "### High availability"; echo; echo "| Event | Failed requests | Longest gap |"; echo "|---|---|---|"
-  echo "| Drain a node | $drain_failed | |"; echo "| Lose the primary's node | $failed of $requests | ${gap}s |"; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-assert_eq "$drain_failed" "0" "requests that failed while a node was drained"
+  echo "| Drain a node without the primary | $drain_failed | |"; echo "| Drain the primary's node | $handover_failed | ${handover_gap}s |"; echo "| Lose the primary's node | $failed of $requests | ${gap}s |"; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 log "OK"
