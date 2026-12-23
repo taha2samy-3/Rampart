@@ -18,13 +18,13 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | A10 | Generic JSON findings format (DefectDojo-compatible superset) | P1 | Easy migration path |
 | A11 | Declarative parser mappings (`IntegrationPackage`, `runtime: mapping`): record path plus CEL field expressions for JSON, JSONL, CSV, XML | P1 | Tenant admins can add them; see [19-integration-sdk.md](19-integration-sdk.md) |
 | A18 | Parser plugins as sandboxed WebAssembly (WASI) modules, packaged as signed OCI artifacts | P1 | Any language; platform admin installs |
-| A19 | Declarative API sources (auth, paging, cursor, mapping) and gRPC source plugins | P2 | SonarQube, Snyk, GitHub Code Scanning written this way |
-| A12 | Upstream connectors (scheduled API pulls): SonarQube, Snyk, GitHub Code Scanning, GitLab, Wiz, Tenable, Qualys | P2 | Written as declarative sources where the API allows |
+| A19 | Declarative API sources (auth, paging, cursor, mapping) and gRPC source plugins | dropped (D229) | SonarQube, Snyk, GitHub Code Scanning written this way |
+| A12 | Upstream connectors (scheduled API pulls): SonarQube, Snyk, GitHub Code Scanning, GitLab, Wiz, Tenable, Qualys | dropped (D229) | Written as declarative sources where the API allows |
 | A16 | **Dependency-Track integration**: project discovery and mapping, findings and policy-violation pull, webhook-triggered sync, SBOM forwarding, bidirectional triage sync, FPF file parser | P1 (pull, webhook trigger, triage import, FPF) / P2 (SBOM forwarding, write-back, policy violations) | First-class; see [10-dependency-track-integration.md](10-dependency-track-integration.md) |
-| A17 | DefectDojo-compatible import API shim (`/api/v2/import-scan/`, `/reimport-scan/`) | P2 | Lets DT's DefectDojo integration and legacy CI scripts post unchanged |
+| A17 | DefectDojo-compatible import API shim (`/api/v2/import-scan/`, `/reimport-scan/`) | dropped (D229) | Lets DT's DefectDojo integration and legacy CI scripts post unchanged |
 | A13 | Attestation ingestion: in-toto / SLSA provenance / cosign bundles → verified posture facts | P2 | SLSA v1.0 provenance in Sigstore bundles is built for G3 (D194): verified, kept, read as Build levels. Other in-toto predicates are not read. |
 | A14 | Reimport semantics: created / untouched / closed / reactivated, `close_old_findings`, `do_not_reactivate`, field-merge policy | P0 | DefectDojo parity plus the field updates it lacks |
-| A15 | DefectDojo migration tool (API v2 export → Rampart import) | P2 | |
+| A15 | DefectDojo migration tool (API v2 export → Rampart import) | dropped (D229) | |
 
 ## B. Inventory and context
 

@@ -4922,3 +4922,16 @@ Changing tenant made a session with a new 24 hours, so a session could go on wit
 - Webhooks, notifications, `failGate`, tickets, schedules and the other triggers of docs/06 are not built.
 
 **Tests.** `internal/automation` has the conditions, the order and each outcome. `internal/store/automation_test.go` uploads reports to the real pipeline on PostgreSQL: decide, simulate then enforce, the last word of a person, the override, the gate of a pull request, two tenants, and the API. The operator and `rampart apply` have a test each, the kind test applies a good policy and a misspelt one, and the screen is in `web/src/routes/policies/AutomationPolicies.test.tsx`.
+
+## D229: no special source for a tool that writes a standard report, and no DefectDojo migration (2026-12-23)
+
+**Context.** Phase 5 planned scheduled pulls from the APIs of SonarQube, Snyk, GitHub Code Scanning and GitLab, plugins for more sources, and SDKs. It also planned an API that answers like DefectDojo's, and a tool that moves its data.
+
+**Decision.** The owner dropped both. A tool's report is uploaded from CI in a format Rampart reads, and Rampart keeps no code for one vendor's API:
+- **Snyk** writes SARIF, and its own JSON has a parser.
+- **GitHub Code Scanning** gives an analysis as SARIF 2.1.0 when `GET /repos/{owner}/{repo}/code-scanning/analyses/{analysis_id}` is asked for `application/sarif+json` (docs.github.com, REST API endpoints for code scanning).
+- **GitLab** writes its security report schemas, which have a parser (D98).
+
+**Known limit.** SonarQube documents the import of SARIF, and no export was found in its documentation. Its issues can be sent as Generic JSON (D98) after a conversion. A parser for the answer of its issues API would live in the parsers repository, and is not planned before someone asks.
+
+**Still true.** Generic JSON keeps reading the files of DefectDojo's Generic Findings Import.
