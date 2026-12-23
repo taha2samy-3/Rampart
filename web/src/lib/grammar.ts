@@ -27,7 +27,7 @@ export interface ParsedQuery {
 /** Fields accepted in Phase 1 (D16). */
 export const KNOWN_FIELDS = [
   'state', 'severity', 'risk', 'score', 'category', 'scanner', 'rule', 'cve', 'cwe', 'app', 'asset',
-  'assettype', 'env', 'track', 'path', 'purl', 'tag', 'owner', 'kev', 'fix', 'sla', 'age', 'seen',
+  'assettype', 'env', 'track', 'path', 'purl', 'tag', 'owner', 'kev', 'decision', 'fix', 'sla', 'age', 'seen',
   'source', 'run', 'acceptance', 'hierarchy', 'is', 'id',
 ] as const;
 

@@ -63,9 +63,18 @@ When authoring custom risk policy factors or writing CEL rules against dynamic a
 
 **Roll-ups**: `application.risk_score = max(open finding score)` plus a density term `min(100, 2 × count(open critical/high))`, shown separately as "max risk" and "exposure count" (Brinqa max-based asset score, Dependency-Track inherited risk). Hierarchy nodes aggregate children. **Posture score** (0–1000, higher is better) = 1000 − weighted open risk normalized by asset count, with SLA adherence and coverage as modifiers; defined in the same policy so it is tunable.
 
-## 3. SSVC (P2)
+## 3. SSVC and other decision tables
 
-Compute CISA SSVC decision from: Exploitation (KEV → active; EPSS ≥ 0.1 or PoC → poc; else none), Automatable (CVSS AV:N + AC:L + PR:N + UI:N → yes), Technical Impact (CVSS C/I/A high → total), Mission & Well-being (business criticality + data classification). Output `Track | Track* | Attend | Act` as a finding attribute and a filter.
+A decision table in the `SLAPolicy` says when to act on a finding (D239). A row has a condition, a name and a time. Rampart ships two tables of CISA as YAML; an organisation changes them or writes its own.
+
+| Decision point | Where the answer comes from | While there is none |
+|---|---|---|
+| Exploitation | the KEV catalogue; `vuln.exploited` and `vuln.exploit_maturity` when those feeds are on | not known to be exploited |
+| Automatable, Technical impact | CISA's own answer for the CVE (the Vulnrichment feed) | "no" and "total", as the guidance of BOD 26-04 says |
+| Publicly exposed | the application's `internetFacing` | not exposed |
+| Mission and well-being | the application's business criticality; this mapping is ours | the criticality is always set |
+
+Automatable and Technical impact are never worked out from a CVSS vector. They are other questions, and a guess would look like CISA's answer.
 
 ## 4. SLA
 
@@ -79,11 +88,12 @@ Compute CISA SSVC decision from: Exploitation (KEV → active; EPSS ≥ 0.1 or P
 | medium | 30 | 45 | 90 | 120 |
 | low | 90 | 120 | 180 | 365 |
 
-- Caps: KEV `dueDate` wins when earlier (FedRAMP VDR and BOD 22-01 behaviour); `maxDays`.
+- Caps: KEV `dueDate` wins when earlier (FedRAMP VDR and CISA BOD 26-04 behaviour); `maxDays`, for the matrix only.
+- A decision of the policy's table comes before the matrix: its days, or no deadline, or the matrix when the row names no time (section 3).
 - `sla_start` = `first_seen` (default) or `verified_at`; `restartOnReactivation` resets on reopen; risk acceptance pauses the clock (`sla_paused_at`), expiry resumes.
 - Band change (re-score) recomputes `sla_due` from the original `sla_start`, never extends past an already-breached due date.
 - A daily (and on-event) sweep marks `sla_breached_at`, emits `finding.sla_breached`, drives notifications `beforeBreach` and `onBreach`, and updates adherence read models (`% within SLA`, `MTTR by band`, `breaches by team`).
-- Compliance presets shipped as `ClusterSLAPolicy` examples: `pci-dss` (critical/high 30d), `fedramp-rev5` (30/30/90/180), `fedramp-vdr` (4/14/30 by exploitability × reachability), `cisa-bod` (15/30).
+- Compliance presets shipped as `ClusterSLAPolicy` examples: `pci-dss` (critical/high 30d), `fedramp-rev5` (30/30/90/180), `fedramp-vdr` (4/14/30 by exploitability × reachability), `cisa-bod-26-04` and `cisa-ssvc` (decision tables, section 3). The old `cisa-bod` (15/30) is gone: CISA revoked the directives it was made from.
 
 ## 5. Policy engine (automation)
 

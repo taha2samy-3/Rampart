@@ -178,7 +178,8 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 - Code-to-cloud: SLSA provenance is verified (D194), and joined to the images that run in the cluster (D238). Not built: other in-toto predicates, and signatures of images. An admission policy checks those where the image starts, and its reports are read (D236).
 - Tenant quotas (D233), custom roles (D234), SCIM and the list of people (D235) are built. What a tenant does by itself is what these and its own resources give; creating a tenant stays with the platform (D235).
 - Dropped (D229): API sources for SonarQube, GitHub Code Scanning, GitLab and Snyk, gRPC source plugins, and the Python and TypeScript SDKs. Their reports are uploaded in a standard format.
-- MCP server, SSVC, scheduled PDF reports, remediation campaigns.
+- SSVC and the timelines of CISA BOD 26-04: built, as decision tables in the `SLAPolicy` (D239).
+- MCP server, scheduled PDF reports, remediation campaigns.
 - `v1beta1` CRDs with conversion webhook.
 
 ## How we work

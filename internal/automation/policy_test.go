@@ -62,21 +62,23 @@ func TestMatch_ReadsTheFindingAndItsApplication(t *testing.T) {
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	cve := "CVE-2021-44228"
 	f := &domain.Finding{Category: domain.CategorySCA, Severity: domain.SeverityCritical, RiskBand: domain.SeverityCritical, RiskScore: 950, State: domain.StateOpen,
-		RuleScannerFamily: "trivy", RuleID: cve, VulnerabilityID: &cve, KEV: true, Track: "main", CWEs: []int{502}, FirstSeen: now.Add(-49 * time.Hour),
+		RuleScannerFamily: "trivy", RuleID: cve, VulnerabilityID: &cve, KEV: true, Decision: "act", Track: "main", CWEs: []int{502}, FirstSeen: now.Add(-49 * time.Hour),
 		Location: domain.Location{Package: &domain.PackageLocation{Purl: "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.0", FixedVersion: "2.17.1"}}}
 	secret := &domain.Finding{Category: domain.CategorySecret, Severity: domain.SeverityHigh, State: domain.StateOpen, FirstSeen: now.Add(time.Hour),
 		Location: domain.Location{Code: &domain.CodeLocation{FilePath: "test/key.pem"}}}
 	exposed := risk.AppInput{Criticality: "critical", InternetFacing: true, Environment: "production"}
 	for cond, want := range map[string]struct{ sca, secret bool }{
-		`finding.risk_band == "critical" && app.internet_facing`:               {true, false},
-		`finding.vulnerability == "CVE-2021-44228" && finding.kev`:             {true, false},
-		`finding.purl.startsWith("pkg:maven/") && finding.fixed_version != ""`: {true, false},
-		`502 in finding.cwes`:   {true, false},
-		`finding.age_days == 2`: {true, false},
-		`finding.age_days == 0`: {false, true}, // a date in the future is not a negative age
+		`finding.risk_band == "critical" && app.internet_facing`:                          {true, false},
+		`finding.vulnerability == "CVE-2021-44228" && finding.kev`:                        {true, false},
+		`finding.purl.startsWith("pkg:maven/") && finding.fixed_version != ""`:            {true, false},
+		`finding.decision == "act"`:                                                       {true, false},
+		`finding.decision == ""`:                                                          {false, true},
+		`502 in finding.cwes`:                                                             {true, false},
+		`finding.age_days == 2`:                                                           {true, false},
+		`finding.age_days == 0`:                                                           {false, true}, // a date in the future is not a negative age
 		`finding.category == "secret" && finding.file.matches("^(test|fixtures)/")`:       {false, true},
 		`size(finding.tags) == 0 && size(finding.codeowners) == 0 && finding.owner == ""`: {true, true},
-		`app.environment == "staging"`: {false, false},
+		`app.environment == "staging"`:                                                    {false, false},
 	} {
 		p, err := Parse([]byte(`{"condition":` + quote(cond) + `,` + tag + `}`))
 		if err != nil {

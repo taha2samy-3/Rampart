@@ -11,7 +11,8 @@ func TestGetPreset(t *testing.T) {
 		"clusterslapolicy-pci-dss",
 		"clusterslapolicy-fedramp-rev5",
 		"clusterslapolicy-fedramp-vdr",
-		"clusterslapolicy-cisa-bod",
+		"clusterslapolicy-cisa-bod-26-04",
+		"clusterslapolicy-cisa-ssvc",
 		"clusterriskpolicy-default",
 	} {
 		data, err := presets.GetPreset(name)

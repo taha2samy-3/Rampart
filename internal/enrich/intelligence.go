@@ -39,6 +39,7 @@ type FeedStore struct {
 	epss map[string]EPSSScore
 	nvd  map[string]NVDEntry
 	expl map[string]Exploitation
+	ssvc map[string]SSVC
 }
 
 // NewFeedStore creates a new threat intelligence store.
@@ -48,6 +49,7 @@ func NewFeedStore() *FeedStore {
 		epss: make(map[string]EPSSScore),
 		nvd:  make(map[string]NVDEntry),
 		expl: make(map[string]Exploitation),
+		ssvc: make(map[string]SSVC),
 	}
 }
 
@@ -168,6 +170,60 @@ func (s *FeedStore) LoadEPSSCSV(r io.Reader) (int, error) {
 	}
 
 	return count, nil
+}
+
+// SSVC is what CISA answered about one vulnerability (D239). A value is empty while it has not.
+type SSVC struct {
+	Automatable     string // yes or no
+	TechnicalImpact string // partial or total
+}
+
+// ParseSSVC reads the content of an SSVC record as CISA publishes it. A value it does not know is no answer.
+func ParseSSVC(raw []byte) SSVC {
+	var c struct {
+		Options []map[string]string `json:"options"`
+	}
+	var v SSVC
+	if json.Unmarshal(raw, &c) != nil {
+		return v
+	}
+	for _, o := range c.Options {
+		for name, value := range o {
+			switch value = strings.ToLower(strings.TrimSpace(value)); {
+			case name == "Automatable" && (value == "yes" || value == "no"):
+				v.Automatable = value
+			case name == "Technical Impact" && (value == "partial" || value == "total"):
+				v.TechnicalImpact = value
+			}
+		}
+	}
+	return v
+}
+
+// SetSSVC records what CISA answered. Of two records of one vulnerability, under two names, the worse answer counts.
+func (s *FeedStore) SetSSVC(id string, v SSVC) {
+	if v == (SSVC{}) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id = strings.ToUpper(strings.TrimSpace(id))
+	had := s.ssvc[id]
+	if v.Automatable == "" || had.Automatable == "yes" {
+		v.Automatable = had.Automatable
+	}
+	if v.TechnicalImpact == "" || had.TechnicalImpact == "total" {
+		v.TechnicalImpact = had.TechnicalImpact
+	}
+	s.ssvc[id] = v
+}
+
+// GetSSVC returns what CISA answered about one vulnerability.
+func (s *FeedStore) GetSSVC(id string) (SSVC, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v, ok := s.ssvc[strings.ToUpper(strings.TrimSpace(id))]
+	return v, ok
 }
 
 // SetExploitation records what the optional sources say about one vulnerability (D88).

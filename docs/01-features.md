@@ -64,7 +64,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | D3 | NVD 2.0 and OSV.dev enrichment (CVSS, CWE, references, fixed versions) | P1 (NVD) ; OSV in P0 | Mirrorable (`FeedMirror` CRD) |
 | D4 | CVSS v2/v3.1/v4 parse, validate, compute | P1 | MVP scores from severity, KEV and EPSS and keeps vectors as given (D54) |
 | D5 | Explainable risk score (0–1000): base severity + factors (EPSS, KEV, exploit maturity, reachability, exposure, data sensitivity, criticality, compensating controls, age) with per-factor contribution shown | P0 | Default weights documented; `RiskPolicy` CRD overrides |
-| D6 | SSVC decision output (Track / Track* / Attend / Act) | P2 | |
+| D6 | SSVC decision output (Track / Track* / Attend / Act) | P2 | Built as a decision table of the `SLAPolicy`, with CISA's two tables ready (D239) |
 | D7 | Reachability inputs from external tools (consume, don't compute) | P2 | |
 | D8 | Application / hierarchy roll-up scores and posture score | P0 | |
 

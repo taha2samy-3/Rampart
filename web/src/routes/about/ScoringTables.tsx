@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ScoringFactor, ScoringResponse } from '@/api/types';
@@ -277,12 +278,50 @@ export function FactorsTable({ factors }: { factors: ScoringFactor[] }) {
   );
 }
 
+/** The decision table of the SLA policy, looked at before the matrix; the first row that holds counts (D239). */
+function DecisionRows({ decisions }: { decisions: NonNullable<ScoringResponse['sla']['decisions']> }) {
+  const { t } = useTranslation();
+  return (
+    <div className="mb-5">
+      <p className="mb-2 mt-1 text-13 text-ink-2">{t('decision.intro')}</p>
+      {decisions.when && <p className="m-0 mb-2 text-13 text-ink-2">{t('decision.about')} <code className="font-mono text-12 text-ink [overflow-wrap:anywhere]">{decisions.when}</code></p>}
+      <div className="overflow-x-auto">
+        <Table aria-label={t('decision.table')} className="min-w-[620px]">
+          <colgroup><col className="w-[170px]" /><col className="w-[130px]" /><col /></colgroup>
+          <THead>
+            <tr><Th>{t('decision.colDecision')}</Th><Th>{t('decision.colDays')}</Th><Th>{t('decision.colWhen')}</Th></tr>
+          </THead>
+          <TBody>
+            {decisions.table.map((d) => (
+              <Tr key={d.name} className="align-top">
+                <Td className="whitespace-normal py-2">
+                  <span className="block font-medium">{d.title || d.name}</span>
+                  <Link to="/findings" search={{ q: `decision:${d.name} state:open,under_investigation,affected` }} className="text-12">{t('decision.see')}</Link>
+                </Td>
+                <Td className="whitespace-normal py-2">{d.noDeadline ? t('decision.noDeadline') : d.days ? t('decision.dayCount', { count: d.days }) : t('decision.asMatrix')}</Td>
+                <Td className="whitespace-normal py-2">
+                  {d.reason && <span className="block">{d.reason}</span>}
+                  {d.when === 'true'
+                    ? <span className="block text-12 text-ink-2">{t('decision.rest')}</span>
+                    : <code className="block whitespace-pre-wrap font-mono text-12 text-ink-2 [overflow-wrap:anywhere]">{d.when}</code>}
+                </Td>
+              </Tr>
+            ))}
+          </TBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
+
 /** How long a finding may stay open: the band of the finding by the criticality of its application. */
 export function SlaMatrix({ scoring }: { scoring: ScoringResponse }) {
   const { t } = useTranslation();
   const { matrix } = scoring.sla;
   return (
     <>
+      {scoring.sla.decisions && <DecisionRows decisions={scoring.sla.decisions} />}
+      <p className="mb-2 mt-1 text-13 text-ink-2">{scoring.sla.decisions && `${t('decision.thenMatrix')} `}{t('about.slaBody')}</p>
       <Table aria-label={t('about.slaTitle')} className="max-w-xl">
         <THead>
           <tr>

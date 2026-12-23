@@ -8793,6 +8793,7 @@ export interface components {
             pauseDuringRiskAcceptance: boolean;
             restartOnReactivation: boolean;
             startFrom: string;
+            decisions?: components["schemas"]["DecisionTable"];
         };
         SLAStanding: {
             adherence?: number;
@@ -8837,6 +8838,7 @@ export interface components {
             factors: components["schemas"]["Factor"][];
             has_kev: boolean;
             total_score: number;
+            decision?: components["schemas"]["Decision"];
         };
         ScoringResponse: {
             application_types: string[];
@@ -9385,6 +9387,7 @@ export interface components {
             vulnerability_id?: string;
             weak_fingerprint: boolean;
             cross_tool?: string;
+            decision?: string;
         };
         FindingEvent: {
             actor: string;
@@ -9784,6 +9787,25 @@ export interface components {
             configured: boolean;
             items: components["schemas"]["RunningImageView"][];
             more?: boolean;
+        };
+        Decision: {
+            days?: number;
+            name: string;
+            no_deadline?: boolean;
+            reason?: string;
+            title?: string;
+        };
+        DecisionRow: {
+            days?: number;
+            name: string;
+            noDeadline?: boolean;
+            reason?: string;
+            title?: string;
+            when: string;
+        };
+        DecisionTable: {
+            table: components["schemas"]["DecisionRow"][];
+            when?: string;
         };
     };
     responses: never;

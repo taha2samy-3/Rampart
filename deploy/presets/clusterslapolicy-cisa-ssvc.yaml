@@ -1,0 +1,40 @@
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterSLAPolicy
+metadata:
+  name: cisa-ssvc
+spec:
+  # CISA's SSVC decisions: Act, Attend, Track*, Track (github.com/CERTCC/SSVC, cisa_coordinator_2_0_3.csv).
+  #   Exploitation             active: vuln.kev || vuln.exploited; public PoC: vuln.exploit_maturity != "none"
+  #   Automatable              vuln.automatable        ("no" while CISA has not answered)
+  #   Technical impact         vuln.technical_impact   ("total" while CISA has not answered)
+  #   Mission and well-being   the business criticality of the application: critical and high are high. This mapping is Rampart's; change
+  #                            it when your organisation has its own answer.
+  # CISA gives no number of days for these, so the matrix still says the deadline. Add days to a row to change that.
+  decisions:
+    when: vuln.id != ""
+    table:
+      - name: act
+        title: Act
+        when: >-
+          (vuln.kev || vuln.exploited) &&
+          ((app.criticality in ["critical", "high"] && (vuln.automatable == "yes" || vuln.technical_impact != "partial")) ||
+           (app.criticality == "medium" && vuln.automatable == "yes" && vuln.technical_impact != "partial"))
+        reason: Remediate as soon as possible. Leadership is told.
+      - name: attend
+        title: Attend
+        when: >-
+          ((vuln.kev || vuln.exploited) &&
+           (app.criticality in ["critical", "high"] || vuln.automatable == "yes" || (app.criticality == "medium" && vuln.technical_impact != "partial"))) ||
+          (app.criticality in ["critical", "high"] &&
+           (vuln.automatable == "yes" || (vuln.exploit_maturity != "none" && vuln.technical_impact != "partial")))
+        reason: Remediate sooner than the standard update timelines. Supervisors are told.
+      - name: track-closely
+        title: Track*
+        when: >-
+          (app.criticality in ["critical", "high"] && (vuln.technical_impact != "partial" || vuln.exploit_maturity != "none")) ||
+          (app.criticality == "medium" && vuln.exploit_maturity != "none" && vuln.technical_impact != "partial")
+        reason: Remediate within the standard update timelines, and watch it for changes.
+      - name: track
+        title: Track
+        when: "true"
+        reason: Remediate within the standard update timelines.

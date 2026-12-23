@@ -24,6 +24,8 @@ type ScoreBreakdown struct {
 	Band         domain.Severity `json:"band"`        // critical | high | medium | low
 	HasKEV       bool            `json:"has_kev"`
 	EPSSScore    float64         `json:"epss_score"`
+	// Decision is what the decision table of the SLA policy says (D239). Nil: there is no table, or no row holds.
+	Decision *Decision `json:"decision,omitempty"`
 	// Errors lists factors whose condition failed at run time; they counted as false (D62).
 	Errors []string `json:"errors,omitempty"`
 }

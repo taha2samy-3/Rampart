@@ -327,7 +327,7 @@ spec:
     - {name: COMPENSATING_CONTROL, when: 'finding.category == "dast" && app.compensating_controls.exists(c, c in ["waf", "api_gateway"])', points: -80, group: reduction}
   bands: {critical: 800, high: 600, medium: 300}             # lower bounds; low is everything below medium; the score is clamped to 0..1000
 ```
-The variables a `when` can read are `finding.{severity, category, rule_id, scanner, cwes, secret_verified, track}`, `vuln.{id, kev, epss, exploited, exploited_sources, exploit_maturity}` and `app.{criticality, internet_facing, data_classification, compensating_controls}`. An earlier version of this page showed `vuln.epss.score`, `app.business_criticality`, `finding.reachability`, `env.internet_facing` and `recomputeOn`; none of them exists, and the example was refused by the server. Reachability and "fix available" are not scoring inputs in this version (docs/36 section 5).
+The variables a `when` can read are `finding.{severity, category, rule_id, scanner, cwes, secret_verified, track}`, `vuln.{id, kev, epss, exploited, exploited_sources, exploit_maturity, automatable, technical_impact}` and `app.{criticality, internet_facing, data_classification, compensating_controls}`. An earlier version of this page showed `vuln.epss.score`, `app.business_criticality`, `finding.reachability`, `env.internet_facing` and `recomputeOn`; none of them exists, and the example was refused by the server. Reachability and "fix available" are not scoring inputs in this version (docs/36 section 5).
 
 ### `SLAPolicy` / `ClusterSLAPolicy`
 ```yaml
@@ -349,6 +349,32 @@ spec:
     beforeBreach: [7d, 1d]
     onBreach: true
 ```
+
+**Decisions** (D239). A policy can have a table that says when to act. It is looked at before the matrix, from the top, and the first row whose condition holds counts.
+
+```yaml
+kind: SLAPolicy
+spec:
+  decisions:
+    when: vuln.id.startsWith("CVE-")     # which findings it is about; without it, all
+    table:
+      - name: act                        # kept on the finding; the filter is decision:act
+        title: Act
+        when: vuln.kev && app.internet_facing
+        days: 3
+        reason: Exploited, and exposed.
+      - name: attend
+        when: vuln.automatable == "yes"  # neither days nor noDeadline: the matrix says the deadline
+      - name: later
+        when: "true"
+        noDeadline: true
+```
+
+- A condition reads the same variables as a `RiskPolicy`. `vuln.automatable` is `yes`, `no` or empty, and `vuln.technical_impact` is `partial`, `total` or empty: what CISA answered about the CVE. Empty means that it has not. The policy says what that counts as.
+- `days` counts from `startFrom`. `kevDueDate` still brings the deadline forward, also for a row without one. `maxDays` is about the matrix only.
+- A finding that no row holds for has no decision, and keeps the matrix. So does one whose condition cannot be worked out; its score then names the error.
+- A table with a misspelt field, a condition that is not true or false, or two rows of one name is refused, and the status says which row.
+- Two tables are ready in `deploy/presets`: `cisa-bod-26-04` and `cisa-ssvc`.
 
 ### `AutomationPolicy` / `ClusterAutomationPolicy`
 ```yaml

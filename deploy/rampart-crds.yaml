@@ -2242,6 +2242,48 @@ spec:
                       type: integer
                       minimum: 1
                       maximum: 3650
+                decisions:
+                  type: object
+                  description: >-
+                    A table that says when to act, looked at before the matrix (D239), such as the SSVC tables of CISA. The first row
+                    whose condition holds counts. The conditions read finding, vuln and app, as the factors of a RiskPolicy do.
+                  required: [table]
+                  properties:
+                    when:
+                      type: string
+                      maxLength: 1024
+                      description: 'Which findings the table is about, for example vuln.id != "". Left out: all.'
+                    table:
+                      type: array
+                      minItems: 1
+                      maxItems: 40
+                      items:
+                        type: object
+                        required: [name, when]
+                        x-kubernetes-validations:
+                          - rule: '!(has(self.days) && has(self.noDeadline) && self.noDeadline)'
+                            message: days and noDeadline exclude each other
+                        properties:
+                          name:
+                            type: string
+                            pattern: '^[a-z0-9][a-z0-9-]{0,39}$'
+                          title:
+                            type: string
+                            maxLength: 80
+                          when:
+                            type: string
+                            minLength: 1
+                            maxLength: 1024
+                          days:
+                            type: integer
+                            minimum: 1
+                            maximum: 3650
+                            description: 'How long the finding may stay open. Without it the matrix says so.'
+                          noDeadline:
+                            type: boolean
+                          reason:
+                            type: string
+                            maxLength: 400
                 startFrom:
                   type: string
                   enum:
@@ -4561,6 +4603,48 @@ spec:
                       type: integer
                       minimum: 1
                       maximum: 3650
+                decisions:
+                  type: object
+                  description: >-
+                    A table that says when to act, looked at before the matrix (D239), such as the SSVC tables of CISA. The first row
+                    whose condition holds counts. The conditions read finding, vuln and app, as the factors of a RiskPolicy do.
+                  required: [table]
+                  properties:
+                    when:
+                      type: string
+                      maxLength: 1024
+                      description: 'Which findings the table is about, for example vuln.id != "". Left out: all.'
+                    table:
+                      type: array
+                      minItems: 1
+                      maxItems: 40
+                      items:
+                        type: object
+                        required: [name, when]
+                        x-kubernetes-validations:
+                          - rule: '!(has(self.days) && has(self.noDeadline) && self.noDeadline)'
+                            message: days and noDeadline exclude each other
+                        properties:
+                          name:
+                            type: string
+                            pattern: '^[a-z0-9][a-z0-9-]{0,39}$'
+                          title:
+                            type: string
+                            maxLength: 80
+                          when:
+                            type: string
+                            minLength: 1
+                            maxLength: 1024
+                          days:
+                            type: integer
+                            minimum: 1
+                            maximum: 3650
+                            description: 'How long the finding may stay open. Without it the matrix says so.'
+                          noDeadline:
+                            type: boolean
+                          reason:
+                            type: string
+                            maxLength: 400
                 startFrom:
                   type: string
                   enum:

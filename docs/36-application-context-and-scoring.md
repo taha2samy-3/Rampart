@@ -163,7 +163,7 @@ These are the references the score should be explained against. **None of them i
 | CVSS 4.0 | Base, **Threat** (Exploit Maturity), **Environmental** (Security Requirements and Modified base) and **Supplemental** (Safety, Automatable, Provider Urgency, ...) | the same, plus the exploit maturity our feeds give | to confirm |
 | CISA SSVC | Decision points: Exploitation, **System Exposure**, Utility (Automatable, Value Density), **Human Impact** (Safety, Mission); outputs from "defer" to "immediate"; ordered levels, not summed points | exposure levels; criticality as Mission | to confirm |
 | FIRST EPSS | probability of exploitation in the next 30 days | the EPSS factors | to confirm |
-| CISA KEV and BOD 22-01 | the catalogue and the due dates | the KEV factor and the deadline cap | to confirm |
+| CISA KEV and BOD 26-04 (it replaced BOD 22-01 in June 2026) | the catalogue, the due dates, and a table of timelines | the KEV factor, the deadline cap, and the preset `cisa-bod-26-04` | read (D239) |
 | NIST SP 800-40 rev 4, FIPS 199, SP 800-60 | enterprise patch management; impact levels low / moderate / high for C, I, A | the SLA matrix; data classes | to confirm |
 | PCI DSS 4.0.1 (6.3.3, 6.4.2) | patching of high and critical vulnerabilities in a set time; a WAF in front of public-facing web applications (D55 already cites 6.4.2) | `pci`, the WAF control | 6.4.2 cited in D55; 6.3.3 to confirm |
 | GDPR article 9, HIPAA | what personal and health data are | `pii`, `phi` | to confirm |

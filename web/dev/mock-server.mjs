@@ -185,6 +185,7 @@ function makeFindings() {
   }).sort((a, b) => b.risk.total_score - a.risk.total_score);
 }
 const ALL = makeFindings();
+for (const r of ALL) if (r.finding.vulnerability_id?.startsWith('CVE-')) r.risk.decision = r.risk.has_kev ? { name: '3-days-forensic', title: '3 days and forensic triage', days: 3, reason: 'Exploited, gives total control, and is exposed or can be automated. The asset also needs a forensic triage.' } : { name: 'next-upgrade', title: 'With the next upgrade', no_deadline: true, reason: 'Not exploited, not exposed, and cannot be automated. It is fixed when the asset is next upgraded or rebuilt.' };
 // One that a dedup policy set aside, because another tool reports the same issue (D237).
 {
   const [first, second] = ALL.filter((r) => r.finding.category === 'sca');
@@ -1569,6 +1570,13 @@ const server = http.createServer((req, res) => {
           startFrom: 'first_observed',
           restartOnReactivation: false,
           pauseDuringRiskAcceptance: true,
+          decisions: { when: 'vuln.id.startsWith("CVE-")', table: [
+            { name: '3-days-forensic', title: '3 days and forensic triage', when: 'vuln.kev && vuln.technical_impact != "partial" && (app.internet_facing || vuln.automatable == "yes")', days: 3, reason: 'Exploited, gives total control, and is exposed or can be automated. The asset also needs a forensic triage.' },
+            { name: '3-days', title: '3 days', when: 'app.internet_facing && vuln.automatable == "yes" && (vuln.kev || vuln.technical_impact != "partial")', days: 3, reason: 'Exposed and can be automated, and is exploited or gives total control.' },
+            { name: '14-days', title: '14 days', when: 'vuln.kev || (app.internet_facing && (vuln.automatable == "yes" || vuln.technical_impact != "partial"))', days: 14, reason: 'Exploited, or exposed with a serious way to use it.' },
+            { name: '60-days', title: '60 days', when: 'app.internet_facing || vuln.automatable == "yes"', days: 60, reason: 'Exposed, or can be automated, with no known exploitation.' },
+            { name: 'next-upgrade', title: 'With the next upgrade', when: 'true', noDeadline: true, reason: 'Not exploited, not exposed, and cannot be automated. It is fixed when the asset is next upgraded or rebuilt.' },
+          ] },
         },
         environments: ['production', 'staging', 'development', 'sandbox'],
         application_types: ['web', 'api', 'mobile', 'backend', 'desktop', 'embedded'],

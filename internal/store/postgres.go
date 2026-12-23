@@ -144,7 +144,7 @@ const findingCols = `id, tenant_id, finding_key, dedup_scope, asset_id, applicat
 	resolved_at, coalesce(resolution, ''), reopened_count, occurrence_count, version, created_at, updated_at,
 	coalesce(justification, ''), coalesce(impact_statement, ''), duplicate_of_id, tags, risk_acceptance_id,
 	coalesce(nullif(risk_band, ''), 'low'), kev, coalesce(epss_bucket, ''), sla_start, sla_due_date, sla_breached_at, sla_paused_at, secret_verified,
-	coalesce(owner, ''), coalesce(owner_source, ''), codeowners, coalesce(cross_tool, ''), coalesce(correlation_key, '')`
+	coalesce(owner, ''), coalesce(owner_source, ''), codeowners, coalesce(cross_tool, ''), coalesce(correlation_key, ''), coalesce(decision, '')`
 
 func scanFinding(row pgx.Row) (*domain.Finding, error) {
 	var (
@@ -163,7 +163,7 @@ func scanFinding(row pgx.Row) (*domain.Finding, error) {
 		&f.ResolvedAt, &resolution, &f.ReopenedCount, &f.OccurrenceCount, &f.Version, &f.CreatedAt, &f.UpdatedAt,
 		&f.Justification, &f.ImpactStatement, &f.DuplicateOfID, &f.Tags, &f.RiskAcceptanceID,
 		&band, &f.KEV, &f.EPSSBucket, &f.SLAStart, &f.SLADue, &f.SLABreachedAt, &f.SLAPausedAt, &f.SecretVerified,
-		&f.Owner, &f.OwnerSource, &f.Codeowners, &f.CrossTool, &f.CorrelationKey,
+		&f.Owner, &f.OwnerSource, &f.Codeowners, &f.CrossTool, &f.CorrelationKey, &f.Decision,
 	)
 	if err != nil {
 		return nil, err
@@ -353,12 +353,12 @@ func (s *PostgresStore) UpsertFindings(ctx context.Context, tenantID uuid.UUID, 
 				content_hash, weak_fingerprint, first_seen, last_seen, reopened_count,
 				occurrence_count, version, created_at, updated_at, resolved_at, resolution, correlation_key,
 				risk_band, kev, epss_bucket, sla_start, sla_due_date, sla_breached_at, sla_paused_at, secret_verified,
-				lineage_key, justification, impact_statement, hierarchy_path
+				lineage_key, justification, impact_statement, decision, hierarchy_path
 			) VALUES (
 				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
 				$14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
 				$25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36,
-				$37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47,
+				$37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48,
 				COALESCE((SELECT hierarchy_path FROM application WHERE id = $6), '')
 			)
 			ON CONFLICT (tenant_id, finding_key) DO UPDATE SET
@@ -381,6 +381,7 @@ func (s *PostgresStore) UpsertFindings(ctx context.Context, tenantID uuid.UUID, 
 				risk_band = EXCLUDED.risk_band,
 				kev = EXCLUDED.kev,
 				epss_bucket = EXCLUDED.epss_bucket,
+				decision = EXCLUDED.decision,
 				-- The merge reads these rows under FOR UPDATE and writes back what it read, or the new clock of a
 				-- reactivated finding, so EXCLUDED is the truth here (nothing else can have changed them meanwhile).
 				sla_start = EXCLUDED.sla_start,
@@ -467,7 +468,7 @@ func (s *PostgresStore) UpsertFindings(ctx context.Context, tenantID uuid.UUID, 
 				f.ContentHash, f.WeakFingerprint, f.FirstSeen, f.LastSeen, f.ReopenedCount,
 				f.OccurrenceCount, f.Version, createdAt, updatedAt, f.ResolvedAt, resolution, corr,
 				riskBand(f), f.KEV, nonEmpty(f.EPSSBucket), f.SLAStart, f.SLADue, f.SLABreachedAt, f.SLAPausedAt, f.SecretVerified,
-				nonEmpty(f.LineageKey), nonEmpty(f.Justification), nonEmpty(f.ImpactStatement),
+				nonEmpty(f.LineageKey), nonEmpty(f.Justification), nonEmpty(f.ImpactStatement), nonEmpty(f.Decision),
 			)
 
 			// D19: Rule and vulnerability metadata unknown to official global feeds populate tenant-local stubs.
@@ -2289,14 +2290,14 @@ func (s *PostgresStore) UpdateFindingTriage(ctx context.Context, tenantID uuid.U
 				owner = $23,
 				-- D186: a person who changes the owner decides it; CODEOWNERS no longer replaces it.
 				owner_source = CASE WHEN owner IS DISTINCT FROM $23 THEN 'manual' ELSE owner_source END,
-				cross_tool = $24,
+				cross_tool = $24, decision = $25,
 				version = version + 1, updated_at = NOW()
 			WHERE tenant_id = $1 AND id = $2 AND version = $3`,
 			tenantID, f.ID, expectedVersion,
 			string(f.State), prev, reason, resolution, f.ResolvedAt,
 			just, impact, f.DuplicateOfID,
 			string(f.Severity), override, tags, f.ReopenedCount, f.RiskAcceptanceID,
-			f.RiskScore, riskBand(f), f.SLADue, f.SLAPausedAt, f.SLABreachedAt, f.SLAStart, nonEmpty(f.Owner), nonEmpty(f.CrossTool))
+			f.RiskScore, riskBand(f), f.SLADue, f.SLAPausedAt, f.SLABreachedAt, f.SLAStart, nonEmpty(f.Owner), nonEmpty(f.CrossTool), nonEmpty(f.Decision))
 		if err != nil {
 			return err
 		}
@@ -2620,8 +2621,8 @@ func (s *PostgresStore) UpdateFindingRisk(ctx context.Context, tenantID uuid.UUI
 		batch := &pgx.Batch{}
 		for _, f := range fs {
 			batch.Queue(`UPDATE finding SET risk_score = $3, risk_band = $4, kev = $5, epss_bucket = $6, sla_start = $7,
-				sla_warned_at = CASE WHEN sla_due_date IS DISTINCT FROM $8 THEN NULL ELSE sla_warned_at END, sla_due_date = $8
-				WHERE tenant_id = $1 AND id = $2`, tenantID, f.ID, f.RiskScore, riskBand(f), f.KEV, nonEmpty(f.EPSSBucket), f.SLAStart, f.SLADue)
+				sla_warned_at = CASE WHEN sla_due_date IS DISTINCT FROM $8 THEN NULL ELSE sla_warned_at END, sla_due_date = $8, decision = $9
+				WHERE tenant_id = $1 AND id = $2`, tenantID, f.ID, f.RiskScore, riskBand(f), f.KEV, nonEmpty(f.EPSSBucket), f.SLAStart, f.SLADue, nonEmpty(f.Decision))
 		}
 		return sendBatch(ctx, tx, batch, "update finding risk")
 	})

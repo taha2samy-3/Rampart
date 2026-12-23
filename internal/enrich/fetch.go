@@ -593,9 +593,9 @@ func (s *FeedSyncer) Lookup(ctx context.Context, ids []string) (*FeedStore, erro
 			SELECT r.rid, a.vulnerability_id FROM req r JOIN vulnerability_alias a ON a.alias = r.rid
 		)
 		SELECT m.rid, v.kev_date_added IS NOT NULL, v.kev_due_date, COALESCE(v.kev_ransomware, false),
-		       v.epss_score, v.epss_percentile
+		       v.epss_score, v.epss_percentile, v.ssvc
 		FROM m JOIN vulnerability v ON v.id = m.vid
-		WHERE v.kev_date_added IS NOT NULL OR v.epss_score IS NOT NULL`, req)
+		WHERE v.kev_date_added IS NOT NULL OR v.epss_score IS NOT NULL OR v.ssvc IS NOT NULL`, req)
 	if err != nil {
 		return nil, fmt.Errorf("enrich: looking up intelligence: %w", err)
 	}
@@ -606,13 +606,15 @@ func (s *FeedSyncer) Lookup(ctx context.Context, ids []string) (*FeedStore, erro
 			isKEV, ran bool
 			due        *time.Time
 			epss, pct  *float32
+			ssvc       []byte
 		)
-		if err := rows.Scan(&id, &isKEV, &due, &ran, &epss, &pct); err != nil {
+		if err := rows.Scan(&id, &isKEV, &due, &ran, &epss, &pct, &ssvc); err != nil {
 			return nil, err
 		}
 		if isKEV {
 			fs.SetKEV(KEVEntry{CVEID: id, DueDate: due, KnownRansomwareCampaignUse: ran})
 		}
+		fs.SetSSVC(id, ParseSSVC(ssvc))
 		if epss != nil {
 			score := EPSSScore{CVEID: id, EPSS: float64(*epss)}
 			if pct != nil {

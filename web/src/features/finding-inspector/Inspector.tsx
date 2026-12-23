@@ -8,6 +8,7 @@ import { BAND_LABEL, BandShape, Button, EmptyState, Kbd, ProblemMessage, ScoreBa
 import { toBand } from '@/lib/band';
 import { ComplianceSection } from './ComplianceSection';
 import { locationOf, whereText } from '@/lib/location';
+import { DecisionLine } from './DecisionLine';
 import { DuplicateLine } from './DuplicateLine';
 import { RunsIn } from '@/features/running/RunsIn';
 import { EvidenceSection } from './EvidenceSection';
@@ -73,6 +74,7 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
           )}
         </div>
       )}
+      <DecisionLine decision={row.risk?.decision} />
       <DuplicateLine finding={f} />
       {f.risk_acceptance_id && <AcceptedLine id={f.risk_acceptance_id} />}
       {f.state === 'not_affected' && (

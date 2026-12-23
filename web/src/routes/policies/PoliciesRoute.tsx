@@ -41,7 +41,6 @@ export function PoliciesRoute() {
 
           <section aria-labelledby="pol-sla">
             <h2 id="pol-sla" className="text-16 font-semibold">{t('about.slaTitle')}</h2>
-            <p className="mb-2 mt-1 text-13 text-ink-2">{t('about.slaBody')}</p>
             <SlaMatrix scoring={q.data} />
           </section>
 

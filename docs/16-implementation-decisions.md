@@ -5170,3 +5170,33 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Migration 102** adds one table and two indexes. A server of the old version does not read them.
 
 **Tests.** `internal/collector/running_test.go`: owners, two versions, tags that moved, namespaces of nobody, each failure, switching off. The Kubernetes client against an HTTP server. `internal/store/running_image_test.go` on PostgreSQL with two tenants: each way to an application and to a finding, signed over said, the ways a repository is written, and a look from end to end. The API, `running.test.tsx`, `hack/helm-tests/collector.sh`, and the cluster test: a Deployment with its digest and application, forgotten when it is deleted.
+
+## D239: a decision table in the SLA policy, for SSVC and CISA BOD 26-04 (2026-12-23)
+
+**Context.** docs/01 (D6) plans the SSVC decision of a finding: Track, Track*, Attend, Act. docs/06 meant to work its inputs out from the CVSS vector. Two things were found when the sources were read:
+- **CISA BOD 26-04** (10 June 2026) revoked BOD 19-02 and BOD 22-01, which the preset `cisa-bod` was made from (D63). The new directive has no days per severity. Its Table 1 gives a time from four answers: in the KEV catalogue, publicly exposed, automatable, and technical impact.
+- CISA answers "automatable" and "technical impact" itself for each CVE, and Rampart stored those answers already (`vulnerability.ssvc`) without using them.
+
+**Decision.**
+- **A table in the `SLAPolicy`**, not a new kind and not a part of the `RiskPolicy`. The answer of both tables is "how soon", which is what an SLA policy is for. The score stays what it was.
+- **The rows are CEL conditions**, over what a `RiskPolicy` already reads. No table is written in the code: both of CISA's are YAML in `deploy/presets`, and an organisation with a tree of its own writes it the same way.
+- **The first row that holds counts**, so a table is read from the most urgent to the least.
+- **A row has days, or no deadline, or neither.** CISA gives no days for Act and Attend. The policy does not make them up: the matrix says the deadline, and the decision is shown beside it.
+- **Nothing is worked out from CVSS.** An answer that CISA has not given is empty, and the policy says what empty counts as. For both tables it is what the guidance of BOD 26-04 says: automatable "no", technical impact "total".
+- **Mission and well-being** is read from the business criticality of the application: critical and high are high. This mapping is ours, and the YAML says so.
+- **A condition that fails gives no decision**, and the matrix counts. To go on to the next row would answer with a less urgent one. The score of the finding names the error.
+- **A finding can have no deadline.** BOD 26-04 has such a row. The KEV date still counts when `kevDueDate` is on, and a deadline that has passed is not taken back.
+- **The finding keeps the name of its row**, so `decision:act` is a filter, `finding.decision` a condition of an `AutomationPolicy`, and a change of CISA's answer, of the exposure or of the policy moves it at the next re-score.
+- **`cisa-bod` is removed.** A preset with the name of a directive that no longer holds is worse than none. Whoever applied it keeps their own copy.
+
+**On the screen.** The Policies page shows the table above the matrix: the decision, its time, its reason and condition, and a link to its findings. A finding says its decision, why, and how long that gives.
+
+**Not built.** The forensic triage that BOD 26-04 asks for is work outside Rampart; the decision says that it is due. A policy for one application, and business days, are missing as before (D41).
+
+**Not verified.** That an auditor accepts these reports for the directive. The directive binds US federal agencies; for everyone else it is a good default.
+
+**Migration 103** adds one column and one index. A server of the old version does not read them.
+
+**Sources.** CISA BOD 26-04 and its implementation guidance; the tables as data from CERT/CC, `cisa_bod_26_04_1_0_0.csv` and `cisa_coordinator_2_0_3.csv`, kept in `internal/risk/testdata` with their licence.
+
+**Tests.** Each preset is compared with every row of the published table, 16 and 36. `internal/risk`: refused tables, a condition that fails, deadlines. The reader of CISA's answers, `rampart apply`, the operator, the filter and the automation condition. `internal/store/decision_test.go` on PostgreSQL: the answer, the exposure, the catalogue and the policy change one after the other. `decision.test.tsx`.
