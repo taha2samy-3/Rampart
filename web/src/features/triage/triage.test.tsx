@@ -47,6 +47,31 @@ describe('triage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('says how to mention a member, and names who the note notified', async () => {
+    const { calls, insp } = await openDialog({ patchMentioned: ['mona@acme.example', 'sara@acme.example'] });
+    await userEvent.click(within(insp).getByRole('button', { name: 'Change state' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change state' });
+    expect(within(dialog).getByText(/To notify a member, write @ and their e-mail/)).toBeInTheDocument();
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'New state' }), 'under_investigation');
+    await userEvent.type(within(dialog).getByLabelText('Note'), 'is this reachable? @mona@acme.example @sara@acme.example');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Change state' }));
+    await waitFor(() => expect(patchCall(calls)).toBeDefined());
+    // The note goes as written: the server finds the mentions, the browser does not.
+    expect(JSON.parse(patchCall(calls)!.body!).note).toBe('is this reachable? @mona@acme.example @sara@acme.example');
+    expect(await screen.findByText('State changed. Notified mona@acme.example, sara@acme.example.')).toBeInTheDocument();
+  });
+
+  it('a note that notified nobody says only that the state changed', async () => {
+    const { insp } = await openDialog({ patchMentioned: [] });
+    await userEvent.click(within(insp).getByRole('button', { name: 'Change state' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change state' });
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'New state' }), 'under_investigation');
+    await userEvent.type(within(dialog).getByLabelText('Note'), '@stranger@elsewhere.example');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Change state' }));
+    expect(await screen.findByText('State changed')).toBeInTheDocument();
+    expect(screen.queryByText(/Notified/)).toBeNull();
+  });
+
   it('offers only the moves the server allows, and never accepts a risk', async () => {
     const fixed = finding(1);
     fixed.finding.state = 'fixed';

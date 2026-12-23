@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,14 +20,22 @@ const (
 	NotifyAnalyzerError     = "analyzer_error"       // an analyzer failed on an SBOM through every retry; its findings are kept
 )
 
+// NotificationRecipient is how a notification names its one recipient: the same "user:<e-mail>" the API names the
+// caller by, lower case, so a list compares them exactly.
+func NotificationRecipient(email string) string {
+	return "user:" + strings.ToLower(strings.TrimSpace(email))
+}
+
 // Notification is one message to the people of a tenant: what a sweep found, with a link to where to act.
 type Notification struct {
-	ID        uuid.UUID `json:"id"`
-	TenantID  uuid.UUID `json:"-"`
-	Kind      string    `json:"kind"`
-	Title     string    `json:"title"`
-	Body      string    `json:"body,omitempty"`
-	Link      string    `json:"link,omitempty"` // an in-app path
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"-"`
+	Kind     string    `json:"kind"`
+	Title    string    `json:"title"`
+	Body     string    `json:"body,omitempty"`
+	Link     string    `json:"link,omitempty"` // an in-app path
+	// Recipient is the one member it is for ("user:<e-mail>", lower case), as for a mention; empty is everyone (D188).
+	Recipient string    `json:"-"`
 	CreatedAt time.Time `json:"created_at"`
 	Unread    bool      `json:"unread"`
 }

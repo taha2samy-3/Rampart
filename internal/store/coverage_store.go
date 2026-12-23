@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-
 )
 
 // ApplicationCoverageRow is one application's scan coverage over the requested window (B6), with its owners (B4).

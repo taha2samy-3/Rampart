@@ -5633,6 +5633,13 @@
           "sla_due_date": {
             "type": "string",
             "format": "date-time"
+          },
+          "mentioned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "PATCH only: the members the note mentioned (@<e-mail>) and notified. A stranger, or yourself, is not listed (D188)."
           }
         },
         "required": [

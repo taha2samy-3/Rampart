@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -216,7 +217,61 @@ func (a *API) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 	breakdown := a.breakdown(r.Context(), tenantID, finding, vulnIDs, a.feedsFor(r.Context(), vulnIDs), map[uuid.UUID]*domain.Application{})
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("ETag", `"`+strconv.Itoa(finding.Version)+`"`)
-	_ = json.NewEncoder(w).Encode(FindingResponse{Finding: finding, Risk: breakdown, SLADueDate: slaDue(finding, breakdown.Band), Occurrences: occs})
+	mentioned := a.notifyMentions(r.Context(), tenantID, user, finding, p.Note)
+	_ = json.NewEncoder(w).Encode(FindingResponse{Finding: finding, Risk: breakdown, SLADueDate: slaDue(finding, breakdown.Band), Occurrences: occs, Mentioned: mentioned})
+}
+
+// notifyMentions tells each member a note mentions (@<e-mail>) that they were mentioned, in their own notifications
+// only (C8, D188). It runs after the note is stored: a notification that fails is logged, and the note stands. Only a
+// single-finding PATCH notifies; the same note on a bulk change of hundreds of findings would flood the person named.
+func (a *API) notifyMentions(ctx context.Context, tenantID uuid.UUID, user *auth.ContextUser, f *domain.Finding, note string) []string {
+	mentions := domain.NoteMentions(note)
+	if len(mentions) == 0 {
+		return nil
+	}
+	st, ok := a.store.(interface {
+		CreateNotification(ctx context.Context, tenantID uuid.UUID, n *domain.Notification) error
+		IsTenantMemberEmail(ctx context.Context, tenantID uuid.UUID, email string) (bool, error)
+	})
+	if !ok {
+		return nil
+	}
+	who := user.Email
+	if who == "" {
+		who = user.Subject
+	}
+	title := f.Title
+	if r := []rune(title); len(r) > 120 {
+		title = string(r[:119]) + "…"
+	}
+	body := note
+	if r := []rune(body); len(r) > 300 {
+		body = string(r[:299]) + "…"
+	}
+	var out []string
+	for _, email := range mentions {
+		if strings.EqualFold(email, user.Email) {
+			continue // a note to yourself is not news
+		}
+		member, err := st.IsTenantMemberEmail(ctx, tenantID, email)
+		if err != nil {
+			slog.Warn("checking a mentioned member failed; not notified", "tenant", tenantID, "finding", f.ID, "error", err)
+			continue
+		}
+		if !member {
+			continue
+		}
+		n := &domain.Notification{
+			Kind: domain.NotifyMention, Title: who + " mentioned you on " + title, Body: body,
+			Link: "/findings?sel=" + f.ID.String(), Recipient: domain.NotificationRecipient(email),
+		}
+		if err := st.CreateNotification(ctx, tenantID, n); err != nil {
+			slog.Warn("a mention notification failed; the note is stored", "tenant", tenantID, "finding", f.ID, "error", err)
+			continue
+		}
+		out = append(out, email)
+	}
+	return out
 }
 
 // BulkRequest is POST /findings/bulk: the same decision for the findings named by id, or matched by a filter.

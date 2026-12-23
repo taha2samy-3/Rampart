@@ -6249,6 +6249,8 @@ export interface components {
             };
             /** Format: date-time */
             sla_due_date?: string;
+            /** @description PATCH only: the members the note mentioned (@<e-mail>) and notified. A stranger, or yourself, is not listed (D188). */
+            mentioned?: string[];
         };
         FindingsPage: {
             items?: components["schemas"]["FindingResponse"][];

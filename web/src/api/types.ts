@@ -143,6 +143,12 @@ export interface FindingRow {
   sla_due_date?: string | null;
 }
 
+/** The answer of PATCH /api/v1/findings/{id}: the finding as stored, and the members its note mentioned and notified (D188). */
+export interface TriageResult {
+  finding: FindingRow;
+  mentioned?: string[];
+}
+
 export interface FindingDetail extends FindingRow {
   reported_by?: Reporter[];
   also_reported_by?: CorrelatedRef[];

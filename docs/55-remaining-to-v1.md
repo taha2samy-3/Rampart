@@ -96,7 +96,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | B6 | Coverage: assets lacking SAST, SCA, secrets or container scans in the last N days | done | per application and `GET /api/v1/coverage`, with team and on-call (D176); the tenant view reads scans as compliance does and says when it cannot (D187) |
 | B7 | SBOM inventory with dependency graph and licences | done | D131 to D133, docs/40 |
 | C7 | Finding groups for bulk ticketing | done | D90 |
-| C8 | Notes, attachments, mentions, history | in part | notes and timeline (D38); attachments only as proof files on risk acceptance (D60); no mentions |
+| C8 | Notes, attachments, mentions, history | done | notes and timeline (D38); attachments as proof files on risk acceptance (D60); a note mentions a member as `@<e-mail>`, who alone is notified in-app (D188) |
 | D4 | CVSS v2, v3.1, v4: parse, validate, compute | done | v4.0 is FIRST's method, checked on every base vector (D171); the OSV sync and the live lookup score vector-only vulnerabilities with it (D174) |
 | F1 | Jira connector, two-way | done | D70; a container since ticketing slice 6 (#10, section 3) |
 | F3 | Notifications: Slack, Teams, email, signed webhooks, in-app | done | D69, D45 |
@@ -108,7 +108,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | the bundle lists the rendered chart's pinned images, parser modules included, and is built in CI; image saving and `mirror.sh` exist but were not run; no install under the air-gap NetworkPolicy (D181, docs/56 B7) |
 | H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests (D183). It becomes done once that CI job has passed. |
 
-Totals, of 20 (corrected 2026-12-23, after D187): done 13 (A3, A9, A10, A11, A18, B6, B7, C7, D4, F1, F3, F4, H6); in part 7 (B4 Backstage only, C8, F8, F9, G3, H12, H13); not working 0.
+Totals, of 20 (corrected 2026-12-23, after D188): done 14 (A3, A9, A10, A11, A18, B6, B7, C7, C8, D4, F1, F3, F4, H6); in part 6 (B4 Backstage only, F8, F9, G3, H12, H13); not working 0.
 
 ## 7. Phase 4 itself (docs/09)
 

@@ -3653,3 +3653,36 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 - Five overview tests cover the list with team, all covered, no applications, 501 and 500.
 
 **Not verified.** No PostgreSQL test runs the whole endpoint; it uses `RecentScans`, which the compliance tests cover on PostgreSQL.
+
+## D188: a note mentions a member as @<e-mail>, and only that member is notified (C8) (2026-12-23)
+
+**Context.** C8 asks for notes, attachments, mentions and history. Notes and the timeline exist (D38). Attachments exist as proof files on risk acceptances (D60). Mentions did not exist. In-app notifications (D45) went to every member of the tenant; none could go to one person.
+
+**Decision.**
+- **Form.** A mention is `@` followed by an e-mail address, as in `@mona@acme.example`. It must not be glued to a word or another address. Rampart knows people by e-mail (D59: owners are e-mails), so this names exactly one person; `@mona` would have to guess among members.
+  - Matching is case-insensitive, each person counts once, and at most 20 per note are read (`domain.NoteMentions`).
+  - The form is Ours. GitHub and GitLab use `@username`, which needs forge identities Rampart does not have.
+- **Who is notified.** The note is stored first, as before. Each mentioned address that is an active member of the tenant then gets an in-app notification:
+  - kind `mention`;
+  - title "<who> mentioned you on <finding title>";
+  - the note as the body (300 characters at most);
+  - a link to the finding.
+  A stranger is not notified. Notifying them would tell an outsider's address that the finding exists, and leak data. Mentioning yourself notifies nobody.
+- **Only that member sees it.** `notification.recipient` (migration 77, nullable) holds `user:<e-mail>` in lower case, the name the API gives the caller. The list and the unread count show notifications for everyone (recipient NULL) plus those for the caller. NULL keeps the old meaning, so older code during a rolling upgrade still reads the table; it would show a mention to everyone until it is replaced.
+- **Bulk notes notify nobody.** The same note on hundreds of findings would send hundreds of notifications. Mentions are read on a single-finding `PATCH` only.
+- **The answer says who was notified.** `PATCH` returns `mentioned`, and the dialog's message names them ("State changed. Notified …"). The note field says how to mention someone.
+- A notification that fails is logged, and the note stands.
+
+**Tests.**
+- `TestNoteMentions` (15 cases: case, punctuation, start of line, a bare address, inside an address, glued, bare name, no TLD, `@@`, tab and no-break space), `TestNoteMentionsAreBounded`, and `FuzzNoteMentions` (each result is lower case, unique, has one `@`, and appears in the note).
+- `TestNoteMentionsNotifyTheMember` (PostgreSQL), over HTTP:
+  - only the member is notified, once, though named twice and in another case;
+  - a stranger and the writer are not notified;
+  - the note stands on the timeline;
+  - nobody else sees the mention, and nobody else's unread count includes it;
+  - a notification for everyone still reaches everyone;
+  - reading clears it;
+  - an address without `@` notifies nobody, and neither does a bulk note.
+- Vitest checks the hint, the note sent as written, and the message naming who was notified or nobody.
+
+**Not verified.** Mentions do not go out by e-mail or chat: the notifiers (D94) send tenant events to channels, not messages to people. No mention autocomplete in the note field.

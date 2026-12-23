@@ -301,6 +301,9 @@ type FindingResponse struct {
 	// Controls are the compliance controls this open finding counts against, in the frameworks that read its application
 	// (only on GET /findings/{id}): fix it before its deadline and these controls do not go out of compliance.
 	Controls []FindingControl `json:"controls"`
+	// Mentioned are the members the note of this PATCH mentioned and notified (only on PATCH, D188). A mention of
+	// someone who is not a member, or of yourself, notifies nobody and is not listed.
+	Mentioned []string `json:"mentioned,omitempty"`
 }
 
 // CorrelatedRef points at a finding in the same correlation group.
