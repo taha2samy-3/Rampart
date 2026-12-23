@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"rampart/internal/auth"
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/query/grammar"
 	"rampart/internal/store"
 )
@@ -41,7 +42,7 @@ func (a *API) handleListViews(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"views": views})
+	_ = httpjson.Encode(w, map[string]any{"views": views})
 }
 
 func (a *API) handleCreateView(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +96,7 @@ func (a *API) handleCreateView(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(view)
+	_ = httpjson.Encode(w, view)
 }
 
 func (a *API) handleDeleteView(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +172,7 @@ func (a *API) handleListGroups(w http.ResponseWriter, r *http.Request) {
 		groups = []domain.FindingGroup{}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"groups": groups})
+	_ = httpjson.Encode(w, map[string]any{"groups": groups})
 }
 
 func (a *API) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
@@ -217,7 +218,7 @@ func (a *API) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(grp)
+	_ = httpjson.Encode(w, grp)
 }
 
 // loadGroup reads the group named in the path, answering 400 or 404 itself.
@@ -257,7 +258,7 @@ func (a *API) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 		findings = []uuid.UUID{}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"group": grp, "finding_ids": findings})
+	_ = httpjson.Encode(w, map[string]any{"group": *grp, "finding_ids": findings})
 }
 
 func (a *API) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
@@ -407,13 +408,13 @@ func (a *API) handleGroupTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(map[string]any{"group_id": grp.ID, "ticket": map[string]string{"status": "reserved"}})
+	_ = httpjson.Encode(w, map[string]any{"group_id": grp.ID, "ticket": map[string]string{"status": "reserved"}})
 }
 
 func writeJSONProblem(w http.ResponseWriter, status int, probType, title string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"type":   probType,
 		"title":  title,
 		"status": status,

@@ -17,6 +17,9 @@ Bun 1.4 or newer (the lockfile is `bun.lock`). Then `bun install`.
 | `bun run test` | Vitest, Testing Library and axe |
 | `bun run typecheck` | `tsc --noEmit`, strict |
 | `bun run lint` | ESLint |
+| `bun run openapi:types` | Write `src/api/schema.d.ts` from `internal/query/openapi.json` (itself written by `go run ./hack/openapi-schemas` at the root) |
+| `bun run openapi:check` | Every route of the API document has a type |
+| `bun run types:check` | What the screens read is what the API sends; add `--all` to list the fields they do not read |
 
 ## Run it against the mock server
 

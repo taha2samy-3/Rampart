@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 )
 
 // GateRequest is the body of POST /api/v1/gate (docs/05 section 9, D26).
@@ -108,7 +109,7 @@ func (a *API) handleGate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(resp)
+	_ = httpjson.Encode(w, resp)
 }
 
 // final reports whether the verdict no longer depends on runs still in progress.

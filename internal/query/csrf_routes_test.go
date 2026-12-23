@@ -87,9 +87,11 @@ func TestEveryMutatingRouteNeedsTheCSRFToken(t *testing.T) {
 	authn := auth.NewAuthenticatorWithStore(st)
 	authn.SetSessions(sm)
 	mux := http.NewServeMux()
-	query.NewAPIWithAuth(st, enrich.NewFeedStore(), authn).RegisterRoutes(mux)
 	gw := ingest.NewGatewayWithDeps(nil, st, nil, nil)
 	gw.SetAuthenticator(authn)
+	api := query.NewAPIWithAuth(st, enrich.NewFeedStore(), authn)
+	api.SetGateway(gw) // as the server wires it
+	api.RegisterRoutes(mux)
 	gw.RegisterRoutes(mux)
 	auth.NewHandlers(auth.HandlerDeps{Sessions: sm, Identity: st, Tenants: st, IdPs: st, Authn: authn}).RegisterRoutes(mux)
 

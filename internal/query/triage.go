@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"rampart/internal/auth"
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/query/grammar"
 	"rampart/internal/store"
 )
@@ -218,7 +219,7 @@ func (a *API) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("ETag", `"`+strconv.Itoa(finding.Version)+`"`)
 	mentioned := a.notifyMentions(r.Context(), tenantID, user, finding, p.Note)
-	_ = json.NewEncoder(w).Encode(FindingResponse{Finding: finding, Risk: breakdown, SLADueDate: slaDue(finding, breakdown.Band), Occurrences: occs, Mentioned: mentioned})
+	_ = httpjson.Encode(w, FindingResponse{Finding: *finding, Risk: breakdown, SLADueDate: slaDue(finding, breakdown.Band), Occurrences: occs, Mentioned: mentioned})
 }
 
 // notifyMentions tells each member a note mentions (@<e-mail>) that they were mentioned, in their own notifications
@@ -362,7 +363,7 @@ func (a *API) handleBulkTriage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(resp)
+	_ = httpjson.Encode(w, resp)
 }
 
 func failureText(err error) string {
@@ -443,5 +444,5 @@ func (a *API) handleFindingEvents(w http.ResponseWriter, r *http.Request) {
 		events = []*domain.FindingEvent{}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(EventsResponse{Items: events})
+	_ = httpjson.Encode(w, EventsResponse{Items: events})
 }

@@ -43,7 +43,6 @@ export function loginUrl(tenant: string, returnTo: string, idp?: string): string
 
 interface RawPage {
   items?: FindingRow[] | null;
-  nextCursor?: string;
   next_cursor?: string;
   total?: number;
 }
@@ -62,7 +61,7 @@ export async function listFindings(args: {
   });
   return {
     items: raw.items ?? [],
-    nextCursor: raw.nextCursor ?? raw.next_cursor ?? '',
+    nextCursor: raw.next_cursor ?? '',
     total: raw.total,
   };
 }

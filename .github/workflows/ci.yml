@@ -32,6 +32,8 @@ jobs:
             echo "Unformatted files:"; echo "$UNFORMATTED"; exit 1
           fi
       - run: go vet ./...
+      - name: The API document says what the handlers send (D209)
+        run: go run ./hack/openapi-schemas -check
       - name: go.mod is tidy
         run: |
           go mod tidy
@@ -49,7 +51,6 @@ jobs:
     # The packages without services, dealt out round-robin over three jobs (internal/store, internal/operator and
     # internal/ingest have jobs of their own). Each job runs its packages in parallel, as go test does.
     name: Tests - unit ${{ matrix.shard }}/3 (race, shuffled)
-    needs: lint
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -75,7 +76,6 @@ jobs:
   fuzz:
     # The fuzz targets of untrusted input (D184), 20 s each, over two jobs (hack/fuzz.sh deals them out).
     name: Fuzz ${{ matrix.shard }}/2 (untrusted inputs)
-    needs: lint
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -96,7 +96,6 @@ jobs:
     # stuck). Four jobs deal the tests out by name with hack/test-shard.sh, so the slow upload and release tests,
     # whose names sit side by side, land in different shards. The slowest tests of each shard are printed.
     name: Tests - ingest ${{ matrix.shard }}/4 (WASM parsers, race)
-    needs: lint
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -122,7 +121,6 @@ jobs:
   test-store:
     # Five jobs in parallel, each with its own PostgreSQL: hack/test-shard.sh deals the top-level tests out by name.
     name: Tests - PostgreSQL ${{ matrix.shard }}/5 (RLS, merge, sessions, River)
-    needs: lint
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -178,7 +176,6 @@ jobs:
 
   test-operator:
     name: Tests - operator (real kube-apiserver and etcd)
-    needs: lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -200,7 +197,6 @@ jobs:
 
   helm:
     name: Helm & CRDs
-    needs: lint
     runs-on: ubuntu-latest
     services:
       # The internal registry of the air-gap mirror test (D196).
@@ -275,7 +271,6 @@ jobs:
 
   web:
     name: Web UI
-    needs: lint
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -293,8 +288,32 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun --bun run typecheck
       - run: bun --bun run openapi:check
+      - run: bun --bun run types:check
+      - name: The API types are those of the API document (D209)
+        run: |
+          bun run openapi:types
+          git diff --exit-code -- src/api/schema.d.ts
       - run: bun --bun run lint
       - run: bun --bun run test
+
+  web-dist:
+    # The bundle every image embeds, apart from the checks of its source, so that the kind jobs do not wait for those.
+    name: Web UI bundle
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
       - run: bun --bun run build
       - name: Initial JS stays within 250 kB gzipped (doc 13 section 8)
         run: |
@@ -315,7 +334,6 @@ jobs:
     # The SPA in a real Chromium against the dev mock (web/dev/mock-server.mjs): selection, the bulk bar, Edit and
     # proof files (docs/13 section 1, docs/16 D59, D60, D61). Any console error fails a test.
     name: Web UI in a browser (Playwright)
-    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -350,7 +368,7 @@ jobs:
     # Installs the Helm chart and exercises the operator on a throwaway kind cluster that exists only
     # inside this job. hack/e2e/kind.sh refuses to run against anything that is not a local kind cluster.
     name: Helm and operator on kind
-    needs: [helm, web]
+    needs: [helm, web-dist]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -389,7 +407,7 @@ jobs:
     # The backup and point-in-time recovery drill of the runbook (docs/56 B6, D183): back up through the Barman Cloud
     # plugin to the bundled SeaweedFS, restore to a time into another release, and check what came back.
     name: Backup and PITR drill on kind
-    needs: [helm, web]
+    needs: [helm, web-dist]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -423,7 +441,7 @@ jobs:
     # The air-gapped profile (docs/55 H12, D196): values-airgap.yaml with the NetworkPolicy on and no HTTPS egress. The
     # operator must still reach the Kubernetes API, the pod must reach the cluster's services and not the internet.
     name: Air-gapped install on kind
-    needs: [helm, web]
+    needs: [helm, web-dist]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -457,7 +475,7 @@ jobs:
     # Upgrade and rollback across releases (docs/56 C3, D179): the last release tag, built from its own source and
     # installed with its own chart, then this commit's CRDs, chart and image, then a rollback to the release.
     name: Upgrade from the last release on kind
-    needs: [helm, web]
+    needs: [helm, web-dist]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -507,7 +525,6 @@ jobs:
     # The quick start from a clean checkout: init.sh, build the image (UI included), start Dex, PostgreSQL
     # and the object store, then sign in both ways. This also proves the Dockerfiles build.
     name: Docker Compose quick start
-    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -556,7 +573,7 @@ jobs:
 
   build:
     name: Build, SBOM
-    needs: [test-unit, test-ingest, fuzz, test-store, test-operator, web]
+    needs: [lint, test-unit, test-ingest, fuzz, test-store, test-operator, web, web-dist]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

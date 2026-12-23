@@ -148,10 +148,7 @@ export interface FindingRow {
 }
 
 /** The answer of PATCH /api/v1/findings/{id}: the finding as stored, and the members its note mentioned and notified (D188). */
-export interface TriageResult {
-  finding: FindingRow;
-  mentioned?: string[];
-}
+export type TriageResult = FindingRow & { mentioned?: string[] };
 
 export interface FindingDetail extends FindingRow {
   reported_by?: Reporter[];
@@ -404,7 +401,7 @@ export interface ScoringFactor {
   when: string;
   points: number;
   reason?: string;
-  group: 'severity' | 'threat' | 'context' | 'reduction' | (string & {});
+  group?: 'severity' | 'threat' | 'context' | 'reduction' | (string & {});
 }
 export interface ScoringResponse {
   product: string;
@@ -675,8 +672,23 @@ export interface AuditFilter { actor?: string; action?: string }
 
 /** The caller's tenant role and the roles they hold on single applications (docs/16 D48). */
 export interface MyAccess { role: Role; applications: Record<string, Role> }
-/** A role on one application for one person or token. */
-export interface AccessBinding { id: string; subject: string; role: Role; application_id: string; application_name?: string; managed_by: string; created_by: string; created_at: string }
+/** A role for one person, token or group on one application, on a part of the hierarchy, or on the whole tenant (D48). */
+export interface AccessBinding {
+  id: string;
+  subject: string;
+  subject_kind?: 'user' | 'group' | (string & {});
+  /** the identity provider the subject must have signed in with; absent: any */
+  idp?: string;
+  role: Role;
+  /** one of these three says where */
+  application_id?: string;
+  hierarchy_path?: string;
+  tenant_scope?: boolean;
+  application_name?: string;
+  managed_by: string;
+  created_by: string;
+  created_at: string;
+}
 
 /** A compliance framework (docs/16 D52). */
 export interface Taxonomy {

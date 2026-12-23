@@ -13,7 +13,7 @@ import (
 // TenantSnapshot is one daily posture & component summary row (docs/54 W8, D164).
 type TenantSnapshot struct {
 	ID                 uuid.UUID  `json:"id"`
-	TenantID           uuid.UUID  `json:"tenant_id,omitempty"`
+	TenantID           uuid.UUID  `json:"tenant_id,omitzero"`
 	ApplicationID      *uuid.UUID `json:"application_id,omitempty"`
 	SnapshotDate       string     `json:"snapshot_date"` // YYYY-MM-DD
 	Critical           int        `json:"critical"`

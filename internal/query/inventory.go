@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 
 	"rampart/internal/auth"
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/store"
 )
 
@@ -214,7 +214,7 @@ func (a *API) handleScanComponent(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(http.StatusNotImplemented)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"type":   "https://rampart.aspm.dev/problems/not-implemented",
 		"title":  "Scanning one component is not built",
 		"status": http.StatusNotImplemented,

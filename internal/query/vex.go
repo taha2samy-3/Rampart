@@ -1,7 +1,6 @@
 package query
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"rampart/internal/auth"
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/normalize"
 	"rampart/internal/store"
 	"rampart/internal/vex"
@@ -71,7 +71,7 @@ func (a *API) handleExportVEX(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 	}
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(doc)
+	_ = httpjson.Encode(w, doc)
 }
 
 // VEXImportReport says what an import did, statement by statement.

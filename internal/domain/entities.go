@@ -206,8 +206,8 @@ type UploadContext struct {
 	Version      string    `json:"version,omitempty"`
 	BuildID      string    `json:"build_id,omitempty"`
 	PipelineURL  string    `json:"pipeline_url,omitempty"`
-	ScanStarted  time.Time `json:"scan_started,omitempty"`
-	ScanFinished time.Time `json:"scan_finished,omitempty"`
+	ScanStarted  time.Time `json:"scan_started,omitzero"`
+	ScanFinished time.Time `json:"scan_finished,omitzero"`
 	Tags         []string  `json:"tags,omitempty"`
 	// VEXDecider is who may decide findings through the VEX statements inside this upload: "user:<subject>" when the uploader
 	// holds the triager role or higher, empty otherwise (an ingest or CI token). The gateway always sets it from the

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/telemetry"
 
 	"github.com/google/uuid"
@@ -194,7 +195,7 @@ const problemBase = "https://rampart.aspm.dev/problems/"
 func problem(w http.ResponseWriter, r *http.Request, status int, typ, title, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"type": problemBase + typ, "title": title, "status": status, "detail": detail,
 		"request_id": telemetry.RequestID(r.Context()),
 	})
@@ -204,7 +205,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	_ = httpjson.Encode(w, v)
 }
 
 // uiConfig is public and cacheable (doc 13 section 2): the bundle is identical in every environment.
@@ -246,7 +247,7 @@ func (h *Handlers) uiConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"product": h.Product, "version": h.Version, "features": []string{},
 		"login":  map[string]any{"methods": methods},
 		"locale": map[string]string{"default": "en"}, "supportUrl": "",
@@ -942,7 +943,7 @@ func (h *Handlers) deviceToken(w http.ResponseWriter, r *http.Request) {
 	if grantType != "" && grantType != "urn:ietf:params:oauth:grant-type:device_code" {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{
+		_ = httpjson.Encode(w, map[string]string{
 			"error":             "unsupported_grant_type",
 			"error_description": "grant_type must be urn:ietf:params:oauth:grant-type:device_code",
 		})
@@ -968,7 +969,7 @@ func (h *Handlers) deviceToken(w http.ResponseWriter, r *http.Request) {
 			errCode = "invalid_grant"
 			errDesc = "Invalid device code."
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{
+		_ = httpjson.Encode(w, map[string]string{
 			"error":             errCode,
 			"error_description": errDesc,
 		})

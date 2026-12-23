@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"rampart/internal/httpjson"
 	"rampart/internal/normalize"
 	"rampart/internal/objectstore"
 	"rampart/internal/sbom"
@@ -247,7 +248,7 @@ func problemJSON(w http.ResponseWriter, status int, typ, title, detail string) {
 	if detail != "" {
 		body["detail"] = detail
 	}
-	_ = json.NewEncoder(w).Encode(body)
+	_ = httpjson.Encode(w, body)
 }
 
 // idempotencyWindow is how long an Idempotency-Key is remembered per tenant (D2).
@@ -362,7 +363,7 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(CreateUploadResponse{UploadID: u.ID.String(), PutURL: grant.URL, PutHeaders: grant.Headers, ExpiresAt: grant.Expires})
+		_ = httpjson.Encode(w, CreateUploadResponse{UploadID: u.ID.String(), PutURL: grant.URL, PutHeaders: grant.Headers, ExpiresAt: grant.Expires})
 	}
 
 	// D2: the same key with an identical body returns the original upload; with another body, 409.
@@ -446,7 +447,7 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 	respondRun := func(runID uuid.UUID) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(CompleteUploadResponse{IngestRunID: runID.String(), StatusURL: fmt.Sprintf("/ingest/v1/runs/%s", runID)})
+		_ = httpjson.Encode(w, CompleteUploadResponse{IngestRunID: runID.String(), StatusURL: fmt.Sprintf("/ingest/v1/runs/%s", runID)})
 	}
 	if upload.Status != "created" { // a repeated call
 		if run, _ := g.store.FindRunByUpload(r.Context(), tenantID, uploadID); run != nil {
@@ -759,7 +760,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		if formatHint != "" {
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]any{
+			_ = httpjson.Encode(w, map[string]any{
 				"type":   "https://rampart.aspm.dev/problems/unsupported-format",
 				"title":  "Unsupported or unknown parser",
 				"status": http.StatusBadRequest,
@@ -778,7 +779,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 	if actual, bad := parsers.formatMismatch(r.Context(), tenantID, selectedParser, head, filename, contentType); bad {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		_ = httpjson.Encode(w, map[string]any{
 			"type": "https://rampart.aspm.dev/problems/format-mismatch", "title": "The report is not in the format named",
 			"status": http.StatusBadRequest, "detail": mismatchDetail(selectedParser, actual),
 		})
@@ -817,7 +818,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 	if scanSrc != nil && !scanSrc.PermitsCategory(primaryCategory) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusForbidden)
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		_ = httpjson.Encode(w, map[string]any{
 			"type":   "https://rampart.aspm.dev/problems/forbidden",
 			"title":  "Category not permitted for this scan source",
 			"status": http.StatusForbidden,
@@ -872,7 +873,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 				refuse = func() {
 					w.Header().Set("Content-Type", "application/problem+json")
 					w.WriteHeader(http.StatusNotFound)
-					_ = json.NewEncoder(w).Encode(map[string]any{
+					_ = httpjson.Encode(w, map[string]any{
 						"type":   "https://rampart.aspm.dev/problems/application-not-found",
 						"status": http.StatusNotFound,
 						"title":  "Bound application not found",
@@ -887,7 +888,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 					refuse = func() {
 						w.Header().Set("Content-Type", "application/problem+json")
 						w.WriteHeader(http.StatusForbidden)
-						_ = json.NewEncoder(w).Encode(map[string]any{
+						_ = httpjson.Encode(w, map[string]any{
 							"type":   "https://rampart.aspm.dev/problems/forbidden",
 							"status": http.StatusForbidden,
 							"title":  "Application mismatch",
@@ -918,7 +919,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 					refuse = func() {
 						w.Header().Set("Content-Type", "application/problem+json")
 						w.WriteHeader(http.StatusForbidden)
-						_ = json.NewEncoder(w).Encode(map[string]any{
+						_ = httpjson.Encode(w, map[string]any{
 							"type":   "https://rampart.aspm.dev/problems/forbidden",
 							"status": http.StatusForbidden,
 							"title":  "CI tokens cannot create applications",
@@ -931,7 +932,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 					refuse = func() {
 						w.Header().Set("Content-Type", "application/problem+json")
 						w.WriteHeader(http.StatusForbidden)
-						_ = json.NewEncoder(w).Encode(map[string]any{
+						_ = httpjson.Encode(w, map[string]any{
 							"type":   "https://rampart.aspm.dev/problems/forbidden",
 							"status": http.StatusForbidden,
 							"title":  "Creating an application needs the maintainer or admin role",
@@ -950,7 +951,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 					if caller.Role.Rank() >= auth.RoleMaintainer.Rank() && caller.Role != auth.RoleIngest {
 						detail = fmt.Sprintf("There is no application %q in this tenant. Check the name, create it via CRD, or send createApplication=true.", strings.ToLower(declaredApp))
 					}
-					_ = json.NewEncoder(w).Encode(map[string]any{
+					_ = httpjson.Encode(w, map[string]any{
 						"type":   "https://rampart.aspm.dev/problems/application-not-found",
 						"status": http.StatusNotFound,
 						"title":  "No such application",
@@ -1031,7 +1032,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 			g.processor.Finish(r.Context(), run, domain.RunFailed, perm.Code)
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]any{
+			_ = httpjson.Encode(w, map[string]any{
 				"type": "https://rampart.aspm.dev/problems/validation", "title": "The report could not be parsed",
 				"status": http.StatusBadRequest, "detail": perm.Err.Error(), "code": perm.Code, "ingestRunId": runID.String(),
 			})
@@ -1045,7 +1046,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		g.processor.Finish(r.Context(), run, domain.RunStale, "")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(DirectReportResponse{IngestRunID: runID.String(), Status: "stale", Parser: parserName(selectedParser), Detected: formatHint == ""})
+		_ = httpjson.Encode(w, DirectReportResponse{IngestRunID: runID.String(), Status: "stale", Parser: parserName(selectedParser), Detected: formatHint == ""})
 		return
 	}
 	run.Stats = res.Stats
@@ -1053,7 +1054,7 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(DirectReportResponse{
+	_ = httpjson.Encode(w, DirectReportResponse{
 		IngestRunID: runID.String(), Status: string(res.Status), Staged: res.Stats.Parsed, Created: res.Stats.Created,
 		Updated: res.Stats.Updated, Untouched: res.Stats.Untouched, Reactivated: res.Stats.Reactivated,
 		Closed: res.Stats.Closed, ComponentCount: res.Components, Parser: parserName(selectedParser), Detected: formatHint == "",
@@ -1092,7 +1093,7 @@ func (g *Gateway) handleGetRun(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(run)
+	_ = httpjson.Encode(w, run)
 }
 
 // ComputeReaderSHA256 helper for calculating payload checksums.
@@ -1205,7 +1206,7 @@ func parserUnavailable(w http.ResponseWriter, p integrations.ParserContract) boo
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(http.StatusServiceUnavailable)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	_ = httpjson.Encode(w, map[string]any{
 		"type": "https://rampart.aspm.dev/problems/parser-unavailable", "title": "The parser cannot run on this server", "status": http.StatusServiceUnavailable,
 		"detail": fmt.Sprintf("%s needs a WASM module that is not installed here (parsers.delivery in the chart). Nothing was created.", p.Descriptor().ID),
 		"code":   "parser_unavailable",

@@ -68,8 +68,8 @@ func (a *API) handleApplicationSBOMs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		Application uuid.UUID `json:"application"`
 		Track       string    `json:"track"`
-		*store.SBOMList
-	}{app.ID, track, list})
+		store.SBOMList
+	}{app.ID, track, *list})
 }
 
 // handleApplicationSBOMDiff is GET /api/v1/applications/{id}/sboms/diff?from=&to=: what was added, removed, or changed

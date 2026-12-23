@@ -3,7 +3,10 @@ package query_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -16,7 +19,10 @@ import (
 	"rampart/internal/auth"
 	"rampart/internal/enrich"
 	"rampart/internal/ingest"
+	"rampart/internal/integrations"
+	"rampart/internal/jobs"
 	"rampart/internal/objectstore"
+	"rampart/internal/parsertest"
 	"rampart/internal/query"
 )
 
@@ -66,82 +72,111 @@ func (m *memObjectStore) PresignPut(ctx context.Context, key string, size int64,
 	}, nil
 }
 
-func TestQueryAPI_UploadEndpoints(t *testing.T) {
-	store := ingest.NewMemoryStore()
-	tenantID := uuid.MustParse("01931f6a-0000-7000-8000-000000000000")
-	authn := auth.NewAuthenticatorWithStore(store)
-	token := authn.DefaultAdminToken(tenantID)
+// uploadCall sends a request signed in as an admin, or by nobody when the content type is empty.
+type uploadCall func(method, path, contentType string, body []byte) *httptest.ResponseRecorder
 
-	api := query.NewAPIWithAuth(store, enrich.NewFeedStore(), authn)
-	objs := newMemObjectStore()
+// uploadAPI is the query API with or without the ingest gateway behind its upload routes.
+func uploadAPI(t *testing.T, withGateway bool) (call uploadCall, st *ingest.MemoryStore, objs *memObjectStore, tenant uuid.UUID) {
+	t.Helper()
+	st = ingest.NewMemoryStore()
+	tenant = uuid.MustParse(ingest.DefaultTenantUUIDStr)
+	authn := auth.NewAuthenticatorWithStore(st)
+	token := authn.DefaultAdminToken(tenant)
+	api := query.NewAPIWithAuth(st, enrich.NewFeedStore(), authn)
+	objs = newMemObjectStore()
 	api.SetObjectStore(objs)
-
+	if withGateway {
+		t.Setenv("RAMPART_PARSERS_DIR", parsertest.Dir())
+		gw := ingest.NewGatewayWithDeps(jobs.NewInMemJobQueue(), st, integrations.DefaultRegistry(), enrich.NewFeedStore())
+		gw.SetAuthenticator(authn)
+		gw.SetObjectStore(objs)
+		api.SetGateway(gw)
+	}
 	mux := http.NewServeMux()
 	api.RegisterRoutes(mux)
+	return func(method, path, contentType string, body []byte) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, bytes.NewReader(body))
+		if contentType != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Content-Type", contentType)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w
+	}, st, objs, tenant
+}
 
-	// 1. POST /api/v1/uploads (Create upload)
-	reqBody := `{"source":"01931f6a-0000-7000-8000-000000000000","format":"sarif","sizeBytes":128,"context":{"repository":"github.com/acme/shop"}}`
-	req := httptest.NewRequest("POST", "/api/v1/uploads", strings.NewReader(reqBody))
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-
-	if w.Code != http.StatusCreated {
-		t.Fatalf("create upload: expected 201, got %d: %s", w.Code, w.Body.String())
-	}
-
-	var createResp struct {
-		UploadID string `json:"uploadId"`
-		PutURL   string `json:"putUrl"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &createResp); err != nil {
-		t.Fatalf("decode create upload response: %v", err)
-	}
-	if createResp.UploadID == "" || createResp.PutURL == "" {
-		t.Fatalf("expected uploadId and putUrl, got: %+v", createResp)
-	}
-
-	// Fake PUT to object store
-	fakeData := make([]byte, 128)
-	uID := uuid.MustParse(createResp.UploadID)
-	up, err := store.GetUpload(context.Background(), tenantID, uID)
+func multipartReport(t *testing.T) (string, []byte) {
+	t.Helper()
+	var b bytes.Buffer
+	mw := multipart.NewWriter(&b)
+	part, err := mw.CreateFormFile("file", "test-report.sarif")
 	if err != nil {
-		t.Fatalf("get upload from store: %v", err)
-	}
-	_ = objs.Write(context.Background(), up.ObjectRef, fakeData, "application/octet-stream")
-
-	// 2. POST /api/v1/uploads/{id}/complete
-	completeBody := `{"sha256":"` + strings.Repeat("a", 64) + `"}`
-	reqComplete := httptest.NewRequest("POST", "/api/v1/uploads/"+createResp.UploadID+"/complete", strings.NewReader(completeBody))
-	reqComplete.Header.Set("Authorization", "Bearer "+token)
-	reqComplete.Header.Set("Content-Type", "application/json")
-	wComplete := httptest.NewRecorder()
-	mux.ServeHTTP(wComplete, reqComplete)
-
-	if wComplete.Code != http.StatusAccepted {
-		t.Fatalf("complete upload: expected 202, got %d: %s", wComplete.Code, wComplete.Body.String())
-	}
-
-	// 3. POST /api/v1/uploads/direct (Multipart upload)
-	var mpBody bytes.Buffer
-	writer := multipart.NewWriter(&mpBody)
-	part, err := writer.CreateFormFile("file", "test-report.sarif")
-	if err != nil {
-		t.Fatalf("create form file: %v", err)
+		t.Fatal(err)
 	}
 	_, _ = part.Write([]byte(`{"version":"2.1.0","runs":[]}`))
-	_ = writer.WriteField("application", "payments-api")
-	_ = writer.WriteField("track", "main")
-	_ = writer.Close()
+	_ = mw.WriteField("format", "sarif")
+	_ = mw.WriteField("repository", "github.com/acme/shop")
+	_ = mw.WriteField("branch", "main")
+	_ = mw.Close()
+	return mw.FormDataContentType(), b.Bytes()
+}
 
-	reqDirect := httptest.NewRequest("POST", "/api/v1/uploads/direct", &mpBody)
-	reqDirect.Header.Set("Authorization", "Bearer "+token)
-	reqDirect.Header.Set("Content-Type", writer.FormDataContentType())
-	wDirect := httptest.NewRecorder()
-	mux.ServeHTTP(wDirect, reqDirect)
+// The upload routes of the query API are the gateway's own, its refusals included.
+func TestQueryAPI_UploadsGoThroughTheGateway(t *testing.T) {
+	call, st, objs, tenant := uploadAPI(t, true)
+	report := []byte(`{"version":"2.1.0","runs":[]}`)
+	create := func() (id string) {
+		t.Helper()
+		w := call("POST", "/api/v1/uploads", "application/json", []byte(fmt.Sprintf(`{"format":"sarif","sizeBytes":%d,"context":{"repository":"github.com/acme/shop","branch":"main"}}`, len(report))))
+		var res ingest.CreateUploadResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil || w.Code != http.StatusCreated || res.PutURL == "" {
+			t.Fatalf("create: %d %s", w.Code, w.Body.String())
+		}
+		up, err := st.GetUpload(context.Background(), tenant, uuid.MustParse(res.UploadID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = objs.Write(context.Background(), up.ObjectRef, report, "application/octet-stream")
+		return res.UploadID
+	}
+	sum := sha256.Sum256(report)
+	w := call("POST", "/api/v1/uploads/"+create()+"/complete", "application/json", []byte(`{"sha256":"`+hex.EncodeToString(sum[:])+`"}`))
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("complete: %d %s", w.Code, w.Body.String())
+	}
+	if w = call("POST", "/api/v1/uploads/"+create()+"/complete", "application/json", []byte(`{"sha256":"short"}`)); w.Code != http.StatusBadRequest {
+		t.Fatalf("a digest that is not one: %d %s", w.Code, w.Body.String())
+	}
+	ct, body := multipartReport(t)
+	w = call("POST", "/api/v1/uploads/direct", ct, body)
+	var res ingest.DirectReportResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil || w.Code != http.StatusCreated || res.Application != "unassigned" || res.Parser != "sarif" {
+		t.Fatalf("direct: %d %s", w.Code, w.Body.String())
+	}
+}
 
-	if wDirect.Code != http.StatusCreated {
-		t.Fatalf("direct upload: expected 201, got %d: %s", wDirect.Code, wDirect.Body.String())
+// Without the gateway nothing can parse a report, so no route accepts one and no run is recorded (D209).
+func TestQueryAPI_UploadsWithoutAGateway(t *testing.T) {
+	call, st, objs, tenant := uploadAPI(t, false)
+	ct, body := multipartReport(t)
+	for path, req := range map[string]struct {
+		contentType string
+		body        []byte
+	}{
+		"/api/v1/uploads": {"application/json", []byte(`{"format":"sarif","sizeBytes":3}`)},
+		"/api/v1/uploads/01931f6a-0000-7000-8000-000000000001/complete": {"application/json", []byte(`{"sha256":"` + strings.Repeat("a", 64) + `"}`)},
+		"/api/v1/uploads/direct": {ct, body},
+	} {
+		if w := call("POST", path, req.contentType, req.body); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "ingest gateway") {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+		if w := call("POST", path, "", req.body); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s without a sign-in: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	runs, err := st.ListIngestRuns(context.Background(), tenant, 10, nil)
+	if err != nil || len(runs) != 0 || len(objs.data) != 0 {
+		t.Fatalf("a refused upload left %d runs and %d objects (%v)", len(runs), len(objs.data), err)
 	}
 }

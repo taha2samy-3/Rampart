@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/ratelimit"
 	trackerclient "rampart/internal/tracker/client"
 	"rampart/internal/workflow"
@@ -187,7 +188,7 @@ func (h *InboundWebhookHandler) WithTrackerDialer(fn func(cfg trackerclient.Dial
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	_ = httpjson.Encode(w, v)
 }
 
 func reply(w http.ResponseWriter, status int, msg string) {

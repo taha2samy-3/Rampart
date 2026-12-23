@@ -13,8 +13,8 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W5 is evaluated (D202), without age; W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; releases and tags are modelled (D173) | 4 |
-| Before Phase 4 | matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
-| P1 features (v1.0 exit) | of 20: 19 done, 1 in part (H13), 0 not working | 6 |
+| Before Phase 4 | matcher corpus E1; UI pass (G6 is done, D209) | 5 |
+| P1 features (v1.0 exit) | of 20: all done (H13 on 2026-12-23, when its drill passed in CI) | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), with Single Logout and encryption (D199) | 7 |
 
 ## 2. Open pull requests
@@ -80,7 +80,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | Parser modules: one shared module for the domain types and the fingerprint, with a golden test in each parser repository | open (docs/34 F32) | docs/35 |
 | 1.2: a CI token's VEX as requests a triager approves | deferred post-v1.0 (D166) | docs/51 |
 | 1.5: `ClusterAdvisorySource` and the sweeper | done (D168): deleted, and Refresh honours `ClusterFeed` `egress: deny` | docs/51 |
-| Generated API client (G6) | **in part.** Every registered `/api/v1` operation (117) is in `openapi.json`, and a Go test fails on a missing or extra route (D182). 77 operations have generic response schemas, and there is no generated client yet. | docs/01 G6, docs/13 |
+| Generated API client (G6) | **done (D209).** Every registered `/api/v1` operation is in `openapi.json` (D182). Its response schemas are written from the Go types the handlers send, the TypeScript types from the document, and CI fails when either is stale or when a screen reads what the API does not send. Request schemas are still written by hand. | docs/01 G6, docs/13 |
 | UI pass over the changes of W1 to W7 (shadow report in the analyzer history, ScanSource types, licence groups, history and diff, identity) with screenshots from the Playwright job | not started; after the open PRs | owner |
 
 ## 6. P1 features: every one is a v1.0 exit condition
@@ -106,7 +106,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | done | ASVS 4.0.3 has all 14 chapters from OWASP's file (D171). CIS Kubernetes 2.0 from kube-bench's checks: each tested check matched to its kube-bench finding, the 28 manual ones attested, a clean scan counts as evidence (D192). SLSA Build track v1.2 from provenance CI sends, verified with sigstore-go against configured roots of trust; the level comes from the roots, never from the provenance (D194) |
 | H6 | Rate limiting and per-token quotas | done | D73 |
 | H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | done | the bundle lists the rendered chart's pinned images and is built in CI (D181). The saved images keep their digests through `mirror.sh` to a registry (tested in CI). The profile denies feed egress, and its NetworkPolicy opens nothing to the internet. CI installs it on kind, where the operator reaches the API and the pod cannot reach the internet (D196) |
-| H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests (D183). It becomes done once that CI job has passed. |
+| H13 | Backups and PITR via CNPG; disaster recovery runbook | done (D183) | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests. It passed on 2026-12-23 (run 51286136194). |
 
 Totals, of 20 (corrected 2026-12-23, after D196): done 19 (A3, A9, A10, A11, A18, B4, B6, B7, C7, C8, D4, F1, F3, F4, F8, F9, G3, H6, H12); in part 1 (H13); not working 0.
 
@@ -115,7 +115,7 @@ Totals, of 20 (corrected 2026-12-23, after D196): done 19 (A3, A9, A10, A11, A18
 | Item | State | Note |
 |---|---|---|
 | Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml`; the kind e2e runs 3 replicas and an operator failover (D178). Several nodes and zones are not tested. |
-| Backup, point-in-time recovery, tested disaster-recovery runbook | in part | the drill runs in CI (D183, H13) |
+| Backup, point-in-time recovery, tested disaster-recovery runbook | done | the drill passed in CI (D183, H13) |
 | Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | done | H12, D196 |
 | SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); Single Logout, encrypted assertions and signed requests (D199); Secrets read and sealed (D198); not built: IdP-initiated sign-in; not tried with a real IdP |
 | Integration SDK part 2 | deferred (Phase 5) | WASM parsers built; CLI / public catalogue / declarative trackers deferred per owner decision |

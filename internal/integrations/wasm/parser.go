@@ -18,6 +18,7 @@ import (
 
 	"rampart/internal/domain"
 	"rampart/internal/integrations"
+	"rampart/internal/wasmcache"
 	"rampart/internal/wasmstore"
 )
 
@@ -25,7 +26,8 @@ var (
 	ErrInvalidWasmSpec = errors.New("wasm: invalid parser specification")
 	ErrWasmExecution   = errors.New("wasm: execution error")
 
-	globalWasmCache = wazero.NewCompilationCache()
+	// compiled keeps the parsers a server is likely to use at the same time: about 25 MB each.
+	compiled = wasmcache.New(16)
 )
 
 func init() {
@@ -152,7 +154,7 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 		}
 
 		// Initialize wazero runtime with zero network, cached compilation, and sandboxed memory
-		cfg := wazero.NewRuntimeConfig().WithCompilationCache(globalWasmCache)
+		cfg := compiled.Config(wazero.NewRuntimeConfig())
 		if p.spec.Limits.MaxMemoryMB > 0 {
 			// 1 WASM page = 64KB. Pages = MB * 1024 / 64 = MB * 16
 			cfg = cfg.WithMemoryLimitPages(uint32(p.spec.Limits.MaxMemoryMB * 16))
@@ -165,12 +167,12 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 		wasi_snapshot_preview1.MustInstantiate(ctx, rt)
 
 		// Compile the WebAssembly module
-		compiled, err := rt.CompileModule(ctx, p.wasmCode)
+		module, err := compiled.Compile(ctx, rt, p.wasmCode)
 		if err != nil {
 			yield(domain.RawFinding{}, fmt.Errorf("%w: compiling wasm module: %v", ErrWasmExecution, err))
 			return
 		}
-		defer func() { _ = compiled.Close(ctx) }()
+		defer func() { _ = module.Close(ctx) }()
 
 		// Set up standard streaming IO:
 		// Stdin: Report input stream
@@ -192,7 +194,7 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 		execErrCh := make(chan error, 1)
 		go func() {
 			defer func() { _ = outWriter.Close() }()
-			_, modErr := rt.InstantiateModule(ctx, compiled, modConfig)
+			_, modErr := rt.InstantiateModule(ctx, module, modConfig)
 			execErrCh <- modErr
 		}()
 

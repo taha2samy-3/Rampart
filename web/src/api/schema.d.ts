@@ -33,7 +33,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["FindingsPage"];
+                        "application/json": components["schemas"]["ListFindingsResponse"];
                     };
                 };
             };
@@ -203,9 +203,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            items?: components["schemas"]["FindingEvent"][];
-                        };
+                        "application/json": components["schemas"]["EventsResponse"];
                     };
                 };
             };
@@ -284,7 +282,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            items?: components["schemas"]["RiskAcceptance"][];
+                            items: (components["schemas"]["RiskAcceptance"] | null)[];
                         };
                     };
                 };
@@ -311,7 +309,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AcceptanceOutcome"];
+                        "application/json": components["schemas"]["Outcome"] | null;
                     };
                 };
             };
@@ -347,7 +345,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RiskAcceptance"];
+                        "application/json": components["schemas"]["RiskAcceptance"] | null;
                     };
                 };
             };
@@ -494,7 +492,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            items?: components["schemas"]["Proof"][];
+                            items: (components["schemas"]["RiskAcceptanceProof"] | null)[];
                         };
                     };
                 };
@@ -518,7 +516,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["RiskAcceptanceProof"] | null;
+                    };
                 };
             };
         };
@@ -552,7 +552,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            items?: components["schemas"]["ApplicationSummary"][];
+                            items: components["schemas"]["AppSummary"][];
                         };
                     };
                 };
@@ -628,7 +628,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            items?: components["schemas"]["HierarchyNode"][];
+                            items: components["schemas"]["HierarchyRollup"][];
                         };
                     };
                 };
@@ -665,7 +665,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Overview"];
+                        "application/json": components["schemas"]["Overview"] | null;
                     };
                 };
             };
@@ -701,7 +701,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["NotificationList"];
+                        "application/json": {
+                            items: components["schemas"]["Notification"][];
+                            unread: number;
+                        };
                     };
                 };
             };
@@ -776,7 +779,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AuditPage"];
+                        "application/json": {
+                            items: components["schemas"]["AuditRecord"][];
+                            next_cursor: string;
+                        };
                     };
                 };
             };
@@ -813,7 +819,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            items?: components["schemas"]["Taxonomy"][];
+                            items: components["schemas"]["TaxonomyInfo"][];
                         };
                     };
                 };
@@ -854,7 +860,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["TaxonomyStatus"];
+                        "application/json": components["schemas"]["TaxonomyStatus"] | null;
                     };
                 };
             };
@@ -893,7 +899,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RunsPage"];
+                        "application/json": components["schemas"]["ListRunsResponse"];
                     };
                 };
             };
@@ -931,7 +937,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RunRow"];
+                        "application/json": components["schemas"]["RunView"];
                     };
                 };
             };
@@ -1011,7 +1017,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            items?: components["schemas"]["AccessBinding"][];
+                            items: components["schemas"]["AccessBinding"][];
                         };
                     };
                 };
@@ -1038,7 +1044,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AccessBinding"];
+                        "application/json": components["schemas"]["AccessBinding"] | null;
                     };
                 };
             };
@@ -1108,7 +1114,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MyAccess"];
+                        "application/json": {
+                            applications: {
+                                [key: string]: string;
+                            };
+                            hierarchies: {
+                                [key: string]: string;
+                            };
+                            role: string;
+                        };
                     };
                 };
             };
@@ -1144,6 +1158,15 @@ export interface paths {
                 };
             };
             responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CreateUploadResponse"];
+                    };
+                };
                 /** @description Presigned PUT URL and headers */
                 201: {
                     headers: {
@@ -1232,12 +1255,23 @@ export interface paths {
                 };
             };
             responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DirectReportResponse"];
+                    };
+                };
                 /** @description Report uploaded and run created */
                 201: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["DirectReportResponse"];
+                    };
                 };
             };
         };
@@ -1337,7 +1371,15 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            configured: boolean;
+                            items: unknown[];
+                        } | {
+                            configured: boolean;
+                            items: components["schemas"]["QueryItem"][];
+                        };
+                    };
                 };
             };
         };
@@ -1371,7 +1413,15 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            configured: boolean;
+                            items: unknown[];
+                        } | {
+                            configured: boolean;
+                            items: components["schemas"]["Item"][];
+                        };
+                    };
                 };
             };
         };
@@ -1405,7 +1455,12 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            configured: boolean;
+                            items: components["schemas"]["TenantSnapshot"][];
+                        };
+                    };
                 };
             };
         };
@@ -1513,7 +1568,12 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            configured: boolean;
+                            items: components["schemas"]["IdentityProviderSummary"][];
+                        };
+                    };
                 };
             };
         };
@@ -1548,7 +1608,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            analyzers: components["schemas"]["AnalyzerItem"][];
+                            total: number;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -1608,7 +1671,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["AnalyzeResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -1684,7 +1747,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            events: components["schemas"]["AnalyzerEventItem"][];
+                            total: number;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -1753,7 +1819,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["AnalyzerTestResult"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -1826,7 +1892,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["Application"] | null;
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -1906,7 +1972,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["ApplicationChangesResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -1971,7 +2037,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["AppCompliance"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2036,7 +2102,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            components: components["schemas"]["InventoryComponent"][];
+                            total: number;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2104,7 +2173,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["ComponentHistory"] | null;
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2160,7 +2229,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["ApplicationFreshnessResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2209,7 +2278,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["RefreshResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2291,23 +2360,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** Format: uuid */
                             application: string;
-                            track: string;
-                            /** @description spec.releases.tags; empty when no releases are configured */
                             patterns: string[];
-                            releases: {
-                                applicationId: string;
-                                tag: string;
-                                commit?: string;
-                                ingestRunId: string;
-                                /** Format: date-time */
-                                firstSeen: string;
-                                /** Format: date-time */
-                                lastSeen: string;
-                                latest: boolean;
-                                /** @description its newest SBOM, for sboms/diff; absent when none is kept */
-                                sbomId?: string;
-                            }[];
+                            releases: components["schemas"]["ApplicationRelease"][];
+                            track: string;
                         };
                     };
                 };
@@ -2364,7 +2421,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            [key: string]: unknown;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2420,7 +2479,22 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            /** Format: uuid */
+                            asset_id: string;
+                            dangling_edges?: number;
+                            direct_components: number;
+                            edges: components["schemas"]["Edge"][];
+                            format: string;
+                            has_dependencies: boolean;
+                            inferred_root?: boolean;
+                            nodes: components["schemas"]["Node"][];
+                            root: string;
+                            spec_version: string;
+                            total_components: number;
+                            transitive_components: number;
+                            unreachable_components: number;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2487,7 +2561,14 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            /** Format: uuid */
+                            asset_id: string;
+                            depth: number;
+                            path: string[];
+                            root: string;
+                            target: string;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2554,7 +2635,14 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            /** Format: uuid */
+                            application: string;
+                            items: components["schemas"]["SBOMSummary"][];
+                            track: string;
+                            tracks: string[];
+                            truncated: boolean;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2613,7 +2701,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["SBOMDiff"] | null;
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2678,7 +2766,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["ApplicationScanSourcesResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2736,7 +2824,11 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            aging: components["schemas"]["AgeBuckets"];
+                            days: number;
+                            points: components["schemas"]["Point"][];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2794,7 +2886,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            [key: string]: unknown;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2861,7 +2955,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["AnalyzeResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2933,7 +3027,12 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            [key: string]: unknown;
+                        } | {
+                            components: components["schemas"]["SBOMComponent"][];
+                            sbom: components["schemas"]["SBOM"] | null;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -2998,7 +3097,22 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            /** Format: uuid */
+                            asset_id: string;
+                            dangling_edges?: number;
+                            direct_components: number;
+                            edges: components["schemas"]["Edge"][];
+                            format: string;
+                            has_dependencies: boolean;
+                            inferred_root?: boolean;
+                            nodes: components["schemas"]["Node"][];
+                            root: string;
+                            spec_version: string;
+                            total_components: number;
+                            transitive_components: number;
+                            unreachable_components: number;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3065,7 +3179,14 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            /** Format: uuid */
+                            asset_id: string;
+                            depth: number;
+                            path: string[];
+                            root: string;
+                            target: string;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3132,7 +3253,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            [key: string]: unknown;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3193,14 +3316,12 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Success */
+                /** @description Accepted: the ticket is back in the outbox; no body */
                 202: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": Record<string, never>;
-                    };
+                    content?: never;
                 };
                 /** @description Problem (RFC 9457) */
                 400: {
@@ -3260,7 +3381,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            items: components["schemas"]["ConnectorItem"][];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3314,7 +3437,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ConnectorCatalogue"];
+                        "application/json": {
+                            items: components["schemas"]["ConnectorCatalogueEntry"][];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3365,7 +3490,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["ValidateConnectorResult"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3417,7 +3542,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["FeedsListResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3479,7 +3604,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["FeedSyncResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3542,7 +3667,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["FeedTestConnectionResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3588,7 +3713,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["FeedTestConnectionResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3644,7 +3769,12 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            feed: string;
+                            records: number;
+                            sha256: string;
+                            status: string;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3726,7 +3856,13 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            class: string;
+                            findings: components["schemas"]["OcsfFinding"][];
+                        } | {
+                            findings: (components["schemas"]["Finding"] | null)[];
+                            total: number;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3789,7 +3925,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            groups: components["schemas"]["FindingGroup"][];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3824,7 +3962,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["FindingGroup"] | null;
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -3896,7 +4034,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            finding_ids: string[];
+                            group: components["schemas"]["FindingGroup"];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4084,7 +4225,13 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            /** Format: uuid */
+                            group_id: string;
+                            ticket: {
+                                [key: string]: string;
+                            };
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4156,7 +4303,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            items: components["schemas"]["HeldClose"][];
+                            total: number;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4205,7 +4355,12 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            closed: number;
+                            decision: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4279,7 +4434,11 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            decision: string;
+                            /** Format: uuid */
+                            id: string;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4340,7 +4499,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["IntegrationPackageList"];
+                        "application/json": {
+                            items: components["schemas"]["PackageItem"][];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4385,7 +4546,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            assets: components["schemas"]["InventoryAsset"][];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4444,7 +4607,11 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            components: components["schemas"]["InventoryComponent"][];
+                            total: number;
+                            truncated: boolean;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4503,13 +4670,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Success */
-                200: {
+                /** @description Always: use the analyze routes */
+                501: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/problem+json": Record<string, never>;
                     };
                 };
             };
@@ -4543,20 +4710,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            items: {
-                                id: string;
-                                name: string;
-                                osi_approved: boolean;
-                                /** @description null when the list does not say */
-                                fsf_libre: boolean | null;
-                                deprecated: boolean;
-                            }[];
-                            /** @description empty when no list was read */
-                            list_version: string;
-                            /** Format: date-time */
-                            released_at: string | null;
-                        };
+                        "application/json": components["schemas"]["SPDXLicenseList"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4601,7 +4755,11 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            items: components["schemas"]["LicenseGroupItem"][];
+                            spdx_list_version: string;
+                            total: number;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4646,7 +4804,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            role: string;
+                            tenant: {
+                                [key: string]: string;
+                            };
+                            user: {
+                                [key: string]: string;
+                            };
+                        };
                     };
                 };
             };
@@ -4682,7 +4848,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            role: string;
+                            scopes: string[];
+                        };
                     };
                 };
             };
@@ -4718,7 +4887,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["TenantRef"][];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4766,7 +4935,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            metric: string;
+                            points: components["schemas"]["QueryPoint"][];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4820,7 +4992,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            parsers: components["schemas"]["ParserItem"][];
+                            total: number;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4862,13 +5037,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Success */
+                /** @description The file, as an attachment, with the type the server determined */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/octet-stream": string;
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4913,7 +5088,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["ScoringResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4958,7 +5133,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["TenantSettings"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -4997,7 +5172,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["TenantSettings"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5120,7 +5295,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["Attestation"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5201,7 +5376,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            days: string[];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5242,13 +5419,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Success */
+                /** @description The image */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "image/*": string;
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5311,7 +5488,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            configured: boolean;
+                            items: components["schemas"]["TicketTracker"][];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5358,7 +5538,11 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            configured: boolean;
+                            outbox: components["schemas"]["TicketOutboxItem"][];
+                            tickets: components["schemas"]["TicketSummary"][];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5410,14 +5594,12 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Success */
+                /** @description Accepted: the ticket is back in the outbox; no body */
                 202: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": Record<string, never>;
-                    };
+                    content?: never;
                 };
                 /** @description Problem (RFC 9457) */
                 400: {
@@ -5477,7 +5659,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            items: components["schemas"]["TrackerItem"][];
+                            total: number;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5527,7 +5712,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            events: components["schemas"]["TrackerEventItem"][];
+                            total: number;
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5587,7 +5775,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["TrackerTestResult"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5650,7 +5838,20 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            features: string[];
+                            locale: {
+                                [key: string]: string;
+                            };
+                            login: {
+                                methods: {
+                                    [key: string]: string;
+                                }[];
+                            };
+                            product: string;
+                            supportUrl: string;
+                            version: string;
+                        };
                     };
                 };
             };
@@ -5691,7 +5892,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["VEXImportReport"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5752,7 +5953,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            views: components["schemas"]["SavedView"][];
+                        };
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5796,7 +5999,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["SavedView"] | null;
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5931,7 +6134,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["VulnerabilityResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5996,7 +6199,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["VulnerabilityImpact"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -6063,7 +6266,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["VulnerabilityResponse"];
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -6770,53 +6973,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        Finding: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            tenant_id?: string;
-            /** Format: uuid */
-            application_id?: string;
-            application_name?: string;
-            rule_id?: string;
-            rule_name?: string;
-            category?: string;
-            severity: string;
-            state: string;
-            title: string;
-            description?: string;
-            /** Format: date-time */
-            first_seen?: string;
-            /** Format: date-time */
-            last_seen?: string;
-            /** Format: date-time */
-            sla_due?: string;
-            /** @description The code owners of the finding's file, as its application's CODEOWNERS file names them (@user, @org/team or e-mail). Absent when the file names none (D186). */
-            codeowners?: string[];
-            /**
-             * @description Who set the owner: taken from CODEOWNERS, or set by a person. A person's choice is never replaced by the file (D186).
-             * @enum {string}
-             */
-            owner_source?: "codeowners" | "manual";
-            /** @description The e-mail of the tenant member who owns the finding (D59) */
-            owner?: string;
-        };
-        FindingResponse: {
-            finding: components["schemas"]["Finding"];
-            risk: {
-                score?: number;
-                band?: string;
-            };
-            /** Format: date-time */
-            sla_due_date?: string;
-            /** @description PATCH only: the members the note mentioned (@<e-mail>) and notified. A stranger, or yourself, is not listed (D188). */
-            mentioned?: string[];
-        };
-        FindingsPage: {
-            items?: components["schemas"]["FindingResponse"][];
-            total?: number;
-            next_cursor?: string;
-        };
         PatchFindingRequest: {
             state?: string;
             justification?: string;
@@ -6831,11 +6987,6 @@ export interface components {
             q?: string;
             patch: components["schemas"]["PatchFindingRequest"];
         };
-        BulkResponse: {
-            matched?: number;
-            updated?: number;
-            unchanged?: number;
-        };
         GateRequest: {
             source?: string;
             expect: string[];
@@ -6844,96 +6995,11 @@ export interface components {
             wait?: boolean;
             timeoutSeconds?: number;
         };
-        GateResponse: {
-            pass: boolean;
-            reasons?: string[];
-            summary?: Record<string, never>;
-        };
-        RiskAcceptance: {
-            /** Format: uuid */
-            id: string;
-            status: string;
-            justification: string;
-            owner?: string;
-            /** Format: date-time */
-            expires_at?: string;
-        };
         CreateAcceptanceRequest: {
             findingIds: string[];
             justification: string;
             /** Format: date-time */
             expiresAt: string;
-        };
-        AcceptanceOutcome: {
-            acceptance?: components["schemas"]["RiskAcceptance"];
-        };
-        Proof: {
-            /** Format: uuid */
-            id?: string;
-            filename?: string;
-            size?: number;
-        };
-        ApplicationSummary: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            critical?: number;
-            high?: number;
-            posture_score?: number;
-        };
-        ApplicationPage: {
-            application?: components["schemas"]["ApplicationSummary"];
-        };
-        HierarchyNode: {
-            path: string;
-            name: string;
-            posture_score?: number;
-        };
-        Overview: {
-            posture_score?: number;
-            open_findings?: number;
-        };
-        NotificationList: {
-            items?: Record<string, never>[];
-            unread?: number;
-        };
-        AuditEntry: {
-            /** Format: uuid */
-            id?: string;
-            actor?: string;
-            action?: string;
-            /** Format: date-time */
-            time?: string;
-        };
-        AuditPage: {
-            items?: components["schemas"]["AuditEntry"][];
-            next_cursor?: string;
-        };
-        Taxonomy: {
-            id?: string;
-            name?: string;
-            version?: string;
-        };
-        TaxonomyStatus: {
-            id?: string;
-            name?: string;
-        };
-        RunRow: {
-            /** Format: uuid */
-            id: string;
-            status: string;
-            /** Format: date-time */
-            created_at?: string;
-        };
-        RunsPage: {
-            items?: components["schemas"]["RunRow"][];
-            next_cursor?: string;
-        };
-        AccessBinding: {
-            /** Format: uuid */
-            id: string;
-            subject: string;
-            role: string;
         };
         CreateBindingRequest: {
             subject: string;
@@ -6943,10 +7009,6 @@ export interface components {
             hierarchyPath?: string;
             tenantScope?: boolean;
         };
-        MyAccess: {
-            role: string;
-            applications?: Record<string, never>;
-        };
         CreateUploadRequest: {
             source?: string;
             format?: string;
@@ -6954,147 +7016,12 @@ export interface components {
             sizeBytes: number;
             context?: Record<string, never>;
         };
-        CreateUploadResponse: {
-            uploadId: string;
-            putUrl: string;
-            putHeaders?: Record<string, never>;
-            /** Format: date-time */
-            expiresAt?: string;
-        };
         CompleteUploadRequest: {
             sha256: string;
-        };
-        CompleteUploadResponse: {
-            ingestRunId: string;
-            statusUrl?: string;
-        };
-        FindingEvent: {
-            /** Format: uuid */
-            id?: string;
-            action?: string;
-            /** Format: date-time */
-            time?: string;
-        };
-        CodeownersRule: {
-            /** @description The line of the file, from 1 */
-            line: number;
-            pattern: string;
-            /** @description Empty: the line removes ownership from what it matches */
-            owners: string[];
         };
         CodeownersRequest: {
             /** @description The CODEOWNERS file of the default branch, under 3 MB as on GitHub. An empty string removes it. */
             content: string;
-        };
-        CodeownersResponse: {
-            content: string;
-            updated_by?: string;
-            /** Format: date-time */
-            updated_at?: string;
-            rules: components["schemas"]["CodeownersRule"][];
-            /** @description Lines GitHub would skip too: reported, not refused */
-            invalid_lines: number[];
-            /** @description PUT only: what applying the file to the application's findings changed */
-            applied?: {
-                /** @description Findings with a path the file was matched against */
-                findings?: number;
-                /** @description Findings whose code owners or owner changed */
-                changed?: number;
-            };
-        };
-        ApplicationCoverageRow: {
-            /** Format: uuid */
-            application_id: string;
-            slug: string;
-            name: string;
-            team?: string;
-            on_call?: string;
-            labels?: {
-                [key: string]: string;
-            };
-            covered_categories: string[];
-            missing_categories: string[];
-            /**
-             * Format: date-time
-             * @description The latest completed scan of any kind in the window
-             */
-            last_scan_at?: string;
-            /**
-             * @description Where team came from: the Application resource, or the owner of its Backstage entity (D193)
-             * @enum {string}
-             */
-            team_source?: "resource" | "backstage";
-        };
-        TenantCoverageResponse: {
-            window_days: number;
-            required: string[];
-            items: components["schemas"]["ApplicationCoverageRow"][];
-        };
-        CatalogueSecret: {
-            /** @description The secret reference inside the type block, e.g. credentialsSecretRef or smtp.credentialsSecretRef */
-            field: string;
-            holds: string;
-            purpose: string;
-        };
-        ConnectorCatalogueEntry: {
-            type: string;
-            name: string;
-            /** @enum {string} */
-            kind: "tracker" | "notifier" | "source";
-            directions: string[];
-            description: string;
-            /** @description The key of the type block under spec */
-            config_key: string;
-            /** @description JSON Schema of the type block, generated from the Go struct the server decodes; an enum lists the only values Validate accepts (D190) */
-            config_schema: {
-                [key: string]: unknown;
-            };
-            secrets: components["schemas"]["CatalogueSecret"][];
-            /** @description A Connector and a Secret template the server accepts */
-            example: string;
-            /** @description The example's metadata.name */
-            example_name: string;
-            /** @description The example's spec.<config_key> block, the values a form starts from (D190) */
-            example_config: {
-                [key: string]: unknown;
-            };
-        };
-        ConnectorCatalogue: {
-            items: components["schemas"]["ConnectorCatalogueEntry"][];
-        };
-        IntegrationPackageItem: {
-            name: string;
-            kind: string;
-            runtime: string;
-            version: string;
-            description?: string;
-            egress: string[];
-            secrets: string[];
-            /** @description The names of the config properties */
-            config: string[];
-            /** @description The package's configSchema in full; absent when it declares none or does not validate (D190) */
-            config_schema?: {
-                [key: string]: unknown;
-            };
-            error?: string;
-            used_by: string[];
-            /** Format: date-time */
-            updated_at: string;
-        };
-        IntegrationPackageList: {
-            items: components["schemas"]["IntegrationPackageItem"][];
-        };
-        CatalogEntity: {
-            /** @description The entity as Backstage writes it between systems: kind:namespace/name, lower case */
-            ref: string;
-            /** @enum {string} */
-            kind: "Component" | "API" | "Resource" | "System" | "Domain";
-            name: string;
-            /** @description The owner, complete and lower case: group:<namespace>/<name> or user:<namespace>/<name> */
-            owner: string;
-            system?: string;
-            lifecycle?: string;
-            type?: string;
         };
         CatalogInfoRequest: {
             /** @description The repository's catalog-info.yaml (under 1 MiB), or "" to remove it */
@@ -7102,63 +7029,2049 @@ export interface components {
             /** @description The entity that describes this application, [kind:][namespace/]name (kind defaults to component), when the file describes several */
             entity?: string;
         };
-        CatalogInfoResponse: {
-            content: string;
-            entity?: components["schemas"]["CatalogEntity"];
-            entities: components["schemas"]["CatalogEntity"][];
-            /** @description The application's team as Rampart shows it: the Application resource's, else the entity's owner */
-            team?: string;
-            /** @enum {string} */
-            team_source?: "resource" | "backstage";
-            updated_by?: string;
-            /** Format: date-time */
-            updated_at?: string;
-        };
         ProvenanceRequest: {
             /** @description The Sigstore bundle (v0.2 or later), as an object or as a JSON string */
             bundle: Record<string, never> | string;
             /** @description The artifact the provenance is for */
             artifact_digest: string;
         };
-        BuildProvenance: {
+        AgeBuckets: {
+            d30_90: number;
+            d90_180: number;
+            over_180: number;
+            under_30: number;
+        };
+        AnalyzeResponse: {
+            queued: number;
+        };
+        AnalyzerEventItem: {
+            actor?: string;
+            /** Format: date-time */
+            created_at: string;
+            detail?: {
+                [key: string]: string;
+            };
+            duration_ms: number;
+            event: string;
+            id: string;
+            message: string;
+            outcome: string;
+        };
+        AnalyzerItem: {
+            enabled: boolean;
+            engine?: string;
+            error?: string;
+            include_pre_release?: boolean;
+            kind: string;
+            last_event?: components["schemas"]["AnalyzerEventItem"];
+            match_direct_only?: boolean;
+            min_confidence?: number;
+            name: string;
+            namespace?: string;
+            protocol?: string;
+            ready: boolean;
+            schedule?: string;
+            scope: string;
+            secure?: boolean;
+            sources?: {
+                [key: string]: boolean;
+            };
+            target?: string;
+            timeout_seconds?: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AnalyzerTestResult: {
+            detail?: {
+                [key: string]: string;
+            };
+            event?: components["schemas"]["AnalyzerEventItem"];
+            latency_ms: number;
+            message: string;
+            ok: boolean;
+            outcome: string;
+        };
+        AppCompliance: {
+            /** Format: uuid */
+            application: string;
+            /** Format: date-time */
+            evaluated_at: string;
+            frameworks: components["schemas"]["AppFramework"][];
+            not_in_scope: string[];
+        };
+        AppFramework: {
+            accepted_findings: number;
+            at_risk: number;
+            clear: number;
+            controls: number;
+            /** Format: date-time */
+            earliest_due?: string;
+            id: string;
+            logo?: string;
+            name: string;
+            not_assessed: number;
+            open: number;
+            open_findings: number;
+            origin: string;
+            overdue_findings: number;
+            verdict: string;
+            version: string;
+            window_days: number;
+        };
+        AppSummary: {
+            asset_count: number;
+            branch?: string;
+            business_criticality: string;
+            environment?: string;
+            exposure_count: number;
+            hostname?: string;
+            /** Format: uuid */
+            id: string;
+            internet_facing: boolean;
+            /** Format: date-time */
+            last_scan?: string;
+            name: string;
+            open: {
+                [key: string]: number;
+            };
+            posture_score: number;
+            repository?: string;
+            risk_score: number;
+            sla_breached: number;
+            slug: string;
+            tags?: string[];
+            type?: string;
+            version?: string;
+        };
+        Application: {
+            attributes?: {
+                [key: string]: unknown;
+            };
+            branch?: string;
+            business_criticality: string;
+            compensating_controls?: string[];
+            compliance_scope?: string[];
+            /** Format: date-time */
+            created_at: string;
+            data_classification?: string[];
+            description?: string;
+            environment?: string;
+            /** Format: uuid */
+            hierarchy_node_id?: string;
+            hierarchy_path?: string;
+            hostname?: string;
+            /** Format: uuid */
+            id: string;
+            internet_facing: boolean;
+            labels?: {
+                [key: string]: string;
+            };
+            lifecycle: string;
+            managed_by?: string;
+            name: string;
+            on_call?: string;
+            owners?: string[];
+            provenance_signers?: string[];
+            releaseTags?: string[];
+            repository?: string;
+            selectors: components["schemas"]["Selectors"];
+            slug: string;
+            tags?: string[];
+            team?: string;
+            /** Format: uuid */
+            tenant_id: string;
+            type?: string;
+            version: number;
+        };
+        ApplicationChangesResponse: {
+            /** Format: uuid */
+            application: string;
+            closed: components["schemas"]["FindingChange"][];
+            daily: components["schemas"]["ChangeDay"][];
+            days: number;
+            from: string;
+            new: components["schemas"]["FindingChange"][];
+            open: components["schemas"]["FindingChange"][];
+            reopened: components["schemas"]["FindingChange"][];
+            summary: components["schemas"]["ChangeSummary"];
+            to: string;
+            truncated: string[];
+        };
+        ApplicationContext: {
+            attributes?: {
+                [key: string]: unknown;
+            };
+            branch?: string;
+            business_criticality: string;
+            compensating_controls: string[];
+            data_classification: string[];
+            environment: string;
+            hostname?: string;
+            internet_facing: boolean;
+            lifecycle: string;
+            managed_by: string;
+            repository?: string;
+            type?: string;
+        };
+        ApplicationFreshnessResponse: {
+            analyzers: components["schemas"]["FreshnessAnalyzer"][];
+            feeds: components["schemas"]["FreshnessFeed"][];
+            /** Format: date-time */
+            rescored_at?: string;
+            sbom?: components["schemas"]["FreshnessSBOM"];
+        };
+        ApplicationRelease: {
+            /** Format: uuid */
+            applicationId: string;
+            commit?: string;
+            /** Format: date-time */
+            firstSeen: string;
+            /** Format: uuid */
+            ingestRunId: string;
+            /** Format: date-time */
+            lastSeen: string;
+            latest: boolean;
+            /** Format: uuid */
+            sbomId?: string;
+            tag: string;
+        };
+        ApplicationScanSource: {
+            active: boolean;
+            auth_type: string;
+            categories: string[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            disabled_at?: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            last_scan_at?: string;
+            name: string;
+            scanner_family?: string;
+            total_runs: number;
+            tracked_refs?: string[];
+            type: string;
+        };
+        ApplicationScanSourcesResponse: {
+            sources: components["schemas"]["ApplicationScanSource"][];
+            total: number;
+        };
+        Attestation: {
+            /** Format: uuid */
+            application_id?: string;
+            /** Format: date-time */
+            attested_at: string;
+            attested_by: string;
+            control_id: string;
+            evidence_url?: string;
+            /** Format: date-time */
+            expires_at: string;
+            framework_id: string;
+            /** Format: uuid */
+            id: string;
+            note: string;
+            owner?: string;
+            status: string;
+            ticket?: components["schemas"]["AttestationTicketInfo"];
+        };
+        AttestationTicketInfo: {
+            error?: string;
+            ref?: string;
+            status: string;
+            url?: string;
+        };
+        AuditRecord: {
+            action: string;
+            actor: string;
+            /** Format: date-time */
+            at: string;
+            detail?: unknown;
+            /** Format: uuid */
+            id: string;
+            ip?: string;
+            request_id?: string;
+            resource_id?: string;
+            resource_type: string;
+        };
+        BulkFailure: {
+            error: string;
+            id: string;
+        };
+        CategoryCoverage: {
+            category: string;
+            /** Format: date-time */
+            last_scan?: string;
+            open: {
+                [key: string]: number;
+            };
+            scanners: string[];
+        };
+        ChangeDay: {
+            closed: number;
+            day: string;
+            new: number;
+        };
+        ChangePrevious: {
+            closed: number;
+            from: string;
+            new: number;
+            to: string;
+        };
+        ChangeSummary: {
+            closed: number;
+            new: number;
+            open_at_end: number;
+            open_at_start: number;
+            previous: components["schemas"]["ChangePrevious"];
+            reopened: number;
+        };
+        Changes: {
+            fixed: number;
+            new: number;
+            reopened: number;
+            /** Format: date-time */
+            since: string;
+        };
+        CloseScope: {
+            /** Format: uuid */
+            asset_id: string;
+            /** Format: uuid */
+            scan_source_id: string;
+            scanner_family: string;
+            /** Format: uuid */
+            tenant_id: string;
+            track: string;
+        };
+        CodeLocation: {
+            end_column?: number;
+            end_line?: number;
+            file_path?: string;
+            logical_location?: string;
+            snippet?: string;
+            snippet_hash?: string;
+            start_column?: number;
+            start_line?: number;
+        };
+        CodeownersApplied: {
+            changed: number;
+            findings: number;
+        };
+        ComponentChange: {
+            from_licenses: string[];
+            from_versions: string[];
+            name: string;
+            purl_base: string;
+            to_licenses: string[];
+            to_versions: string[];
+        };
+        ComponentHistory: {
+            /** Format: date-time */
+            first_seen: string | null;
+            /** Format: date-time */
+            last_seen: string | null;
+            name: string;
+            /** Format: date-time */
+            oldest_held: string | null;
+            present: boolean;
+            purl_base: string;
+            sboms_held: number;
+            versions: components["schemas"]["VersionSeen"][];
+        };
+        ConfigSchema: {
+            properties?: {
+                [key: string]: components["schemas"]["PropertySchema"];
+            };
+            required?: string[];
+            type: string;
+        };
+        ConnectorCondition: {
+            /** Format: date-time */
+            lastTransitionTime: string;
+            message?: string;
+            reason?: string;
+            status: string;
+            type: string;
+        };
+        ConnectorItem: {
+            direction: string;
+            enabled: boolean;
+            kind: string;
+            managed_by: string;
+            name: string;
+            spec: components["schemas"]["ConnectorSpec"];
+            status: components["schemas"]["ConnectorItemStatus"];
+            type: string;
+            webhook_url?: string;
+        };
+        ConnectorItemCondition: {
+            /** Format: date-time */
+            last_transition_time: string;
+            message?: string;
+            reason?: string;
+            status: string;
+            type: string;
+        };
+        ConnectorItemStatus: {
+            account_id?: string;
+            conditions: components["schemas"]["ConnectorItemCondition"][];
+            /** Format: date-time */
+            last_check_time?: string;
+        };
+        ConnectorSpec: {
+            direction?: string;
+            email?: components["schemas"]["EmailConnectorConfig"];
+            externalTracker?: components["schemas"]["ExternalTrackerConnectorConfig"];
+            github?: components["schemas"]["GitHubConnectorConfig"];
+            jira?: components["schemas"]["JiraConnectorConfig"];
+            plugin?: components["schemas"]["PluginConnectorConfig"];
+            routing?: components["schemas"]["NotificationRoutingRule"];
+            slack?: components["schemas"]["SlackConnectorConfig"];
+            teams?: components["schemas"]["TeamsConnectorConfig"];
+            ticketing?: components["schemas"]["ConnectorTicketingPolicy"];
+            type: string;
+            webhook?: components["schemas"]["WebhookConnectorConfig"];
+        };
+        ConnectorStatus: {
+            acceptedFields?: string[];
+            accountId?: string;
+            conditions?: components["schemas"]["ConnectorCondition"][];
+            /** Format: date-time */
+            lastSync?: string;
+            observedGeneration?: number;
+            webhookURL?: string;
+        };
+        ConnectorTicketingPolicy: {
+            maxPerHour?: number;
+            minBand?: string;
+            onCritical?: boolean;
+            project?: string;
+            projects?: {
+                [key: string]: string;
+            };
+        };
+        ControlStatus: {
+            accepted: number;
+            assessed_apps: number;
+            attestation?: components["schemas"]["Attestation"];
+            bands: {
+                [key: string]: number;
+            };
+            description?: string;
+            /** Format: date-time */
+            earliest_due?: string;
+            evidence?: string[];
+            id: string;
+            manual?: boolean;
+            name: string;
+            needs?: string[];
+            open: number;
+            overdue?: number;
+            query?: string;
+            query_exact: boolean;
+            rank?: number;
+            reason: string;
+            status: string;
+            total_apps: number;
+        };
+        CorrelatedRef: {
+            /** Format: uuid */
+            id: string;
+            rule_id: string;
+            scanner: string;
+            state: string;
+        };
+        CoverageRow: {
+            asset: string;
+            /** Format: uuid */
+            asset_id: string;
+            /** Format: date-time */
+            last_scan: string;
+            scanner: string;
+        };
+        CustomFeed: {
+            enabled?: boolean;
+            format: string;
+            name: string;
+            pushTokenFile?: string;
+            tokenFile?: string;
+            url?: string;
+        };
+        DependencyEdge: {
+            from_ref: string;
+            scope?: string;
+            to_ref: string;
+        };
+        Description: {
+            bands: {
+                [key: string]: number;
+            };
+            base: {
+                [key: string]: number;
+            };
+            factors: components["schemas"]["FactorSpec"][];
+        };
+        DiffComponent: {
+            licenses: string[];
+            name: string;
+            purl_base: string;
+            versions: string[];
+        };
+        Edge: {
+            from: string;
+            inferred?: boolean;
+            to: string;
+        };
+        EmailConnectorConfig: {
+            from: string;
+            smtp: components["schemas"]["EmailSMTPConfig"];
+            to: string[];
+        };
+        EmailSMTPConfig: {
+            credentialsSecretRef: components["schemas"]["SecretKeyRef"];
+            host: string;
+            port: number;
+            tls?: boolean;
+            tlsMode?: string;
+        };
+        EventsResponse: {
+            items: (components["schemas"]["FindingEvent"] | null)[];
+        };
+        ExternalRef: {
+            type: string;
+            url: string;
+        };
+        ExternalTrackerConnectorConfig: {
+            accountId?: string;
+            config?: unknown;
+            customFields?: {
+                [key: string]: string;
+            };
+            defaultProject?: string;
+            provider?: string;
+            secrets?: {
+                [key: string]: components["schemas"]["SecretKeyRef"];
+            };
+            statusMapping: components["schemas"]["JiraStatusMapping"];
+            trackerRef: components["schemas"]["ExternalTrackerRef"];
+            twoWaySync?: boolean;
+            webhookSecretRef: components["schemas"]["SecretKeyRef"];
+        };
+        ExternalTrackerRef: {
+            name: string;
+            namespace?: string;
+            scope?: string;
+        };
+        Factor: {
+            group?: string;
+            name: string;
+            points: number;
+            reason: string;
+        };
+        FactorSpec: {
+            group?: string;
+            name: string;
+            points: number;
+            reason?: string;
+            when: string;
+        };
+        FeedItemResponse: {
+            attribution?: string;
+            category: string;
+            description: string;
+            disabled_reason?: string;
+            display_name: string;
+            enabled: boolean;
+            error?: string;
+            is_mirror: boolean;
+            /** Format: date-time */
+            last_sync?: string;
+            license?: string;
+            name: string;
+            records: number;
+            status: string;
+            url: string;
+        };
+        FeedMirrorSource: {
+            enabled?: boolean;
+            schedule?: string;
+            url: string;
+        };
+        FeedMirrorSpec: {
+            custom?: components["schemas"]["CustomFeed"][];
+            cwe?: components["schemas"]["FeedMirrorSource"];
+            egress?: string;
+            epss?: components["schemas"]["FeedMirrorSource"];
+            euvd?: components["schemas"]["FeedSource"];
+            exploitdb?: components["schemas"]["FeedSource"];
+            ghsa?: components["schemas"]["FeedSource"];
+            jvn?: components["schemas"]["FeedSource"];
+            kev?: components["schemas"]["FeedMirrorSource"];
+            metasploit?: components["schemas"]["FeedSource"];
+            nvd?: components["schemas"]["NVDSource"];
+            osv?: components["schemas"]["OSVSource"];
+            sourcePrecedence?: string[];
+            spdxLicenses?: components["schemas"]["FeedSource"];
+            storageMode?: string;
+            vulncheckKev?: components["schemas"]["FeedSource"];
+            vulnrichment?: components["schemas"]["FeedSource"];
+        };
+        FeedSource: {
+            enabled?: boolean;
+            tokenFile?: string;
+            url?: string;
+        };
+        FeedSyncResponse: {
+            feed: string;
+            message: string;
+            /** Format: date-time */
+            started_at: string;
+            status: string;
+        };
+        FeedTestConnectionResponse: {
+            results: components["schemas"]["FeedTestResult"][];
+            /** Format: date-time */
+            tested_at: string;
+        };
+        FeedTestResult: {
+            error?: string;
+            latency_ms: number;
+            message: string;
+            name: string;
+            reachable: boolean;
+            status_code: number;
+            url: string;
+        };
+        FeedsListResponse: {
+            items: components["schemas"]["FeedItemResponse"][];
+            mirror?: components["schemas"]["FeedMirrorSpec"];
+        };
+        FindingChange: {
+            asset: string;
+            /** Format: date-time */
+            at: string;
+            category: string;
+            /** Format: date-time */
+            first_seen: string;
+            /** Format: uuid */
+            id: string;
+            resolution?: string;
+            /** Format: date-time */
+            resolved_at?: string;
+            risk_band: string;
+            risk_score: number;
+            rule_id: string;
+            severity: string;
+            state: string;
+            title: string;
+            vulnerability_id?: string;
+        };
+        FindingControl: {
+            control: string;
+            control_id: string;
+            /** Format: date-time */
+            due?: string;
+            framework: string;
+            framework_id: string;
+            overdue: boolean;
+            version: string;
+        };
+        FindingGroup: {
+            /** Format: uuid */
+            application_id?: string;
+            /** Format: date-time */
+            created_at: string;
+            description?: string;
+            /** Format: uuid */
+            id: string;
+            member_count?: number;
+            name: string;
+            owner?: string;
+            /** Format: uuid */
+            tenant_id: string;
+            ticket?: components["schemas"]["GroupTicket"];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        FreshnessAnalyzer: {
+            closed: number;
+            created: number;
+            error?: string;
+            findings: number;
+            /** Format: date-time */
+            in_progress_since?: string;
+            kind: string;
+            /** Format: date-time */
+            last_analysed_at?: string;
+            name: string;
+            scope?: string;
+            state: string;
+        };
+        FreshnessFeed: {
+            display_name: string;
+            error?: string;
+            /** Format: date-time */
+            last_sync?: string;
+            name: string;
+            status: string;
+        };
+        FreshnessSBOM: {
+            /** Format: date-time */
+            at: string;
+            components: number;
+        };
+        GateFinding: {
+            id?: string;
+            key: string;
+            path?: string;
+            run: string;
+            severity: string;
+            title?: string;
+        };
+        GateSummary: {
+            existing: number;
+            fixed: number;
+            new: number;
+        };
+        GitHubConnectorConfig: {
+            credentialsSecretRef: components["schemas"]["SecretKeyRef"];
+            defaultLabels?: string[];
+            owner: string;
+            repo: string;
+            severityToLabels?: {
+                [key: string]: string;
+            };
+            twoWaySync?: boolean;
+            webhookSecretRef: components["schemas"]["SecretKeyRef"];
+        };
+        GroupTicket: {
+            attempts?: number;
+            error?: string;
+            external_ref?: string;
+            requested_by?: string;
+            status: string;
+            /** Format: uuid */
+            ticket_id?: string;
+            url?: string;
+        };
+        HeldClose: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at?: string;
+            decided_by?: string;
+            decision?: string;
+            finding_ids: string[];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
+            ingest_run_id: string;
+            scope: components["schemas"]["CloseScope"];
+            /** Format: uuid */
+            tenant_id: string;
+        };
+        HierarchyRollup: {
+            app_count: number;
+            children_count: number;
+            /** Format: date-time */
+            created_at: string;
+            exposure_count: number;
+            /** Format: uuid */
+            id: string;
+            metadata?: {
+                [key: string]: unknown;
+            };
+            name: string;
+            open: {
+                [key: string]: number;
+            };
+            /** Format: uuid */
+            parent_id?: string;
+            path: string;
+            posture_score: number;
+            risk_score: number;
+            sla_breached: number;
+            slug: string;
+            tags?: string[];
+            /** Format: uuid */
+            tenant_id: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        IdentityProviderSummary: {
+            display_name?: string;
+            email_domains?: string[];
+            enabled: boolean;
+            entity_id?: string;
+            /** Format: uuid */
+            id: string;
+            issuer?: string;
+            metadata_url?: string;
+            name: string;
+            saml_metadata_endpoint?: string;
+            scope: string;
+            type: string;
+        };
+        ImageSelector: {
+            repository: string;
+        };
+        ImpactApplication: {
+            asset_ids: string[];
+            findings: number;
+            /** Format: uuid */
+            id: string;
+            max_risk_score: number;
+            max_severity: string;
+            name: string;
+            open: number;
+            slug: string;
+        };
+        IngestStats: {
+            closed: number;
+            created: number;
+            parsed: number;
+            reactivated: number;
+            record_errors: number;
+            skipped_min_severity: number;
+            untouched: number;
+            updated: number;
+            vex_applied?: number;
+            vex_skipped?: number;
+            weak_fingerprints: number;
+        };
+        InventoryAsset: {
+            /** Format: uuid */
+            application_id?: string;
+            application_name?: string;
+            component_count: number;
+            critical_findings: number;
+            high_findings: number;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            /** Format: date-time */
+            last_seen_at?: string;
+            low_findings: number;
+            medium_findings: number;
+            name: string;
+            total_findings: number;
+        };
+        InventoryComponent: {
+            application_name?: string;
+            /** Format: uuid */
+            asset_id: string;
+            asset_name: string;
+            authors?: string[];
+            component_type?: string;
+            copyright?: string;
+            cpe?: string;
+            direct: boolean;
+            external_refs?: components["schemas"]["ExternalRef"][];
+            internal: boolean;
+            latest_error?: string;
+            /** Format: date-time */
+            latest_fetched_at?: string;
+            /** Format: date-time */
+            latest_published_at?: string;
+            latest_registry?: string;
+            latest_version?: string;
+            license?: string;
+            license_expression: string | null;
+            license_groups: string[];
+            license_ids: string[];
+            licenses: string[];
+            licenses_not_recognised: string[];
+            name: string;
+            outdated?: string;
+            publisher?: string;
+            purl: string;
+            supplier?: string;
+            track: string;
+            type: string;
+            version: string;
+            vulnerabilities: number;
+        };
+        Item: {
+            error?: string;
+            name: string;
+            namespace?: string;
+            origin: string;
+            spec: components["schemas"]["Spec"];
+        };
+        JiraConnectorConfig: {
+            accountId?: string;
+            credentialsSecretRef: components["schemas"]["SecretKeyRef"];
+            customFields?: {
+                [key: string]: string;
+            };
+            defaultProject: string;
+            issueType: string;
+            severityToPriority?: {
+                [key: string]: string;
+            };
+            statusMapping: components["schemas"]["JiraStatusMapping"];
+            syncInterval?: string;
+            twoWaySync?: boolean;
+            url: string;
+            webhookSecretRef: components["schemas"]["SecretKeyRef"];
+        };
+        JiraStatusMapping: {
+            closedStatuses?: string[];
+            resolutionToState?: {
+                [key: string]: string;
+            };
+        };
+        LicenseGroupItem: {
+            basis: string;
+            description: string;
+            key: string;
+            licenses: string[];
+            name: string;
+            namespace?: string;
+            reason?: string;
+            scope: string;
+            state: string;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        ListFindingsResponse: {
+            items: components["schemas"]["FindingResponse"][];
+            next_cursor?: string;
+            total: number;
+        };
+        ListRunsResponse: {
+            items: components["schemas"]["RunView"][];
+            next_cursor?: string;
+        };
+        Location: {
+            code?: components["schemas"]["CodeLocation"];
+            image?: string;
+            package?: components["schemas"]["PackageLocation"];
+            resource?: components["schemas"]["ResourceLocation"];
+            web?: components["schemas"]["WebLocation"];
+        };
+        MTTR: {
+            band: string;
+            days: number;
+            fixed: number;
+        };
+        NVDSource: {
+            enabled?: boolean;
+            schedule?: string;
+            tokenFile?: string;
+            url?: string;
+        };
+        Node: {
+            depth: number;
+            direct?: boolean;
+            id: string;
+            licenses?: string[];
+            name: string;
+            purl?: string;
+            root?: boolean;
+            scope?: string;
+            version?: string;
+            vulnerabilities: components["schemas"]["Risk"];
+        };
+        Notification: {
+            body?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            link?: string;
+            title: string;
+            unread: boolean;
+        };
+        NotificationRoutingRule: {
+            applications?: string[];
+            events?: string[];
+            minSeverity?: string;
+        };
+        OSVSource: {
+            ecosystems?: string[];
+            enabled?: boolean;
+            schedule?: string;
+            url?: string;
+        };
+        Occurrence: {
+            /** Format: uuid */
+            asset_id: string;
+            /** Format: uuid */
+            finding_id: string;
+            /** Format: date-time */
+            first_seen: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            ingest_run_id: string;
+            /** Format: date-time */
+            last_seen: string;
+            location: components["schemas"]["Location"];
+            normalized?: unknown;
+            occurrence_key: string;
+            present: boolean;
+            raw?: unknown;
+            /** Format: uuid */
+            scan_source_id: string;
+            scanner_family: string;
+            scanner_name: string;
+            scanner_version?: string;
+            seen_count: number;
+            /** Format: uuid */
+            tenant_id: string;
+            tool_record_id?: string;
+            tool_severity: string;
+            track: string;
+        };
+        OcsfApplication: {
+            uid: string;
+        };
+        OcsfCloud: {
+            provider: string;
+        };
+        OcsfFinding: {
+            activity_id: number;
+            application: components["schemas"]["OcsfApplication"];
+            category_uid: number;
+            class_uid: number;
+            cloud: components["schemas"]["OcsfCloud"];
+            finding_info: components["schemas"]["OcsfInfo"];
+            message: string;
+            metadata: components["schemas"]["OcsfMeta"];
+            severity: string;
+            severity_id: number;
+            status: string;
+            status_id: number;
+            time: number;
+            type_uid: number;
+            vulnerabilities?: components["schemas"]["OcsfVulnerability"][];
+        };
+        OcsfInfo: {
+            created_time: number;
+            desc?: string;
+            first_seen_time: number;
+            last_seen_time: number;
+            title: string;
+            types: string[];
+            uid: string;
+        };
+        OcsfMeta: {
+            product: {
+                name: string;
+                vendor_name: string;
+                version: string;
+            };
+            version: string;
+        };
+        OcsfUID: {
+            uid: string;
+        };
+        OcsfVulnerability: {
+            cve?: components["schemas"]["OcsfUID"];
+            cwe?: components["schemas"]["OcsfUID"];
+            title?: string;
+        };
+        Outcome: {
+            acceptance: components["schemas"]["RiskAcceptance"];
+            applied: number;
+            skipped: components["schemas"]["Skipped"][];
+        };
+        OverdueFinding: {
+            app_name: string;
+            app_slug: string;
+            band: string;
+            /** Format: date-time */
+            due: string;
+            /** Format: uuid */
+            id: string;
+            rule_id?: string;
+            severity: string;
+            title: string;
+            vulnerability_id?: string;
+        };
+        PackageItem: {
+            config: string[];
+            config_schema?: components["schemas"]["ConfigSchema"];
+            description?: string;
+            egress: string[];
+            error?: string;
+            kind: string;
+            name: string;
+            runtime: string;
+            secrets: string[];
+            updated_at: string;
+            used_by: string[];
+            version: string;
+        };
+        PackageLocation: {
+            component_name?: string;
+            dependency_path?: string[];
+            fixed_version?: string;
+            installed_version?: string;
+            manifest_path?: string;
+            purl?: string;
+            purl_base?: string;
+        };
+        ParserItem: {
+            capabilities?: string[];
+            category?: string;
+            config_schema?: unknown;
+            description: string;
+            egress?: string[];
+            error?: string;
+            family: string;
+            id: string;
+            kind: string;
+            last_run?: components["schemas"]["ParserRun"];
+            /** Format: date-time */
+            last_success?: string;
+            module?: string;
+            name: string;
+            origin: string;
+            resource_kind?: string;
+            resource_name?: string;
+            runtime?: string;
+            secrets?: string[];
+            status: string;
+            support_level: string;
+            unavailable?: string;
+            version: string;
+        };
+        ParserRun: {
+            /** Format: date-time */
+            at: string;
+            error?: string;
+            id: string;
+            status: string;
+        };
+        PluginConnectorConfig: {
+            config?: unknown;
+            name: string;
+            secrets?: {
+                [key: string]: components["schemas"]["SecretKeyRef"];
+            };
+        };
+        Point: {
+            critical: number;
+            day: string;
+            fixed: number;
+            high: number;
+            low: number;
+            medium: number;
+            new: number;
+        };
+        PropertySchema: {
+            description?: string;
+            enum?: string[];
+            type: string;
+        };
+        RecordError: {
+            message: string;
+            where: string;
+        };
+        RefreshResponse: {
+            already_running?: number;
+            analyzers?: number;
+            cooldown_until?: string;
+            message: string;
+            projects?: number;
+            queued: number;
+            status: string;
+        };
+        Reporter: {
+            /** Format: date-time */
+            first_seen: string;
+            /** Format: date-time */
+            last_seen: string;
+            /** Format: uuid */
+            latest_run_id: string;
+            locations: number;
+            name: string;
+            present: boolean;
+            reports: number;
+            scanner: string;
+            tool_severity: string;
+            version?: string;
+        };
+        RepositorySelector: {
+            url: string;
+        };
+        ResourceLocation: {
+            resource_address?: string;
+            resource_key?: string;
+            resource_type?: string;
+        };
+        Risk: {
+            critical: number;
+            high: number;
+            low: number;
+            medium: number;
+        };
+        RiskAcceptanceProof: {
+            content_type: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: uuid */
+            risk_acceptance_id: string;
+            sha256: string;
+            size_bytes: number;
+            /** Format: date-time */
+            uploaded_at: string;
+            uploaded_by: string;
+        };
+        RunView: {
+            /** Format: uuid */
             application_id: string;
-            bundle_sha256: string;
-            /** @description sha256:<hex> */
+            /** Format: uuid */
+            asset_id: string;
+            context: components["schemas"]["UploadContext"];
+            /** Format: date-time */
+            created_at: string;
+            ephemeral: boolean;
+            error?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            format: string;
+            has_report: boolean;
+            holds_secrets: boolean;
+            /** Format: uuid */
+            id: string;
+            record_error_list?: components["schemas"]["RecordError"][];
+            /** Format: date-time */
+            report_purged_at?: string;
+            /** Format: date-time */
+            scan_finished: string;
+            /** Format: uuid */
+            scan_source_id: string;
+            /** Format: date-time */
+            scan_started: string;
+            scanner_family: string;
+            scanner_version?: string;
+            scanners: string[];
+            stats: components["schemas"]["IngestStats"];
+            status: string;
+            /** Format: uuid */
+            tenant_id: string;
+            track: string;
+            /** Format: uuid */
+            upload_id?: string;
+        };
+        SBOM: {
+            /** Format: uuid */
+            asset_id: string;
+            component_count: number;
+            /** Format: date-time */
+            created_at: string;
+            dependencies?: components["schemas"]["DependencyEdge"][];
+            format: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            ingest_run_id: string;
+            object_ref?: string;
+            root_component?: string;
+            serial?: string;
+            spec_version: string;
+            /** Format: uuid */
+            tenant_id: string;
+            track?: string;
+        };
+        SBOMComponent: {
+            authors?: string[];
+            component_type?: string;
+            copyright?: string;
+            cpe?: string;
+            direct: boolean;
+            external_refs?: components["schemas"]["ExternalRef"][];
+            hashes?: {
+                [key: string]: string;
+            };
+            licenses?: string[];
+            name: string;
+            publisher?: string;
+            purl: string;
+            purl_base: string;
+            ref?: string;
+            /** Format: uuid */
+            sbom_id: string;
+            scope?: string;
+            supplier?: string;
+            /** Format: uuid */
+            tenant_id: string;
+            version: string;
+        };
+        SBOMDiff: {
+            added: components["schemas"]["DiffComponent"][];
+            from: components["schemas"]["SBOMSummary"];
+            license_changed: components["schemas"]["ComponentChange"][];
+            removed: components["schemas"]["DiffComponent"][];
+            to: components["schemas"]["SBOMSummary"];
+            unchanged: number;
+            version_changed: components["schemas"]["ComponentChange"][];
+        };
+        SBOMSummary: {
+            asset: string;
+            /** Format: uuid */
+            asset_id: string;
+            component_count: number;
+            /** Format: date-time */
+            created_at: string;
+            format: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            ingest_run_id: string | null;
+            newest: boolean;
+            spec_version: string;
+            track: string;
+        };
+        SLAPolicy: {
+            kevDueDate: boolean;
+            matrix: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            maxDays: number;
+            pauseDuringRiskAcceptance: boolean;
+            restartOnReactivation: boolean;
+            startFrom: string;
+        };
+        SLAStanding: {
+            adherence?: number;
+            breached: number;
+            late: number;
+            within: number;
+        };
+        SPDXLicense: {
+            deprecated: boolean;
+            fsf_libre: boolean | null;
+            id: string;
+            name: string;
+            osi_approved: boolean;
+        };
+        SPDXLicenseList: {
+            items: components["schemas"]["SPDXLicense"][];
+            list_version: string;
+            /** Format: date-time */
+            released_at: string | null;
+        };
+        SavedView: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            owner: string;
+            query: string;
+            scope: string;
+            sort?: string;
+            /** Format: uuid */
+            tenant_id: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ScoreBreakdown: {
+            band: string;
+            base_points: number;
+            base_severity: string;
+            epss_score: number;
+            errors?: string[];
+            factors: components["schemas"]["Factor"][];
+            has_kev: boolean;
+            total_score: number;
+        };
+        ScoringResponse: {
+            application_types: string[];
+            customised: boolean;
+            environments: string[];
+            product: string;
+            risk: components["schemas"]["Description"];
+            sla: components["schemas"]["SLAPolicy"];
+            version: string;
+        };
+        SecretKeyRef: {
+            key: string;
+            name: string;
+        };
+        Selectors: {
+            images?: components["schemas"]["ImageSelector"][];
+            repositories?: components["schemas"]["RepositorySelector"][];
+            workloads?: unknown[];
+        };
+        Skipped: {
+            /** Format: uuid */
+            finding_id: string;
+            reason: string;
+        };
+        SlackConnectorConfig: {
+            defaultChannel: string;
+            tokenSecretRef: components["schemas"]["SecretKeyRef"];
+        };
+        Spec: {
+            category?: string;
+            condition: string;
+            description?: string;
+            enabled?: boolean;
+            mode?: string;
+            severity?: string;
+            title?: string;
+        };
+        TaxonomyInfo: {
+            controls: number;
+            error?: string;
+            id: string;
+            kind: string;
+            logo?: string;
+            name: string;
+            note?: string;
+            origin: string;
+            scope?: string;
+            source: string;
+            version: string;
+            window_days: number;
+        };
+        TeamsConnectorConfig: {
+            webhookSecretRef: components["schemas"]["SecretKeyRef"];
+        };
+        TenantSettings: {
+            riskAcceptanceApproval: boolean;
+            riskAcceptanceMaxDays: number;
+        };
+        TenantSnapshot: {
+            /** Format: uuid */
+            application_id?: string;
+            components_outdated: number;
+            components_total: number;
+            /** Format: date-time */
+            created_at: string;
+            critical: number;
+            high: number;
+            /** Format: uuid */
+            id: string;
+            info: number;
+            low: number;
+            medium: number;
+            posture_score: number;
+            snapshot_date: string;
+            /** Format: uuid */
+            tenant_id?: string;
+        };
+        TicketOutboxItem: {
+            attempts: number;
+            /** Format: uuid */
+            finding_id: string;
+            finding_title?: string;
+            last_error?: string;
+            /** Format: date-time */
+            next_attempt_at: string;
+            severity?: string;
+            status: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        TicketSummary: {
+            connector: string;
+            /** Format: date-time */
+            created_at: string;
+            external_ref: string;
+            finding_count: number;
+            /** Format: uuid */
+            id: string;
+            state: string;
+            /** Format: date-time */
+            updated_at: string;
+            url?: string;
+        };
+        TicketTracker: {
+            /** Format: date-time */
+            created_at?: string;
+            enabled: boolean;
+            generation: number;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            namespace?: string;
+            spec: components["schemas"]["TicketTrackerSpec"];
+            status: components["schemas"]["ConnectorStatus"];
+            /** Format: uuid */
+            tenant_id?: string;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        TicketTrackerSpec: {
+            config?: unknown;
+            credentialsSecretRef: components["schemas"]["SecretKeyRef"];
+            defaultProject?: string;
+            enabled?: boolean;
+            secrets?: {
+                [key: string]: components["schemas"]["SecretKeyRef"];
+            };
+            ticketing?: components["schemas"]["ConnectorTicketingPolicy"];
+            trackerRef: components["schemas"]["ExternalTrackerRef"];
+            twoWaySync?: components["schemas"]["TicketTrackerTwoWaySync"];
+            webhookSecretRef: components["schemas"]["SecretKeyRef"];
+        };
+        TicketTrackerTwoWaySync: {
+            enabled?: boolean;
+            webhookUrl?: string;
+        };
+        TopFinding: {
+            band: string;
+            /** Format: uuid */
+            id: string;
+            risk_score: number;
+            rule_id?: string;
+            /** Format: date-time */
+            sla_due_date?: string;
+            state: string;
+            title: string;
+            vulnerability_id?: string;
+        };
+        TrackerDeclaredSecret: {
+            holds?: string;
+            name: string;
+            purpose?: string;
+            required: boolean;
+        };
+        TrackerEventItem: {
+            actor?: string;
+            /** Format: date-time */
+            at: string;
+            detail?: {
+                [key: string]: string;
+            };
+            event: string;
+            id: string;
+            latency_ms: number;
+            message: string;
+            outcome: string;
+        };
+        TrackerItem: {
+            bound_connectors: number;
+            enabled: boolean;
+            last_event?: components["schemas"]["TrackerEventItem"];
+            name: string;
+            namespace?: string;
+            protocol: string;
+            reason?: string;
+            scope: string;
+            state: string;
+            target?: string;
+            timeout_seconds: number;
+            tls: string;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        TrackerTestResult: {
+            capabilities?: string[];
+            config_schema?: unknown;
+            declared_secrets?: components["schemas"]["TrackerDeclaredSecret"][];
+            detail?: {
+                [key: string]: string;
+            };
+            display_name?: string;
+            event?: components["schemas"]["TrackerEventItem"];
+            example_yaml?: string;
+            latency_ms: number;
+            message: string;
+            ok: boolean;
+            outcome: string;
+            provider?: string;
+            version?: string;
+        };
+        UploadContext: {
+            application?: string;
+            branch?: string;
+            build_id?: string;
+            commit?: string;
+            environment?: string;
+            hostname?: string;
+            image_digest?: string;
+            image_ref?: string;
+            pipeline_url?: string;
+            ref_type?: string;
+            repository?: string;
+            /** Format: date-time */
+            scan_finished?: string;
+            /** Format: date-time */
+            scan_started?: string;
+            service?: string;
+            tags?: string[];
+            version?: string;
+            vex_decider?: string;
+        };
+        VEXImportReport: {
+            applied: number;
+            dry_run: boolean;
+            failed: components["schemas"]["BulkFailure"][];
+            format: string;
+            matched: number;
+            rejected: components["schemas"]["VEXRejection"][];
+            stale: number;
+            statements: number;
+            unchanged: number;
+            unmatched: components["schemas"]["VEXRejection"][];
+        };
+        VEXRejection: {
+            packages?: string[];
+            reason: string;
+            vulnerability: string;
+        };
+        ValidateConnectorResult: {
+            error?: string;
+            reason?: string;
+            valid: boolean;
+        };
+        VersionSeen: {
+            /** Format: date-time */
+            first_seen: string;
+            /** Format: date-time */
+            last_seen: string;
+            sboms: number;
+            tracks: string[];
+            version: string;
+        };
+        VulnerabilityImpact: {
+            applications: components["schemas"]["ImpactApplication"][];
+            findings: number;
+            id: string;
+            open: number;
+            truncated?: boolean;
+        };
+        VulnerabilityRecord: {
+            aliases: string[];
+            cvss_score?: number;
+            cvss_vector?: string;
+            cwes: number[];
+            description?: string;
+            epss_percentile?: number;
+            epss_score?: number;
+            exploit_maturity?: string;
+            exploited_by?: string[];
+            fixed_versions?: unknown;
+            id: string;
+            kev: boolean;
+            /** Format: date-time */
+            kev_date_added?: string;
+            /** Format: date-time */
+            kev_due_date?: string;
+            kev_ransomware: boolean;
+            links: string[];
+            /** Format: date-time */
+            modified?: string;
+            nvd_status?: string;
+            /** Format: date-time */
+            published?: string;
+            references?: unknown;
+            scoring_status?: string;
+            summary?: string;
+            sync_error?: string;
+            sync_status?: string;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        VulnerabilityResponse: {
+            id: string;
+            known: boolean;
+            links: string[];
+            record?: components["schemas"]["VulnerabilityRecord"];
+        };
+        WebLocation: {
+            method?: string;
+            normalized_url?: string;
+            param?: string;
+        };
+        WebhookConnectorConfig: {
+            format?: string;
+            headers?: {
+                [key: string]: string;
+            };
+            secretRef: components["schemas"]["SecretKeyRef"];
+            url: string;
+        };
+        AccessBinding: {
+            /** Format: uuid */
+            application_id?: string;
+            application_name?: string;
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            hierarchy_path?: string;
+            /** Format: uuid */
+            id: string;
+            idp?: string;
+            managed_by: string;
+            role: string;
+            subject: string;
+            subject_kind?: string;
+            tenant_scope?: boolean;
+        };
+        ApplicationCoverageRow: {
+            /** Format: uuid */
+            application_id: string;
+            covered_categories: string[];
+            labels?: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            last_scan_at?: string;
+            missing_categories: string[];
+            name: string;
+            on_call?: string;
+            slug: string;
+            team?: string;
+            team_source?: string;
+        };
+        ApplicationPage: {
+            asset_count: number;
+            branch?: string;
+            business_criticality: string;
+            context: components["schemas"]["ApplicationContext"];
+            coverage: components["schemas"]["CoverageRow"][];
+            environment?: string;
+            exposure_count: number;
+            hostname?: string;
+            /** Format: uuid */
+            id: string;
+            internet_facing: boolean;
+            /** Format: date-time */
+            last_scan?: string;
+            mttr: components["schemas"]["MTTR"][];
+            name: string;
+            open: {
+                [key: string]: number;
+            };
+            open_by_category: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            posture_score: number;
+            repository?: string;
+            risk_score: number;
+            scan_coverage: components["schemas"]["CategoryCoverage"][];
+            sla: components["schemas"]["SLAStanding"];
+            sla_breached: number;
+            slug: string;
+            tags?: string[];
+            top_findings: components["schemas"]["TopFinding"][];
+            type?: string;
+            version?: string;
+        };
+        BuildProvenance: {
+            /** Format: uuid */
+            application_id: string;
             artifact_digest: string;
-            /** @description The provenance subject with that digest */
             artifact_name: string;
-            /** @description The SLSA Build level the roots of trust give it */
+            build_config: string;
+            build_type: string;
+            builder: string;
+            bundle_sha256: string;
+            /** Format: uuid */
+            id: string;
+            invocation: string;
+            issuer_org: string;
             level: number;
             level_reason: string;
-            build_type: string;
-            /** @description The workflow that signed: the certificate's Build Signer URI */
-            builder: string;
-            /** @description The workflow that ran */
-            build_config: string;
-            source_repository: string;
-            /** @description The commit */
-            source_digest: string;
-            source_ref: string;
-            /** @description github-hosted or self-hosted */
             runner_environment: string;
-            invocation: string;
-            /** @description The certificate issuer: sigstore.dev or GitHub, Inc. */
-            issuer_org: string;
             /** Format: date-time */
             signed_at: string;
+            source_digest: string;
+            source_ref: string;
+            source_repository: string;
+            submitted_by: string;
             /** Format: date-time */
             verified_at: string;
-            submitted_by: string;
+        };
+        BulkResponse: {
+            failed: components["schemas"]["BulkFailure"][];
+            matched: number;
+            unchanged: number;
+            updated: number;
+        };
+        CatalogEntity: {
+            kind: string;
+            lifecycle?: string;
+            name: string;
+            owner: string;
+            ref: string;
+            system?: string;
+            type?: string;
+        };
+        CatalogInfoResponse: {
+            content: string;
+            entities: components["schemas"]["CatalogEntity"][];
+            entity?: components["schemas"]["CatalogEntity"];
+            team?: string;
+            team_source?: string;
+            /** Format: date-time */
+            updated_at?: string;
+            updated_by?: string;
+        };
+        CatalogueSecret: {
+            field: string;
+            holds: string;
+            purpose: string;
+        };
+        CodeownersResponse: {
+            applied?: components["schemas"]["CodeownersApplied"];
+            content: string;
+            invalid_lines: number[];
+            rules: components["schemas"]["CodeownersRule"][];
+            /** Format: date-time */
+            updated_at?: string;
+            updated_by?: string;
+        };
+        CodeownersRule: {
+            line: number;
+            owners: string[];
+            pattern: string;
+        };
+        CompleteUploadResponse: {
+            ingestRunId: string;
+            statusUrl: string;
+        };
+        ConnectorCatalogueEntry: {
+            config_key: string;
+            config_schema: {
+                [key: string]: unknown;
+            };
+            description: string;
+            directions: string[];
+            example: string;
+            example_config: {
+                [key: string]: unknown;
+            };
+            example_name: string;
+            kind: string;
+            name: string;
+            secrets: components["schemas"]["CatalogueSecret"][];
+            type: string;
+        };
+        Finding: {
+            /** Format: uuid */
+            application_id: string;
+            /** Format: uuid */
+            asset_id: string;
+            category: string;
+            codeowners?: string[];
+            content_hash: string;
+            correlation_key?: string;
+            /** Format: date-time */
+            created_at: string;
+            cvss_vector?: string;
+            cwes?: number[];
+            dedup_scope: string;
+            description?: string;
+            detection: string;
+            /** Format: uuid */
+            duplicate_of_id?: string;
+            epss_bucket?: string;
+            finding_key: string;
+            /** Format: date-time */
+            first_seen: string;
+            /** Format: uuid */
+            id: string;
+            impact_statement?: string;
+            justification?: string;
+            kev: boolean;
+            /** Format: date-time */
+            last_seen: string;
+            location: components["schemas"]["Location"];
+            occurrence_count: number;
+            owner?: string;
+            owner_source?: string;
+            previous_state?: string;
+            reopened_count: number;
+            resolution?: string;
+            /** Format: date-time */
+            resolved_at?: string;
+            /** Format: uuid */
+            risk_acceptance_id?: string;
+            risk_band: string;
+            risk_score: number;
+            rule_id: string;
+            rule_scanner_family: string;
+            secret_verified?: boolean;
+            severity: string;
+            severity_override_reason?: string;
+            /** Format: date-time */
+            sla_breached_at?: string;
+            /** Format: date-time */
+            sla_due_date?: string;
+            /** Format: date-time */
+            sla_paused_at?: string;
+            /** Format: date-time */
+            sla_start?: string;
+            state: string;
+            state_reason?: string;
+            tags?: string[];
+            /** Format: uuid */
+            tenant_id: string;
+            title: string;
+            tool_severity: string;
+            track: string;
+            /** Format: date-time */
+            updated_at: string;
+            version: number;
+            vulnerability_id?: string;
+            weak_fingerprint: boolean;
+        };
+        FindingEvent: {
+            actor: string;
+            /** Format: date-time */
+            at: string;
+            /** Format: uuid */
+            finding_id: string;
+            from?: unknown;
+            /** Format: uuid */
+            id: string;
+            note?: string;
+            to?: unknown;
+            type: string;
+        };
+        FindingResponse: {
+            also_reported_by?: components["schemas"]["CorrelatedRef"][];
+            controls: components["schemas"]["FindingControl"][];
+            finding: components["schemas"]["Finding"];
+            mentioned?: string[];
+            occurrences?: (components["schemas"]["Occurrence"] | null)[];
+            reported_by: components["schemas"]["Reporter"][];
+            risk: components["schemas"]["ScoreBreakdown"];
+            /** Format: date-time */
+            sla_due_date?: string;
+        };
+        GateResponse: {
+            blocking?: components["schemas"]["GateFinding"][];
+            pass: boolean;
+            reasons: string[];
+            runs: string[];
+            summary: components["schemas"]["GateSummary"];
+        };
+        Overview: {
+            changes: components["schemas"]["Changes"];
+            coverage_gaps: components["schemas"]["AppSummary"][];
+            open: {
+                [key: string]: number;
+            };
+            overdue: components["schemas"]["OverdueFinding"][];
+            overdue_total: number;
+            posture_score: number;
+            sla: components["schemas"]["SLAStanding"];
+            top_apps: components["schemas"]["AppSummary"][];
         };
         ProvenanceList: {
-            items: components["schemas"]["BuildProvenance"][];
-            /** @description Whether this server has trusted roots and can verify provenance */
             configured: boolean;
-            /** @description The certificate issuers it trusts */
             issuers: string[];
+            items: components["schemas"]["BuildProvenance"][];
+        };
+        RiskAcceptance: {
+            approver?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at?: string;
+            decision: string;
+            decision_note?: string;
+            /** Format: date-time */
+            expires_at: string;
+            finding_ids: string[];
+            /** Format: uuid */
+            id: string;
+            impact_statement?: string;
+            justification: string;
+            on_expiry: string;
+            owner: string;
+            requester: string;
+            restart_sla_on_expiry: boolean;
+            status: string;
+            /** Format: uuid */
+            tenant_id: string;
+        };
+        TaxonomyStatus: {
+            /** Format: uuid */
+            application?: string;
+            controls: number;
+            error?: string;
+            /** Format: date-time */
+            evaluated_at: string;
+            historical?: boolean;
+            id: string;
+            kind: string;
+            logo?: string;
+            model?: string;
+            name: string;
+            note?: string;
+            origin: string;
+            scope?: string;
+            source: string;
+            status: components["schemas"]["ControlStatus"][];
+            version: string;
+            window_days: number;
+        };
+        TenantCoverageResponse: {
+            items: components["schemas"]["ApplicationCoverageRow"][];
+            required: string[];
+            window_days: number;
+        };
+        PackageRegistrySpec: {
+            cacheValidity?: string;
+            credentialsSecretRef: components["schemas"]["SecretKeyRef"];
+            ecosystem: string;
+            enabled?: boolean;
+            internal?: boolean;
+            packages?: string[];
+            rateLimitPerMinute?: number;
+            resolutionOrder?: number;
+            url?: string;
+        };
+        QueryItem: {
+            error?: string;
+            name: string;
+            namespace?: string;
+            origin: string;
+            spec: components["schemas"]["PackageRegistrySpec"];
+        };
+        QueryPoint: {
+            day: string;
+            value: number;
+        };
+        DirectReportResponse: {
+            application?: string;
+            applicationCreated?: boolean;
+            closed: number;
+            componentCount?: number;
+            created: number;
+            detected?: boolean;
+            ephemeral?: boolean;
+            ingestRunId: string;
+            parser?: string;
+            reactivated: number;
+            staged: number;
+            status: string;
+            track?: string;
+            untouched: number;
+            updated: number;
+            warnings?: string[];
+        };
+        CreateUploadResponse: {
+            /** Format: date-time */
+            expiresAt: string;
+            putHeaders?: {
+                [key: string]: string;
+            };
+            putUrl: string;
+            uploadId: string;
+        };
+        TenantRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
         };
     };
     responses: never;

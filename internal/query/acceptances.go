@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"rampart/internal/auth"
 	"rampart/internal/domain"
+	"rampart/internal/httpjson"
 	"rampart/internal/store"
 	"rampart/internal/workflow"
 )
@@ -240,7 +241,7 @@ func (a *API) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	_ = httpjson.Encode(w, v)
 }
 
 // workflow is the risk-acceptance service, with the scorer so that the SLA clock stops and starts with it.

@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"rampart/internal/httpjson"
 	"rampart/internal/query/sqlbuilder"
 	"rampart/internal/scoring"
 	"slices"
@@ -297,7 +298,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 
 // FindingResponse wraps a finding with its calculated risk and SLA details.
 type FindingResponse struct {
-	Finding     *domain.Finding      `json:"finding"`
+	Finding     domain.Finding       `json:"finding"`
 	Risk        risk.ScoreBreakdown  `json:"risk"`
 	SLADueDate  *time.Time           `json:"sla_due_date,omitempty"`
 	Occurrences []*domain.Occurrence `json:"occurrences,omitempty"`
@@ -547,12 +548,12 @@ func (a *API) handleListFindings(w http.ResponseWriter, r *http.Request) {
 			vulnIDs = []string{*f.VulnerabilityID}
 		}
 		riskBreakdown := a.breakdown(r.Context(), tenantID, f, vulnIDs, pageFeeds, apps)
-		items = append(items, FindingResponse{Finding: f, Risk: riskBreakdown, SLADueDate: slaDue(f, riskBreakdown.Band)})
+		items = append(items, FindingResponse{Finding: *f, Risk: riskBreakdown, SLADueDate: slaDue(f, riskBreakdown.Band)})
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(ListFindingsResponse{
+	_ = httpjson.Encode(w, ListFindingsResponse{
 		Items:      items,
 		Total:      total,
 		NextCursor: nextCursor,
@@ -588,7 +589,7 @@ func (a *API) handleGetFinding(w http.ResponseWriter, r *http.Request) {
 
 	riskBreakdown := a.breakdown(r.Context(), tenantID, finding, vulnIDs, a.feedsFor(r.Context(), vulnIDs), map[uuid.UUID]*domain.Application{})
 	res := FindingResponse{
-		Finding:     finding,
+		Finding:     *finding,
 		Risk:        riskBreakdown,
 		SLADueDate:  slaDue(finding, riskBreakdown.Band),
 		Occurrences: occs,
@@ -603,7 +604,7 @@ func (a *API) handleGetFinding(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(res)
+	_ = httpjson.Encode(w, res)
 }
 
 func (a *API) handleGetAssetSBOM(w http.ResponseWriter, r *http.Request) {
@@ -642,7 +643,7 @@ func (a *API) handleGetAssetSBOM(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(res)
+	_ = httpjson.Encode(w, res)
 }
 
 func (a *API) handleGetAssetSBOMGraph(w http.ResponseWriter, r *http.Request) {
@@ -687,12 +688,12 @@ func (a *API) handleGetAssetSBOMGraph(w http.ResponseWriter, r *http.Request) {
 		Format          string    `json:"format"`
 		SpecVersion     string    `json:"spec_version"`
 		TotalComponents int       `json:"total_components"`
-		*graph.View
-	}{AssetID: targetID, Format: sbom.Format, SpecVersion: sbom.SpecVersion, TotalComponents: len(view.Nodes), View: view}
+		graph.View
+	}{AssetID: targetID, Format: sbom.Format, SpecVersion: sbom.SpecVersion, TotalComponents: len(view.Nodes), View: *view}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(res)
+	_ = httpjson.Encode(w, res)
 }
 
 // packageRisk returns the function that gives a component of the SBOM its open findings, or nil when the store cannot
@@ -794,7 +795,7 @@ func (a *API) handleGetAssetSBOMPath(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(res)
+	_ = httpjson.Encode(w, res)
 }
 
 // PatchFindingRequest payload for PATCH /api/v1/findings/{id} (docs/11).
@@ -912,7 +913,7 @@ func sortFindings(findings []*domain.Finding, sortKey string) {
 func problem(w http.ResponseWriter, status int, typ, title string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"type": "https://rampart.aspm.dev/problems/" + typ, "title": title, "status": status})
+	_ = httpjson.Encode(w, map[string]any{"type": "https://rampart.aspm.dev/problems/" + typ, "title": title, "status": status})
 }
 
 // sortValue is the value of the sort column for the last row of a page, which the next page continues from.

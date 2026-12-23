@@ -4422,9 +4422,64 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 
 **Decision.**
 - `Tests - unit`, `internal/ingest` and the fuzz targets are separate jobs, split into 3, 4 and 2 shards.
-- The kind jobs (e2e, backup drill, air-gapped install, upgrade) need only the chart checks and the web build, which is all they use. They run beside the Go tests.
+- The kind jobs (e2e, backup drill, air-gapped install, upgrade) need only the chart checks and the web bundle, which is all they use. They run beside the Go tests. The bundle has a job of its own, apart from the checks of the UI's source.
+- No test waits for the lint job. The image build does.
 - Publishing still waits for every job. It now also waits for the browser and Docker Compose jobs, which it did not before.
 
-**Cost.** A commit whose unit tests fail also runs the kind jobs. GitHub's limit on concurrent jobs can make some of them queue.
+**Measured** on run 51286136194, before the split: inside `Tests - unit`, `internal/ingest` took 15.6 of 27.1 minutes, the fuzz targets 5.8 and the other packages 4.7. Each PostgreSQL shard spends about 2 minutes on the build cache and on compiling before its first test, so more shards gain less and less. Much of the rest was parsers compiled again for each report (D211).
+
+**Why not more shards.** A free account runs 20 jobs at a time. This layout starts 21.
+
+**Cost.** A commit whose lint or unit tests fail also runs the other jobs.
 
 **Not verified.** The new total time, until the first run of this layout.
+
+## D209: the API document is written from the Go code, and the UI is checked against it (G6, 2026-12-23)
+
+**What was wrong.** `openapi.json` listed every route (D182), but 77 response schemas said only "an object", and those written by hand had 376 differences from what the handlers send (`sla_due` for `sla_due_date`, for one). The UI's own types were written by hand too, so nothing tied a screen to the server.
+
+**Decision.**
+- `hack/openapi-schemas` type-checks `internal/query`, `internal/auth` and `internal/ingest`, finds the handler of each route, and writes the schema of each 2xx JSON answer from the Go type it sends. CI runs it with `-check` and fails when the document is stale.
+- An operation that documents JSON without a type the code shows is an error. So is a handler that encodes by itself instead of through `internal/httpjson` (D210).
+- Request schemas stay written by hand. The generator marks what it writes with `x-schema-from` and touches nothing else.
+- `web/src/api/schema.d.ts` is generated from the document (`openapi:types`), and CI fails when it differs.
+- `types:check` compares the type of every API call in the UI with the schema of its operation. It fails when a screen reads a field that is never sent, takes for granted one that may be absent or null, or calls an operation that does not exist. `--all` lists the fields that the API sends and the UI has no type for.
+- The UI keeps its own named types, because they carry the comments and the narrower unions the screens use. The check makes them as safe as generated ones.
+
+**Found by it, and fixed.**
+- `POST /api/v1/uploads*` on a server without the ingest gateway recorded a "completed" run for a file nobody had read, and accepted any digest. The three routes are now the gateway's own; without one they answer 503 and store nothing.
+- `omitempty` does nothing on `uuid.UUID` and `time.Time`: a tenant-wide role was sent with `application_id` all zeros, and a run with a scan start in the year 1. These fields are now `omitzero`.
+- The change details of an application read `occurrences[].scanner`; the field is `scanner_name`, so "Detected by" was empty when only occurrences were known.
+
+**Not built.** Generated request schemas, and error (4xx) schemas.
+
+**Tests.** `hack/openapi-schemas/main_test.go` over a small server in `testdata`, `TestQueryAPI_UploadsGoThroughTheGateway`, `TestQueryAPI_UploadsWithoutAGateway`, and the three checks in CI.
+
+## D210: the API never sends null for a list or a map (2026-12-23)
+
+**What was wrong.** A nil slice in Go is `null` in JSON. About 100 fields could be null where the UI reads `.length` or `.map` at once. Making the UI's types say so gave 296 places to guard.
+
+**Decision.**
+- Every JSON body of the API is written by `internal/httpjson`: a nil list is `[]` and a nil map is `{}`, at any depth. The value itself is not changed, because a cache or another request may hold it.
+- A nil pointer is still `null`: there it means "no value". Bytes and types that write themselves are left alone.
+- Pointers that are never nil (the finding in a finding's answer, for one) became values, so the document does not call them nullable.
+
+**Cost.** About 10 µs for a row of a list on the development machine (2.1 ms against 0.4 ms for 200 rows).
+
+**Why not the client.** Every other client of the API would need the same guards.
+
+**Tests.** `internal/httpjson/httpjson_test.go`.
+
+## D211: a parser is compiled once, not for every report (2026-12-23)
+
+**Measured.** Compiling one WebAssembly parser takes 2.1 to 3.7 s of CPU on the development machine, and every report paid it. The hosts passed a wazero `CompilationCache`, but wazero drops the code when the last `CompiledModule` that uses it is closed, and each host closed its own at the end of each report.
+
+**Decision.** `internal/wasmcache` keeps one reference to each of the last modules used: 16 parsers and 6 document readers. The second report of a format starts in about 0.1 s.
+
+**Cost.** About 25 MB of memory for each parser in use, so at most about 550 MB with all 22 places full. The chart's limit is 4 GiB. A parser that is replaced leaves the cache when others push it out.
+
+**Why not wazero's cache on disk.** It would survive a restart, but it is native code in a writable directory. The root file system of the container is read-only (docs/14), and the gain is one compile for each parser after a start.
+
+**Effect on the tests.** The gateway and federation tests of `internal/ingest` went from 55 s to 12.6 s.
+
+**Tests.** `internal/wasmcache/wasmcache_test.go`: which modules are held, use from many goroutines while code is dropped, and the time of the second report.

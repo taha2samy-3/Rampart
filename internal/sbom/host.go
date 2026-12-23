@@ -17,6 +17,7 @@ import (
 	"rampart/internal/domain"
 	"rampart/internal/graph"
 	"rampart/internal/normalize"
+	"rampart/internal/wasmcache"
 )
 
 // An SBOM reader turns one SBOM document into assets: the components, the dependency edges and the document
@@ -57,7 +58,8 @@ const (
 // ErrNoModule is returned when the module a format needs is not available.
 var ErrNoModule = errors.New("sbom: no wasm module for the format")
 
-var wasmCache = wazero.NewCompilationCache()
+// readers keeps the compiled SBOM and VEX readers: about 25 MB each.
+var readers = wasmcache.New(6)
 
 // Limits bound one run of a module.
 type Limits struct {
@@ -134,15 +136,14 @@ func run(ctx context.Context, code []byte, r io.Reader, name string, lim Limits)
 	ctx, cancel := context.WithTimeout(ctx, lim.Timeout)
 	defer cancel()
 
-	cfg := wazero.NewRuntimeConfig().
-		WithCompilationCache(wasmCache).
+	cfg := readers.Config(wazero.NewRuntimeConfig().
 		WithCloseOnContextDone(true).
-		WithMemoryLimitPages(uint32(lim.MaxMemoryMB) * 16) // one page is 64 KiB
+		WithMemoryLimitPages(uint32(lim.MaxMemoryMB) * 16)) // one page is 64 KiB
 	rt := wazero.NewRuntimeWithConfig(ctx, cfg)
 	defer func() { _ = rt.Close(context.WithoutCancel(ctx)) }()
 	wasi_snapshot_preview1.MustInstantiate(ctx, rt)
 
-	compiled, err := rt.CompileModule(ctx, code)
+	compiled, err := readers.Compile(ctx, rt, code)
 	if err != nil {
 		return nil, fmt.Errorf("%w: compiling %s: %v", ErrWasmExecution, name, err)
 	}

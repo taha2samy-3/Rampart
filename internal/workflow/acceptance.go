@@ -40,8 +40,8 @@ func New(s store.Store) *Service {
 
 // Outcome says what a step did to the findings of an acceptance.
 type Outcome struct {
-	Acceptance *domain.RiskAcceptance `json:"acceptance"`
-	Applied    int                    `json:"applied"`
+	Acceptance domain.RiskAcceptance `json:"acceptance"`
+	Applied    int                   `json:"applied"`
 	// Skipped lists findings the acceptance could not be applied to, with why (they changed since the request).
 	Skipped []Skipped `json:"skipped"`
 }
@@ -96,7 +96,7 @@ func (s *Service) Request(ctx context.Context, tenantID uuid.UUID, requester str
 		if err := st.CreateRiskAcceptance(ctx, tenantID, ra); err != nil {
 			return err
 		}
-		out = &Outcome{Acceptance: ra, Skipped: []Skipped{}}
+		out = &Outcome{Acceptance: *ra, Skipped: []Skipped{}}
 		if ra.Status == domain.AcceptanceApproved {
 			applied, skipped, err := s.apply(ctx, st, ra, requester, now)
 			out.Applied, out.Skipped = applied, skipped
@@ -127,7 +127,7 @@ func (s *Service) Approve(ctx context.Context, tenantID, id uuid.UUID, approver 
 		}
 		ra.Status, ra.Approver, ra.DecidedAt = domain.AcceptanceApproved, approver, &now
 		applied, skipped, err := s.apply(ctx, st, ra, approver, now)
-		out = &Outcome{Acceptance: ra, Applied: applied, Skipped: skipped}
+		out = &Outcome{Acceptance: *ra, Applied: applied, Skipped: skipped}
 		return err
 	})
 	return out, err
@@ -174,7 +174,7 @@ func (s *Service) Revoke(ctx context.Context, tenantID, id uuid.UUID, by, reason
 			return err
 		}
 		ra.Status, ra.DecisionNote, ra.DecidedAt = domain.AcceptanceRevoked, reason, &now
-		out = &Outcome{Acceptance: ra, Skipped: []Skipped{}}
+		out = &Outcome{Acceptance: *ra, Skipped: []Skipped{}}
 		if from == domain.AcceptancePending {
 			return s.note(ctx, st, ra, "risk_acceptance_revoked", by, now, reason)
 		}

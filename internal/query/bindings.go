@@ -98,6 +98,11 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "validation", "unknown role")
 		return
 	}
+	body.SubjectKind = strings.ToLower(strings.TrimSpace(body.SubjectKind))
+	if body.SubjectKind != "" && body.SubjectKind != "user" && body.SubjectKind != "group" {
+		problem(w, http.StatusBadRequest, "validation", "subjectKind is user or group")
+		return
+	}
 
 	var b *domain.AccessBinding
 	if body.TenantScope {
