@@ -60,14 +60,6 @@ jobs:
         run: |
           mapfile -t pkgs < <(go list ./... | grep -v -e '/internal/store$' -e '/internal/operator$' -e '/internal/ingest$')
           go test -race -timeout 20m -shuffle=on -parallel 4 -count=1 -coverprofile=coverage-unit.out -covermode=atomic "${pkgs[@]}"
-      # internal/ingest runs every WASM parser over real reports; under -race it takes over 20 minutes on a hosted runner
-      # (run 45781918062 timed out with no test stuck). Its own step, its own timeout, and the slowest tests printed (docs/51 0.2).
-      - name: Race detector, internal/ingest
-        run: |
-          set -o pipefail
-          go test -race -timeout 45m -shuffle=on -parallel 4 -count=1 -v ./internal/ingest/ > /tmp/ingest.txt 2>&1 || { tail -80 /tmp/ingest.txt; exit 1; }
-          grep -E '^--- (PASS|FAIL)' /tmp/ingest.txt | sed -E 's/.*\(([0-9.]+)s\)/\1 &/' | sort -rn | head -15
-          tail -3 /tmp/ingest.txt
       - name: Fuzz untrusted inputs (20 s each; D184)
         run: |
           set -e
@@ -88,6 +80,35 @@ jobs:
           fuzz integrations/declarative FuzzEscapeComponent
       - uses: actions/upload-artifact@v4
         with: {name: coverage-unit, path: coverage-unit.out}
+
+  test-ingest:
+    # internal/ingest runs every WASM parser over real reports. Its tests run one after another and each loads the
+    # modules under -race: 1326 s in one job on main (run 45781918062 had timed out at 20 minutes with no test
+    # stuck). Four jobs deal the tests out by name with hack/test-shard.sh, so the slow upload and release tests,
+    # whose names sit side by side, land in different shards. The slowest tests of each shard are printed.
+    name: Tests - ingest ${{ matrix.shard }}/4 (WASM parsers, race)
+    needs: lint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+      - uses: ./.github/actions/parser-modules
+      - name: Race detector, internal/ingest, one shard
+        env:
+          GO_TEST_FLAGS: -race -timeout 30m -shuffle=on -parallel 4 -count=1 -covermode=atomic -v
+        run: |
+          set -o pipefail
+          hack/test-shard.sh ${{ matrix.shard }} 4 coverage-ingest.out ./internal/ingest/ > /tmp/ingest.txt 2>&1 || { tail -80 /tmp/ingest.txt; exit 1; }
+          grep -E '^--- (PASS|FAIL)' /tmp/ingest.txt | sed -E 's/.*\(([0-9.]+)s\)/\1 &/' | sort -rn | head -10
+          grep -E '^(shard|ok|FAIL)' /tmp/ingest.txt
+      - uses: actions/upload-artifact@v4
+        with: {name: "coverage-ingest-${{ matrix.shard }}", path: coverage-ingest.out}
 
   test-store:
     # Five jobs in parallel, each with its own PostgreSQL: hack/test-shard.sh deals the top-level tests out by name.
@@ -304,7 +325,7 @@ jobs:
     # Installs the Helm chart and exercises the operator on a throwaway kind cluster that exists only
     # inside this job. hack/e2e/kind.sh refuses to run against anything that is not a local kind cluster.
     name: Helm and operator on kind
-    needs: [test-unit, test-store, test-operator, helm, web, web-browser]
+    needs: [test-unit, test-ingest, test-store, test-operator, helm, web, web-browser]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -343,7 +364,7 @@ jobs:
     # The backup and point-in-time recovery drill of the runbook (docs/56 B6, D183): back up through the Barman Cloud
     # plugin to the bundled SeaweedFS, restore to a time into another release, and check what came back.
     name: Backup and PITR drill on kind
-    needs: [test-unit, test-store, test-operator, helm, web]
+    needs: [test-unit, test-ingest, test-store, test-operator, helm, web]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -377,7 +398,7 @@ jobs:
     # Upgrade and rollback across releases (docs/56 C3, D179): the last release tag, built from its own source and
     # installed with its own chart, then this commit's CRDs, chart and image, then a rollback to the release.
     name: Upgrade from the last release on kind
-    needs: [test-unit, test-store, test-operator, helm, web]
+    needs: [test-unit, test-ingest, test-store, test-operator, helm, web]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -476,7 +497,7 @@ jobs:
 
   build:
     name: Build, SBOM
-    needs: [test-unit, test-store, test-operator, web]
+    needs: [test-unit, test-ingest, test-store, test-operator, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
