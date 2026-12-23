@@ -74,6 +74,10 @@ func TestVersionsPublished_OnPostgreSQL(t *testing.T) {
 	undated("the failed one is due after an hour, the dated one never", now.Add(1000*time.Hour), 10, v("b", "1.0.0"), v("b", "2.0.0"))
 	undated("the never-asked come before a new try", now.Add(1000*time.Hour), 1, v("b", "2.0.0"))
 
+	if dates, err := app.VersionDates(ctx, tn.ID, current); err != nil || len(dates) != 1 || !dates[v("a", "1.0.0")].Equal(date) {
+		t.Errorf("a version that was asked about and has no date: %v %v", dates, err)
+	}
+
 	later := now.Add(-time.Hour)
 	must(sys.SaveVersionsPublished(ctx, tn.ID, []store.VersionPublished{
 		{PackageVersion: v("a", "1.0.0"), FetchedAt: now, ExpiresAt: now, Error: "HTTP 500"}, // a known date is not lost

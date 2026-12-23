@@ -30,6 +30,7 @@ func TestPublished_ReadsTheRealAnswers(t *testing.T) {
 		{"gem", Package{"rubygems", "", "rails"}, map[string]route{"/api/v2/rubygems/rails/versions/7.0.4.json": {body: fixture(t, "published-gem-rails.json")}}, false, "7.0.4", "2022-09-09T18:42:56.698Z"},
 		{"gem built for a platform", Package{"rubygems", "", "rails"}, map[string]route{"/api/v2/rubygems/rails/versions/7.0.4.json": {body: fixture(t, "published-gem-rails.json")}}, false, "7.0.4-x86_64-linux", "2022-09-09T18:42:56.698Z"},
 		{"nuget through its service index", Package{"nuget", "", "Newtonsoft.Json"}, map[string]route{"/reg/newtonsoft.json/12.0.3.json": {body: fixture(t, "published-nuget-newtonsoft.json")}}, true, "12.0.3", "2019-11-09T01:27:30.723Z"},
+		{"nuget with build metadata", Package{"nuget", "", "Newtonsoft.Json"}, map[string]route{"/reg/newtonsoft.json/12.0.3.json": {body: fixture(t, "published-nuget-newtonsoft.json")}}, true, "12.0.3+7c3d7f8", "2019-11-09T01:27:30.723Z"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake(t, tc.routes)
@@ -140,5 +141,24 @@ func TestPublished_AsksTheNextRegistryForWhatIsMissing(t *testing.T) {
 	}
 	if _, err = r.Published(context.Background(), http.DefaultClient, []Registry{own}, Package{"npm", "", "a"}, []string{"1.0.0"}); err == nil {
 		t.Error("a package that no registry may be asked about is refused")
+	}
+}
+
+// The rate limit of a registry holds for each version that is asked about, not for each package.
+func TestPublished_WaitsBeforeEveryRequest(t *testing.T) {
+	waits, asked := 0, 0
+	one := func(context.Context, *fetcher, Package, string) (time.Time, error) {
+		asked++
+		return time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), nil
+	}
+	f := &fetcher{wait: func(context.Context) error { waits++; return nil }}
+	got, err := each(one)(context.Background(), f, Package{}, []string{"1", "2", "3"})
+	if err != nil || len(got) != 3 || waits != 2 {
+		t.Errorf("%d dates after %d waits, %v; want 3 and 2, the resolver waited for the first", len(got), waits, err)
+	}
+	asked = 0
+	f.wait = func(context.Context) error { return context.Canceled }
+	if _, err := each(one)(context.Background(), f, Package{}, []string{"1", "2"}); err == nil || asked != 1 {
+		t.Errorf("%d requests and %v after the wait was cancelled", asked, err)
 	}
 }
