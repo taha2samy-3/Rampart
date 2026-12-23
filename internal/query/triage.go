@@ -248,9 +248,11 @@ func (a *API) notifyMentions(ctx context.Context, tenantID uuid.UUID, user *auth
 	if r := []rune(body); len(r) > 300 {
 		body = string(r[:299]) + "…"
 	}
+	// The caller is who the notification list reads for: the e-mail, or the subject when there is none (an API token).
+	self := strings.ToLower(actorOf(user))
 	var out []string
 	for _, email := range mentions {
-		if strings.EqualFold(email, user.Email) {
+		if domain.NotificationRecipient(email) == self {
 			continue // a note to yourself is not news
 		}
 		member, err := st.IsTenantMemberEmail(ctx, tenantID, email)

@@ -2,11 +2,14 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"rampart/internal/store"
 )
 
@@ -38,7 +41,11 @@ func TestEveryTenantTableHasForcedRowLevelSecurity(t *testing.T) {
 
 	rows, err := conn.Query(ctx, `
 		SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
-			EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid)
+			EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid), c.relispartition,
+			-- any privilege a runtime role holds on the table itself
+			EXISTS (SELECT 1 FROM unnest(ARRAY['rampart_app', 'rampart_system', 'rampart_ro']) r(role),
+			               unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p(priv)
+			        WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r.role) AND has_table_privilege(r.role, c.oid, p.priv))
 		FROM pg_class c
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
@@ -48,13 +55,23 @@ func TestEveryTenantTableHasForcedRowLevelSecurity(t *testing.T) {
 	}
 	defer rows.Close()
 	var checked []string
+	partitions := 0
 	for rows.Next() {
 		var name string
-		var enabled, forced, policy bool
-		if err := rows.Scan(&name, &enabled, &forced, &policy); err != nil {
+		var enabled, forced, policy, partition, granted bool
+		if err := rows.Scan(&name, &enabled, &forced, &policy, &partition, &granted); err != nil {
 			t.Fatal(err)
 		}
 		checked = append(checked, name)
+		// A partition has no policies of its own that a query through the parent uses: PostgreSQL checks the
+		// parent's privileges and policies only. So a partition must not be reachable by name at all (D191).
+		if partition {
+			partitions++
+			if granted {
+				t.Errorf("partition %s: a runtime role holds a privilege on it, so a query naming it bypasses the parent's policies", name)
+			}
+			continue
+		}
 		got := "none"
 		switch {
 		case enabled && forced && policy:
@@ -82,5 +99,46 @@ func TestEveryTenantTableHasForcedRowLevelSecurity(t *testing.T) {
 	}
 	for name := range exceptions {
 		t.Errorf("exception %s no longer exists: remove it", name)
+	}
+	// finding_event and audit_event: the default partitions and the months MaintainPartitions keeps ahead
+	if partitions < 4 {
+		t.Errorf("only %d partitions checked; the query no longer sees them", partitions)
+	}
+}
+
+// D191: the application role reads events through the parent, under its policy, and cannot name a partition. A
+// month MaintainPartitions creates later is restricted the same way as the ones the migrations made.
+func TestPartitionsAreReachedOnlyThroughTheParent(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	_, _ = setupStores(t, ctx) // migrates, and gives rampart_app its login
+	directURL, appURL := getTestPostgresURLs(t)
+	owner, err := pgxpool.New(ctx, directURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	later := time.Date(2031, 5, 1, 0, 0, 0, 0, time.UTC)
+	if err := store.MaintainPartitions(ctx, owner, later); err != nil { // 2031-05 .. 2031-08
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(ctx, appURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	if _, err := conn.Exec(ctx, `SELECT count(*) FROM finding_event`); err != nil {
+		t.Fatalf("the parent must stay readable: %v", err)
+	}
+	for _, part := range []string{"finding_event_default", "audit_event_default", "finding_event_y2031_m05", "audit_event_y2031_m08"} {
+		_, err := conn.Exec(ctx, `SELECT count(*) FROM `+pgx.Identifier{part}.Sanitize())
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "42501" { // insufficient_privilege
+			t.Errorf("rampart_app reading %s directly: want permission denied, got %v", part, err)
+		}
+	}
+	// the owner still reaches them: retention trims the default partitions and drops old months as the owner
+	if _, err := owner.Exec(ctx, `DELETE FROM finding_event_default WHERE at < '1970-01-02'`); err != nil {
+		t.Errorf("the owner trimming the default partition: %v", err)
 	}
 }

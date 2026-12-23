@@ -3668,7 +3668,7 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
   - title "<who> mentioned you on <finding title>";
   - the note as the body (300 characters at most);
   - a link to the finding.
-  A stranger is not notified. Notifying them would tell an outsider's address that the finding exists, and leak data. Mentioning yourself notifies nobody.
+  A stranger is not notified. Notifying them would tell an outsider's address that the finding exists, and leak data. Mentioning yourself notifies nobody. "Yourself" is the identity the notification list reads for (`actorOf`): the e-mail, or the subject of an API token that has none. The first version compared the e-mail only, so a token whose subject is an address notified itself; the PostgreSQL test caught it in CI, and `TestNotifyMentionsSkipsTheAuthor` (no database) now covers token, session, case, and an e-mail that differs from the subject.
 - **Only that member sees it.** `notification.recipient` (migration 77, nullable) holds `user:<e-mail>` in lower case, the name the API gives the caller. The list and the unread count show notifications for everyone (recipient NULL) plus those for the caller. NULL keeps the old meaning, so older code during a rolling upgrade still reads the table; it would show a mention to everyone until it is replaced.
 - **Bulk notes notify nobody.** The same note on hundreds of findings would send hundreds of notifications. Mentions are read on a single-finding `PATCH` only.
 - **The answer says who was notified.** `PATCH` returns `mentioned`, and the dialog's message names them ("State changed. Notified …"). The note field says how to mention someone.
@@ -3687,3 +3687,33 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 - Vitest checks the hint, the note sent as written, and the message naming who was notified or nobody.
 
 **Not verified.** Mentions do not go out by e-mail or chat: the notifiers (D94) send tenant events to channels, not messages to people. No mention autocomplete in the note field.
+
+## D191: the runtime roles cannot name a partition of finding_event or audit_event (D4) (2026-12-23)
+
+**Found by.** `TestEveryTenantTableHasForcedRowLevelSecurity` (C5), on its first CI run. The monthly and default partitions of `finding_event` and `audit_event` have `tenant_id` and no row-level security.
+
+**What was wrong.**
+- PostgreSQL applies a parent's policies, and checks its privileges, only to a query that names the parent. A query that names a partition is checked against the partition alone.
+- 00001 created the first three months and the two default partitions *before* its `GRANT ... ON ALL TABLES`, so `rampart_app`, `rampart_system` and `rampart_ro` held privileges on them. `SELECT * FROM finding_event_default` would have read every tenant's events. The server never names a partition, so this needed SQL injection to use, but it broke D4's guarantee.
+- Months created later by `MaintainPartitions` had no grants, so they were closed by accident, not by design.
+
+**Decision.**
+- Migration 00078 revokes every privilege on every partition of the two tables from the three runtime roles (expand-safe: nothing uses them).
+- `MaintainPartitions` does the same for each month it creates.
+- The schema version is 78.
+- The owner keeps its access. Retention drops months and trims the default partitions as the owner (`DropExpiredPartitions`), and a forced policy there would have made that trim delete nothing.
+
+**Why not row-level security on each partition.**
+- Forcing it would bind the owner, and break retention's trim, which runs with no tenant set.
+- Enabling it without forcing, plus a policy, would be a second copy of the parent's policy to keep in step.
+- With no privilege at all, there is nothing to keep in step.
+
+**Tests.**
+- The catalogue test now checks partitions apart: no runtime role may hold any table privilege on one, and at least four partitions must be seen.
+- `TestPartitionsAreReachedOnlyThroughTheParent`:
+  - `rampart_app` reads the parent;
+  - it gets `42501` (insufficient privilege) on both default partitions and on months that `MaintainPartitions` created in 2031;
+  - the owner can still trim a default partition.
+- Every PostgreSQL test that writes a finding event, as `rampart_app` through the parent, shows that routing a row to a partition does not need a privilege on it.
+
+**Not verified.** No released database has been upgraded with this migration outside CI. The upgrade job (`hack/e2e/upgrade-from-tag.sh`) runs it from the last tag.
