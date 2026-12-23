@@ -52,8 +52,8 @@ func TestParsersAPI_List(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if res.Total != 20 {
-		t.Errorf("expected the 16 report parsers and 4 SBOM readers that were installed, got %d", res.Total)
+	if res.Total != 21 {
+		t.Errorf("expected the 17 report parsers and 4 SBOM readers that were installed, got %d", res.Total)
 	}
 	ids := map[string]bool{}
 	for _, p := range res.Parsers {

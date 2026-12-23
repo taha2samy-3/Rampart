@@ -116,8 +116,16 @@ type Scorer struct {
 	intel  Intel
 	policy PolicySource
 	router NotificationRouter
+	breach BreachHook
 	now    func() time.Time
 }
+
+// BreachHook acts on the findings whose deadline passed, in the transaction that marks them (the automation policies,
+// D230). What it returns is called once that transaction is over.
+type BreachHook func(ctx context.Context, st store.Store, tenantID uuid.UUID, ids []uuid.UUID) (after func(), err error)
+
+// SetBreachHook makes MarkBreaches call fn.
+func (s *Scorer) SetBreachHook(fn BreachHook) { s.breach = fn }
 
 // SetNotificationRouter configures an external notification router for in-app events.
 func (s *Scorer) SetNotificationRouter(r NotificationRouter) {
@@ -343,20 +351,31 @@ func riskChanged(a, b domain.Finding) bool {
 }
 
 // MarkBreaches records, for a tenant, every active, unpaused finding whose due date has passed and that was not
-// yet marked, and puts `sla_breached` on its timeline. It returns how many it marked.
+// yet marked, and puts `sla_breached` on its timeline. It returns how many it marked. The mark, the timeline and what the
+// policies do about it are one transaction, so a sweep that fails is done again by the next one.
 func (s *Scorer) MarkBreaches(ctx context.Context, tenantID uuid.UUID, now time.Time) (int, error) {
-	ids, err := s.store.MarkSLABreaches(ctx, tenantID, now)
+	var ids []uuid.UUID
+	after := func() {}
+	err := s.store.InTenantTx(ctx, tenantID, func(st store.Store) error {
+		var err error
+		if ids, err = st.MarkSLABreaches(ctx, tenantID, now); err != nil || len(ids) == 0 {
+			return err
+		}
+		events := make([]*domain.FindingEvent, 0, len(ids))
+		for _, id := range ids {
+			events = append(events, &domain.FindingEvent{ID: domain.NewID(), FindingID: id, At: now, Actor: "system:sla", Type: "sla_breached"})
+		}
+		if err := st.RecordFindingEvents(ctx, tenantID, events); err != nil || s.breach == nil {
+			return err
+		}
+		after, err = s.breach(ctx, st, tenantID, ids)
+		return err
+	})
 	if err != nil || len(ids) == 0 {
 		return 0, err
 	}
-	events := make([]*domain.FindingEvent, 0, len(ids))
-	for _, id := range ids {
-		events = append(events, &domain.FindingEvent{ID: domain.NewID(), FindingID: id, At: now, Actor: "system:sla", Type: "sla_breached"})
-	}
-	if err := s.store.RecordFindingEvents(ctx, tenantID, events); err != nil {
-		return len(ids), err
-	}
 	s.notifyBreaches(ctx, tenantID, len(ids), now)
+	after()
 	return len(ids), nil
 }
 

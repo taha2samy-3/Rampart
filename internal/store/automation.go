@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"rampart/internal/automation"
+	"rampart/internal/domain"
 )
 
 // EnforcedAutomation tells which policies already acted on these findings (D228). A policy that was refused, or whose
@@ -33,22 +34,105 @@ func (s *PostgresStore) EnforcedAutomation(ctx context.Context, tenantID uuid.UU
 	return out, err
 }
 
-// RecordAutomationMatches keeps the last result of each policy on each finding.
-func (s *PostgresStore) RecordAutomationMatches(ctx context.Context, tenantID uuid.UUID, matches []automation.Match) error {
+// RecordAutomationMatches keeps the last result of each policy on each finding. A match that people are to be told about
+// waits under batch for AnnounceAutomation.
+func (s *PostgresStore) RecordAutomationMatches(ctx context.Context, tenantID, batchID uuid.UUID, matches []automation.Match) error {
 	if len(matches) == 0 {
 		return nil
 	}
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		batch := &pgx.Batch{}
 		for _, m := range matches {
-			batch.Queue(`INSERT INTO automation_match (tenant_id, policy_ref, finding_id, mode, outcome, detail, matched_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7)
+			var notify *uuid.UUID
+			if m.Notify {
+				notify = &batchID
+			}
+			batch.Queue(`INSERT INTO automation_match (tenant_id, policy_ref, finding_id, mode, outcome, detail, matched_at, notify_batch)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 				ON CONFLICT (tenant_id, policy_ref, finding_id) DO UPDATE
-				SET mode = EXCLUDED.mode, outcome = EXCLUDED.outcome, detail = EXCLUDED.detail, matched_at = EXCLUDED.matched_at`,
-				tenantID, m.PolicyRef, m.FindingID, m.Mode, m.Outcome, m.Detail, m.At)
+				SET mode = EXCLUDED.mode, outcome = EXCLUDED.outcome, detail = EXCLUDED.detail, matched_at = EXCLUDED.matched_at, notify_batch = EXCLUDED.notify_batch`,
+				tenantID, m.PolicyRef, m.FindingID, m.Mode, m.Outcome, m.Detail, m.At, notify)
 		}
 		return sendBatch(ctx, tx, batch, "record automation matches")
 	})
+}
+
+// AnnounceAutomation takes the matches that wait to be announced under batch, or since before stale, which a run that
+// never finished left behind. message makes the notification of one policy from its findings, the most severe first, or nil
+// for none. The notifications are written in the transaction that takes the matches, so none is lost or written twice. They
+// are returned by the policy's reference, for the connectors.
+func (s *PostgresStore) AnnounceAutomation(ctx context.Context, tenantID, batchID uuid.UUID, stale time.Time, message func(ref string, findings []automation.Announced) *domain.Notification) (map[string]*domain.Notification, error) {
+	out := map[string]*domain.Notification{}
+	err := s.InTenantTx(ctx, tenantID, func(st Store) error {
+		ps := st.(*PostgresStore)
+		rows, err := ps.tx.Query(ctx, `
+			WITH taken AS (
+				UPDATE automation_match SET notify_batch = NULL
+				 WHERE tenant_id = $1 AND notify_batch IS NOT NULL AND (notify_batch = $2 OR matched_at < $3)
+				RETURNING policy_ref, finding_id)
+			SELECT t.policy_ref, f.id, f.title, f.severity, coalesce(a.name, '')
+			  FROM taken t
+			  JOIN finding f ON f.id = t.finding_id AND f.tenant_id = $1
+			  LEFT JOIN application a ON a.id = f.application_id AND a.tenant_id = f.tenant_id
+			 ORDER BY t.policy_ref, array_position(ARRAY['critical', 'high', 'medium', 'low', 'info'], f.severity::text), f.risk_score DESC, f.id`, tenantID, batchID, stale)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var refs []string
+		byRef := map[string][]automation.Announced{}
+		for rows.Next() {
+			var ref string
+			var a automation.Announced
+			if err := rows.Scan(&ref, &a.FindingID, &a.Title, &a.Severity, &a.Application); err != nil {
+				return err
+			}
+			if byRef[ref] == nil {
+				refs = append(refs, ref)
+			}
+			byRef[ref] = append(byRef[ref], a)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		for _, ref := range refs {
+			n := message(ref, byRef[ref])
+			if n == nil {
+				continue
+			}
+			if err := ps.CreateNotification(ctx, tenantID, n); err != nil {
+				return err
+			}
+			out[ref] = n
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// LockFindings reads findings for a change, and holds them until the transaction ends. One that is gone is left out.
+func (s *PostgresStore) LockFindings(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) ([]*domain.Finding, error) {
+	var out []*domain.Finding
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+findingCols+` FROM finding WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE`, tenantID, ids)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			f, err := scanFinding(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, f)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 // deleteAutomationPolicy removes a policy with its results: one made again under the same name starts afresh.

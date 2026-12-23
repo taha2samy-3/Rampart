@@ -40,8 +40,8 @@ export function Providers({ client, children }: { client: QueryClient; children:
   );
 }
 
-export function App({ history }: { history?: RouterHistory } = {}) {
-  const [client] = useState(makeQueryClient);
+export function App({ history, client: given }: { history?: RouterHistory; client?: QueryClient } = {}) {
+  const [client] = useState(() => given ?? makeQueryClient());
   const [router] = useState(() => makeRouter(history));
   return (
     <ErrorBoundary>

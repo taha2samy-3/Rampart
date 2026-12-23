@@ -87,7 +87,7 @@ Compute CISA SSVC decision from: Exploitation (KEV → active; EPSS ≥ 0.1 or P
 
 ## 5. Policy engine (automation)
 
-What is built (D228): `AutomationPolicy` and `ClusterAutomationPolicy` with the triggers `finding.created` and `finding.updated`, the actions `setState`, `setSeverity`, `addTags` and `setOwner`, both modes, priority and stop. docs/04 has the fields. The rest of this list is the design of what follows.
+What is built (D228, D230): `AutomationPolicy` and `ClusterAutomationPolicy` with the triggers `finding.created`, `finding.updated`, `finding.reopened` and `finding.sla_breached`, the actions `setState`, `setSeverity`, `addTags`, `setOwner`, `notify` and `failGate`, both modes, priority and stop. docs/04 has the fields. A webhook is a `notify` to a webhook connector. The rest of this list is the first design. It is not built, and D230 says why.
 
 - Language: CEL (cel-go) with the same environment as risk factors plus `gate`, `run`, `event`. Reasons to choose CEL over Rego first: identical language to Kubernetes CRD validation and Kyverno; sandboxed; cheap; easy to expose in UI with autocomplete. Rego via embedded OPA is an optional engine (P3) for teams with existing policies.
 - Triggers: `finding.created`, `finding.updated` (with changed-field list), `ingest.completed`, `gate.evaluated`, `schedule`, `risk_acceptance.expiring`, `sla.breaching`.

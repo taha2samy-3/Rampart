@@ -27,6 +27,8 @@ const (
 	MaxConditionLen = 8192
 	CostLimit       = 10000 // per finding
 	MaxPriority     = 1000
+	MaxConnectors   = 10
+	MaxMessageLen   = 1000
 )
 
 // The modes. A policy starts as a simulation, so what it would do can be read before it does it.
@@ -39,7 +41,13 @@ const (
 const (
 	TriggerCreated = "finding.created" // the first time a scan reports the finding
 	TriggerUpdated = "finding.updated" // a later scan changed it, or its score
+	// TriggerReopened is a fixed finding that a scan reports again. It is an update too.
+	TriggerReopened = "finding.reopened"
+	TriggerBreached = "finding.sla_breached" // its deadline passed
 )
+
+// Triggers are the triggers a policy may name.
+var Triggers = []string{TriggerCreated, TriggerUpdated, TriggerReopened, TriggerBreached}
 
 // Spec is the spec of an AutomationPolicy or a ClusterAutomationPolicy.
 type Spec struct {
@@ -59,6 +67,21 @@ type Actions struct {
 	SetSeverity *SetSeverity `json:"setSeverity,omitempty"`
 	AddTags     []string     `json:"addTags,omitempty"`
 	SetOwner    string       `json:"setOwner,omitempty"` // the e-mail of a member of the tenant
+	Notify      *Notify      `json:"notify,omitempty"`
+	FailGate    *FailGate    `json:"failGate,omitempty"`
+}
+
+// Notify tells people, in one message for all the findings the policy matched in a scan. It is always shown in Rampart.
+type Notify struct {
+	// Connectors names the connectors to send it with. Without any, it goes to those whose routing takes the event
+	// automation_policy, as every other message does.
+	Connectors []string `json:"connectors,omitempty"`
+	Message    string   `json:"message,omitempty"` // the first line of the text: what to do about it
+}
+
+// FailGate makes the CI gate of the build fail when the finding is new in it, whatever its severity.
+type FailGate struct {
+	Reason string `json:"reason"`
 }
 
 // SetState decides the finding, as a person would. The note is required: it is what an auditor reads.
@@ -184,9 +207,12 @@ func Parse(raw []byte) (*Policy, error) {
 		s.Triggers = []string{TriggerCreated}
 	}
 	for _, t := range s.Triggers {
-		if t != TriggerCreated && t != TriggerUpdated {
-			return refuse("trigger %q is not %s or %s", t, TriggerCreated, TriggerUpdated)
+		if !slices.Contains(Triggers, t) {
+			return refuse("trigger %q is not one of %s", t, strings.Join(Triggers, ", "))
 		}
+	}
+	if s.Actions.FailGate != nil && !slices.Contains(s.Triggers, TriggerCreated) && !slices.Contains(s.Triggers, TriggerReopened) {
+		return refuse("failGate needs the trigger %s or %s: a gate looks at what is new in a build", TriggerCreated, TriggerReopened)
 	}
 	if s.Priority < 0 || s.Priority > MaxPriority {
 		return refuse("priority must be from 0 to %d", MaxPriority)
@@ -222,8 +248,31 @@ var probe = Finding{Category: "sca", Severity: "high", ToolSeverity: "HIGH", Ris
 	Tags: []string{"t"}, Owner: "a@example.com", Codeowners: []string{"@a"}, SecretVerified: true, Reopened: 1, AgeDays: 10}
 
 func (a Actions) validate() error {
-	if a.SetState == nil && a.SetSeverity == nil && len(a.AddTags) == 0 && strings.TrimSpace(a.SetOwner) == "" {
+	if !a.changes() && a.Notify == nil && a.FailGate == nil {
 		return errors.New("at least one action is needed")
+	}
+	if n := a.Notify; n != nil {
+		if len(n.Connectors) > MaxConnectors {
+			return fmt.Errorf("notify: at most %d connectors", MaxConnectors)
+		}
+		seen := map[string]bool{}
+		for _, c := range n.Connectors {
+			if strings.TrimSpace(c) == "" || seen[c] {
+				return errors.New("notify: the connectors must be distinct names")
+			}
+			seen[c] = true
+		}
+		if len(n.Message) > MaxMessageLen {
+			return fmt.Errorf("notify: the message is at most %d characters", MaxMessageLen)
+		}
+	}
+	if g := a.FailGate; g != nil {
+		if strings.TrimSpace(g.Reason) == "" || len(g.Reason) > MaxMessageLen {
+			return fmt.Errorf("failGate needs a reason of at most %d characters: the pipeline shows it", MaxMessageLen)
+		}
+		if a.SetState != nil && !domain.FindingState(a.SetState.State).IsActive() {
+			return fmt.Errorf("failGate and setState %s contradict each other: a finding that is decided does not fail the gate", a.SetState.State)
+		}
 	}
 	if s := a.SetState; s != nil {
 		if !slices.Contains(states, s.State) {
@@ -232,6 +281,9 @@ func (a Actions) validate() error {
 		if strings.TrimSpace(s.Note) == "" {
 			return errors.New("setState needs a note that says why")
 		}
+	}
+	if !a.changes() {
+		return nil
 	}
 	// The rules of a decision are those of a person's (D38). They are tried here on a finding that allows every one, so
 	// a policy that could never be carried out is refused when it is applied.
@@ -248,6 +300,11 @@ func (a Actions) validate() error {
 		return err
 	}
 	return nil
+}
+
+// changes reports whether an action changes the finding itself.
+func (a Actions) changes() bool {
+	return a.SetState != nil || a.SetSeverity != nil || len(a.AddTags) > 0 || strings.TrimSpace(a.SetOwner) != ""
 }
 
 // Request is the decision the actions make about f. Tags are added to those it has.
@@ -271,6 +328,11 @@ func (a Actions) Request(f *domain.Finding) domain.TriageRequest {
 
 // On reports whether the policy looks at a finding for this trigger.
 func (p *Policy) On(trigger string) bool { return slices.Contains(p.Spec.Triggers, trigger) }
+
+// looksAt reports whether the policy looks at a finding for what happened to it.
+func (p *Policy) looksAt(it Item) bool {
+	return p.On(it.Trigger) || it.Reopened && p.On(TriggerReopened)
+}
 
 // Match evaluates the condition. An error is a condition that could not be decided, never a "no".
 func (p *Policy) Match(f Finding, app risk.AppInput) (bool, error) {

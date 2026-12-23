@@ -354,9 +354,11 @@ spec:
                   default: simulate
                 triggers:
                   type: array
-                  description: finding.created is the first report of a finding; finding.updated is a later scan that changed it.
+                  description: >-
+                    finding.created is the first report of a finding; finding.updated is a later scan that changed it; finding.reopened
+                    is a fixed finding that a scan reports again; finding.sla_breached is a finding whose deadline passed.
                   minItems: 1
-                  items: {type: string, enum: [finding.created, finding.updated]}
+                  items: {type: string, enum: [finding.created, finding.updated, finding.reopened, finding.sla_breached]}
                   default: [finding.created]
                 priority:
                   type: integer
@@ -406,6 +408,27 @@ spec:
                     setOwner:
                       type: string
                       description: The e-mail of a member of the tenant.
+                    notify:
+                      type: object
+                      description: >-
+                        Tells people, in one message for all the findings the policy matched in a scan. It is always shown in Rampart.
+                      properties:
+                        connectors:
+                          type: array
+                          maxItems: 10
+                          description: >-
+                            The names of the connectors to send it with. Without any, it goes to those whose routing takes the event
+                            automation_policy.
+                          items: {type: string, minLength: 1}
+                        message: {type: string, maxLength: 1000, description: The first line of the text. Say what to do about it.}
+                    failGate:
+                      type: object
+                      required: [reason]
+                      description: >-
+                        Makes the CI gate of a build fail when the finding is new in it, whatever its severity. It needs the trigger
+                        finding.created or finding.reopened.
+                      properties:
+                        reason: {type: string, minLength: 1, maxLength: 1000, description: The pipeline shows it.}
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true
@@ -557,9 +580,11 @@ spec:
                   default: simulate
                 triggers:
                   type: array
-                  description: finding.created is the first report of a finding; finding.updated is a later scan that changed it.
+                  description: >-
+                    finding.created is the first report of a finding; finding.updated is a later scan that changed it; finding.reopened
+                    is a fixed finding that a scan reports again; finding.sla_breached is a finding whose deadline passed.
                   minItems: 1
-                  items: {type: string, enum: [finding.created, finding.updated]}
+                  items: {type: string, enum: [finding.created, finding.updated, finding.reopened, finding.sla_breached]}
                   default: [finding.created]
                 priority:
                   type: integer
@@ -609,6 +634,27 @@ spec:
                     setOwner:
                       type: string
                       description: The e-mail of a member of the tenant.
+                    notify:
+                      type: object
+                      description: >-
+                        Tells people, in one message for all the findings the policy matched in a scan. It is always shown in Rampart.
+                      properties:
+                        connectors:
+                          type: array
+                          maxItems: 10
+                          description: >-
+                            The names of the connectors to send it with. Without any, it goes to those whose routing takes the event
+                            automation_policy.
+                          items: {type: string, minLength: 1}
+                        message: {type: string, maxLength: 1000, description: The first line of the text. Say what to do about it.}
+                    failGate:
+                      type: object
+                      required: [reason]
+                      description: >-
+                        Makes the CI gate of a build fail when the finding is new in it, whatever its severity. It needs the trigger
+                        finding.created or finding.reopened.
+                      properties:
+                        reason: {type: string, minLength: 1, maxLength: 1000, description: The pipeline shows it.}
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true

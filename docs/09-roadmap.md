@@ -172,11 +172,11 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 
 - Generic CEL policy engine with simulate mode; `Policy`, `Exception`, `DedupPolicy`, `RetentionPolicy`, `HierarchyNode` CRDs.
 - Distributed mode with KEDA; NATS event bus; Valkey; optional ClickHouse or OpenSearch read store.
-- Dependency-Track SBOM forwarding, triage write-back, policy violations; DefectDojo-compatible shim and migration tool.
+- Dropped (D229): Dependency-Track forwarding and write-back, the DefectDojo-compatible API and the migration tool.
 - `collector` target for PolicyReport, OpenReports and Trivy Operator reports; `ClusterScanSource`.
 - Cross-tool merge; attestation verification (in-toto, SLSA, cosign) and code-to-cloud edges.
 - SCIM, custom roles, tenant self-service and quotas.
-- **Integration SDK, part 3**: declarative API sources (SonarQube, GitHub Code Scanning, GitLab, Snyk written this way), gRPC plugins for sources, trackers and notifiers, Python and TypeScript SDKs.
+- Dropped (D229): API sources for SonarQube, GitHub Code Scanning, GitLab and Snyk, gRPC source plugins, and the Python and TypeScript SDKs. Their reports are uploaded in a standard format.
 - MCP server, SSVC, scheduled PDF reports, remediation campaigns.
 - `v1beta1` CRDs with conversion webhook.
 

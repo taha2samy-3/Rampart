@@ -107,7 +107,7 @@ func TestRun_WhatIsSkipped(t *testing.T) {
 		"already enforced": {`{"condition":"true","mode":"enforce",` + decide + `}`, TriggerCreated, true},
 	} {
 		f := open(nil)
-		res := Run([]Named{named(t, "p", c.spec)}, []Item{{f, c.trigger}}, risk.AppInput{}, at, func(string, uuid.UUID) bool { return c.done })
+		res := Run([]Named{named(t, "p", c.spec)}, []Item{{Finding: f, Trigger: c.trigger}}, risk.AppInput{}, at, func(string, uuid.UUID) bool { return c.done })
 		if len(res.Matches) != 0 || f.State != domain.StateOpen {
 			t.Errorf("%s: %+v, state %s", name, res.Matches, f.State)
 		}

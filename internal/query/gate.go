@@ -35,6 +35,9 @@ type GateFinding struct {
 	Title    string `json:"title,omitempty"`
 	Path     string `json:"path,omitempty"`
 	Run      string `json:"run"`
+	// Policy is the automation policy that blocks it, with its reason, when the severity alone does not (D230).
+	Policy string `json:"policy,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // GateResponse is the gate verdict.
@@ -159,7 +162,24 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 	}
 	if len(resp.Blocking) > 0 {
 		resp.Pass = false
-		resp.Reasons = append(resp.Reasons, fmt.Sprintf("%d new or reactivated finding(s) at %s or above", len(resp.Blocking), failOn))
+		type rule struct{ policy, reason string }
+		severe, byRule, rules := 0, map[rule]int{}, []rule(nil)
+		for _, b := range resp.Blocking {
+			if domain.Severity(b.Severity).Rank() >= failOn.Rank() {
+				severe++
+			}
+			if r := (rule{b.Policy, b.Reason}); r.policy != "" {
+				if byRule[r]++; byRule[r] == 1 {
+					rules = append(rules, r)
+				}
+			}
+		}
+		if severe > 0 {
+			resp.Reasons = append(resp.Reasons, fmt.Sprintf("%d new or reactivated finding(s) at %s or above", severe, failOn))
+		}
+		for _, r := range rules {
+			resp.Reasons = append(resp.Reasons, fmt.Sprintf("%d new or reactivated finding(s) blocked by the policy %s: %s", byRule[r], r.policy, r.reason))
+		}
 	}
 	if resp.Pass {
 		resp.Reasons = append(resp.Reasons, "no new or reactivated finding at "+string(failOn)+" or above")
@@ -204,8 +224,8 @@ func (a *API) gateRun(ctx context.Context, tenantID uuid.UUID, run *domain.Inges
 				resp.Summary.Fixed++
 			case res.IsNew:
 				resp.Summary.New++
-				if res.Severity.Rank() >= failOn.Rank() {
-					resp.Blocking = append(resp.Blocking, GateFinding{Key: res.FindingKey, Severity: string(res.Severity), Path: res.Location.PrimaryPath(), Run: run.ID.String()})
+				if res.Severity.Rank() >= failOn.Rank() || res.GatePolicy != "" {
+					resp.Blocking = append(resp.Blocking, GateFinding{Key: res.FindingKey, Severity: string(res.Severity), Path: res.Location.PrimaryPath(), Run: run.ID.String(), Policy: res.GatePolicy, Reason: res.GateReason})
 				}
 			default:
 				resp.Summary.Existing++

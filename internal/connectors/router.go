@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"rampart/internal/integrations/declarative"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -110,8 +111,8 @@ func (r *NotificationRouter) Deliver(ctx context.Context, tenantID uuid.UUID, co
 	return n.Send(ctx, msg)
 }
 
-// isNotifier says whether a connector sends notifications, without resolving its secrets.
-func isNotifier(conn domain.Connector) bool {
+// IsNotifier says whether a connector sends notifications, without resolving its secrets.
+func IsNotifier(conn domain.Connector) bool {
 	switch conn.Type {
 	case domain.ConnectorTypeSlack:
 		return conn.Spec.Slack != nil
@@ -151,6 +152,27 @@ func NewNotificationRouterWithConfig(st store.Store, resolver SecretResolver, cl
 
 // RouteNotification dispatches a message to all active notification connectors of a tenant.
 func (r *NotificationRouter) RouteNotification(ctx context.Context, tenantID uuid.UUID, msg NotificationMessage) []error {
+	return r.route(ctx, tenantID, msg, func(conn domain.Connector) bool {
+		if c := conn.GetCondition("Connected"); !conn.IsConnected() && c != nil && c.Status == "False" {
+			return false // known to be failing
+		}
+		return matchesRouting(conn.Spec.Routing, msg) // noise reduction (D25/D69)
+	})
+}
+
+// RoutePolicyNotification sends what an automation policy says (D230) with the connectors it names. Naming one is a choice,
+// so neither its routing nor its last health check stops the message: a failed send is retried. Without names it goes where
+// the routing of each connector lets it, as the event automation_policy.
+func (r *NotificationRouter) RoutePolicyNotification(ctx context.Context, tenantID uuid.UUID, n *domain.Notification, severity, appName string, names []string) []error {
+	msg := r.message(tenantID, n)
+	msg.Severity, msg.AppName = severity, appName
+	if len(names) == 0 {
+		return r.RouteNotification(ctx, tenantID, msg)
+	}
+	return r.route(ctx, tenantID, msg, func(conn domain.Connector) bool { return slices.Contains(names, conn.Name) })
+}
+
+func (r *NotificationRouter) route(ctx context.Context, tenantID uuid.UUID, msg NotificationMessage, accepts func(domain.Connector) bool) []error {
 	connectors, err := r.store.ListConnectors(ctx, tenantID)
 	if err != nil {
 		return []error{fmt.Errorf("router: failed to list connectors: %w", err)}
@@ -161,17 +183,12 @@ func (r *NotificationRouter) RouteNotification(ctx context.Context, tenantID uui
 	var mu sync.Mutex
 
 	for _, conn := range connectors {
-		if !conn.IsConnected() && conn.GetCondition("Connected") != nil && conn.GetCondition("Connected").Status == "False" {
-			continue // Skip connectors known to be failing
-		}
-
-		// Apply noise-reduction routing filters (D25/D69)
-		if !matchesRouting(conn.Spec.Routing, msg) {
+		if !accepts(conn) {
 			continue
 		}
 
 		if r.queue != nil {
-			if isNotifier(conn) {
+			if IsNotifier(conn) {
 				if err := r.enqueue(ctx, tenantID, conn.Name, msg); err != nil {
 					errs = append(errs, err)
 				}
@@ -208,6 +225,11 @@ func (r *NotificationRouter) RouteInAppNotification(ctx context.Context, tenantI
 	if n == nil {
 		return nil
 	}
+	return r.RouteNotification(ctx, tenantID, r.message(tenantID, n))
+}
+
+// message is an in-app notification as the connectors send it.
+func (r *NotificationRouter) message(tenantID uuid.UUID, n *domain.Notification) NotificationMessage {
 	url := ""
 	if r.publicURL != "" && n.Link != "" {
 		if strings.HasPrefix(n.Link, "/") {
@@ -223,7 +245,7 @@ func (r *NotificationRouter) RouteInAppNotification(ctx context.Context, tenantI
 	case domain.NotifyAcceptanceEnding:
 		sev = "low"
 	}
-	msg := NotificationMessage{
+	return NotificationMessage{
 		ID:        n.ID.String(),
 		TenantID:  tenantID.String(),
 		Title:     n.Title,
@@ -233,7 +255,6 @@ func (r *NotificationRouter) RouteInAppNotification(ctx context.Context, tenantI
 		Timestamp: n.CreatedAt,
 		Fields:    map[string]string{"event": n.Kind},
 	}
-	return r.RouteNotification(ctx, tenantID, msg)
 }
 
 // RouteIngestRunFindings processes findings from an ingest run, enforcing the D25 digest threshold (>20 findings).
@@ -317,7 +338,7 @@ func (r *NotificationRouter) RouteIngestRunFindings(ctx context.Context, tenantI
 			continue
 		}
 		if r.queue != nil {
-			if isNotifier(conn) {
+			if IsNotifier(conn) {
 				targets = append(targets, activeTarget{name: conn.Name, routing: conn.Spec.Routing})
 			}
 			continue

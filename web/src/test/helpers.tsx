@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
-import { App } from '@/app/App';
+import { App, makeQueryClient } from '@/app/App';
 import type { AutomationMatch, AutomationPolicyItem, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, HeldClose, ParserDescriptor, Reporter, Role } from '@/api/types';
 
 export const SESSION = {
@@ -759,7 +759,11 @@ export function mockFetch(sc: Scenario): Calls {
 
 export function renderApp(path: string) {
   const history = createMemoryHistory({ initialEntries: [path] });
-  return { history, ...render(<App history={history} />) };
+  // The app tries a failed request again after 1 s and then 2 s. A test does not wait for that: it left 1 s of the 4 s that a
+  // findBy waits, and a busy machine needs more.
+  const client = makeQueryClient();
+  client.setDefaultOptions({ ...client.getDefaultOptions(), queries: { ...client.getDefaultOptions().queries, retryDelay: 0 } });
+  return { history, ...render(<App history={history} client={client} />) };
 }
 
 /** What the server lists by default: cluster parsers and one parser package the tenant installed (D98). */

@@ -48,13 +48,13 @@ describe('automation policies (D228)', () => {
     const { container } = renderApp('/policies');
     const tests = within(await row('tests'));
     for (const text of ['Cluster', 'Enforced', 'Test code is not shipped.', 'finding.file.startsWith("test/")', 'Set the state to Out of scope: test code',
-      'Set the severity to low: noise', 'Add the tags a, b', 'Make qa@acme.example the owner', 'Changed 12 findings', '1 refused']) {
+      'Set the severity to low: noise', 'Add the tags a, b', 'Make qa@acme.example the owner', 'Acted on 12 findings', '1 refused']) {
       expect(tests.getByText(text)).toBeInTheDocument();
     }
     const trial = within(await row('trial'));
     expect(trial.getByText('Simulation: changes nothing')).toBeInTheDocument();
-    expect(trial.getByText('Would change 1 finding')).toBeInTheDocument();
-    expect(trial.queryByText(/^Changed/)).not.toBeInTheDocument();
+    expect(trial.getByText('Would act on 1 finding')).toBeInTheDocument();
+    expect(trial.queryByText(/^Acted/)).not.toBeInTheDocument();
     const off = within(await row('off'));
     expect(off.getByText('Switched off')).toBeInTheDocument();
     expect(off.getByText('It has matched no finding yet.')).toBeInTheDocument();
@@ -63,6 +63,28 @@ describe('automation policies (D228)', () => {
     expect(broken.getByText('Not in force')).toBeInTheDocument();
     expect(broken.getByRole('alert')).toHaveTextContent('undefined field severty');
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('says when a policy runs, whom it tells and when it fails the gate (D230)', async () => {
+    mockFetch({
+      loggedIn: true,
+      role: 'viewer',
+      automationPolicies: [
+        policy('late', { spec: { mode: 'enforce', condition: 'true', triggers: ['finding.sla_breached', 'finding.reopened'], actions: { notify: { connectors: ['slack-appsec', 'mail'], message: 'Overdue' } } } }),
+        policy('gate', { spec: { mode: 'enforce', condition: 'true', triggers: ['finding.created'], actions: { notify: {}, failGate: { reason: 'No new secrets' } } } }),
+        policy('newer', { spec: { condition: 'true', triggers: ['finding.from_a_newer_server'], actions: { addTags: ['x'] } } }),
+      ],
+    });
+    renderApp('/policies');
+    const late = within(await row('late'));
+    expect(late.getByText('when its deadline passes, when a fixed one is reported again')).toBeInTheDocument();
+    expect(late.getByText('Tell people in Rampart and with slack-appsec, mail: Overdue')).toBeInTheDocument();
+    const gate = within(await row('gate'));
+    expect(gate.getByText('when a scan reports a new finding')).toBeInTheDocument();
+    expect(gate.getByText('Tell people in Rampart, and with the connectors whose routing accepts it')).toBeInTheDocument();
+    expect(gate.getByText('Fail the CI gate of a build where it is new: No new secrets')).toBeInTheDocument();
+    expect(within(await row('newer')).getByText('finding.from_a_newer_server')).toBeInTheDocument();
+    expect(within(await row('newer')).queryByText(/Tell people|Fail the CI gate/)).not.toBeInTheDocument();
   });
 
   it('lists the findings of one policy, page by page, with the reason of a refusal', async () => {

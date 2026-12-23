@@ -26,6 +26,10 @@ func (m *mockIngestRouter) RouteIngestRunFindings(_ context.Context, tenantID uu
 	return nil
 }
 
+func (m *mockIngestRouter) RoutePolicyNotification(context.Context, uuid.UUID, *domain.Notification, string, string, []string) []error {
+	return nil
+}
+
 func TestProcessor_NotificationRouterWiring(t *testing.T) {
 	ctx := context.Background()
 	store := ingest.NewMemoryStore()
