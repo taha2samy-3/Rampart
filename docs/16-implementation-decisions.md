@@ -4670,13 +4670,13 @@ D28 asks for 500 ms. The run fails at 250 ms.
 - `values-ha.yaml` says that the operator needs `replicaCount: 2` and a pod anti-affinity. It is installed apart from this chart, so the chart cannot set it.
 - `server.drainDelay` (`RAMPART_SERVER_DRAIN_DELAY`): after the stop signal the server reports not ready and goes on answering for that time, and then finishes the open requests for up to 10 s. The chart sets 5 s, inside the default grace period of 30 s. The default of the binary is 0, so that stopping it by hand is immediate. More than 15 s is refused.
 
-**What to expect.**
+**What to expect** (two runs, the last 51314853617).
 
 | Event | Failed requests | Longest gap |
 |---|---|---|
 | A node without the primary is drained | none | – |
-| The primary's node is drained | a few | about 5 s: PostgreSQL stops and another instance is promoted |
-| The primary's node is lost without warning | those of the outage | 76 s, of which 40 s pass before Kubernetes calls the node lost |
+| The primary's node is drained | a few (2 of 136) | 3 to 5 s: PostgreSQL stops and another instance is promoted |
+| The primary's node is lost without warning | those of the outage | 74 to 76 s, of which 40 s pass before Kubernetes calls the node lost |
 
 Nothing that was written was lost in either case. The test accepts up to 30 s and 180 s.
 
