@@ -2,102 +2,185 @@ package domain
 
 import (
 	"bufio"
-	"path/filepath"
+	"regexp"
 	"strings"
 )
 
-// CodeownerRule binds a file path pattern to owner email addresses or usernames (docs/21 §6.5).
+// MaxCodeownersBytes is GitHub's limit on a CODEOWNERS file ("CODEOWNERS files must be under 3 MB").
+const MaxCodeownersBytes = 3 << 20
+
+// CodeownerRule binds a path pattern to its owners: GitHub usernames (@user), teams (@org/team) or e-mail addresses.
+// A rule with no owners removes ownership from what it matches (D186).
 type CodeownerRule struct {
+	Line    int
 	Pattern string
 	Owners  []string
+	re      *regexp.Regexp
 }
 
-// Codeowners holds ordered rules parsed from a CODEOWNERS file.
+// Codeowners is a parsed CODEOWNERS file: its rules in file order, and the lines GitHub would skip as invalid.
 type Codeowners struct {
-	rules []CodeownerRule
+	rules   []CodeownerRule
+	Invalid []int
 }
 
-// ParseCodeowners parses the contents of a CODEOWNERS file.
-// Comments (#) and empty lines are ignored. Last matching rule wins.
-func ParseCodeowners(content string) *Codeowners {
-	var rules []CodeownerRule
+// Rules returns the valid rules in file order.
+func (c *Codeowners) Rules() []CodeownerRule {
+	if c == nil {
+		return nil
+	}
+	return c.rules
+}
 
-	scanner := bufio.NewScanner(strings.NewReader(content))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+// ParseCodeowners reads a CODEOWNERS file as GitHub does (docs: "About code owners", read 2026-12-23). A pattern
+// follows gitignore's format, except that "!" (negation), "[ ]" (character ranges) and "\#" (escaping a leading #) do
+// not work: GitHub skips such a line, and so does this. A line starting with # is a comment, and # starts an inline
+// comment after the pattern.
+func ParseCodeowners(content string) *Codeowners {
+	co := &Codeowners{}
+	sc := bufio.NewScanner(strings.NewReader(content))
+	sc.Buffer(make([]byte, 0, 64*1024), MaxCodeownersBytes)
+	n := 0
+	for sc.Scan() {
+		n++
+		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-
+		if i := strings.IndexAny(line, " \t"); i >= 0 {
+			if j := strings.Index(line[i:], "#"); j >= 0 {
+				line = strings.TrimSpace(line[:i+j]) // an inline comment after the pattern
+			}
+		}
 		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		pattern := fields[0]
+		re, ok := codeownersPattern(pattern)
+		if !ok {
+			co.Invalid = append(co.Invalid, n)
 			continue
 		}
-
-		pattern := fields[0]
 		owners := fields[1:]
-
-		rules = append(rules, CodeownerRule{
-			Pattern: pattern,
-			Owners:  owners,
-		})
+		valid := true
+		for _, o := range owners {
+			if !strings.Contains(o, "@") || o == "@" {
+				valid = false // neither @user, @org/team nor an e-mail
+			}
+		}
+		if !valid {
+			co.Invalid = append(co.Invalid, n)
+			continue
+		}
+		co.rules = append(co.rules, CodeownerRule{Line: n, Pattern: pattern, Owners: owners, re: re})
 	}
-
-	return &Codeowners{rules: rules}
+	return co
 }
 
-// Match returns the owners for a given file path.
-// Last matching rule in the file takes precedence.
+// Match returns the owners of a repository path: those of the last rule that matches, or none (also when that rule
+// has no owners). The path is relative to the repository root; a leading "/" or "./" is ignored.
 func (c *Codeowners) Match(path string) []string {
-	if c == nil || len(c.rules) == 0 {
+	if c == nil {
 		return nil
 	}
-
-	cleanPath := filepath.Clean(path)
-	var matchedOwners []string
-
-	for _, rule := range c.rules {
-		if matchPattern(rule.Pattern, cleanPath) {
-			matchedOwners = rule.Owners
+	p := strings.TrimPrefix(strings.TrimPrefix(path, "./"), "/")
+	if p == "" {
+		return nil
+	}
+	var owners []string
+	for _, r := range c.rules {
+		if r.re.MatchString(p) {
+			owners = r.Owners
 		}
 	}
-
-	return matchedOwners
+	return owners
 }
 
-func matchPattern(pat, path string) bool {
-	relPath := strings.TrimPrefix(path, "/")
-	cleanPat := strings.TrimPrefix(pat, "/")
-
-	if cleanPat == "*" {
-		return true
+// codeownersPattern turns a gitignore-style pattern into a regular expression over a path relative to the root.
+//   - A pattern with a "/" at its start or in its middle is anchored at the root; otherwise it matches at any depth.
+//   - A trailing "/" matches a directory: everything under it.
+//   - "*" matches within one path segment, "?" one character of a segment; a leading "**/", a "/**/" and a trailing
+//     "/**" match across segments.
+//   - A pattern that ends in a "/*" segment matches only the entries directly in that directory (GitHub: "docs/*"
+//     matches docs/getting-started.md but not docs/build-app/troubleshooting.md).
+//   - Any other pattern matches a file of that name or a directory of that name and everything under it
+//     ("**/logs", "/apps/github").
+func codeownersPattern(pat string) (*regexp.Regexp, bool) {
+	if strings.HasPrefix(pat, "!") || strings.ContainsAny(pat, "[]") || strings.HasPrefix(pat, `\`) {
+		return nil, false
 	}
-
-	// Direct match
-	if matched, _ := filepath.Match(cleanPat, relPath); matched {
-		return true
+	dirOnly := strings.HasSuffix(pat, "/")
+	p := strings.TrimSuffix(pat, "/")
+	anchored := strings.HasPrefix(p, "/") || strings.Contains(strings.TrimPrefix(p, "/"), "/")
+	p = strings.TrimPrefix(p, "/")
+	if p == "" {
+		return nil, false
 	}
-
-	// Base filename match (e.g. *.go)
-	if strings.HasPrefix(cleanPat, "*") {
-		if matched, _ := filepath.Match(cleanPat, filepath.Base(relPath)); matched {
-			return true
+	segs := strings.Split(p, "/")
+	if segs[0] == "**" { // "**/logs" matches at any depth: the leading ** is the anchor's opposite
+		anchored = false
+		segs = segs[1:]
+		if len(segs) == 0 {
+			return regexp.MustCompile(`(?s)\A.*\z`), true
 		}
 	}
-
-	// Directory prefix match
-	if strings.HasSuffix(cleanPat, "/*") {
-		dir := strings.TrimSuffix(cleanPat, "/*")
-		if strings.HasPrefix(relPath, dir+"/") || relPath == dir {
-			return true
+	var b strings.Builder
+	b.WriteString(`(?s)\A`) // (?s): a path may hold any byte but "/", a newline too
+	if !anchored {
+		b.WriteString(`(?:.*/)?`)
+	}
+	for i, s := range segs {
+		last := i == len(segs)-1
+		switch {
+		case s == "**" && last:
+			b.WriteString(`.*`) // trailing /**
+			continue
+		case s == "**":
+			b.WriteString(`(?:.*/)?`) // /**/
+			continue
+		}
+		for _, r := range s {
+			switch r {
+			case '*':
+				b.WriteString(`[^/]*`)
+			case '?':
+				b.WriteString(`[^/]`)
+			default:
+				b.WriteString(regexp.QuoteMeta(string(r)))
+			}
+		}
+		if !last {
+			b.WriteString(`/`)
 		}
 	}
-	if strings.HasSuffix(cleanPat, "/") {
-		dir := strings.TrimSuffix(cleanPat, "/")
-		if strings.HasPrefix(relPath, dir+"/") || relPath == dir {
-			return true
+	last := segs[len(segs)-1]
+	switch {
+	case last == "**":
+	case dirOnly:
+		b.WriteString(`/.*`)
+	case last == "*" && len(segs) > 1:
+		// docs/*: the entries directly in docs
+	default:
+		b.WriteString(`(?:/.*)?`)
+	}
+	b.WriteString(`\z`)
+	re, err := regexp.Compile(b.String())
+	if err != nil {
+		return nil, false
+	}
+	return re, true
+}
+
+// CodeownersAssignee is the owner Rampart assigns from the code owners of a path (D59, D186): the first of them that is
+// the e-mail of a member of the tenant, lowercased, or "" when none is. GitHub usernames and teams are kept as the
+// finding's code owners but are not Rampart identities.
+func CodeownersAssignee(owners []string, isMember func(email string) bool) string {
+	for _, o := range owners {
+		if strings.HasPrefix(o, "@") {
+			continue
+		}
+		e := strings.ToLower(o)
+		if isMember(e) {
+			return e
 		}
 	}
-
-	return false
+	return ""
 }

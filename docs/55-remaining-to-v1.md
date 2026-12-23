@@ -92,7 +92,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | A10 | Generic JSON findings | done | D98 |
 | A11 | Declarative parser mappings | done | `IntegrationPackage` `runtime: mapping` (D98) |
 | A18 | WASM parser plugins as signed OCI artifacts | done | The 16 module images are cosign keyless-signed by their repositories' CI. CI verifies the signature of every digest the chart pins, with the exact signing identity, and the server checks each `parser.wasm` against its pinned SHA-256 (D185). Admission-time verification in the cluster is the operator's choice. |
-| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | in part | team, on-call and labels are stored and shown (D176). **Left:** CODEOWNERS (parser exists, not wired, matcher differs from GitHub's rules), Backstage: none |
+| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | in part | team, on-call and labels are stored and shown (D176). CODEOWNERS: CI sends the file, it is matched with GitHub's rules and applied to findings on every send and scan; a person's owner is never replaced (D186). **Left:** Backstage `catalog-info.yaml` owners: none |
 | B6 | Coverage: assets lacking SAST, SCA, secrets or container scans in the last N days | in part | per application and `GET /api/v1/coverage` work; team and on-call columns are empty (B4) |
 | B7 | SBOM inventory with dependency graph and licences | done | D131 to D133, docs/40 |
 | C7 | Finding groups for bulk ticketing | done | D90 |

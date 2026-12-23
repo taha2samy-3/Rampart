@@ -139,7 +139,7 @@ const findingCols = `id, tenant_id, finding_key, dedup_scope, asset_id, applicat
 	resolved_at, coalesce(resolution, ''), reopened_count, occurrence_count, version, created_at, updated_at,
 	coalesce(justification, ''), coalesce(impact_statement, ''), duplicate_of_id, tags, risk_acceptance_id,
 	coalesce(nullif(risk_band, ''), 'low'), kev, coalesce(epss_bucket, ''), sla_start, sla_due_date, sla_breached_at, sla_paused_at, secret_verified,
-	coalesce(owner, '')`
+	coalesce(owner, ''), coalesce(owner_source, ''), codeowners`
 
 func scanFinding(row pgx.Row) (*domain.Finding, error) {
 	var (
@@ -158,7 +158,7 @@ func scanFinding(row pgx.Row) (*domain.Finding, error) {
 		&f.ResolvedAt, &resolution, &f.ReopenedCount, &f.OccurrenceCount, &f.Version, &f.CreatedAt, &f.UpdatedAt,
 		&f.Justification, &f.ImpactStatement, &f.DuplicateOfID, &f.Tags, &f.RiskAcceptanceID,
 		&band, &f.KEV, &f.EPSSBucket, &f.SLAStart, &f.SLADue, &f.SLABreachedAt, &f.SLAPausedAt, &f.SecretVerified,
-		&f.Owner,
+		&f.Owner, &f.OwnerSource, &f.Codeowners,
 	)
 	if err != nil {
 		return nil, err
@@ -2196,6 +2196,8 @@ func (s *PostgresStore) UpdateFindingTriage(ctx context.Context, tenantID uuid.U
 				risk_score = $17, risk_band = $18, sla_due_date = $19, sla_paused_at = $20, sla_breached_at = $21, sla_start = $22,
 				sla_warned_at = CASE WHEN sla_due_date IS DISTINCT FROM $19 THEN NULL ELSE sla_warned_at END,
 				owner = $23,
+				-- D186: a person who changes the owner decides it; CODEOWNERS no longer replaces it.
+				owner_source = CASE WHEN owner IS DISTINCT FROM $23 THEN 'manual' ELSE owner_source END,
 				version = version + 1, updated_at = NOW()
 			WHERE tenant_id = $1 AND id = $2 AND version = $3`,
 			tenantID, f.ID, expectedVersion,

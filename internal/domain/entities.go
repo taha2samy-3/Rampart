@@ -338,7 +338,11 @@ type Finding struct {
 	Justification   string `json:"justification,omitempty"`
 	ImpactStatement string `json:"impact_statement,omitempty"`
 	// Owner is the e-mail of the member of the tenant who works on the finding, or empty (D59).
-	Owner         string     `json:"owner,omitempty"`
+	Owner string `json:"owner,omitempty"`
+	// OwnerSource is who set Owner: "codeowners" (Rampart, from the file) or "manual" (a person); empty when unset (D186).
+	OwnerSource string `json:"owner_source,omitempty"`
+	// Codeowners are the code owners of the finding's file as its application's CODEOWNERS names them (D186).
+	Codeowners    []string   `json:"codeowners,omitempty"`
 	DuplicateOfID *uuid.UUID `json:"duplicate_of_id,omitempty"`
 	Tags          []string   `json:"tags,omitempty"`
 	// RiskAcceptanceID is set while the finding is risk_accepted through a risk acceptance (D39).

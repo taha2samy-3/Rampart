@@ -3565,3 +3565,61 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 - The detached `.sig` with `RAMPART_WASM_PUBKEY` stays, for modules a tenant builds and signs with its own key.
 
 **Not verified.** The release workflow does not re-run the check on the published chart; the `helm` job runs on every pull request and on `main`.
+
+## D186: CODEOWNERS is read as GitHub reads it, sent by CI, and sets an owner only where no person chose one (B4) (2026-12-23)
+
+**Context.** docs/55 B4 recorded the CODEOWNERS parser as present but unused, and its matcher differed from GitHub's rules. Nothing stored a file or applied it to findings.
+
+**GitHub's rules (docs "About code owners", read 2026-12-23).**
+- A pattern follows gitignore's format, except that `!`, `[ ]` and `\#` do not work; such a line is skipped.
+- The last matching line wins. A line with no owners removes ownership from what it matches.
+- `#` starts a comment, also after a pattern.
+- `docs/*` matches the direct children of `docs` only. `/docs/` matches everything under it. Paths are case sensitive.
+- The file must be under 3 MB.
+
+**Decision.**
+- **Matcher.** `domain.ParseCodeowners` and `Match` follow those rules. Invalid lines are reported by line number, not refused, as GitHub reports them.
+  - The tests use GitHub's own examples.
+  - `FuzzCodeownersMatch` checks two properties: a match is always the owner list of one valid rule, and `*` owns every non-empty path. It found a newline-in-path fault, now fixed with `(?s)`; that input is kept as a corpus file.
+- **Source.**
+  - CI sends the default branch's file: `PUT /api/v1/applications/{id}/codeowners` with `{"content": ...}`. This needs maintainer. An empty content removes the file.
+  - `GET` returns the file and how Rampart reads it: rules and invalid lines (viewer).
+  - Rampart does not fetch the file from the forge. CI already has the repository, and a push from CI needs no forge token stored in Rampart.
+  - One file per application (migration 76, `application_codeowners`, forced RLS). This is the default branch's file, the one GitHub itself uses.
+- **Applying.**
+  - On every `PUT`, and after every ingest run of the application (before notifications are routed, so they name the owner), each finding of the application gets `codeowners`: the owners of its path.
+  - The path is the code file. Failing that, it is the dependency manifest (`location.package.manifest_path`), so an SCA finding is owned by whoever owns the manifest.
+  - A finding with no path gets an empty list.
+  - The finding's `owner` becomes the first owner who is an e-mail of an active tenant member. Rampart does not resolve `@user` or `@org/team`: it holds no forge identities. Those stay visible in `codeowners` and are filterable.
+  - Only changed rows are written, and each bumps the finding's version.
+  - A failure after a run is logged, not fatal: the next run or `PUT` applies the file.
+- **A person's choice wins.**
+  - `owner_source` records who set the owner: `codeowners` or `manual`. Any owner change through triage, including clearing it, sets `manual`.
+  - The file sets or clears only owners it set itself, or findings nobody owns.
+  - An owner set before migration 76 (source empty) counts as a person's choice.
+  - Removing the file empties `codeowners` and clears only the owners the file had set.
+
+**Why not alternatives.**
+- Overwriting manual owners on each scan would undo triage work every build.
+- Fetching from GitHub would add a stored token and a second source of truth for a file CI already has.
+- A per-branch file adds little: findings are deduplicated per application, not per branch.
+
+**Tests.**
+- `internal/domain/codeowners_test.go`: GitHub's examples, last match, un-owning, invalid lines, the assignee, and the fuzz target.
+- `internal/store/codeowners_test.go` (PostgreSQL), end to end over HTTP:
+  - roles (viewer and triager refused);
+  - last match, un-owning, and `docs/*` not recursive;
+  - a team gives no owner;
+  - re-sending the same file writes nothing (versions unchanged);
+  - a manual assignment and a manual clear both survive a new file;
+  - a new scan's finding is owned without another `PUT`, and `owner:` filters find it;
+  - removing the file takes back only what it gave;
+  - refusals (unknown field, no content, NUL, exactly 3 MB, unknown application) store nothing;
+  - a file just under 3 MB is taken.
+- `internal/query/codeowners_test.go`: the handler without PostgreSQL, including 501 from a store that does not keep the file, and the body bound.
+- `TestCodeownersMayAssign` covers the rule; a mutation to "any source but manual" fails two of its cases.
+
+**Not verified.**
+- Whether GitHub matches a pattern with a trailing space or a Windows line ending exactly as this does. Lines are trimmed, and `\r` is removed.
+- Team resolution through a forge, and Backstage `catalog-info.yaml` owners, are not done (B4 stays in part for Backstage).
+- The manifest-path fallback is not in GitHub's rules: it is Rampart's (marked Ours).

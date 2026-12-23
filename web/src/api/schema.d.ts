@@ -5994,6 +5994,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/applications/{id}/codeowners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The application's CODEOWNERS file and how Rampart reads it (viewer); an empty one when there is none */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The file and how Rampart reads it */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CodeownersResponse"];
+                    };
+                };
+                /** @description Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The role does not allow it on this application */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description No such application */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The store does not keep CODEOWNERS (in-memory) */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        /** CI sends the default branch's CODEOWNERS file (maintainer); Rampart stores it and applies it to the application's findings at once, and after every scan */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CodeownersRequest"];
+                };
+            };
+            responses: {
+                /** @description The file and how Rampart reads it */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CodeownersResponse"];
+                    };
+                };
+                /** @description Not a valid body, or a NUL character in the file */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The role does not allow it on this application */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description No such application */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The file is 3 MB or more */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The store does not keep CODEOWNERS (in-memory) */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6019,6 +6191,15 @@ export interface components {
             last_seen?: string;
             /** Format: date-time */
             sla_due?: string;
+            /** @description The code owners of the finding's file, as its application's CODEOWNERS file names them (@user, @org/team or e-mail). Absent when the file names none (D186). */
+            codeowners?: string[];
+            /**
+             * @description Who set the owner: taken from CODEOWNERS, or set by a person. A person's choice is never replaced by the file (D186).
+             * @enum {string}
+             */
+            owner_source?: "codeowners" | "manual";
+            /** @description The e-mail of the tenant member who owns the finding (D59) */
+            owner?: string;
         };
         FindingResponse: {
             finding: components["schemas"]["Finding"];
@@ -6191,6 +6372,33 @@ export interface components {
             action?: string;
             /** Format: date-time */
             time?: string;
+        };
+        CodeownersRule: {
+            /** @description The line of the file, from 1 */
+            line: number;
+            pattern: string;
+            /** @description Empty: the line removes ownership from what it matches */
+            owners: string[];
+        };
+        CodeownersRequest: {
+            /** @description The CODEOWNERS file of the default branch, under 3 MB as on GitHub. An empty string removes it. */
+            content: string;
+        };
+        CodeownersResponse: {
+            content: string;
+            updated_by?: string;
+            /** Format: date-time */
+            updated_at?: string;
+            rules: components["schemas"]["CodeownersRule"][];
+            /** @description Lines GitHub would skip too: reported, not refused */
+            invalid_lines: number[];
+            /** @description PUT only: what applying the file to the application's findings changed */
+            applied?: {
+                /** @description Findings with a path the file was matched against */
+                findings?: number;
+                /** @description Findings whose code owners or owner changed */
+                changed?: number;
+            };
         };
     };
     responses: never;
