@@ -3546,4 +3546,22 @@ The CI unit job runs all 11 targets for 20 seconds each. To support this, the SA
 
 **Fixed while writing them.** `CheckReportIngestObject` checked only that the key starts with `tenants/<id>/`. S3 reads a key literally, but a store built on a file system (SeaweedFS's filer) may resolve `..`, so `tenants/<A>/../<B>/r.json` could name tenant B's object. A key must now already be in its clean form (`path.Clean`): no `..`, `.`, `//`, trailing `/`, backslash or control characters. `TestCheckReportIngestObject` has 17 cases; without the fix, 9 of them were accepted.
 
-**Not verified.** Whether SeaweedFS actually resolves `..` in an S3 key was not tried; the fix does not depend on it. Twenty seconds per target finds shallow faults only. No long-running fuzzing (OSS-Fuzz or a nightly job) exists.
+**Not verified.** Whether SeaweedFS actually resolves `..` in an S3 key was not tried. The fix does not depend on it. Twenty seconds per target finds shallow faults only. No long-running fuzzing (OSS-Fuzz or a nightly job) exists.
+
+## D185: the parser modules are signed OCI images, and CI verifies every pinned digest against its signer (A18) (2026-12-23)
+
+**Context.** docs/56 B4 recorded A18 as partial: the server can check a detached `.sig` with `RAMPART_WASM_PUBKEY`, but the chart delivers neither a key nor a `.sig`. Whether the module repositories publish signatures was unknown.
+
+**Checked in the registry (2026-12-23, read only).**
+- Every one of the 16 digests in `values-parsers-v1.yaml` has a cosign signature tag (`sha256-<digest>.sig`).
+- The signed payload names the pinned digest and repository.
+- The Fulcio certificate's subject is `https://github.com/Rampart-Aspm/parsers/.github/workflows/ci.yml@refs/heads/main` (`sbom-parsers` for the four SBOM modules), with issuer `https://token.actions.githubusercontent.com`.
+- `cosign verify` with that exact identity succeeds. cosign 3 needs `--new-bundle-format=false` for this older signature format.
+
+**Decision.**
+- The signature is checked **where the digest is pinned**. `hack/verify-module-signatures.sh` runs in the CI `helm` job: each module pinned in either parser values file must verify keyless against its own repository's `ci.yml` on `main`. The script also checks that one module does not verify under the other repository's identity, which proves the check pins the identity.
+- A pinned digest names its bytes. The cluster pulls by that digest, and the server refuses a `parser.wasm` whose SHA-256 differs from the pin. So a chart that passed this check installs only signed modules.
+- Verification inside the cluster at admission (Sigstore policy-controller, Kyverno) is left to the operator of the cluster: Rampart cannot make a cluster run an admission controller.
+- The detached `.sig` with `RAMPART_WASM_PUBKEY` stays, for modules a tenant builds and signs with its own key.
+
+**Not verified.** The release workflow does not re-run the check on the published chart; the `helm` job runs on every pull request and on `main`.

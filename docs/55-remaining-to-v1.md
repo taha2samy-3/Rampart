@@ -91,7 +91,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | A9 | SPDX 2.3 SBOM | done | `sbom-spdx` reader |
 | A10 | Generic JSON findings | done | D98 |
 | A11 | Declarative parser mappings | done | `IntegrationPackage` `runtime: mapping` (D98) |
-| A18 | WASM parser plugins as signed OCI artifacts | in part | a detached `.sig` checked with `RAMPART_WASM_PUBKEY` (`internal/wasmstore/signature.go`); not OCI signatures, and the chart delivers neither key nor `.sig` (docs/56 B4) |
+| A18 | WASM parser plugins as signed OCI artifacts | done | The 16 module images are cosign keyless-signed by their repositories' CI. CI verifies the signature of every digest the chart pins, with the exact signing identity, and the server checks each `parser.wasm` against its pinned SHA-256 (D185). Admission-time verification in the cluster is the operator's choice. |
 | B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | in part | team, on-call and labels are stored and shown (D176). **Left:** CODEOWNERS (parser exists, not wired, matcher differs from GitHub's rules), Backstage: none |
 | B6 | Coverage: assets lacking SAST, SCA, secrets or container scans in the last N days | in part | per application and `GET /api/v1/coverage` work; team and on-call columns are empty (B4) |
 | B7 | SBOM inventory with dependency graph and licences | done | D131 to D133, docs/40 |
@@ -108,7 +108,7 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | the bundle lists the rendered chart's pinned images, parser modules included, and is built in CI; image saving and `mirror.sh` exist but were not run; no install under the air-gap NetworkPolicy (D181, docs/56 B7) |
 | H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests (D183). It becomes done once that CI job has passed. |
 
-Totals, of 20 (corrected 2026-12-22, after D177): done 11 (A3, A9, A10, A11, B7, C7, D4, F1, F3, F4, H6); in part 9 (A18, B4, B6, C8, F8, F9, G3, H12, H13); not working 0.
+Totals, of 20 (corrected 2026-12-23, after D185): done 12 (A3, A9, A10, A11, A18, B7, C7, D4, F1, F3, F4, H6); in part 8 (B4, B6, C8, F8, F9, G3, H12, H13); not working 0.
 
 ## 7. Phase 4 itself (docs/09)
 

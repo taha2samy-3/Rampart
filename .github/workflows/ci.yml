@@ -184,6 +184,9 @@ jobs:
         run: helm lint deploy/helm/rampart
       - name: CloudNativePG backup and recovery render tests (D183)
         run: hack/helm-tests/cnpg-backup.sh
+      - uses: sigstore/cosign-installer@v3.7.0
+      - name: Every pinned parser module is signed by its repository's CI (A18, D185)
+        run: hack/verify-module-signatures.sh
       - name: Air-gap bundle (every rendered image pinned, the parser modules of both delivery modes included; D181)
         run: |
           hack/airgap-bundle.sh "$RUNNER_TEMP/airgap"

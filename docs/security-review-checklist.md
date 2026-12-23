@@ -26,7 +26,7 @@ A box is ticked by the reviewer, not by us. Each item names the test that runs i
 - [ ] Release container images are signed keyless with Cosign, with attached CycloneDX/SPDX SBOM and SLSA provenance (CI `publish` job).
   Runs on `main` only; **no test** downloads an image and checks its signature.
 - [ ] WASM parser modules are verified by SHA-256 digest (`RAMPART_WASM_DIGESTS`) and optional Cosign ECDSA/Ed25519 detached `.sig` (`RAMPART_WASM_PUBKEY`, A18).
-  Tests: `internal/wasmstore/signature_test.go`. The module images are not signed in the release yet (docs/56 A18).
+  Tests: `internal/wasmstore/signature_test.go`. The module images are cosign keyless-signed by their repositories' CI; `hack/verify-module-signatures.sh` verifies every pinned digest against that exact identity in CI (D185).
 - [ ] Air-gapped profile (`values-airgap.yaml`) enforces `networkPolicy.enabled=true`, `allowHttpsEgress=false`, `feeds.egress=deny`, and `policies.compliance.logos=false` (H12).
   **No test** runs the profile (docs/56 B7).
 - [ ] Outbound HTTP clients (connectors, webhooks, feeds, package registries) enforce SSRF private-IP blocking unless explicitly allowlisted by platform admin.
