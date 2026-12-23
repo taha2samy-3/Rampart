@@ -635,7 +635,12 @@ func TestAssistant_TokensChangeAndEnd(t *testing.T) {
 	if s, long = e.refresh(client, long.Refresh); s != http.StatusOK {
 		t.Fatalf("a refresh on day 29: %d", s)
 	}
-	e.now = e.now.Add(24*time.Hour + time.Second)
+	e.now = e.now.Add(24*time.Hour - time.Minute)
+	if s, long = e.refresh(client, long.Refresh); s != http.StatusOK {
+		t.Fatalf("a refresh in the last minute: %d", s)
+	}
+	is("in the last minute", long, http.StatusOK)
+	e.now = e.now.Add(time.Minute + time.Second) // the token is two minutes old, and what the person agreed to is over
 	is("after thirty days", long, http.StatusUnauthorized)
 	if s, _ := e.refresh(client, long.Refresh); s != http.StatusBadRequest {
 		t.Errorf("a refresh after thirty days: %d", s)
