@@ -108,8 +108,15 @@ func (f Framework) validate() error {
 			return fmt.Errorf("control %q: missing or repeated id or name", c.ID)
 		}
 		seen[c.ID] = true
-		if len(c.CWEs) == 0 && len(c.Categories) == 0 {
-			return fmt.Errorf("control %s matches nothing", c.ID)
+		matches := len(c.CWEs) > 0 || len(c.Categories) > 0 || len(c.Rules) > 0
+		if c.Manual == matches {
+			// a person attests it, or findings decide it: never both, never neither (as for resources, D102)
+			return fmt.Errorf("control %s: either manual or matched to findings", c.ID)
+		}
+		for _, r := range c.Rules {
+			if !familyRe.MatchString(r.ScannerFamily) || !ruleRe.MatchString(r.RuleID) {
+				return fmt.Errorf("control %s: rule %s/%s is not a scanner family and a rule id", c.ID, r.ScannerFamily, r.RuleID)
+			}
 		}
 		for _, cat := range c.Categories {
 			if !knownCategory[cat] {
@@ -161,6 +168,21 @@ var FamilyCategories = map[string][]string{
 // parserFamily is the family a parser id stands for. A run that found nothing is recorded under its parser's id
 // ("cluster:semgrep"), not the tool's name: without this, a clean scan would never count as evidence.
 var parserFamily = map[string]string{"dependencycheck": "dependency-check", "kubebench": "kube-bench"}
+
+// CanonicalFamily is the scanner family a scan was recorded under, as rules name it: a run that found nothing is
+// recorded under its parser's id ("cluster:kubebench"), and a rule names the tool ("kube-bench"). Without this a
+// clean kube-bench report never evidenced a control matched by kube-bench rules (D192).
+func CanonicalFamily(family string) string {
+	f := strings.ToLower(family)
+	rest, ok := strings.CutPrefix(f, "cluster:")
+	if !ok {
+		return f
+	}
+	if alias, ok := parserFamily[rest]; ok {
+		return alias
+	}
+	return rest
+}
 
 // CategoriesOf returns what a scanner family evidences: the built-in map, then the parser id it may be written as,
 // then extra (what the tenant knows: a parser package's declared category, or what the family produced). A family

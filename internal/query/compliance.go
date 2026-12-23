@@ -274,6 +274,7 @@ func (a *API) evaluate(ctx context.Context, tenantID uuid.UUID, fw compliance.Fr
 			scanned[s.App], families[s.App] = map[string]bool{}, map[string]bool{}
 		}
 		families[s.App][s.Family] = true
+		families[s.App][compliance.CanonicalFamily(s.Family)] = true // rules name the tool, a clean run its parser (D192)
 		for _, cat := range compliance.CategoriesOf(s.Family, extra) {
 			scanned[s.App][cat] = true
 			if !containsStr(byCat[cat], s.Family) {
