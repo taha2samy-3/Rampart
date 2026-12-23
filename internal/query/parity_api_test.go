@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"rampart/internal/auth"
+	"rampart/internal/componentpolicy"
 	"rampart/internal/domain"
 	"rampart/internal/enrich"
 	"rampart/internal/ingest"
@@ -38,7 +39,7 @@ func TestParityAPI_RegistriesComponentPoliciesAndSnapshots(t *testing.T) {
 		MemoryStore: ingest.NewMemoryStore(),
 		policies: map[string][]domain.StoredPolicyObject{
 			domain.PackageRegistryKind: {{Origin: "cluster", Name: "npm-public", Spec: json.RawMessage(`{"ecosystem":"npm","url":"https://registry.npmjs.org"}`)}},
-			domain.ComponentPolicyKind: {{Origin: "cluster", Name: "no-gpl", Spec: json.RawMessage(`{"mode":"enforce","severity":"high","condition":"component.licenseGroup == 'strong-copyleft'"}`)}},
+			componentpolicy.Kind: {{Origin: "cluster", Name: "no-gpl", Spec: json.RawMessage(`{"mode":"enforce","severity":"high","condition":"'strong-copyleft' in component.licenseGroups"}`)}},
 		},
 		snapshots: []store.TenantSnapshot{{
 			ID: domain.NewID(), TenantID: tenantID, SnapshotDate: "2026-12-07", Critical: 1, High: 4, PostureScore: 810, ComponentsTotal: 25, ComponentsOutdated: 3,

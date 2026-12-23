@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"rampart/internal/componentpolicy"
 	"rampart/internal/integrations/declarative"
 	"sort"
 	"strings"
@@ -298,7 +299,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		case "packageregistry":
 			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParseAppliedPackageRegistrySpec(b); return err }
 		case "componentpolicy":
-			kind, parse = domain.ComponentPolicyKind, func(b []byte) error { _, err := domain.ParseComponentPolicySpec(b); return err }
+			kind, parse = componentpolicy.Kind, func(b []byte) error { _, err := componentpolicy.Parse(b); return err }
 		case "reportingest":
 			kind, parse = domain.ReportIngestKind, func(b []byte) error { _, err := domain.ParseReportIngestSpec(b); return err }
 		default:
@@ -403,7 +404,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			kind, parse = domain.PackageRegistryKind, func(b []byte) error { _, err := domain.ParseClusterPackageRegistrySpec(b); return err }
 		}
 		if lk == "clustercomponentpolicy" {
-			kind, parse = domain.ComponentPolicyKind, func(b []byte) error { _, err := domain.ParseComponentPolicySpec(b); return err }
+			kind, parse = componentpolicy.Kind, func(b []byte) error { _, err := componentpolicy.Parse(b); return err }
 		}
 		if lk == "clusterslapolicy" {
 			kind, parse = "sla", func(b []byte) error { _, err := domain.ParseSLAPolicySpec(b); return err }

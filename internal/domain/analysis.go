@@ -50,7 +50,10 @@ func (t AnalysisTrigger) Priority() int {
 	}
 }
 
-// AnalyzerRef names one analyzer the way the API and the events do: its kind (external or sbom), whose it is (cluster or tenant),
+// AnalyzerKindPolicy is the kind of a component policy's reference: it is evaluated on SBOMs as an analyzer is (D202).
+const AnalyzerKindPolicy = "policy"
+
+// AnalyzerRef names one analyzer the way the API and the events do: its kind (external, sbom or policy), whose it is (cluster or tenant),
 // the namespace for a tenant's, and the name.
 type AnalyzerRef struct {
 	Kind      string `json:"kind"`
@@ -62,10 +65,19 @@ type AnalyzerRef struct {
 // Family is the scanner family the findings of this analyzer carry. It is what keeps analyzers apart: a finding is closed only
 // by the analyzer that reported it, and only when that analyzer has just answered.
 func (r AnalyzerRef) Family() string {
-	if r.Scope == "tenant" && r.Namespace != "" {
-		return "analyzer:" + r.Namespace + "/" + r.Name
+	prefix := "analyzer:"
+	if r.Kind == AnalyzerKindPolicy {
+		prefix = "policy:"
 	}
-	return "analyzer:" + r.Name
+	return prefix + r.Key()
+}
+
+// Key is the name, or namespace/name for a tenant's: a tenant's and the cluster's of the same name stay apart (D144).
+func (r AnalyzerRef) Key() string {
+	if r.Scope == "tenant" && r.Namespace != "" {
+		return r.Namespace + "/" + r.Name
+	}
+	return r.Name
 }
 
 // SBOMAnalysis is the record of one analyzer's work on one SBOM.
@@ -88,6 +100,9 @@ type SBOMAnalysis struct {
 	// LastManualAt is when a person last asked for this analysis; a later claim by an upload or the sweep keeps it (the cooldown
 	// of docs/39 D.2 reads it).
 	LastManualAt *time.Time
+	// InputDigest is what a component policy was evaluated with: its spec, the licence groups and the internal packages.
+	// A different digest makes the SBOM due again. Empty for an analyzer.
+	InputDigest string
 }
 
 // AnalysisStore keeps what the analysis of SBOMs needs: the SBOMs by id, and the record of each analysis.

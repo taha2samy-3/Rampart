@@ -2951,7 +2951,7 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 - It compares as semver only. It must use W1's per-ecosystem schemes, because Debian epochs, Maven qualifiers and PEP 440 versions come out wrong in semver.
 - Age needs the installed version's publication date, which is not stored (D161).
 
-## D163: Component policies are `ClusterComponentPolicy` and `ComponentPolicy`, and a violation is a finding; nothing evaluates them yet (docs/54 W5, 2026-12-07, state corrected 2026-12-22)
+## D163: Component policies are `ClusterComponentPolicy` and `ComponentPolicy`, and a violation is a finding (docs/54 W5, 2026-12-07; evaluated since D202)
 
 **Context.** docs/53 §5: Dependency-Track's policies read components (15 subjects), and the licence and operational violations that the old integration imported were lost with D129.
 
@@ -2964,12 +2964,7 @@ It was merged on 2026-12-05 (b7e10dd), and `.github/parser-modules.env` pins tha
 - `domain.EvaluateComponentPolicy`.
 - `GET /api/v1/component-policies` and the Policies page.
 
-**Not built** (docs/56 P3):
-- `EvaluateComponentPolicy` has no caller, so no finding is ever made and the D129 regression stands.
-- The spec has one `condition`. docs/54 §6 has `rules`, each with `category`, `severity` and `title`, plus `appliesTo`.
-- `component` is declared as `map(string, dyn)`, so a misspelt field compiles. It should be a declared type.
-- Inputs not passed: `purlBase`, `licenses`, `licenseGroups`, `direct`, `scope`, `hashes`, `supplier`, `cpe`, `latestVersion`, `distance`.
-- No trigger fires on SBOM store, policy change or metadata change.
+**Evaluated since D202** (2026-12-23), which also settles the fields of the resource.
 
 ## D164: Daily component and posture counts are kept in `tenant_snapshot` (docs/54 W8, 2026-12-07; written since D201)
 
@@ -4289,3 +4284,32 @@ Times that grow with the table and not with the result mean a scan, so at 5M bot
 - Not built: direct, vulnerable and per-licence-group counts, and a trend on the application page.
 
 **Tests.** `internal/store/snapshot_take_test.go` (PostgreSQL, CI): the counts of a tenant and two applications, only the newest SBOM, version order, a second reading of the day, the next day, and another tenant. `internal/query/posture_snapshots_test.go`: one tenant's failure does not stop the others.
+
+## D202: component policies are evaluated like analyzers, with one typed condition per policy (docs/54 W5, 2026-12-23)
+
+**Context.** The resources were stored and compiled, and nothing evaluated them (D163, docs/56 P3).
+
+**Decision: the resource.**
+- One policy has one `condition`, with `category`, `severity`, `mode` and `title`. docs/54 proposed a list of `rules`. Several policies say the same, and each can be switched off, put in audit or deleted alone.
+- There is no `appliesTo`. The condition reads `app`, the variable the risk policy already has (D62), so there is one way to describe an application and not two.
+- `component` is a declared type: a misspelt field is refused when the policy is applied. `licenseGroup` became the list `licenseGroups`, because a component can be in several. `ageDays` is gone: nothing knows the installed version's date, so it was always 0. No finding depended on either, since nothing was evaluated.
+
+**Decision: the evaluation.**
+- A policy is a third kind of analyzer in `internal/analysis`. It has the same queue, claim, retries, record, event and ingest run, and its own scanner family, so a policy closes only its own findings.
+- It is evaluated when an SBOM is stored and when somebody asks for an analysis. The sweep, every minute, evaluates what changed: each evaluation keeps a digest of the spec, the licence groups and the internal packages, and another digest makes the SBOM due. It also evaluates every SBOM once a day, because a latest version may have moved.
+- A policy that is deleted or switched off is evaluated once more as one that matches nothing. Its findings close, and its records are then removed.
+- The mass-close guard (D22) protects against a broken report. It holds for a new SBOM. It does not hold when the same SBOM is evaluated with changed rules, or when the policy is gone: a person decided that.
+- A condition that cannot be decided for a component is an error, never "no", since a "no" would close findings. The evaluation fails without a retry, the findings stay, and the tenant is told.
+- A stored spec that no longer compiles is not evaluated, and its findings stay.
+
+**Also changed.** A `license` finding for a component without a purl is identified by the component's name. Before, two such components were one finding. Existing `license` findings without a purl get a new identity at their next scan: the old one closes and a new one opens.
+
+**Limits.**
+- An application's own change (its environment, an attribute) is seen at the next SBOM or within a day.
+- `outdated` is empty until a registry has been asked about the package.
+- Two versions of one package in an SBOM are one finding, as with vulnerabilities.
+- With `analysis.enabled: false` nothing is evaluated.
+
+**Tests.** `internal/componentpolicy/policy_test.go` (18 refusals, 13 conditions), `internal/analysis/policies_test.go` (the life of a policy, the guard, failures, retries) and, on PostgreSQL in CI, `internal/analysis/policies_postgres_test.go`. 19 mutants were caught; one survived at first and led to the test of a worker that dies in the middle. The kind e2e applies a valid and a misspelt policy.
+
+**Not verified.** The cost on a very large SBOM was not measured.

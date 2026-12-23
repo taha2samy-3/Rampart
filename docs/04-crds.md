@@ -328,6 +328,40 @@ spec:
     onBreach: true
 ```
 
+### `ComponentPolicy` / `ClusterComponentPolicy`
+```yaml
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ComponentPolicy                # ClusterComponentPolicy for every tenant
+metadata: {name: strong-copyleft-in-production, namespace: payments}
+spec:
+  enabled: true                      # false closes the policy's findings, as deleting it does
+  description: Ask legal before you ship this licence.
+  mode: enforce                      # audit (the default): the findings are info
+  category: license                  # license or supply_chain (the default)
+  severity: high                     # of an enforced policy; medium by default
+  title: Strong copyleft licence     # the component's name and version follow
+  condition: >-
+    "strong-copyleft" in component.licenseGroups && component.scope != "excluded" && app.environment == "production"
+```
+A component the condition is true for is a finding of the scanner `policy:<name>` (`policy:<namespace>/<name>` for a tenant's). One policy has one condition; several rules are several policies (D202).
+
+| `component.` | What it is |
+|---|---|
+| `purl`, `purlBase`, `name`, `version`, `type`, `scope`, `direct`, `supplier`, `cpe` | as the SBOM states them; empty when it does not |
+| `hashes` | a map; test the key first: `"SHA-256" in component.hashes && ...` |
+| `license`, `licenses`, `licenseExpression` | the text of the SBOM, the SPDX ids in it, and one expression when all of it is recognised |
+| `licenseGroups` | the `LicenseGroup`s it is in: the name, or `namespace/name` for a tenant's |
+| `internal` | one of `Tenant.spec.internalPackages` |
+| `latestVersion`, `outdated` | from the package registries: `current`, `major`, `minor`, `patch`, `behind`; empty when unknown |
+
+`app` is the same as in a `RiskPolicy`. Read an attribute with `attr(app.attributes, "key", "")`. Examples:
+
+```
+component.purlBase in ["pkg:npm/event-stream", "pkg:npm/flatmap-stream"]
+component.outdated == "major" && component.direct
+component.license == "" && !component.internal
+```
+
 ### `Policy` (automation / auto-triage / gates)
 ```yaml
 kind: Policy

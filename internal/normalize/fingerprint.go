@@ -179,6 +179,10 @@ func ComputeFingerprint(params FingerprintParams) FingerprintResult {
 		purlBase := ""
 		if loc.Package != nil {
 			purlBase = NFC(loc.Package.PurlBase)
+			if purlBase == "" && loc.Package.ComponentName != "" { // as SCA: two unnamed packages are not one finding (D202)
+				purlBase = NFC(loc.Package.ComponentName)
+				isWeak = true
+			}
 		}
 		licenseID := NFC(params.RuleID)
 		fields = []string{purlBase, licenseID}

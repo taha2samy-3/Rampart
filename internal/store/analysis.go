@@ -118,10 +118,10 @@ func (s *PostgresStore) SaveSBOMAnalysis(ctx context.Context, a domain.SBOMAnaly
 		_, err := tx.Exec(ctx, `
 			UPDATE sbom_analysis
 			   SET state = $7, attempts = $8, error = $9, components = $10, findings = $11, created = $12, closed = $13,
-			       started_at = $14, finished_at = $15, updated_at = NOW()
+			       started_at = $14, finished_at = $15, input_digest = $16, updated_at = NOW()
 			 WHERE tenant_id = $1 AND sbom_id = $2 AND analyzer_kind = $3 AND analyzer_scope = $4 AND analyzer_namespace = $5 AND analyzer_name = $6`,
 			a.TenantID, a.SBOMID, a.Analyzer.Kind, a.Analyzer.Scope, a.Analyzer.Namespace, a.Analyzer.Name,
-			string(a.State), a.Attempts, a.Error, a.Components, a.Findings, a.Created, a.Closed, a.StartedAt, a.FinishedAt)
+			string(a.State), a.Attempts, a.Error, a.Components, a.Findings, a.Created, a.Closed, a.StartedAt, a.FinishedAt, a.InputDigest)
 		return err
 	})
 }
@@ -132,11 +132,11 @@ func (s *PostgresStore) GetSBOMAnalysis(ctx context.Context, tenantID, sbomID uu
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var state, trigger string
 		err := tx.QueryRow(ctx, `
-			SELECT state, trigger, attempts, error, components, findings, created, closed, started_at, finished_at, created_at, updated_at
+			SELECT state, trigger, attempts, error, components, findings, created, closed, started_at, finished_at, created_at, updated_at, input_digest
 			  FROM sbom_analysis
 			 WHERE tenant_id = $1 AND sbom_id = $2 AND analyzer_kind = $3 AND analyzer_scope = $4 AND analyzer_namespace = $5 AND analyzer_name = $6`,
 			tenantID, sbomID, ref.Kind, ref.Scope, ref.Namespace, ref.Name).Scan(
-			&state, &trigger, &a.Attempts, &a.Error, &a.Components, &a.Findings, &a.Created, &a.Closed, &a.StartedAt, &a.FinishedAt, &a.CreatedAt, &a.UpdatedAt)
+			&state, &trigger, &a.Attempts, &a.Error, &a.Components, &a.Findings, &a.Created, &a.Closed, &a.StartedAt, &a.FinishedAt, &a.CreatedAt, &a.UpdatedAt, &a.InputDigest)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -187,6 +187,16 @@ func (s *PostgresStore) ListSBOMAnalyses(ctx context.Context, tenantID, sbomID u
 // ListDueSBOMs returns the newest SBOMs this analyzer has not analysed since the cutoffs, those it never analysed first, then the
 // oldest analysis. An analysis in flight is not due.
 func (s *PostgresStore) ListDueSBOMs(ctx context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, completedBefore, failedBefore time.Time, limit int) ([]uuid.UUID, error) {
+	return s.dueSBOMs(ctx, tenantID, ref, nil, completedBefore, failedBefore, limit)
+}
+
+// ListDuePolicySBOMs is ListDueSBOMs for a component policy (D202): an SBOM last evaluated with another digest is due
+// as well, whenever that was.
+func (s *PostgresStore) ListDuePolicySBOMs(ctx context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, digest string, completedBefore, failedBefore time.Time, limit int) ([]uuid.UUID, error) {
+	return s.dueSBOMs(ctx, tenantID, ref, &digest, completedBefore, failedBefore, limit)
+}
+
+func (s *PostgresStore) dueSBOMs(ctx context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, digest *string, completedBefore, failedBefore time.Time, limit int) ([]uuid.UUID, error) {
 	var out []uuid.UUID
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
@@ -200,9 +210,10 @@ func (s *PostgresStore) ListDueSBOMs(ctx context.Context, tenantID uuid.UUID, re
 			 WHERE a.sbom_id IS NULL
 			    OR (a.state IN ('completed', 'cancelled', 'not_applicable') AND COALESCE(a.finished_at, a.updated_at) < $6)
 			    OR (a.state IN ('failed', 'timed_out') AND COALESCE(a.finished_at, a.updated_at) < $7)
+			    OR (a.state NOT IN ('pending', 'running') AND a.input_digest <> $9::text)
 			 ORDER BY COALESCE(a.finished_at, a.updated_at, 'epoch'::timestamptz), l.id
 			 LIMIT $8`,
-			tenantID, ref.Kind, ref.Scope, ref.Namespace, ref.Name, completedBefore, failedBefore, limit)
+			tenantID, ref.Kind, ref.Scope, ref.Namespace, ref.Name, completedBefore, failedBefore, limit, digest)
 		if err != nil {
 			return err
 		}

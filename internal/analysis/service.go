@@ -112,6 +112,7 @@ type Service struct {
 	merger     Merger
 	enqueuer   Enqueuer
 	advisories matcher.AdvisoryStore
+	policies   PolicyStore // nil: the store keeps no component policies
 	dial       Dialer
 	cfg        Config
 	log        *slog.Logger
@@ -123,7 +124,8 @@ func New(store Store, merger Merger, enqueuer Enqueuer, advisories matcher.Advis
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{store: store, merger: merger, enqueuer: enqueuer, advisories: advisories, dial: dialGRPC, cfg: cfg.withDefaults(), log: log, now: func() time.Time { return time.Now().UTC() }}
+	policies, _ := store.(PolicyStore)
+	return &Service{store: store, merger: merger, enqueuer: enqueuer, advisories: advisories, policies: policies, dial: dialGRPC, cfg: cfg.withDefaults(), log: log, now: func() time.Time { return time.Now().UTC() }}
 }
 
 // SetDialer replaces how analyzer services are reached (a test serves one in the process).
@@ -206,17 +208,30 @@ func (s *Service) SBOMStored(ctx context.Context, tenantID, sbomID uuid.UUID) {
 	}
 }
 
-// DispatchSBOM queues the analysis of one SBOM by every analyzer of the tenant that is on, and returns how many it queued: an analysis
+// DispatchSBOM queues the analysis of one SBOM by every analyzer and component policy of the tenant that is on, and returns how many it queued: an analysis
 // already pending or running is not queued twice.
 func (s *Service) DispatchSBOM(ctx context.Context, tenantID, sbomID uuid.UUID, trigger domain.AnalysisTrigger) (int, error) {
 	all, err := s.analyzers(ctx, tenantID)
 	if err != nil {
 		return 0, err
 	}
+	refs := make([]domain.AnalyzerRef, 0, len(all))
+	for _, e := range usable(all) {
+		refs = append(refs, e.ref)
+	}
 	queued := 0
 	var errs []error
-	for _, e := range usable(all) {
-		ok, err := s.enqueueOne(ctx, tenantID, sbomID, e.ref, trigger)
+	policies, err := s.componentPolicies(ctx, tenantID)
+	if err != nil {
+		errs = append(errs, err) // the analyzers still run; the sweep evaluates the policies
+	}
+	for _, p := range policies {
+		if p.active() {
+			refs = append(refs, p.ref)
+		}
+	}
+	for _, ref := range refs {
+		ok, err := s.enqueueOne(ctx, tenantID, sbomID, ref, trigger)
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -351,6 +366,9 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 				}
 			}
 		}
+		n := s.sweepPolicies(ctx, tenantID, now, budget)
+		queued += n
+		budget -= n
 	}
 	return queued, nil
 }
@@ -372,6 +390,9 @@ func (s *Service) completedBefore(e entry, now time.Time) time.Time {
 // Run is one analysis: the body of the River job. attempt starts at 1.
 func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, maxAttempts int) error {
 	ref := args.Ref()
+	if ref.Kind == domain.AnalyzerKindPolicy {
+		return s.runPolicy(ctx, args, attempt, maxAttempts)
+	}
 	rec := domain.SBOMAnalysis{TenantID: args.TenantID, SBOMID: args.SBOMID, Analyzer: ref, Trigger: domain.AnalysisTrigger(args.Trigger), Attempts: attempt}
 	settle := func(state domain.AnalysisState, why string) error {
 		now := s.now()
@@ -398,29 +419,12 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 		return settle(domain.AnalysisNotApplicable, "the analyzer is switched off")
 	}
 
-	sbom, comps, err := s.store.GetSBOMByID(ctx, args.TenantID, args.SBOMID)
-	if err != nil {
-		if isNotFound(err) {
-			return settle(domain.AnalysisCancelled, "the SBOM no longer exists")
-		}
-		return err
-	}
-	// Only the newest SBOM of an asset and track is analysed: the findings of an older one would reopen what the newer one dropped.
-	newest, err := s.store.LatestSBOMs(ctx, args.TenantID, &sbom.AssetID)
+	sbom, comps, src, moot, err := s.subject(ctx, args)
 	if err != nil {
 		return err
 	}
-	for _, b := range newest {
-		if b.Track == sbom.Track && b.ID != sbom.ID {
-			return settle(domain.AnalysisCancelled, "a newer SBOM of the same application replaced it")
-		}
-	}
-	src, err := s.sourceRun(ctx, sbom)
-	if err != nil {
-		if isNotFound(err) || errors.Is(err, errNoSourceRun) {
-			return settle(domain.AnalysisCancelled, "the upload that stored this SBOM is no longer recorded, so its findings have nowhere to go")
-		}
-		return err
+	if moot != "" {
+		return settle(domain.AnalysisCancelled, moot)
 	}
 
 	started := s.now()
@@ -447,7 +451,7 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 	}
 	rec.Findings = len(findings)
 
-	res, run, mergeErr := s.merge(ctx, src, sbom, ref, findings)
+	res, run, mergeErr := s.merge(ctx, src, sbom, ref, findings, false)
 	if mergeErr != nil {
 		return s.failed(ctx, rec, args, attempt, maxAttempts, started, "merge", mergeErr)
 	}
@@ -491,6 +495,35 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 	return nil
 }
 
+// subject loads what an analysis is about: the SBOM, its components and the ingest run that stored it. moot says why there is nothing to do.
+func (s *Service) subject(ctx context.Context, args jobs.AnalyzeSBOMArgs) (sbom *domain.SBOM, comps []domain.SBOMComponent, src *domain.IngestRun, moot string, err error) {
+	sbom, comps, err = s.store.GetSBOMByID(ctx, args.TenantID, args.SBOMID)
+	if err != nil {
+		if isNotFound(err) {
+			return nil, nil, nil, "the SBOM no longer exists", nil
+		}
+		return nil, nil, nil, "", err
+	}
+	// Only the newest SBOM of an asset and track is analysed: the findings of an older one would reopen what the newer one dropped.
+	newest, err := s.store.LatestSBOMs(ctx, args.TenantID, &sbom.AssetID)
+	if err != nil {
+		return nil, nil, nil, "", err
+	}
+	for _, b := range newest {
+		if b.Track == sbom.Track && b.ID != sbom.ID {
+			return nil, nil, nil, "a newer SBOM of the same application replaced it", nil
+		}
+	}
+	src, err = s.sourceRun(ctx, sbom)
+	if err != nil {
+		if isNotFound(err) || errors.Is(err, errNoSourceRun) {
+			return nil, nil, nil, "the upload that stored this SBOM is no longer recorded, so its findings have nowhere to go", nil
+		}
+		return nil, nil, nil, "", err
+	}
+	return sbom, comps, src, "", nil
+}
+
 var errNoSourceRun = errors.New("the SBOM has no ingest run")
 
 // sourceRun is the ingest run that stored the SBOM: where the findings of its analysis belong (source, application, context).
@@ -519,7 +552,7 @@ func (s *Service) failed(ctx context.Context, rec domain.SBOMAnalysis, args jobs
 	if err := s.save(ctx, rec); err != nil {
 		s.log.Warn("analysis: recording a failure failed", "error", err)
 	}
-	msg := fmt.Sprintf("%s failed on attempt %d of %d: %s", map[string]string{"analyzer": "The analyzer", "merge": "Merging its findings"}[stage], attempt, maxAttempts, cause)
+	msg := fmt.Sprintf("%s failed on attempt %d of %d: %s", map[string]string{"analyzer": "The analyzer", "merge": "Merging its findings", "policy": "Evaluating the policy"}[stage], attempt, maxAttempts, cause)
 	if state == domain.AnalysisTimedOut {
 		msg = fmt.Sprintf("The analyzer did not answer in time on attempt %d of %d: %s", attempt, maxAttempts, cause)
 	}
@@ -559,11 +592,14 @@ func (s *Service) notifyFailure(ctx context.Context, args jobs.AnalyzeSBOMArgs, 
 	if !ok {
 		return
 	}
+	title, body, link := fmt.Sprintf("Analyzer %s failed on an SBOM", args.AnalyzerName),
+		fmt.Sprintf("It was tried %d times and gave up: %s. Its findings were kept. Test it on the Analyzers tab.", jobs.AnalysisMaxAttempts, cause), "/ingestion"
+	if args.AnalyzerKind == domain.AnalyzerKindPolicy {
+		title, body, link = fmt.Sprintf("Component policy %s could not be evaluated", args.Ref().Key()), fmt.Sprintf("%s. Its findings were kept as they were.", cause), "/policies"
+	}
 	err := n.CreateNotification(ctx, args.TenantID, &domain.Notification{
 		ID: domain.NewID(), TenantID: args.TenantID, Kind: domain.NotifyAnalyzerError,
-		Title:     fmt.Sprintf("Analyzer %s failed on an SBOM", args.AnalyzerName),
-		Body:      fmt.Sprintf("It was tried %d times and gave up: %s. Its findings were kept. Test it on the Analyzers tab.", jobs.AnalysisMaxAttempts, cause),
-		Link:      "/ingestion",
+		Title: title, Body: body, Link: link,
 		CreatedAt: s.now(),
 	})
 	if err != nil {
@@ -644,7 +680,7 @@ func attach(found []domain.RawFinding, comps []domain.SBOMComponent) []domain.Ra
 
 // merge turns the answer into an ingest run and merges it. The analyzer is the scanner, so the close that follows reaches only what this
 // analyzer reported before.
-func (s *Service) merge(ctx context.Context, src *domain.IngestRun, sbom *domain.SBOM, ref domain.AnalyzerRef, found []domain.RawFinding) (ingest.Result, *domain.IngestRun, error) {
+func (s *Service) merge(ctx context.Context, src *domain.IngestRun, sbom *domain.SBOM, ref domain.AnalyzerRef, found []domain.RawFinding, noMassHold bool) (ingest.Result, *domain.IngestRun, error) {
 	now := s.now()
 	family := ref.Family()
 	run := &domain.IngestRun{
@@ -655,7 +691,7 @@ func (s *Service) merge(ctx context.Context, src *domain.IngestRun, sbom *domain
 		return ingest.Result{}, run, err
 	}
 	res, err := s.merger.Process(ctx, ingest.ProcessParams{
-		Run: run, Parser: findingsParser{family: family, findings: found}, ScannerOverride: family, ScanFinished: now,
+		Run: run, Parser: findingsParser{family: family, findings: found}, ScannerOverride: family, ScanFinished: now, NoMassHold: noMassHold,
 		Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil },
 	})
 	if err != nil {

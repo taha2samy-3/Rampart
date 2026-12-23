@@ -18,6 +18,7 @@ spec:
       storage: true
       additionalPrinterColumns:
         - {name: Mode, type: string, jsonPath: .spec.mode}
+        - {name: Category, type: string, jsonPath: .spec.category}
         - {name: Severity, type: string, jsonPath: .spec.severity}
         - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
       schema:
@@ -31,17 +32,39 @@ spec:
               type: object
               required: [condition]
               properties:
-                enabled: {type: boolean, default: true}
-                description: {type: string}
+                enabled:
+                  type: boolean
+                  default: true
+                  description: Switching a policy off closes its findings, as removing it does.
+                description:
+                  type: string
+                  description: Shown with every finding of the policy. Say why the component is not wanted and what to do.
                 mode:
                   type: string
+                  description: audit makes findings of severity info; enforce uses spec.severity.
                   enum: [enforce, audit]
                   default: audit
                 severity:
                   type: string
                   enum: [info, low, medium, high, critical]
                   default: medium
-                condition: {type: string}
+                category:
+                  type: string
+                  enum: [license, supply_chain]
+                  default: supply_chain
+                title:
+                  type: string
+                  maxLength: 200
+                  description: The start of each finding's title; the component's name and version follow. The policy's name when empty.
+                condition:
+                  type: string
+                  minLength: 1
+                  maxLength: 8192
+                  description: >-
+                    A CEL condition over one component of an SBOM and its application. A component it is true for is a finding.
+                    component has purl, purlBase, type, name, version, license, licenses, licenseExpression, licenseGroups, direct,
+                    scope, hashes, supplier, cpe, internal, latestVersion and outdated (current, major, minor, patch, behind, or
+                    empty when unknown). app is the same as in a RiskPolicy; read an attribute with attr(app.attributes, "key", "").
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true

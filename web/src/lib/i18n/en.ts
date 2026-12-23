@@ -193,7 +193,11 @@ export const en = {
     riskTitle: 'Risk score',
     componentPoliciesTitle: 'Component policies',
     componentPoliciesEmpty: 'No component policy is configured.',
-    componentPolicyRules: '{{count}} rule(s)',
+    componentPoliciesBody: 'Each one is a condition on the components of an SBOM. A component it is true for is a finding.',
+    componentPolicyOff: 'Switched off',
+    componentPolicyAudit: 'Audit: findings are info',
+    componentPolicyEnforce: 'Enforced: findings are {{severity}}',
+    componentPolicyFindings: 'Findings of {{name}}',
   },
   feeds: {
     title: 'Feeds',

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"rampart/internal/componentpolicy"
 	"rampart/internal/integrations/declarative"
 	"strings"
 	"time"
@@ -575,14 +576,14 @@ func readRegistryCredentials(ctx context.Context, secrets SecretProvider, namesp
 
 // NewClusterComponentPolicyReconciler reconciles ClusterComponentPolicy resources (docs/54 W5, D163).
 func NewClusterComponentPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
-	return &PolicyReconciler{store: store, kind: domain.ComponentPolicyKind, cluster: true, label: "ClusterComponentPolicy",
-		parse: func(b []byte) error { _, err := domain.ParseComponentPolicySpec(b); return err }}
+	return &PolicyReconciler{store: store, kind: componentpolicy.Kind, cluster: true, label: "ClusterComponentPolicy",
+		parse: func(b []byte) error { _, err := componentpolicy.Parse(b); return err }}
 }
 
 // NewComponentPolicyReconciler reconciles namespaced ComponentPolicy resources.
 func NewComponentPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
-	return &PolicyReconciler{store: store, kind: domain.ComponentPolicyKind, label: "ComponentPolicy",
-		parse: func(b []byte) error { _, err := domain.ParseComponentPolicySpec(b); return err }}
+	return &PolicyReconciler{store: store, kind: componentpolicy.Kind, label: "ComponentPolicy",
+		parse: func(b []byte) error { _, err := componentpolicy.Parse(b); return err }}
 }
 
 // NewReportIngestReconciler reconciles namespaced ReportIngest resources (docs/01 A3).

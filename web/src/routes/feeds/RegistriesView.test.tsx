@@ -41,17 +41,28 @@ describe('component policies and snapshots (W5, W8)', () => {
     expect(await screen.findByText('No component policy is configured.')).toBeInTheDocument();
   });
 
-  it('Policies lists a configured component policy', async () => {
+  it('Policies shows what each component policy does, why one was refused, and where its findings are', async () => {
     mockFetch({
       loggedIn: true,
       role: 'admin',
       componentPolicies: [
-        { origin: 'cluster', name: 'no-internal-leak', spec: { mode: 'enforce', rules: [{ id: 'r1', when: 'component.internal' }] } },
+        { origin: 'cluster', name: 'banned', spec: { mode: 'enforce', severity: 'critical', description: 'Use lib9.', condition: 'component.name == "lib1"' } },
+        { origin: 'tenant', namespace: 'acme', name: 'copyleft', spec: { condition: '"copyleft" in component.licenseGroups' }, error: 'undefined field licenceGroups' },
+        { origin: 'cluster', name: 'old', spec: { enabled: false, mode: 'enforce', condition: 'true' } },
       ],
     });
-    renderApp('/policies');
-    expect(await screen.findByText('no-internal-leak')).toBeInTheDocument();
-    expect(screen.getByText('enforce')).toBeInTheDocument();
+    const { container } = renderApp('/policies');
+    expect(await screen.findByText('banned')).toBeInTheDocument();
+    expect(screen.getByText('Enforced: findings are critical')).toBeInTheDocument();
+    expect(screen.getByText('Use lib9.')).toBeInTheDocument();
+    expect(screen.getByText('component.name == "lib1"')).toBeInTheDocument();
+    expect(screen.getByText('Audit: findings are info')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('undefined field licenceGroups');
+    expect(screen.getByText('Switched off')).toBeInTheDocument();
+    const href = (name: string) => decodeURIComponent(screen.getByRole('link', { name: `Findings of ${name}` }).getAttribute('href') ?? '');
+    expect(href('banned')).toContain('policy:banned');
+    expect(href('copyleft')).toContain('policy:acme/copyleft'); // a tenant's and the cluster's of one name are apart
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('Overview shows an honest empty state when no snapshot exists', async () => {

@@ -277,6 +277,22 @@ assert_eq "$(pg_idp "select count(*) from identity_provider where position('$IDP
 assert_eq "$(pg_idp "select count(*) from identity_provider where position('PRIVATE KEY'::bytea in sealed_secrets) > 0 or spec::text like '%PRIVATE KEY%'")" "0" "no SP private key is stored in plaintext"
 case "$(kubectl -n "$NS" logs "deploy/$REL" -c rampart --tail=2000)" in *"$IDP_SECRET"*) fail "the client secret is in the application log" ;; esac
 
+log "A component policy is compiled when it is applied: a misspelt field is refused and says so (D202)"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ComponentPolicy
+metadata: {name: outdated, namespace: $TEAM_NS}
+spec: {mode: enforce, severity: high, condition: 'component.outdated == "major" && app.criticality == "critical"'}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ComponentPolicy
+metadata: {name: misspelt, namespace: $TEAM_NS}
+spec: {condition: 'component.licenceGroups.size() > 0'}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready componentpolicy/outdated --timeout=120s
+kubectl -n "$TEAM_NS" wait --for=condition=Ready=false componentpolicy/misspelt --timeout=120s
+assert_contains "$(kubectl -n "$TEAM_NS" get componentpolicy misspelt -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')" "licenceGroups" "the refusal names the field"
+
 log "Database: roles, bindings and encrypted secret material"
 pg() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
 assert_eq "$(pg "select count(*) from local_admin where username='admin' and password_hash like '\$argon2id\$%'")" "1" "the local administrator is stored as an argon2id hash"

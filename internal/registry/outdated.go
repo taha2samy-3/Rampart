@@ -66,3 +66,6 @@ func triple(v string) ([3]int, bool) {
 	}
 	return out, true
 }
+
+// Known is what a registry said about a package: its ecosystem and its latest version.
+type Known struct{ Ecosystem, Latest string }

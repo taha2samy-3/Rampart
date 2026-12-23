@@ -1200,14 +1200,13 @@ export interface ComponentPolicyItem {
   name: string;
   spec: {
     enabled?: boolean;
-    mode?: 'enforce' | 'audit';
     description?: string;
-    rules?: Array<{
-      id: string;
-      message?: string;
-      when: string;
-      severity?: string;
-    }>;
+    /** `audit` (the default) makes findings of severity info; `enforce` uses `severity`. */
+    mode?: 'enforce' | 'audit';
+    category?: 'license' | 'supply_chain';
+    severity?: string;
+    title?: string;
+    condition: string;
   };
   error?: string;
 }

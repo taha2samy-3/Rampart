@@ -148,6 +148,8 @@ spec:
 
 ## 6. W5: component policy (CRD `ComponentPolicy` / `ClusterComponentPolicy`)
 
+**Status: built (D202).** It differs from the design below: one condition per policy instead of `rules`, `app` in the condition instead of `appliesTo`, and no age. docs/04 has the resource as it is.
+
 **Problem (docs/53 §5).** Rampart's policies read findings only. DT's policies read components: licence, licence group, coordinates, purl, version, age, version distance, hash, internal, CPE, SWID ([src], 15 subjects). The licence and operational violations that the old integration imported were lost with D129.
 
 **Design.** A violation is a **finding**, not a second object. It has category `license` or `supplychain` and the scanner family `policy:<name>` (`policy:<namespace>/<name>` for a tenant's, as analyzers do, D144). It reuses triage, SLA, VEX, tickets, notifications and the gate, and a rule that stops matching closes its findings, through the same close scope as analyzers.

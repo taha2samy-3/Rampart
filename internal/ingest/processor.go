@@ -115,6 +115,7 @@ type ProcessParams struct {
 	ScanFinished    time.Time
 	IsEphemeral     bool
 	NoClose         bool            // D22: token scope no_close prevents closing missing findings
+	NoMassHold      bool            // D202: a close of any size applies, when a changed rule and not a new report caused it
 	MinSeverity     domain.Severity // D22: token scope min_sev filters findings below this threshold
 	BaselineTrack   string          // the track an ephemeral run is compared with (D10 mapping.baselineTrack, default main)
 	IsSBOM          bool
@@ -277,7 +278,7 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 			status, reason = domain.RunCompletedWithErrors, "record_errors"
 			continue
 		}
-		res, err := p.engine.CloseScopeStepWithGuard(ctx, f.scope, run.ID, true)
+		res, err := p.engine.CloseScopeStepWithGuard(ctx, f.scope, run.ID, !pp.NoMassHold)
 		if err != nil {
 			return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeCloseFailed, err)
 		}

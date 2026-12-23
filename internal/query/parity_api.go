@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"rampart/internal/auth"
+	"rampart/internal/componentpolicy"
 	"rampart/internal/domain"
 	"rampart/internal/store"
 )
@@ -65,21 +66,21 @@ func (a *API) handleListComponentPolicies(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusOK, map[string]any{"items": []any{}, "configured": false})
 		return
 	}
-	raw, err := pr.ListPoliciesByKind(r.Context(), tenantID, domain.ComponentPolicyKind)
+	raw, err := pr.ListPoliciesByKind(r.Context(), tenantID, componentpolicy.Kind)
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "internal", "Could not list component policies")
 		return
 	}
 	type item struct {
-		Origin    string                     `json:"origin"`
-		Namespace string                     `json:"namespace,omitempty"`
-		Name      string                     `json:"name"`
-		Spec      domain.ComponentPolicySpec `json:"spec"`
-		Error     string                     `json:"error,omitempty"`
+		Origin    string               `json:"origin"`
+		Namespace string               `json:"namespace,omitempty"`
+		Name      string               `json:"name"`
+		Spec      componentpolicy.Spec `json:"spec"`
+		Error     string               `json:"error,omitempty"`
 	}
 	out := make([]item, 0, len(raw))
 	for _, p := range raw {
-		var sp domain.ComponentPolicySpec
+		var sp componentpolicy.Spec
 		_ = json.Unmarshal(p.Spec, &sp)
 		out = append(out, item{Origin: p.Origin, Namespace: p.Namespace, Name: p.Name, Spec: sp, Error: p.Error})
 	}
