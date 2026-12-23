@@ -110,6 +110,7 @@ type Gateway struct {
 	objects   objectstore.Store // nil: presigned uploads are unavailable (POST /reports still works)
 
 	maxReportBytes int64
+	rawBucket      string // the raw bucket's name, for ReportIngest's bucket check (D20, D177)
 	presignTTL     time.Duration
 
 	safeClient *connectors.SafeClient
@@ -498,71 +499,8 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 			}
 			return nil
 		}
-		assetType := DetermineAssetType(cat, upload.Context)
-		runID = domain.NewID()
-		var scanSrc *domain.ScanSource
-		if upload.ScanSourceID != uuid.Nil {
-			var serr error
-			scanSrc, serr = st.GetScanSource(r.Context(), tenantID, upload.ScanSourceID)
-			if serr != nil && !errors.Is(serr, store.ErrNotFound) {
-				return serr // fail closed (docs/51 step 2.6): the transaction and the upload fail
-			}
-		}
-		var claim *RefClaim // AB2, D173: the repository and ref are named by an application
-		if scanSrc == nil || scanSrc.ApplicationID == domain.NilID {
-			if claim, err = claimUpload(r.Context(), st, tenantID, assetType, upload.Context); err != nil {
-				return err
-			}
-		}
-		var asset *domain.Asset
-		var appID uuid.UUID
-		track := ResolveTrack(upload.Context)
-		if claim != nil {
-			if asset, err = applyClaim(r.Context(), st, tenantID, assetType, claim, upload.Context, runID); err != nil {
-				return err
-			}
-			appID, track = claim.App.ID, claim.Track
-		} else if asset, err = ResolveAsset(r.Context(), st, tenantID, assetType, DeriveAssetKey(assetType, upload.Context)); err != nil {
-			return err
-		}
-
-		switch {
-		case claim != nil: // asset and application are the claim's
-		case scanSrc != nil && scanSrc.ApplicationID != domain.NilID:
-			boundApp, _ := st.GetApplication(r.Context(), tenantID, scanSrc.ApplicationID)
-			if upload.Context.Application != "" && strings.ToLower(upload.Context.Application) != "unassigned" && boundApp != nil {
-				if !strings.EqualFold(upload.Context.Application, boundApp.Slug) && upload.Context.Application != scanSrc.ApplicationID.String() {
-					return fmt.Errorf("application mismatch: scan source %q is bound to %q", scanSrc.Name, boundApp.Slug)
-				}
-			}
-			appID = scanSrc.ApplicationID
-			if sel, ok := st.(selectorStore); ok {
-				_, _ = sel.MoveAssetToApplication(r.Context(), tenantID, asset.ID, appID)
-			}
-			asset.ApplicationID = &appID
-		default:
-			var appErr error
-			appID, _, appErr = ResolveApplicationWith(r.Context(), st, tenantID, asset, upload.Context.Application, false)
-			if appErr != nil {
-				return appErr
-			}
-		}
-		run := &domain.IngestRun{
-			ID: runID, TenantID: tenantID, UploadID: &upload.ID, ScanSourceID: upload.ScanSourceID, ApplicationID: appID,
-			AssetID: asset.ID, Track: track, ScannerFamily: upload.FormatHint, Format: upload.FormatHint,
-			Context: upload.Context, ScanFinished: scanFinishedOf(upload.Context), Status: domain.RunQueued, CreatedAt: time.Now().UTC(),
-		}
-		if err := st.CreateIngestRun(r.Context(), run); err != nil {
-			return err
-		}
-		args := jobs.ParseJobArgs{IngestRunID: runID, TenantID: tenantID}
-		// The job commits with the run: no queued run without a job, no job without a run (D2).
-		if enq, ok := g.queue.(jobs.TxParseEnqueuer); ok {
-			if tx, ok := st.(interface{ PgxTx() pgx.Tx }); ok && tx.PgxTx() != nil {
-				return enq.EnqueueParseTx(r.Context(), tx.PgxTx(), args)
-			}
-		}
-		return nil
+		runID, err = g.startRunTx(r.Context(), st, tenantID, upload, cat)
+		return err
 	})
 	if err != nil {
 		if errors.Is(err, ErrApplicationNotFound) {
@@ -582,6 +520,78 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		_ = g.queue.EnqueueParse(r.Context(), jobs.ParseJobArgs{IngestRunID: runID, TenantID: tenantID})
 	}
 	respondRun(runID)
+}
+
+// startRunTx creates the asset, the application link, the run and its parse job for an upload whose object is in
+// storage, inside the caller's transaction (D2, D10). The presigned `complete` and ReportIngest (A3) share it, so a
+// report reaches the same claim, asset and track rules whichever way it came.
+func (g *Gateway) startRunTx(ctx context.Context, st Store, tenantID uuid.UUID, upload *domain.Upload, cat domain.FindingCategory) (uuid.UUID, error) {
+	assetType := DetermineAssetType(cat, upload.Context)
+	runID := domain.NewID()
+	var err error
+	var scanSrc *domain.ScanSource
+	if upload.ScanSourceID != uuid.Nil {
+		var serr error
+		scanSrc, serr = st.GetScanSource(ctx, tenantID, upload.ScanSourceID)
+		if serr != nil && !errors.Is(serr, store.ErrNotFound) {
+			return uuid.Nil, serr // fail closed (docs/51 step 2.6): the transaction and the upload fail
+		}
+	}
+	var claim *RefClaim // AB2, D173: the repository and ref are named by an application
+	if scanSrc == nil || scanSrc.ApplicationID == domain.NilID {
+		if claim, err = claimUpload(ctx, st, tenantID, assetType, upload.Context); err != nil {
+			return uuid.Nil, err
+		}
+	}
+	var asset *domain.Asset
+	var appID uuid.UUID
+	track := ResolveTrack(upload.Context)
+	if claim != nil {
+		if asset, err = applyClaim(ctx, st, tenantID, assetType, claim, upload.Context, runID); err != nil {
+			return uuid.Nil, err
+		}
+		appID, track = claim.App.ID, claim.Track
+	} else if asset, err = ResolveAsset(ctx, st, tenantID, assetType, DeriveAssetKey(assetType, upload.Context)); err != nil {
+		return uuid.Nil, err
+	}
+
+	switch {
+	case claim != nil: // asset and application are the claim's
+	case scanSrc != nil && scanSrc.ApplicationID != domain.NilID:
+		boundApp, _ := st.GetApplication(ctx, tenantID, scanSrc.ApplicationID)
+		if upload.Context.Application != "" && strings.ToLower(upload.Context.Application) != "unassigned" && boundApp != nil {
+			if !strings.EqualFold(upload.Context.Application, boundApp.Slug) && upload.Context.Application != scanSrc.ApplicationID.String() {
+				return uuid.Nil, fmt.Errorf("application mismatch: scan source %q is bound to %q", scanSrc.Name, boundApp.Slug)
+			}
+		}
+		appID = scanSrc.ApplicationID
+		if sel, ok := st.(selectorStore); ok {
+			_, _ = sel.MoveAssetToApplication(ctx, tenantID, asset.ID, appID)
+		}
+		asset.ApplicationID = &appID
+	default:
+		var appErr error
+		appID, _, appErr = ResolveApplicationWith(ctx, st, tenantID, asset, upload.Context.Application, false)
+		if appErr != nil {
+			return uuid.Nil, appErr
+		}
+	}
+	run := &domain.IngestRun{
+		ID: runID, TenantID: tenantID, UploadID: &upload.ID, ScanSourceID: upload.ScanSourceID, ApplicationID: appID,
+		AssetID: asset.ID, Track: track, ScannerFamily: upload.FormatHint, Format: upload.FormatHint,
+		Context: upload.Context, ScanFinished: scanFinishedOf(upload.Context), Status: domain.RunQueued, CreatedAt: time.Now().UTC(),
+	}
+	if err := st.CreateIngestRun(ctx, run); err != nil {
+		return uuid.Nil, err
+	}
+	args := jobs.ParseJobArgs{IngestRunID: runID, TenantID: tenantID}
+	// The job commits with the run: no queued run without a job, no job without a run (D2).
+	if enq, ok := g.queue.(jobs.TxParseEnqueuer); ok {
+		if tx, ok := st.(interface{ PgxTx() pgx.Tx }); ok && tx.PgxTx() != nil {
+			return runID, enq.EnqueueParseTx(ctx, tx.PgxTx(), args)
+		}
+	}
+	return runID, nil
 }
 
 // handleUploadReport implements direct multipart report upload (Feature A2, docs/11).

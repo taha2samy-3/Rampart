@@ -212,6 +212,8 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/applications/{id}/sboms", a.handleApplicationSBOMs)              // the SBOMs of a track (D159)
 	routes.HandleFunc("GET /api/v1/applications/{id}/sboms/diff", a.handleApplicationSBOMDiff)      // two SBOMs compared (D159)
 	routes.HandleFunc("GET /api/v1/applications/{id}/releases", a.handleApplicationReleases)        // its releases, the latest first (D173)
+	routes.HandleFunc("GET /api/v1/applications/{id}/codeowners", a.handleGetCodeowners)            // its CODEOWNERS file (D186)
+	routes.HandleFunc("PUT /api/v1/applications/{id}/codeowners", a.handlePutCodeowners)            // CI sends it; applied at once
 	routes.HandleFunc("GET /api/v1/applications/{id}/components/history", a.handleComponentHistory) // one package over time (D159)
 	routes.HandleFunc("GET /api/v1/license-groups", a.handleListLicenseGroups)                      // D158
 	routes.HandleFunc("PATCH /api/v1/applications/{id}", a.handleUpdateApplicationContext)          // what the score knows about it (D136)
@@ -299,6 +301,9 @@ type FindingResponse struct {
 	// Controls are the compliance controls this open finding counts against, in the frameworks that read its application
 	// (only on GET /findings/{id}): fix it before its deadline and these controls do not go out of compliance.
 	Controls []FindingControl `json:"controls"`
+	// Mentioned are the members the note of this PATCH mentioned and notified (only on PATCH, D188). A mention of
+	// someone who is not a member, or of yourself, notifies nobody and is not listed.
+	Mentioned []string `json:"mentioned,omitempty"`
 }
 
 // CorrelatedRef points at a finding in the same correlation group.

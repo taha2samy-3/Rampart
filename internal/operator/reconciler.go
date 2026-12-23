@@ -414,6 +414,13 @@ type PolicyReconciler struct {
 	// syncSecrets, when set, copies the Secrets a valid namespaced spec names into the tenant's encrypted secret
 	// material before the spec is stored. A Secret that cannot be read makes the spec not in force, with the reason.
 	syncSecrets func(ctx context.Context, tenantID uuid.UUID, namespace, name string, spec []byte) error
+	// tenantCheck, when set, validates a namespaced spec against its tenant (a ReportIngest's object prefix, D20).
+	tenantCheck func(tenantID uuid.UUID, spec []byte) error
+	// statusOf, when set, writes the Ready condition of a valid namespaced resource from what the server did with it
+	// (a ReportIngest's run, D177) instead of the plain "reconciled".
+	statusOf func(ctx context.Context, tenantID uuid.UUID, cr *PolicyCR, spec []byte, status *PolicyStatus)
+	// forget, when set, removes what the server keeps about a deleted namespaced resource.
+	forget func(ctx context.Context, tenantID uuid.UUID, namespace, name string) error
 }
 
 // NewComplianceFrameworkReconciler reconciles namespaced ComplianceFramework resources (D102).
@@ -579,9 +586,79 @@ func NewComponentPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
 }
 
 // NewReportIngestReconciler reconciles namespaced ReportIngest resources (docs/01 A3).
+// The server starts the run (ingest.ReportIngestRound); the status says which run, how it went, or why there is none
+// yet (D177).
 func NewReportIngestReconciler(store apply.ConfigStore) *PolicyReconciler {
-	return &PolicyReconciler{store: store, kind: domain.ReportIngestKind, label: "ReportIngest",
+	r := &PolicyReconciler{store: store, kind: domain.ReportIngestKind, label: "ReportIngest",
 		parse: func(b []byte) error { _, err := domain.ParseReportIngestSpec(b); return err }}
+	r.tenantCheck = func(tenantID uuid.UUID, raw []byte) error {
+		sp, err := domain.ParseReportIngestSpec(raw)
+		if err != nil {
+			return err
+		}
+		if !strings.HasPrefix(sp.ObjectKey, domain.ReportIngestObjectPrefix(tenantID)) {
+			return fmt.Errorf("ObjectOutsideTenant: objectKey must lie under %s (the tenant's own prefix, D20)", domain.ReportIngestObjectPrefix(tenantID))
+		}
+		return nil
+	}
+	r.statusOf = func(ctx context.Context, tenantID uuid.UUID, cr *PolicyCR, raw []byte, status *PolicyStatus) {
+		sp, _ := domain.ParseReportIngestSpec(raw)
+		reportIngestStatus(ctx, store, tenantID, cr.Metadata.Namespace, cr.Metadata.Name, domain.ReportIngestUploadKey(cr.Metadata.Namespace, cr.Metadata.Name, sp), status)
+	}
+	r.forget = func(ctx context.Context, tenantID uuid.UUID, namespace, name string) error {
+		if ss, ok := store.(domain.ReportIngestStateStore); ok {
+			return ss.DeleteReportIngestState(ctx, tenantID, namespace, name)
+		}
+		return nil
+	}
+	return r
+}
+
+// reportIngestStatus sets Ready from the server's state and the run: Unknown while nothing is started or the run is
+// going (the resource is looked at again), True when the run completed, False when it failed or cannot start.
+func reportIngestStatus(ctx context.Context, store apply.ConfigStore, tenantID uuid.UUID, namespace, name, key string, status *PolicyStatus) {
+	ss, ok := store.(domain.ReportIngestStateStore)
+	if !ok {
+		status.SetCondition("Ready", "Unknown", "Pending", "the server records what it does with this resource; this store cannot read it")
+		return
+	}
+	st, err := ss.GetReportIngestState(ctx, tenantID, namespace, name)
+	if err != nil {
+		status.SetCondition("Ready", "Unknown", "Pending", "reading the server's state failed: "+err.Error())
+		return
+	}
+	if st == nil || st.UploadKey != key {
+		status.SetCondition("Ready", "Unknown", "Pending", "waiting for the server to start the run")
+		return
+	}
+	if st.IngestRunID == nil {
+		status.SetCondition("Ready", "False", st.Reason, st.Message)
+		return
+	}
+	runs, ok := store.(interface {
+		GetIngestRun(ctx context.Context, tenantID, runID uuid.UUID) (*domain.IngestRun, error)
+	})
+	if !ok {
+		status.SetCondition("Ready", "Unknown", "Started", "ingest run "+st.IngestRunID.String())
+		return
+	}
+	run, err := runs.GetIngestRun(ctx, tenantID, *st.IngestRunID)
+	if err != nil || run == nil {
+		status.SetCondition("Ready", "Unknown", "Started", "ingest run "+st.IngestRunID.String())
+		return
+	}
+	stats := fmt.Sprintf("ingest run %s: parsed %d, created %d, updated %d, reactivated %d, closed %d", run.ID, run.Stats.Parsed,
+		run.Stats.Created, run.Stats.Updated, run.Stats.Reactivated, run.Stats.Closed)
+	switch run.Status {
+	case domain.RunCompleted:
+		status.SetCondition("Ready", "True", "Completed", stats)
+	case domain.RunCompletedWithErrors:
+		status.SetCondition("Ready", "True", "CompletedWithErrors", stats+"; "+run.Error)
+	case domain.RunFailed, domain.RunStale:
+		status.SetCondition("Ready", "False", "Failed", fmt.Sprintf("ingest run %s %s: %s", run.ID, run.Status, run.Error))
+	default:
+		status.SetCondition("Ready", "Unknown", "Running", fmt.Sprintf("ingest run %s is %s", run.ID, run.Status))
+	}
 }
 
 func (r *PolicyReconciler) validate(namespace, name string, spec []byte) error {
@@ -639,6 +716,7 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 		return status, nil
 	}
 	obj := apply.PolicyObject{Namespace: cr.Metadata.Namespace, Name: cr.Metadata.Name, Spec: spec, Generation: cr.Metadata.Generation}
+	var statusTenant uuid.UUID
 	if perr := r.validate(cr.Metadata.Namespace, cr.Metadata.Name, spec); perr != nil {
 		obj.Error = perr.Error()
 	}
@@ -681,6 +759,12 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 				}
 			}
 		}
+		if obj.Error == "" && r.tenantCheck != nil {
+			if cerr := r.tenantCheck(tenant.ID, spec); cerr != nil {
+				obj.Error = cerr.Error()
+			}
+		}
+		statusTenant = tenant.ID
 		if obj.Error == "" && r.syncSecrets != nil {
 			if serr := r.syncSecrets(ctx, tenant.ID, cr.Metadata.Namespace, cr.Metadata.Name, spec); serr != nil {
 				obj.Error = serr.Error()
@@ -696,6 +780,10 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 	if obj.Error != "" {
 		if r.kind == "parser" {
 			status.SetCondition("ArtifactSynced", "False", "InvalidSpec", obj.Error)
+		}
+		if rest, ok := strings.CutPrefix(obj.Error, "ObjectOutsideTenant: "); ok { // D20's reason for a ReportIngest
+			status.SetCondition("Ready", "False", "ObjectOutsideTenant", rest)
+			return status, nil
 		}
 		status.SetCondition("Ready", "False", "InvalidSpec", obj.Error)
 		return status, nil
@@ -732,6 +820,10 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 			}
 		}
 	}
+	if r.statusOf != nil && statusTenant != uuid.Nil {
+		r.statusOf(ctx, statusTenant, cr, spec, status)
+		return status, nil
+	}
 	status.SetCondition("Ready", "True", "Reconciled", msg)
 	return status, nil
 }
@@ -747,6 +839,11 @@ func (r *PolicyReconciler) Finalize(ctx context.Context, cr *PolicyCR) (*PolicyS
 	}
 	if tenant == nil {
 		return nil, true, nil
+	}
+	if r.forget != nil {
+		if err := r.forget(ctx, tenant.ID, cr.Metadata.Namespace, cr.Metadata.Name); err != nil {
+			return nil, false, err
+		}
 	}
 	return nil, true, r.store.DeleteTenantPolicy(ctx, tenant.ID, r.kind, cr.Metadata.Namespace, cr.Metadata.Name)
 }

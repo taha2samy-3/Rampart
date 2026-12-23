@@ -2,6 +2,24 @@
 
 This runbook covers continuous backups, pre-migration snapshots (D167), and Point-in-Time Recovery (PITR) for Rampart's CloudNativePG (CNPG) PostgreSQL cluster.
 
+The chart names the cluster `<release>-rampart-postgres` (for the release `rampart`: `rampart-rampart-postgres`).
+
+## 0. Requirements
+
+Backups go through the **Barman Cloud plugin** by default (`database.cnpg.backup.method: plugin`, D183). CloudNativePG removes its in-tree `barmanObjectStore` in 1.32 (deprecated since 1.26). The plugin needs:
+
+- CloudNativePG 1.30 or newer;
+- cert-manager;
+- the plugin, installed in the operator's namespace.
+
+```bash
+helm upgrade --install plugin-barman-cloud cnpg/plugin-barman-cloud --namespace cnpg-system --version 0.9.0 --wait
+```
+
+On CloudNativePG 1.31 or older without the plugin, `database.cnpg.backup.method: barmanObjectStore` keeps the in-tree way.
+
+The drill of this runbook runs in CI (`hack/e2e/backup-drill.sh`, job "Backup and PITR drill on kind"): a base backup, a recovery to a time into another release, and the checks of section 4.
+
 ## 1. Enabling Continuous Backups & WAL Archiving
 
 Create a Kubernetes Secret holding S3 credentials for the backup bucket:
@@ -12,7 +30,7 @@ kubectl -n rampart create secret generic rampart-backup-s3 \
   --from-literal=ACCESS_SECRET_KEY="$BACKUP_SECRET_KEY"
 ```
 
-Enable CNPG backups in Helm values:
+Enable backups in Helm values:
 
 ```yaml
 database:
@@ -21,45 +39,52 @@ database:
     instances: 3
     backup:
       enabled: true
+      method: plugin                             # default; barmanObjectStore on CloudNativePG <= 1.31 without the plugin
       destinationPath: "s3://rampart-backups/prod"
       endpointURL: "https://s3.internal.example" # optional for S3-compatible stores
       retentionPolicy: "30d"
       walCompression: gzip
-      schedule: "0 0 2 * * *" # daily 02:00 UTC
+      schedule: "0 0 2 * * *"                    # daily 02:00 UTC
       s3Credentials:
         existingSecret: rampart-backup-s3
 ```
 
+With the plugin, the chart creates an `ObjectStore` named `<release>-rampart-postgres-backup`. The cluster archives to the folder `serverName`, which is the cluster's name unless `backup.serverName` is set.
+
 Verify WAL archiving is healthy:
 
 ```bash
-kubectl cnpg status rampart-db -n rampart
-# Confirm: Continuous Archiving status = Working
+kubectl -n rampart get clusters.postgresql.cnpg.io rampart-rampart-postgres \
+  -o jsonpath='{.status.conditions[?(@.type=="ContinuousArchiving")].status}'   # True
 ```
 
 ## 2. Manual Pre-Upgrade Backup (Mandatory Before Data Migrations)
 
-Before upgrading to a release with data migrations (e.g. 00058/00059 per D167):
+Before upgrading to a release with data migrations (e.g. 00058/00059 per D167), save this as `backup.yaml` (with the in-tree method, `method: barmanObjectStore` and no `pluginConfiguration`):
 
-```bash
-kubectl -n rampart apply -f - <<EOF
+```yaml
 apiVersion: postgresql.cnpg.io/v1
 kind: Backup
 metadata:
-  name: rampart-pre-upgrade-$(date +%Y%m%d-%H%M%S)
+  generateName: rampart-pre-upgrade-
 spec:
   cluster:
-    name: rampart-db
-EOF
+    name: rampart-rampart-postgres
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+```
 
-kubectl -n rampart get backup -w
+```bash
+kubectl -n rampart create -f backup.yaml
+kubectl -n rampart get backups.postgresql.cnpg.io -w
 ```
 
 Wait until `PHASE=completed` before running `helm upgrade`.
 
 ## 3. Point-in-Time Recovery (PITR)
 
-To restore into a fresh CNPG cluster at a specific UTC timestamp (e.g. immediately prior to an accidental deletion or bad migration):
+Restore into a **new release** (another release name or namespace) at a UTC time, for example just before an accidental deletion or a bad migration:
 
 ```yaml
 database:
@@ -70,17 +95,21 @@ database:
       destinationPath: "s3://rampart-backups/prod"
       s3Credentials:
         existingSecret: rampart-backup-s3
+      # The restored cluster archives too, so it needs a folder of its own: CloudNativePG refuses to archive into a
+      # non-empty one ("Expected empty archive") and the cluster stays in "Setting up primary". The chart refuses the
+      # source's name when it renders.
+      serverName: "rampart-restored-2026-12-14"
     recovery:
       enabled: true
-      sourceClusterName: "rampart-db"
-      targetTime: "2026-12-14T01:30:00Z" # omit to recover to latest archived WAL
+      sourceClusterName: "rampart-rampart-postgres"   # the source's folder
+      targetTime: "2026-12-14T01:30:00Z"              # omit to recover to the latest archived WAL
 ```
 
-Deploy or upgrade with the recovery values, wait for the CNPG cluster to reach `Cluster in healthy state`, then set `database.cnpg.recovery.enabled: false` in subsequent upgrades.
+The recovery creates the owner's Secret (`<release>-rampart-postgres-app`) as initdb does, so the migration Job can sign in. Wait until the cluster is healthy. A changed `bootstrap` has no effect on a cluster that already exists, so `recovery.enabled` may stay on.
 
 ## 4. Post-Restore Verification Checklist
 
-1. Confirm `goose_db_version` matches `database.minSchemaVersion`.
+1. Confirm `goose_db_version` matches `database.minSchemaVersion`, and that a known tenant and its data came back.
 2. Verify Row-Level Security (`FORCE ROW LEVEL SECURITY`) is active on tenant-scoped tables.
 3. Verify `/healthz` and `/readyz` return `200 OK` and a test query against `/api/v1/overview` succeeds.
 4. Confirm `ScheduledBackup` resumes and WAL archiving shows `Working`.

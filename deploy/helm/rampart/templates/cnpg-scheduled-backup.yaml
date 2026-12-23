@@ -10,4 +10,11 @@ spec:
   backupOwnerReference: self
   cluster:
     name: {{ include "rampart.cnpgName" . }}
+  {{- if eq (include "rampart.cnpgBackupMethod" .) "plugin" }}
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  {{- else }}
+  method: barmanObjectStore
+  {{- end }}
 {{- end }}

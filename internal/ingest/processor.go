@@ -22,6 +22,7 @@ import (
 	"rampart/internal/normalize"
 	"rampart/internal/objectstore"
 	"rampart/internal/sbom"
+	"rampart/internal/store"
 	"rampart/internal/telemetry"
 )
 
@@ -334,6 +335,7 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	if err := p.store.ReplaceRunResults(ctx, run.TenantID, run.ID, fresh); err != nil {
 		return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)
 	}
+	p.applyCodeowners(ctx, run) // before routing, so a notification names the owner
 
 	res := Result{Status: status, Reason: reason, Stats: stats}
 	if p.router != nil && len(fresh) > 0 && (status == domain.RunCompleted || status == domain.RunCompletedWithErrors) {
@@ -381,6 +383,21 @@ func (p *Processor) routeRunFindings(ctx context.Context, run *domain.IngestRun,
 	if errs := p.router.RouteIngestRunFindings(ctx, run.TenantID, appName, findingsList); len(errs) > 0 {
 		p.logger.Warn("routing ingest run findings encountered errors",
 			"run", run.ID, "tenant", run.TenantID, "errors", len(errs))
+	}
+}
+
+// applyCodeowners matches the application's CODEOWNERS file against its findings after a run (D186), so a new finding
+// has its code owners as soon as it exists. A failure is logged, not fatal: the findings are stored, and the next run or
+// the next PUT of the file applies it.
+func (p *Processor) applyCodeowners(ctx context.Context, run *domain.IngestRun) {
+	co, ok := p.store.(interface {
+		ApplyApplicationCodeowners(ctx context.Context, tenantID, appID uuid.UUID) (store.CodeownersApplied, error)
+	})
+	if !ok {
+		return
+	}
+	if _, err := co.ApplyApplicationCodeowners(ctx, run.TenantID, run.ApplicationID); err != nil {
+		p.logger.Warn("applying CODEOWNERS after an ingest run failed", "run", run.ID, "tenant", run.TenantID, "error", err)
 	}
 }
 
@@ -1016,6 +1033,7 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams) (Res
 	if err := p.store.ReplaceRunResults(ctx, run.TenantID, run.ID, results); err != nil {
 		return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)
 	}
+	p.applyCodeowners(ctx, run)
 	stats.RecordErrors = recs.n
 	if err := p.saveRecordErrors(ctx, run, recs); err != nil {
 		return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)

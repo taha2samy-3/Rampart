@@ -65,11 +65,16 @@ type Application struct {
 	// Attributes holds arbitrary dynamic enterprise metadata for custom risk scoring policies.
 	Attributes map[string]any `json:"attributes,omitempty"`
 	// ManagedBy says who owns the row: "crd" (an Application resource is the truth), "ui" or "none" (made by ingest).
-	ManagedBy string    `json:"managed_by,omitempty"`
-	Owners    []string  `json:"owners,omitempty"`
-	Tags      []string  `json:"tags,omitempty"`
-	Version   int       `json:"version"`
-	CreatedAt time.Time `json:"created_at"`
+	ManagedBy string   `json:"managed_by,omitempty"`
+	Owners    []string `json:"owners,omitempty"`
+	// Team, OnCall and Labels are the ownership an Application resource states (docs/16 B4, D176): who owns it, who
+	// is paged, and free key/value labels. The coverage view reads them.
+	Team      string            `json:"team,omitempty"`
+	OnCall    string            `json:"on_call,omitempty"`
+	Labels    map[string]string `json:"labels,omitempty"`
+	Tags      []string          `json:"tags,omitempty"`
+	Version   int               `json:"version"`
+	CreatedAt time.Time         `json:"created_at"`
 }
 
 // Validate checks Application domain invariants.
@@ -333,7 +338,11 @@ type Finding struct {
 	Justification   string `json:"justification,omitempty"`
 	ImpactStatement string `json:"impact_statement,omitempty"`
 	// Owner is the e-mail of the member of the tenant who works on the finding, or empty (D59).
-	Owner         string     `json:"owner,omitempty"`
+	Owner string `json:"owner,omitempty"`
+	// OwnerSource is who set Owner: "codeowners" (Rampart, from the file) or "manual" (a person); empty when unset (D186).
+	OwnerSource string `json:"owner_source,omitempty"`
+	// Codeowners are the code owners of the finding's file as its application's CODEOWNERS names them (D186).
+	Codeowners    []string   `json:"codeowners,omitempty"`
 	DuplicateOfID *uuid.UUID `json:"duplicate_of_id,omitempty"`
 	Tags          []string   `json:"tags,omitempty"`
 	// RiskAcceptanceID is set while the finding is risk_accepted through a risk acceptance (D39).

@@ -3,6 +3,8 @@ name: CI & Supply Chain
 on:
   push:
     branches: [main]
+    # A release tag runs the whole battery again and publishes the image under its version (D181).
+    tags: ["v*.*.*"]
   pull_request:
     branches: [main]
 
@@ -66,10 +68,23 @@ jobs:
           go test -race -timeout 45m -shuffle=on -parallel 4 -count=1 -v ./internal/ingest/ > /tmp/ingest.txt 2>&1 || { tail -80 /tmp/ingest.txt; exit 1; }
           grep -E '^--- (PASS|FAIL)' /tmp/ingest.txt | sed -E 's/.*\(([0-9.]+)s\)/\1 &/' | sort -rn | head -15
           tail -3 /tmp/ingest.txt
-      - name: Fuzz untrusted inputs (30 s each)
+      - name: Fuzz untrusted inputs (20 s each; D184)
         run: |
-          go test ./internal/domain -run '^$' -fuzz '^FuzzCheckProof$' -fuzztime 30s
-          go test ./internal/query/grammar -run '^$' -fuzz '^FuzzParse$' -fuzztime 30s
+          set -e
+          fuzz() { echo "== $1 $2"; go test "./internal/$1" -run '^$' -fuzz "^$2\$" -fuzztime 20s; }
+          fuzz domain FuzzCheckProof
+          fuzz domain FuzzParseAndScoreCVSS
+          fuzz domain FuzzReleaseMatch
+          fuzz domain FuzzCheckReportIngestObject
+          fuzz domain FuzzCodeownersMatch
+          fuzz domain FuzzNoteMentions
+          fuzz query/grammar FuzzParse
+          fuzz query/sqlbuilder FuzzBuildFindingQuery
+          fuzz query/sqlbuilder FuzzCursor
+          fuzz registry FuzzPackageOfPurl
+          fuzz registry FuzzOutdated
+          fuzz ingest FuzzFederationToken
+          fuzz auth FuzzSAMLACSNeverSignsInUnsigned
       - uses: actions/upload-artifact@v4
         with: {name: coverage-unit, path: coverage-unit.out}
 
@@ -169,6 +184,17 @@ jobs:
         run: helm dependency update deploy/helm/rampart
       - name: helm lint
         run: helm lint deploy/helm/rampart
+      - name: CloudNativePG backup and recovery render tests (D183)
+        run: hack/helm-tests/cnpg-backup.sh
+      - name: Operator switch render tests (D206)
+        run: hack/helm-tests/operator-switch.sh
+      - uses: sigstore/cosign-installer@v3.7.0
+      - name: Every pinned parser module is signed by its repository's CI (A18, D185)
+        run: hack/verify-module-signatures.sh
+      - name: Air-gap bundle (every rendered image pinned, the parser modules of both delivery modes included; D181)
+        run: |
+          hack/airgap-bundle.sh "$RUNNER_TEMP/airgap"
+          cat "$RUNNER_TEMP"/airgap/rampart-airgap-*/images.txt
       - name: helm template (bundled CNPG and SeaweedFS)
         run: helm template t deploy/helm/rampart --namespace rampart > /dev/null
       - name: helm template (external database and S3)
@@ -314,6 +340,90 @@ jobs:
         if: always()
         run: shellcheck -S warning hack/e2e/kind.sh hack/test-modules.sh deploy/compose/init.sh
 
+  backup-drill:
+    # The backup and point-in-time recovery drill of the runbook (docs/56 B6, D183): back up through the Barman Cloud
+    # plugin to the bundled SeaweedFS, restore to a time into another release, and check what came back.
+    name: Backup and PITR drill on kind
+    needs: [test-unit, test-store, test-operator, helm, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+      - uses: azure/setup-helm@v4
+      - uses: ko-build/setup-ko@v0.8
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: rampart-backup
+      - name: Build the image into the kind node
+        run: |
+          KO_DOCKER_REPO=ko.local ko build --bare --tags drill ./cmd/rampart
+          kind load docker-image ko.local:drill --name rampart-backup
+      - name: Backup and restore drill
+        env:
+          IMAGE_REPO: ko.local
+          IMAGE_TAG: drill
+        run: hack/e2e/backup-drill.sh
+      - name: ShellCheck
+        if: always()
+        run: shellcheck -S warning hack/e2e/backup-drill.sh hack/helm-tests/cnpg-backup.sh hack/helm-tests/operator-switch.sh
+
+  upgrade:
+    # Upgrade and rollback across releases (docs/56 C3, D179): the last release tag, built from its own source and
+    # installed with its own chart, then this commit's CRDs, chart and image, then a rollback to the release.
+    name: Upgrade from the last release on kind
+    needs: [test-unit, test-store, test-operator, helm, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KIND_CLUSTER_NAME: rampart-upgrade
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+      - uses: azure/setup-helm@v4
+      - uses: ko-build/setup-ko@v0.8
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: rampart-upgrade
+      - name: Check out the last release tag beside this commit
+        id: old
+        run: |
+          tag="$(git describe --tags --abbrev=0 --match 'v*' HEAD^)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          git worktree add "$RUNNER_TEMP/old" "$tag"
+          mkdir -p "$RUNNER_TEMP/old/web/dist" && cp -r web/dist/. "$RUNNER_TEMP/old/web/dist/"
+          echo "upgrading from $tag"
+      - name: Build both images into the kind node
+        run: |
+          (cd "$RUNNER_TEMP/old" && KO_DOCKER_REPO=ko.local ko build --bare --tags old ./cmd/rampart)
+          KO_DOCKER_REPO=ko.local ko build --bare --tags new ./cmd/rampart
+          kind load docker-image ko.local:old ko.local:new --name rampart-upgrade
+      - name: Install the release, upgrade to this commit, roll back
+        env:
+          OLD_CHART: ${{ runner.temp }}/old/deploy/helm/rampart
+          OLD_IMAGE_REPO: ko.local
+          OLD_IMAGE_TAG: old
+          IMAGE_REPO: ko.local
+          IMAGE_TAG: new
+        run: hack/e2e/upgrade-from-tag.sh
+      - name: ShellCheck the upgrade script
+        if: always()
+        run: shellcheck -S warning hack/e2e/upgrade-from-tag.sh
+
   compose:
     # The quick start from a clean checkout: init.sh, build the image (UI included), start Dex, PostgreSQL
     # and the object store, then sign in both ways. This also proves the Dockerfiles build.
@@ -398,8 +508,8 @@ jobs:
     # Only on main: push the image by digest, sign it keyless with cosign, attach the SBOM
     # attestation (docs/15). SLSA provenance is produced by the next job.
     name: Publish & Sign
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build, helm, e2e]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [build, helm, e2e, upgrade, backup-drill]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -430,7 +540,10 @@ jobs:
         run: |
           repo_lower=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
           export KO_DOCKER_REPO="ghcr.io/${repo_lower}"
-          REF=$(ko build --bare --tags "${GITHUB_SHA}" ./cmd/rampart)
+          tags="${GITHUB_SHA}"
+          # A release tag also publishes the version the chart's appVersion names (v1.2.3 -> 1.2.3; helm-release.yml).
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tags="${tags},${GITHUB_REF_NAME#v}"; fi
+          REF=$(ko build --bare --tags "$tags" ./cmd/rampart)
           echo "image=${REF%@*}" >> "$GITHUB_OUTPUT"
           echo "digest=${REF#*@}" >> "$GITHUB_OUTPUT"
           echo "$REF" > image-ref.txt

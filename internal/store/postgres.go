@@ -139,7 +139,7 @@ const findingCols = `id, tenant_id, finding_key, dedup_scope, asset_id, applicat
 	resolved_at, coalesce(resolution, ''), reopened_count, occurrence_count, version, created_at, updated_at,
 	coalesce(justification, ''), coalesce(impact_statement, ''), duplicate_of_id, tags, risk_acceptance_id,
 	coalesce(nullif(risk_band, ''), 'low'), kev, coalesce(epss_bucket, ''), sla_start, sla_due_date, sla_breached_at, sla_paused_at, secret_verified,
-	coalesce(owner, '')`
+	coalesce(owner, ''), coalesce(owner_source, ''), codeowners`
 
 func scanFinding(row pgx.Row) (*domain.Finding, error) {
 	var (
@@ -158,7 +158,7 @@ func scanFinding(row pgx.Row) (*domain.Finding, error) {
 		&f.ResolvedAt, &resolution, &f.ReopenedCount, &f.OccurrenceCount, &f.Version, &f.CreatedAt, &f.UpdatedAt,
 		&f.Justification, &f.ImpactStatement, &f.DuplicateOfID, &f.Tags, &f.RiskAcceptanceID,
 		&band, &f.KEV, &f.EPSSBucket, &f.SLAStart, &f.SLADue, &f.SLABreachedAt, &f.SLAPausedAt, &f.SecretVerified,
-		&f.Owner,
+		&f.Owner, &f.OwnerSource, &f.Codeowners,
 	)
 	if err != nil {
 		return nil, err
@@ -1015,17 +1015,21 @@ func (s *PostgresStore) LookupApplication(ctx context.Context, tenantID uuid.UUI
 // applicationCols and scanApplication read every field the score and the SLA use (D40, D55).
 const applicationCols = `id, tenant_id, slug, name, coalesce(description, ''), business_criticality, internet_facing,
 	data_classification, compensating_controls, owners, selectors, lifecycle, version, created_at, coalesce(hierarchy_path, ''),
-	compliance_scope, managed_by, type, repository, branch, environment, attributes, release_tags`
+	compliance_scope, managed_by, type, repository, branch, environment, attributes, release_tags, team, on_call, labels`
 
 func scanApplication(row pgx.Row, app *domain.Application) error {
-	var owners, selectors, attrs []byte
+	var owners, selectors, attrs, labels []byte
 	var hPath string
 	if err := row.Scan(&app.ID, &app.TenantID, &app.Slug, &app.Name, &app.Description, &app.BusinessCriticality, &app.InternetFacing,
 		&app.DataClassification, &app.CompensatingControls, &owners, &selectors, &app.Lifecycle, &app.Version, &app.CreatedAt, &hPath,
-		&app.ComplianceScope, &app.ManagedBy, &app.Type, &app.Repository, &app.Branch, &app.Environment, &attrs, &app.ReleaseTags); err != nil {
+		&app.ComplianceScope, &app.ManagedBy, &app.Type, &app.Repository, &app.Branch, &app.Environment, &attrs, &app.ReleaseTags,
+		&app.Team, &app.OnCall, &labels); err != nil {
 		return err
 	}
 	app.HierarchyPath = hPath
+	if len(labels) > 2 {
+		_ = json.Unmarshal(labels, &app.Labels)
+	}
 	if len(owners) > 0 {
 		_ = json.Unmarshal(owners, &app.Owners)
 	}
@@ -1036,6 +1040,15 @@ func scanApplication(row pgx.Row, app *domain.Application) error {
 		_ = json.Unmarshal(attrs, &app.Attributes)
 	}
 	return nil
+}
+
+// labelsJSON is an application's labels as stored: an object, {} when there are none (the column is NOT NULL).
+func labelsJSON(l map[string]string) []byte {
+	if len(l) == 0 {
+		return []byte("{}")
+	}
+	b, _ := json.Marshal(l)
+	return b
 }
 
 // ErrApplicationExists is returned by CreateApplication when the slug is taken, usually by a concurrent ingest.
@@ -1564,8 +1577,9 @@ func (s *PostgresStore) SaveApplication(ctx context.Context, app domain.Applicat
 			INSERT INTO application (id, tenant_id, slug, name, description, business_criticality, internet_facing,
 			                         data_classification, compensating_controls, owners, selectors, lifecycle, version, created_at, managed_by,
 			                         hierarchy_node_id, hierarchy_path, compliance_scope, type, repository, branch, environment, attributes,
-			                         release_tags)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, $13, 'crd', $14, $15, $16, $17, $18, $19, $20, $21, $22)
+			                         release_tags, team, on_call, labels)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, $13, 'crd', $14, $15, $16, $17, $18, $19, $20, $21, $22,
+			        $23, $24, $25)
 			ON CONFLICT (tenant_id, slug) DO UPDATE SET
 				name = EXCLUDED.name, description = EXCLUDED.description,
 				business_criticality = EXCLUDED.business_criticality, internet_facing = EXCLUDED.internet_facing,
@@ -1573,14 +1587,14 @@ func (s *PostgresStore) SaveApplication(ctx context.Context, app domain.Applicat
 				owners = EXCLUDED.owners, selectors = EXCLUDED.selectors, lifecycle = EXCLUDED.lifecycle, managed_by = 'crd',
 				compliance_scope = EXCLUDED.compliance_scope, type = EXCLUDED.type, repository = EXCLUDED.repository,
 				branch = EXCLUDED.branch, environment = EXCLUDED.environment, attributes = EXCLUDED.attributes,
-				release_tags = EXCLUDED.release_tags,
+				release_tags = EXCLUDED.release_tags, team = EXCLUDED.team, on_call = EXCLUDED.on_call, labels = EXCLUDED.labels,
 				hierarchy_node_id = COALESCE(EXCLUDED.hierarchy_node_id, application.hierarchy_node_id),
 				hierarchy_path = COALESCE(EXCLUDED.hierarchy_path, application.hierarchy_path),
 				version = application.version + 1`,
 			app.ID, app.TenantID, app.Slug, app.Name, app.Description, app.BusinessCriticality, app.InternetFacing,
 			nonNil(app.DataClassification), nonNil(app.CompensatingControls), owners, selectors, app.Lifecycle, createdAt,
 			hNodeID, nonEmpty(hPath), nonNil(app.ComplianceScope), app.Type, app.Repository, app.Branch, app.Environment, attrsJSON,
-			nonNil(app.ReleaseTags)); err != nil {
+			nonNil(app.ReleaseTags), app.Team, app.OnCall, labelsJSON(app.Labels)); err != nil {
 			return err
 		}
 		if hPath != "" {
@@ -1664,7 +1678,7 @@ func (s *PostgresStore) findOneApplication(ctx context.Context, tenantID uuid.UU
 		SELECT id, tenant_id, hierarchy_node_id, coalesce(hierarchy_path, ''), slug, name,
 		       coalesce(description, ''), business_criticality, internet_facing, data_classification,
 		       compensating_controls, compliance_scope, selectors, lifecycle, type, repository, branch,
-		       environment, owners, tags, version, created_at, release_tags
+		       environment, owners, tags, version, created_at, release_tags, team, on_call, labels
 		FROM application
 		WHERE tenant_id = $1 AND ` + where + `
 		ORDER BY slug
@@ -1678,14 +1692,17 @@ func (s *PostgresStore) findOneApplication(ctx context.Context, tenantID uuid.UU
 		defer rows.Close()
 		for rows.Next() {
 			var a domain.Application
-			var rawSelectors, rawOwners []byte
+			var rawSelectors, rawOwners, rawLabels []byte
 			if err := rows.Scan(
 				&a.ID, &a.TenantID, &a.HierarchyNodeID, &a.HierarchyPath, &a.Slug, &a.Name,
 				&a.Description, &a.BusinessCriticality, &a.InternetFacing, &a.DataClassification,
 				&a.CompensatingControls, &a.ComplianceScope, &rawSelectors, &a.Lifecycle, &a.Type, &a.Repository, &a.Branch,
-				&a.Environment, &rawOwners, &a.Tags, &a.Version, &a.CreatedAt, &a.ReleaseTags,
+				&a.Environment, &rawOwners, &a.Tags, &a.Version, &a.CreatedAt, &a.ReleaseTags, &a.Team, &a.OnCall, &rawLabels,
 			); err != nil {
 				return err
+			}
+			if len(rawLabels) > 2 {
+				_ = json.Unmarshal(rawLabels, &a.Labels)
 			}
 			if len(rawSelectors) > 0 {
 				_ = json.Unmarshal(rawSelectors, &a.Selectors)
@@ -2179,6 +2196,8 @@ func (s *PostgresStore) UpdateFindingTriage(ctx context.Context, tenantID uuid.U
 				risk_score = $17, risk_band = $18, sla_due_date = $19, sla_paused_at = $20, sla_breached_at = $21, sla_start = $22,
 				sla_warned_at = CASE WHEN sla_due_date IS DISTINCT FROM $19 THEN NULL ELSE sla_warned_at END,
 				owner = $23,
+				-- D186: a person who changes the owner decides it; CODEOWNERS no longer replaces it.
+				owner_source = CASE WHEN owner IS DISTINCT FROM $23 THEN 'manual' ELSE owner_source END,
 				version = version + 1, updated_at = NOW()
 			WHERE tenant_id = $1 AND id = $2 AND version = $3`,
 			tenantID, f.ID, expectedVersion,

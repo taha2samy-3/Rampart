@@ -45,9 +45,9 @@ create the Secret and the chart reads it.
 
 | Key | Default | What it does |
 |---|---|---|
-| `replicaCount` | `1` | Pods of the Deployment. Keep it at 1: `-target=all` also runs the operator and the scheduler in every replica and there is no leader election yet (doc 15). The schema refuses less than 1. |
+| `replicaCount` | `1` | Pods of the Deployment. More than one is supported (D178): the operator runs under leader election, and every periodic loop takes a PostgreSQL advisory lock or a claim. `values-ha.yaml` sets 3. The schema refuses less than 1. |
 | `image.repository` | `ghcr.io/rampart-aspm/rampart` | The image of the server, of the migrate Job and of the maintenance CronJob. |
-| `image.tag` | `v0.1.1` | The tag. Empty means the chart's `appVersion`. |
+| `image.tag` | `""` | The tag. Empty means the chart's `appVersion`: a release packages the chart with its version as `appVersion` and publishes the image under that version (D181). |
 | `image.pullPolicy` | `IfNotPresent` | Pull policy of the same three. |
 | `imagePullSecrets` | `[]` | Secrets for a private registry, on the pod. |
 | `nameOverride`, `fullnameOverride` | `""` | Replace the chart name, or the whole resource name prefix, in every resource name. |
@@ -85,8 +85,15 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.image` | `ghcr.io/cloudnative-pg/postgresql:16.4` | The PostgreSQL image. |
 | `database.cnpg.podMonitor` | `false` | Sets `enablePodMonitor` on the cluster. |
 | `database.cnpg.storage.size` | `20Gi` | Volume size per instance. |
+| `database.cnpg.backup.enabled` | `false` | WAL archiving and a ScheduledBackup to an S3 bucket (H13, D183; `docs/runbooks/disaster-recovery.md`). |
+| `database.cnpg.backup.method` | `plugin` | `plugin`: the Barman Cloud plugin, which needs CloudNativePG ≥ 1.30, cert-manager and the plugin installed. `barmanObjectStore`: the in-tree way, removed in CloudNativePG 1.32. Anything else fails the render. |
+| `database.cnpg.backup.serverName` | `""` | The cluster's folder in the bucket. Empty means the cluster's name. With recovery on, it must differ from `recovery.sourceClusterName` (the render fails otherwise). |
+| `database.cnpg.backup.destinationPath`, `endpointURL` | `""` | The bucket path (`s3://…`) and an S3-compatible endpoint. `destinationPath` is required with backup or recovery. |
+| `database.cnpg.backup.retentionPolicy`, `walCompression`, `schedule` | `30d`, `gzip`, `0 0 2 * * *` | Retention (on the `ObjectStore` with the plugin), WAL compression, and the 6-field schedule of the ScheduledBackup. |
+| `database.cnpg.backup.s3Credentials.existingSecret`, `accessKeyIdKey`, `secretAccessKeyKey` | `""`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | The Secret with the bucket's keys. Required with backup or recovery. |
+| `database.cnpg.recovery.enabled`, `sourceClusterName`, `targetTime` | `false`, `""`, `""` | Bootstrap from the archive of `sourceClusterName` (required), up to `targetTime` (RFC 3339) or the latest WAL. Creates the owner's Secret as initdb does. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
-| `database.minSchemaVersion` | `74` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.minSchemaVersion` | `78` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
 
 ### 3.4 `objectStorage` and `seaweedfs`
 
@@ -192,7 +199,7 @@ Minimums are enforced: `auditDays` and `eventsDays` at least 365 (PCI DSS 10.5.1
 
 | Key | Default | What it does |
 |---|---|---|
-| `operator.enabled` | `true` | Installs the operator's permissions (RBAC), and lets the pod use the Kubernetes API (it mounts the ServiceAccount token). |
+| `operator.enabled` | `true` | Installs the operator's permissions (RBAC), and lets the pod use the Kubernetes API (it mounts the ServiceAccount token). `false` also switches the operator off in the server, whatever `operator.mode` says; the chart refuses it together with `mode: on`. |
 | `operator.mode` | `auto` | `auto` starts the operator when the pod runs in a cluster (or has a kubeconfig) and carries on without it otherwise. `on` refuses to start when there is no cluster configuration. `off` never starts it. The schema checks the three words. |
 
 ### 3.9 `metrics`

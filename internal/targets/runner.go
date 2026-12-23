@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -325,6 +326,17 @@ func (r *Runner) Run(ctx context.Context) error {
 		gw.SetObjectStore(objects)
 	}
 	gw.UseProcessor(processor)
+	gw.SetRawBucket(r.cfg.ObjectStorage.BucketRaw)
+	// ReportIngest (A3, D177): the reports a resource names in the raw bucket become runs, every 30 seconds, one
+	// replica at a time. It reads every tenant's resources, so it needs the system role, and it reads objects.
+	switch {
+	case sysStore != nil && objects != nil:
+		go ingest.RunReportIngestLoop(ctx, gw, sysStore, sysStore.Pool(), 30*time.Second, r.logger)
+	case sysStore == nil:
+		r.logger.Warn("report ingest: ReportIngest needs the system database role (database.systemUrl); no run is started from one")
+	default:
+		r.logger.Warn("report ingest: ReportIngest needs object storage; no run is started from one")
+	}
 
 	queryAPI := query.NewAPIWithAuth(storeBackend, feeds, authn)
 	queryAPI.SetSSRFAllowlist(allowlist) // the connector dry-run validation applies the same scoped allowlist (D77, D82)
@@ -857,7 +869,11 @@ func readSecretFile(path string) ([]byte, error) {
 func (r *Runner) operatorRESTConfig() (*rest.Config, string, error) {
 	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
 		c, err := rest.InClusterConfig()
-		return c, "in-cluster", err
+		// Every pod has the variable, but one with automountServiceAccountToken off has no token: it has no access to
+		// the API, so there is no cluster to reconcile (D206).
+		if !errors.Is(err, fs.ErrNotExist) {
+			return c, "in-cluster", err
+		}
 	}
 	if path := r.cfg.Operator.Kubeconfig; path != "" {
 		c, err := clientcmd.BuildConfigFromFlags("", path)
@@ -877,9 +893,9 @@ func (r *Runner) startOperator(ctx context.Context, st store.Store, sys *store.P
 	}
 	if rc == nil {
 		if mode == "on" {
-			return fmt.Errorf("operator.mode=on but there is no in-cluster configuration and no --kubeconfig")
+			return fmt.Errorf("operator.mode=on but there is no in-cluster configuration (not in a cluster, or no ServiceAccount token is mounted) and no --kubeconfig")
 		}
-		r.logger.Info("operator not started: not in a cluster and no --kubeconfig (operator.mode=auto)")
+		r.logger.Info("operator not started: not in a cluster, or no ServiceAccount token is mounted, and no --kubeconfig (operator.mode=auto)")
 		return nil
 	}
 	if sys == nil {

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -69,6 +70,34 @@ func TestApplicationSpecComplianceScope(t *testing.T) {
 	for _, bad := range []string{"PCI", "", "-pci", "pci dss"} {
 		if _, err := (ApplicationSpec{ComplianceScope: []string{bad}}).ToApplication(uuid.New(), uuid.New(), "shop"); err == nil {
 			t.Errorf("scope %q must be refused", bad)
+		}
+	}
+}
+
+func TestApplicationSpec_Ownership(t *testing.T) {
+	id, tn := uuid.New(), uuid.New()
+	app, err := ApplicationSpec{Team: " core ", OnCall: "opsgenie:core", Labels: map[string]string{"tier": " 1 ", "acme.com/owner": "x"}}.ToApplication(id, tn, "a")
+	if err != nil || app.Team != "core" || app.OnCall != "opsgenie:core" || app.Labels["tier"] != "1" || app.Labels["acme.com/owner"] != "x" {
+		t.Fatalf("%+v %v", app, err)
+	}
+	if app, _ := (ApplicationSpec{}).ToApplication(id, tn, "a"); app.Labels != nil || app.Team != "" {
+		t.Fatalf("nothing stated, nothing kept: %+v", app)
+	}
+	many := map[string]string{}
+	for i := 0; i <= maxLabels; i++ {
+		many["k"+strconv.Itoa(i)] = "v"
+	}
+	for name, spec := range map[string]ApplicationSpec{
+		"long team":       {Team: strings.Repeat("t", maxTeam+1)},
+		"two-line team":   {Team: "a\nb"},
+		"long on-call":    {OnCall: strings.Repeat("o", maxOnCall+1)},
+		"bad label key":   {Labels: map[string]string{"has space": "v"}},
+		"bad label key 2": {Labels: map[string]string{"-x": "v"}},
+		"long label":      {Labels: map[string]string{"k": strings.Repeat("v", maxLabelValue+1)}},
+		"too many labels": {Labels: many},
+	} {
+		if _, err := spec.ToApplication(id, tn, "a"); err == nil {
+			t.Errorf("%s: expected a refusal", name)
 		}
 	}
 }

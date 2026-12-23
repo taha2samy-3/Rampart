@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,11 +36,16 @@ func (s *PostgresStore) CreateNotification(ctx context.Context, tenantID uuid.UU
 		n.CreatedAt = time.Now().UTC()
 	}
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO notification (id, tenant_id, kind, title, body, link, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-			n.ID, tenantID, n.Kind, n.Title, n.Body, n.Link, n.CreatedAt)
+		_, err := tx.Exec(ctx, `INSERT INTO notification (id, tenant_id, kind, title, body, link, created_at, recipient)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+			n.ID, tenantID, n.Kind, n.Title, n.Body, n.Link, n.CreatedAt, nonEmpty(strings.ToLower(n.Recipient)))
 		return err
 	})
 }
+
+// forUser keeps the notifications for everyone and those for this one user ($2, as actorOf names them): a mention of
+// someone else is not shown to you (D188).
+const forUser = `(n.recipient IS NULL OR n.recipient = lower($2))`
 
 func (s *PostgresStore) ListNotifications(ctx context.Context, tenantID uuid.UUID, user string, limit int) ([]domain.Notification, int, error) {
 	out := []domain.Notification{}
@@ -48,7 +54,8 @@ func (s *PostgresStore) ListNotifications(ctx context.Context, tenantID uuid.UUI
 		rows, err := tx.Query(ctx, `
 			SELECT n.id, n.kind, n.title, n.body, n.link, n.created_at,
 			       n.created_at > coalesce((SELECT read_at FROM notification_marker WHERE tenant_id = $1 AND user_ref = $2), '-infinity')
-			FROM notification n WHERE n.tenant_id = $1 ORDER BY n.created_at DESC, n.id LIMIT $3`, tenantID, user, limit)
+			FROM notification n WHERE n.tenant_id = $1 AND `+forUser+`
+			ORDER BY n.created_at DESC, n.id LIMIT $3`, tenantID, user, limit)
 		if err != nil {
 			return err
 		}
@@ -64,7 +71,7 @@ func (s *PostgresStore) ListNotifications(ctx context.Context, tenantID uuid.UUI
 			return err
 		}
 		// The count is of all unread, not only of the page returned.
-		return tx.QueryRow(ctx, `SELECT count(*) FROM notification WHERE tenant_id = $1
+		return tx.QueryRow(ctx, `SELECT count(*) FROM notification n WHERE n.tenant_id = $1 AND `+forUser+`
 			AND created_at > coalesce((SELECT read_at FROM notification_marker WHERE tenant_id = $1 AND user_ref = $2), '-infinity')`,
 			tenantID, user).Scan(&unread)
 	})

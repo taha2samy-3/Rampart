@@ -47,9 +47,10 @@ function TriageForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
       if (state === 'duplicate') body.duplicateOf = duplicateOf.trim();
       return triageFinding(f.id, body, f.version);
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: qk.findings.all() });
-      toast.info(t('triage.done'));
+      const notified = res?.mentioned ?? [];
+      toast.info(notified.length > 0 ? t('triage.doneNotified', { who: notified.join(', ') }) : t('triage.done'));
       onDone();
     },
   });

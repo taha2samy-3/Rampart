@@ -3299,3 +3299,437 @@ The tenant column follows docs/54 §3, which required row-level security.
 - No run against a real private registry (Nexus, Artifactory, GitHub Packages) or in a cluster.
 - The PostgreSQL test runs in CI only.
 - Public registries change their answers: the saved fixtures show the format as of 2026-12-22.
+
+## D176: an application's team, on-call and labels are stored from its resource (B4) (2026-12-22)
+
+**Context.** `ApplicationSpec` had `team`, `onCall` and `labels`, and migration 71 added the columns. `domain.Application` had no such fields, and no store code wrote them, so they were always empty. The coverage view (B6) read them as empty (docs/56 B2, B8).
+
+**Decision.**
+- `domain.Application` carries `Team`, `OnCall` and `Labels`. `ToApplication` validates them and trims them:
+  - team: one line, at most 128 characters;
+  - on-call: one line, at most 256 characters;
+  - labels: at most 32. A key is a label name with an optional DNS prefix, as in Kubernetes. A value is one line of at most 256 characters.
+- `SaveApplication` writes them, and every application read returns them.
+- A resource that drops a field clears it. A changed resource replaces the labels; it does not merge them, because the resource is the truth for a `crd`-managed row (D55).
+- The CRD states the same limits.
+
+**Why.** These are the ownership fields docs/04 describes, and the coverage view already shows them. Limits keep one resource from filling a row. The key rule follows Kubernetes label names, which the people writing these resources already know.
+
+**Built.** `internal/domain/application_spec.go`, `entities.go`, `internal/store/postgres.go`, and the Application CRD (both copies and the bundle).
+
+**Tests.**
+- `TestApplicationSpec_Ownership`: trimming and the refusals.
+- `internal/store/application_ownership_test.go`: read by id and by slug, the coverage view, a dropped field cleared, labels replaced. It runs in CI.
+
+**Not built (rest of B4).**
+- **CODEOWNERS.** `domain.ParseCodeowners` exists, nothing calls it, and nothing brings a repository's CODEOWNERS file to the server.
+  - Its matcher also differs from GitHub's rules. `docs/*` matches nested files, where GitHub matches only direct children. A pattern without a slash is not matched at any depth. `**` is not handled.
+  - It is to be rewritten against GitHub's documented rules before it is wired.
+- **Backstage.** None.
+
+## D177: a ReportIngest becomes the run a presigned upload would make; the server starts it and the operator reports it (A3) (2026-12-22)
+
+**Context.** The `ReportIngest` reconciler validated the spec and stored it. Nothing read the object, ran a parser or made a run (docs/56 B1).
+
+**Decision.**
+- **Who does what.** The server starts the run, because it holds the gateway, the object store and the job queue. A loop runs every 30 seconds, as the system role, on one replica (advisory lock). It reads every tenant's `ReportIngest` rows that are in force. For each one without a run for its current spec, it calls `Gateway.StartReportIngest`.
+- **One run per spec.** The report becomes an upload that is complete from the start, then the same run the presigned `complete` makes, through the same code (`startRunTx`): the same claim (D173), asset, track and parse job, in one transaction.
+  - The upload's idempotency key is the resource plus a hash of its parsed spec. Re-applying the same resource starts nothing; a changed spec starts one new run. Concurrent replicas meet on the key.
+  - The object is read once to take its SHA-256, or to check the one `spec.sha256` gives. The worker checks it again before parsing (D9).
+- **Tenant boundary (D20).** The object must lie under `tenants/<tenant id>/` in Rampart's raw bucket.
+  - The operator refuses any other key with `Ready=False`, reason `ObjectOutsideTenant`.
+  - The server checks again before reading, and refuses a `bucket` other than the raw bucket.
+- **Nothing is created for what cannot run (fail fast, AGENTS.md §1).** In these cases no upload, asset or run is made:
+  - an unknown parser;
+  - a parser whose WASM module is not installed;
+  - a missing object;
+  - an object larger than `ingest.maxReportBytes`;
+  - a wrong SHA-256;
+  - an application that does not exist.
+
+  The server records the reason in `report_ingest_state` (migration 00075, per tenant, RLS). A missing object, a missing application or a missing module are tried again each round. The others wait for a new spec.
+- **Status.** The operator writes `Ready` from that state and the run:
+  - `Unknown`, reason `Pending` or `Running`: the resource is looked at again every 30 seconds;
+  - `True`, reason `Completed` or `CompletedWithErrors`, with the counts;
+  - `False`, with the reason why it cannot start, or `Failed` with the run's error.
+
+  Deleting the resource removes the state row. The run and its findings stay, as for every upload.
+- **Spec.**
+  - `track` is refused: the track comes from the branch and the application, as for every upload (D10, D173).
+  - `ephemeral: true` is the upload option `noClose`: the run adds and updates findings and closes none.
+  - `repository`, `refType`, `imageRef` and `sha256` are added, so a ReportIngest names what an upload names.
+
+**Why.** docs/04 describes a declarative request for a report already in storage, and D20 bounds it to the tenant's prefix. Going through the presigned path's own code means a report gets the same claim, track and closing rules whichever way it came. A separate path would drift from it. The state table exists because the operator cannot otherwise know why the server did not start a run. Status throttling (D21) is kept: status is written only when it changes.
+
+**Built.**
+- `internal/domain/report_ingest.go`.
+- `internal/ingest/report_ingest.go`: `StartReportIngest`, the round and the loop.
+- `startRunTx`, extracted from `handleCompleteUpload`.
+- `internal/operator/reconciler.go`: the tenant check, the status and the cleanup.
+- `internal/store/report_ingest_state.go` and migration 00075.
+- The CRD (both copies and the bundle).
+
+**Tests.**
+- `internal/ingest/report_ingest_test.go`: no object, then a run with findings after it appears; no second run for the same spec; one new run for a changed spec; every refusal with its reason; another tenant's object never read. A mutation that removes the prefix check makes it fail.
+- `internal/operator/report_ingest_test.go`: pending, refused, running, completed, failed, a state for an older spec ignored, `ObjectOutsideTenant`, cleanup.
+- `internal/store/report_ingest_state_test.go`: RLS, replace, delete. It runs in CI.
+
+**Not built.**
+- `ttlSecondsAfterFinished` and garbage collection of finished resources (docs/04).
+- A `findingsURL` in status (docs/13).
+- Per-resource closing options beyond `ephemeral`.
+
+**Not verified.** No run in a cluster: the loop and the operator's 30-second requeue together were tested as separate parts.
+
+## D178: more than one replica is supported, and the kind e2e runs three (C4) (2026-12-22)
+
+**Context.** `values.yaml` told people to keep one replica: "there is no leader election yet". `values-ha.yaml` ran three. The operator has had leader election since D1's split, and no test ran more than one replica (docs/56 C4).
+
+**Checked in the code.** Every background loop the server starts (`internal/targets/runner.go`) takes a PostgreSQL advisory lock before it works, so only one replica runs it at a time:
+- the SLA and acceptance sweeps (`scoring`, `workflow`);
+- retention;
+- the feed scheduler (`enrich/fetch.go`);
+- analysis (`analysis/sweeper.go`);
+- tickets (`connectors/tickets.go`);
+- compliance snapshots;
+- package registries (D175);
+- ReportIngest (D177).
+
+Two do not, by design:
+- the live hub polls `live_event` for its own streams in every replica;
+- River's own leader runs its periodic jobs.
+
+Sessions, OIDC and SAML state, the SAML replay record and the analysis cooldown live in PostgreSQL or in signed cookies, not in a replica's memory. The operator uses controller-runtime leader election on a Lease in the release namespace.
+
+**Decision.** The comment in `values.yaml` and docs/37 say that more than one replica is supported. The kind e2e (`hack/e2e/kind.sh`) gains a step:
+1. upgrade to three replicas;
+2. require three ready;
+3. find the operator Lease's holder and delete that pod;
+4. require another replica to take the Lease within 120 s;
+5. apply an Application and require `Ready=True`, so a resource is still reconciled after the failover;
+6. require three ready again.
+
+**Not verified.**
+- Several nodes and zones: kind has one node, so anti-affinity and the zone spread are not exercised.
+- Load across replicas.
+- A failover while an ingest run or a sweep is in progress. The locks are session locks, so a dead replica's lock goes with its connection, but no test kills a replica in the middle of a sweep.
+
+
+## D179: CI upgrades from the last release tag to the commit and rolls back (C3) (2026-12-22)
+
+**Context.** `hack/e2e/kind.sh` upgraded only to the same build; `UPGRADE_TO_IMAGE_*` was never set in CI, so no upgrade from a released version ran (docs/56 C3). Tags `v0.3.x` exist.
+
+**Decision.** A CI job `upgrade` runs `hack/e2e/upgrade-from-tag.sh` on a kind cluster:
+1. check out the last `v*` tag reachable from the commit (`git describe --tags --abbrev=0 --match 'v*' HEAD^`: from the parent, so a tag push does not upgrade from itself) in a worktree, and build its image and this commit's image with ko;
+2. install the tag's chart and image, create a Tenant and an Application;
+3. apply this commit's CRD bundle server-side (Helm does not upgrade `crds/`), then `helm upgrade` to this commit's chart and image;
+4. require: the schema version equals `CurrentExpectedSchemaVersion`, the Application keeps its id, the session key is kept, a new Application using a new field (`team`) becomes Ready;
+5. `helm rollback` to revision 1; require the old image to run, the schema not to go back (migrations are expand-only, D124), and the old operator to still reconcile a change (`businessCriticality`) into the database;
+6. require no container restarts in a crash loop.
+
+Publishing on `main` now also waits for this job.
+
+**Why the last tag and not a fixed one.** The test should follow the release a user would upgrade from. A tag that does not build any more fails the job, which is what we want to know before a release.
+
+**Not verified.**
+- More than one release back (v0.2 → now): only the last tag is tested.
+- An upgrade with large data or while an ingest run is in progress.
+- The tag's CRDs are replaced by the commit's before the upgrade; a rollback keeps the newer CRDs, so an old operator meeting a field it does not know is covered only for `team`.
+
+## D181: the air-gap bundle lists the images of the rendered chart, and a release publishes the image its chart names (B7) (2026-12-23)
+
+**Context.** `hack/airgap-bundle.sh` wrote `images.txt` by grepping `repository:`/`image:` lines from two values files. That gave keys, not image references, and left out the parser modules (docs/56 B7). Rendering the chart to fix this found a worse gap: `values.yaml` set `image.tag: "v0.1.1"`, which beats the `appVersion` that `helm-release.yml` stamps on a release. CI published the image only under the commit SHA, and only from `main`. So a released chart asked for an image tag nobody published.
+
+**Decision.**
+- The bundle runs `helm dependency update` and `helm package`, so the OCI dependencies are inside the chart. It renders the chart with `values-airgap.yaml` and each parser profile (`values-parsers-v1.yaml`, `values-parsers-v1-init.yaml`). It collects every `image`, `reference` (image volumes) and `imageName` (CNPG), plus the module images on the init container's `fetch` lines.
+- It refuses an image without a tag or digest, or tagged `latest`. It requires parser module images in both profiles.
+- With `SAVE_IMAGES=1` it saves each image with `crane pull` and writes `mirror.sh`, which pushes them to `$MIRROR` keeping the path.
+- The `helm` CI job builds the bundle (without the images) on every pull request.
+- `image.tag` defaults to empty, so the chart's `appVersion` decides.
+- CI runs on `v*.*.*` tags. Publish also runs there and adds the version without its `v` as an image tag (`v1.0.0` → `1.0.0`, the same string `helm-release.yml` gives `--app-version`).
+
+**Not verified.**
+- `SAVE_IMAGES=1` and `mirror.sh` were not run end to end. No CI job pulls 20 images.
+- No install with the `values-airgap.yaml` NetworkPolicy runs (the kind e2e does not set it).
+- The published repository is `ghcr.io/<owner>/<repo>`. The chart's default is `ghcr.io/rampart-aspm/rampart`, so they agree only when the release runs in that organisation.
+- No release tag has gone through the new path yet.
+
+## D182: every registered route is in openapi.json, and a test keeps it so (G6) (2026-12-23)
+
+**Context.** The server registered 117 `/api/v1` operations; `openapi.json` documented 40 of them. `web/scripts/check-openapi-sync.mjs` compared `openapi.json` with `web/src/api/schema.d.ts`, two files people write. It never looked at the server (docs/56 C6).
+
+**Decision.**
+- `internal/query/openapi_routes_test.go` `TestOpenAPIDocumentsEveryRoute` reads every `HandleFunc("METHOD /api/v1/...")` in `internal/` and `cmd/` (routes live in auth, ingest and query). It fails on a route that is not documented, and on a documented route that no handler registers.
+- `TestOpenAPIOperationsAreWellFormed` checks each operation:
+  - it has a summary and responses;
+  - each `{name}` in its path is declared once as a required path parameter;
+  - no parameter is declared twice;
+  - every `$ref` resolves.
+- `hack/openapi-routes.py` added the 77 missing operations. It reads each handler: the path parameters, the query parameters it reads, whether it decodes a JSON body, and the HTTP statuses it writes. The summary comes from the handler's comment, or from a short table where the comment does not say what the route does. Existing entries are not changed.
+- Each generated operation carries `x-generated`, naming its handler and saying that its response schema is not written yet. Removing that marker is the job of whoever writes the schema.
+- `web/src/api/schema.d.ts` is regenerated with openapi-typescript 7.13.0. Its existing types are unchanged; only formatting a person had compressed by hand differs. `bun run typecheck` passes.
+
+**Why not generate the whole document from Go types.** The handlers write `map[string]any` in many places, and some routes stream (SSE, CSV). A generator from types would document less than it claims. The route test is what keeps the document honest: a missing route now fails CI.
+
+**Not verified / left.**
+- 77 operations have `{"type": "object"}` for their responses and bodies, and query parameters typed `string`. The shapes are in the handlers and not yet in the document.
+- There is still no generated client; the web uses its own fetch wrappers.
+- Query parameters read through a helper rather than `Query().Get` are not picked up.
+
+## D183: backups through the Barman Cloud plugin, a restored cluster archives under its own name, and the drill runs in CI (B6) (2026-12-23)
+
+**Context.** The chart's backups used CloudNativePG's in-tree `barmanObjectStore`. CloudNativePG's documentation on `main` (`docs/src/recovery.md`, read 2026-12-23) says this way was deprecated in 1.26 and "has been removed in CloudNativePG 1.32.0". The latest release is 1.31.0 (2026-12-10), so it still works today, and our e2e scripts installed the CloudNativePG chart without a version. Reading the templates for the drill found two more faults:
+- The PITR example in the runbook restores with backups on, into the same `destinationPath`, under the cluster's own name. CloudNativePG refuses a non-empty archive: "ERROR: WAL archive check failed for server ...: Expected empty archive" (same document, "Restoring into a Cluster with a Backup Section"), and the cluster stays in "Setting up primary".
+- `bootstrap.recovery` had no `database`/`owner`, so nothing would create the `<cluster>-app` Secret that the migration Job signs in with.
+
+The runbook also named the cluster `rampart-db`; the chart names it `<release>-rampart-postgres`.
+
+**Decision.**
+- `database.cnpg.backup.method`: `plugin` (default) or `barmanObjectStore`. With `plugin`, the chart renders an `ObjectStore` (`barmancloud.cnpg.io/v1`) and the cluster's `plugins` entry (`barman-cloud.cloudnative-pg.io`, `isWALArchiver: true`, `barmanObjectName`, `serverName`). The ScheduledBackup uses `method: plugin`, and recovery reads through an external cluster's `plugin`. These follow the plugin's documentation, v0.16.0 (`web/docs/usage.md`, `parameters.md`, `retention.md`). The `ObjectStore` leaves `serverName` empty, as those docs require. The plugin needs CloudNativePG ≥ 1.30 and cert-manager.
+- `database.cnpg.backup.serverName` (default: the cluster's name). When recovery and backup are both on, the chart refuses to render if this name equals `recovery.sourceClusterName`.
+- `bootstrap.recovery` sets `database: rampart` and `owner: rampart_owner`.
+- The CloudNativePG chart is pinned to 0.30.0 (operator 1.31.0) in `kind.sh`, `upgrade-from-tag.sh` and the drill.
+- `hack/helm-tests/cnpg-backup.sh` (CI `helm` job) renders 8 cases:
+  1. off by default;
+  2. the plugin method;
+  3. the in-tree method;
+  4. an unknown method refused;
+  5. required values;
+  6. recovery;
+  7. the archive-name guard;
+  8. a restore into another release.
+  A mutation check: without the guard, or without the recovery `owner`, it fails.
+- `hack/e2e/backup-drill.sh` (CI job "Backup and PITR drill on kind"; publishing waits for it):
+  1. installs cert-manager v1.22.0, CloudNativePG 0.30.0 and the plugin chart 0.9.0;
+  2. archives to the bundled SeaweedFS and waits for `ContinuousArchiving=True`;
+  3. creates a Tenant through the operator and a marker row, then takes a base backup;
+  4. writes a row before and a row after a recorded time T, then switches and archives the WAL;
+  5. restores to T into another release and namespace (`operator.enabled=false`);
+  6. requires rows 1 and 2 without row 3, the tenant, the same schema version, a promoted cluster, the `-app` Secret and a ready server;
+  7. requires the source to still be archiving.
+- The runbook is rewritten to match: requirements, plugin backups, the cluster's real name, and a PITR with its own `serverName`.
+
+**Not verified.** The drill had not run when this was written; the CI run on its pull request is the evidence. The in-tree method is now covered only by the render tests. A restore into the same release and namespace (replacing a cluster in place) is not drilled.
+
+## D184: fuzzing covers the server's untrusted inputs, each target checks a property, and a ReportIngest key must be clean (2026-12-23)
+
+**Context.** Three fuzz targets existed (`FuzzCheckProof`, `FuzzParse`, `FuzzFederationToken`); CI ran two. The inputs that reach the server from outside without a fuzz target were:
+- a CVSS vector from a scanner or feed;
+- a release tag;
+- a ReportIngest object key;
+- a purl from an uploaded SBOM;
+- a version from a registry;
+- the query filter that becomes SQL;
+- the page cursor a client sends back;
+- the SAMLResponse posted to the ACS before anyone is signed in.
+
+**Decision.** Eight new targets. Each asserts a property, not only "no panic":
+- `FuzzParseAndScoreCVSS`:
+  - the score is within 0..10 and rounded to one decimal;
+  - the version is known;
+  - the severity agrees with the score (v3 and v4 scales);
+  - the vector it returns re-scores to the same result.
+- `FuzzReleaseMatch`: for every pattern `validate` accepts, an exact name scores `1<<20`, a prefix scores its length plus one, anything else scores 0, and a pattern never scores like an exact name.
+- `FuzzCheckReportIngestObject`: an accepted key stays under the tenant's prefix after `path.Clean`, and has no parent step.
+- `FuzzPackageOfPurl`: an accepted purl has an ecosystem with a client and a name.
+- `FuzzOutdated`:
+  - the answer is one of six values;
+  - a version is never behind itself;
+  - two versions are never each behind the other.
+- `FuzzBuildFindingQuery`:
+  - for every filter the grammar accepts and any sort, every `$N` has an argument and every argument is used, for the page and for the count;
+  - the first argument is the tenant.
+- `FuzzCursor`: the fields round-trip, and an arbitrary token never panics. Forgery is covered by `TestDecodeCursorRefusesEveryOneCharacterChange` (in `sqlbuilder`), which tries every one-character change.
+- `FuzzSAMLACSNeverSignsInUnsigned`: posts each input into a real SP-initiated sign-in, with "REQID" replaced by the live request id. It requires that no session is ever made. The seeds come from the test IdP: unsigned, signed and then broken, signed by another key, and with the NameID changed after signing.
+
+The CI unit job runs all 11 targets for 20 seconds each. To support this, the SAML test helpers take `testing.TB`, so one IdP and server serve a whole fuzz run.
+
+**Fixed while writing them.** `CheckReportIngestObject` checked only that the key starts with `tenants/<id>/`. S3 reads a key literally, but a store built on a file system (SeaweedFS's filer) may resolve `..`, so `tenants/<A>/../<B>/r.json` could name tenant B's object. A key must now already be in its clean form (`path.Clean`): no `..`, `.`, `//`, trailing `/`, backslash or control characters. `TestCheckReportIngestObject` has 17 cases; without the fix, 9 of them were accepted.
+
+**Not verified.** Whether SeaweedFS actually resolves `..` in an S3 key was not tried. The fix does not depend on it. Twenty seconds per target finds shallow faults only. No long-running fuzzing (OSS-Fuzz or a nightly job) exists.
+
+## D185: the parser modules are signed OCI images, and CI verifies every pinned digest against its signer (A18) (2026-12-23)
+
+**Context.** docs/56 B4 recorded A18 as partial: the server can check a detached `.sig` with `RAMPART_WASM_PUBKEY`, but the chart delivers neither a key nor a `.sig`. Whether the module repositories publish signatures was unknown.
+
+**Checked in the registry (2026-12-23, read only).**
+- Every one of the 16 digests in `values-parsers-v1.yaml` has a cosign signature tag (`sha256-<digest>.sig`).
+- The signed payload names the pinned digest and repository.
+- The Fulcio certificate's subject is `https://github.com/Rampart-Aspm/parsers/.github/workflows/ci.yml@refs/heads/main` (`sbom-parsers` for the four SBOM modules), with issuer `https://token.actions.githubusercontent.com`.
+- `cosign verify` with that exact identity succeeds. cosign 3 needs `--new-bundle-format=false` for this older signature format.
+
+**Decision.**
+- The signature is checked **where the digest is pinned**. `hack/verify-module-signatures.sh` runs in the CI `helm` job: each module pinned in either parser values file must verify keyless against its own repository's `ci.yml` on `main`. The script also checks that one module does not verify under the other repository's identity, which proves the check pins the identity.
+- A pinned digest names its bytes. The cluster pulls by that digest, and the server refuses a `parser.wasm` whose SHA-256 differs from the pin. So a chart that passed this check installs only signed modules.
+- Verification inside the cluster at admission (Sigstore policy-controller, Kyverno) is left to the operator of the cluster: Rampart cannot make a cluster run an admission controller.
+- The detached `.sig` with `RAMPART_WASM_PUBKEY` stays, for modules a tenant builds and signs with its own key.
+
+**Not verified.** The release workflow does not re-run the check on the published chart; the `helm` job runs on every pull request and on `main`.
+
+## D186: CODEOWNERS is read as GitHub reads it, sent by CI, and sets an owner only where no person chose one (B4) (2026-12-23)
+
+**Context.** docs/55 B4 recorded the CODEOWNERS parser as present but unused, and its matcher differed from GitHub's rules. Nothing stored a file or applied it to findings.
+
+**GitHub's rules (docs "About code owners", read 2026-12-23).**
+- A pattern follows gitignore's format, except that `!`, `[ ]` and `\#` do not work; such a line is skipped.
+- The last matching line wins. A line with no owners removes ownership from what it matches.
+- `#` starts a comment, also after a pattern.
+- `docs/*` matches the direct children of `docs` only. `/docs/` matches everything under it. Paths are case sensitive.
+- The file must be under 3 MB.
+
+**Decision.**
+- **Matcher.** `domain.ParseCodeowners` and `Match` follow those rules. Invalid lines are reported by line number, not refused, as GitHub reports them.
+  - The tests use GitHub's own examples.
+  - `FuzzCodeownersMatch` checks two properties: a match is always the owner list of one valid rule, and `*` owns every non-empty path. It found a newline-in-path fault, now fixed with `(?s)`; that input is kept as a corpus file.
+- **Source.**
+  - CI sends the default branch's file: `PUT /api/v1/applications/{id}/codeowners` with `{"content": ...}`. This needs maintainer. An empty content removes the file.
+  - `GET` returns the file and how Rampart reads it: rules and invalid lines (viewer).
+  - Rampart does not fetch the file from the forge. CI already has the repository, and a push from CI needs no forge token stored in Rampart.
+  - One file per application (migration 76, `application_codeowners`, forced RLS). This is the default branch's file, the one GitHub itself uses.
+- **Applying.**
+  - On every `PUT`, and after every ingest run of the application (before notifications are routed, so they name the owner), each finding of the application gets `codeowners`: the owners of its path.
+  - The path is the code file. Failing that, it is the dependency manifest (`location.package.manifest_path`), so an SCA finding is owned by whoever owns the manifest.
+  - A finding with no path gets an empty list.
+  - The finding's `owner` becomes the first owner who is an e-mail of an active tenant member. Rampart does not resolve `@user` or `@org/team`: it holds no forge identities. Those stay visible in `codeowners` and are filterable.
+  - Only changed rows are written, and each bumps the finding's version.
+  - A failure after a run is logged, not fatal: the next run or `PUT` applies the file.
+- **A person's choice wins.**
+  - `owner_source` records who set the owner: `codeowners` or `manual`. Any owner change through triage, including clearing it, sets `manual`.
+  - The file sets or clears only owners it set itself, or findings nobody owns.
+  - An owner set before migration 76 (source empty) counts as a person's choice.
+  - Removing the file empties `codeowners` and clears only the owners the file had set.
+
+**Why not alternatives.**
+- Overwriting manual owners on each scan would undo triage work every build.
+- Fetching from GitHub would add a stored token and a second source of truth for a file CI already has.
+- A per-branch file adds little: findings are deduplicated per application, not per branch.
+
+**Tests.**
+- `internal/domain/codeowners_test.go`: GitHub's examples, last match, un-owning, invalid lines, the assignee, and the fuzz target.
+- `internal/store/codeowners_test.go` (PostgreSQL), end to end over HTTP:
+  - roles (viewer and triager refused);
+  - last match, un-owning, and `docs/*` not recursive;
+  - a team gives no owner;
+  - re-sending the same file writes nothing (versions unchanged);
+  - a manual assignment and a manual clear both survive a new file;
+  - a new scan's finding is owned without another `PUT`, and `owner:` filters find it;
+  - removing the file takes back only what it gave;
+  - refusals (unknown field, no content, NUL, exactly 3 MB, unknown application) store nothing;
+  - a file just under 3 MB is taken.
+- `internal/query/codeowners_test.go`: the handler without PostgreSQL, including 501 from a store that does not keep the file, and the body bound.
+- `TestCodeownersMayAssign` covers the rule; a mutation to "any source but manual" fails two of its cases.
+- The finding inspector shows the code owners and marks an owner the file set as "(from CODEOWNERS)"; Vitest covers both, and the absence of the line.
+
+**Not verified.**
+- Whether GitHub matches a pattern with a trailing space or a Windows line ending exactly as this does. Lines are trimmed, and `\r` is removed.
+- Team resolution through a forge, and Backstage `catalog-info.yaml` owners, are not done (B4 stays in part for Backstage).
+- The manifest-path fallback is not in GitHub's rules: it is Rampart's (marked Ours).
+
+## D187: tenant coverage reads scans as the compliance page does, and says when it cannot (B6) (2026-12-23)
+
+**Context.** Re-reading B6 found three faults in `GET /api/v1/coverage`, which the overview's "Scan coverage gaps" list reads:
+1. It mapped `ingest_run.parser` with the built-in family map only. A parser package, a generic upload, or any family Rampart does not name counted for nothing, so the application showed every category as missing. The application page (D101) and compliance (D102) also count what the tenant knows: a parser package's declared category, and what the family found.
+2. It counted only `completed` runs. A `completed_with_errors` run scanned too, and compliance counts it.
+3. A store that cannot compute coverage answered 200 with no items. The UI then said "Every application has recent SAST, SCA, secret, and container scans", a claim no data supported. A failed request did the same. An invalid `days` silently became 30.
+
+**Decision.**
+- The store lists only the applications with their team, on-call and labels (`ListCoverageApplications`).
+- The API reads the scans with `RecentScans` and `FamilyFindingCategories`, the readers compliance uses, and maps them with `compliance.CategoriesOf` and the tenant's `familyCategories`. The three views now share one rule for "assessed".
+- A store without these readers gets 501. `days` outside 1–365, or not a whole number, gets 400.
+- The overview shows four separate states:
+  - loading;
+  - not available (501);
+  - could not be loaded (any other error);
+  - no applications.
+  "Every application is covered" appears only when applications exist and none has a gap.
+
+**Tests.**
+- `TestTenantCoverageCategories`: the built-in map, case, a parser id, the tenant's own family with `secrets` → `secret`, an unknown family that ran (last scan, no category), an application not listed, and no scans.
+- Two mutations were caught: dropping the `secrets` normalisation, and passing no tenant knowledge.
+- `TestTenantCoverageEndpoint`:
+  - the window passed to the store;
+  - categories computed, not trusted from the store;
+  - six bad `days` values refused, and the bounds 1 and 365 accepted.
+- `TestTenantCoverageNeedsAStoreThatReadsIt`: 501.
+- Five overview tests cover the list with team, all covered, no applications, 501 and 500.
+
+**Not verified.** No PostgreSQL test runs the whole endpoint; it uses `RecentScans`, which the compliance tests cover on PostgreSQL.
+
+## D188: a note mentions a member as @<e-mail>, and only that member is notified (C8) (2026-12-23)
+
+**Context.** C8 asks for notes, attachments, mentions and history. Notes and the timeline exist (D38). Attachments exist as proof files on risk acceptances (D60). Mentions did not exist. In-app notifications (D45) went to every member of the tenant; none could go to one person.
+
+**Decision.**
+- **Form.** A mention is `@` followed by an e-mail address, as in `@mona@acme.example`. It must not be glued to a word or another address. Rampart knows people by e-mail (D59: owners are e-mails), so this names exactly one person; `@mona` would have to guess among members.
+  - Matching is case-insensitive, each person counts once, and at most 20 per note are read (`domain.NoteMentions`).
+  - The form is Ours. GitHub and GitLab use `@username`, which needs forge identities Rampart does not have.
+- **Who is notified.** The note is stored first, as before. Each mentioned address that is an active member of the tenant then gets an in-app notification:
+  - kind `mention`;
+  - title "<who> mentioned you on <finding title>";
+  - the note as the body (300 characters at most);
+  - a link to the finding.
+  A stranger is not notified. Notifying them would tell an outsider's address that the finding exists, and leak data. Mentioning yourself notifies nobody. "Yourself" is the identity the notification list reads for (`actorOf`): the e-mail, or the subject of an API token that has none. The first version compared the e-mail only, so a token whose subject is an address notified itself; the PostgreSQL test caught it in CI, and `TestNotifyMentionsSkipsTheAuthor` (no database) now covers token, session, case, and an e-mail that differs from the subject.
+- **Only that member sees it.** `notification.recipient` (migration 77, nullable) holds `user:<e-mail>` in lower case, the name the API gives the caller. The list and the unread count show notifications for everyone (recipient NULL) plus those for the caller. NULL keeps the old meaning, so older code during a rolling upgrade still reads the table; it would show a mention to everyone until it is replaced.
+- **Bulk notes notify nobody.** The same note on hundreds of findings would send hundreds of notifications. Mentions are read on a single-finding `PATCH` only.
+- **The answer says who was notified.** `PATCH` returns `mentioned`, and the dialog's message names them ("State changed. Notified …"). The note field says how to mention someone.
+- A notification that fails is logged, and the note stands.
+
+**Tests.**
+- `TestNoteMentions` (15 cases: case, punctuation, start of line, a bare address, inside an address, glued, bare name, no TLD, `@@`, tab and no-break space), `TestNoteMentionsAreBounded`, and `FuzzNoteMentions` (each result is lower case, unique, has one `@`, and appears in the note). The CI fuzz step (D184) now also runs `FuzzNoteMentions` and `FuzzCodeownersMatch`, 13 targets in all.
+- `TestNoteMentionsNotifyTheMember` (PostgreSQL), over HTTP:
+  - only the member is notified, once, though named twice and in another case;
+  - a stranger and the writer are not notified;
+  - the note stands on the timeline;
+  - nobody else sees the mention, and nobody else's unread count includes it;
+  - a notification for everyone still reaches everyone;
+  - reading clears it;
+  - an address without `@` notifies nobody, and neither does a bulk note.
+- Vitest checks the hint, the note sent as written, and the message naming who was notified or nobody.
+
+**Not verified.** Mentions do not go out by e-mail or chat: the notifiers (D94) send tenant events to channels, not messages to people. No mention autocomplete in the note field.
+
+## D191: the runtime roles cannot name a partition of finding_event or audit_event (D4) (2026-12-23)
+
+**Found by.** `TestEveryTenantTableHasForcedRowLevelSecurity` (C5), on its first CI run. The monthly and default partitions of `finding_event` and `audit_event` have `tenant_id` and no row-level security.
+
+**What was wrong.**
+- PostgreSQL applies a parent's policies, and checks its privileges, only to a query that names the parent. A query that names a partition is checked against the partition alone.
+- 00001 created the first three months and the two default partitions *before* its `GRANT ... ON ALL TABLES`, so `rampart_app`, `rampart_system` and `rampart_ro` held privileges on them. `SELECT * FROM finding_event_default` would have read every tenant's events. The server never names a partition, so this needed SQL injection to use, but it broke D4's guarantee.
+- Months created later by `MaintainPartitions` had no grants, so they were closed by accident, not by design.
+
+**Decision.**
+- Migration 00078 revokes every privilege on every partition of the two tables from the three runtime roles (expand-safe: nothing uses them).
+- `MaintainPartitions` does the same for each month it creates.
+- The schema version is 78.
+- The owner keeps its access. Retention drops months and trims the default partitions as the owner (`DropExpiredPartitions`), and a forced policy there would have made that trim delete nothing.
+
+**Why not row-level security on each partition.**
+- Forcing it would bind the owner, and break retention's trim, which runs with no tenant set.
+- Enabling it without forcing, plus a policy, would be a second copy of the parent's policy to keep in step.
+- With no privilege at all, there is nothing to keep in step.
+
+**Tests.**
+- The catalogue test now checks partitions apart: no runtime role may hold any table privilege on one, and at least four partitions must be seen.
+- `TestPartitionsAreReachedOnlyThroughTheParent`:
+  - `rampart_app` reads the parent;
+  - it gets `42501` (insufficient privilege) on both default partitions and on months that `MaintainPartitions` created in 2031;
+  - the owner can still trim a default partition.
+- Every PostgreSQL test that writes a finding event, as `rampart_app` through the parent, shows that routing a row to a partition does not need a privilege on it.
+
+**Not verified.** No released database has been upgraded with this migration outside CI. The upgrade job (`hack/e2e/upgrade-from-tag.sh`) runs it from the last tag.
+
+## D206: a server with the operator disabled starts (2026-12-23)
+
+**Found by.** The restore drill (D183). The database came back, and the restored server never became ready. The drill installs that release with `operator.enabled=false`.
+
+**What was wrong.**
+- `operator.enabled=false` removed the ServiceAccount token from the pod but left `RAMPART_OPERATOR_MODE` at `auto`.
+- In `auto`, the server took `KUBERNETES_SERVICE_HOST`, which every pod has, to mean that it could reach the API. Reading the missing token then ended the process.
+- So the documented switch `operator.enabled=false` crashed every install that used it.
+
+**Decision.**
+- The chart sets the mode to `off` when `operator.enabled` is false, and refuses `enabled=false` with `mode=on`.
+- In `auto`, a pod with no token is the same as no cluster: the server logs it and carries on, or uses an explicit kubeconfig. In `on`, it still refuses to start, and the message names the missing token. Any other failure to read the cluster configuration still ends the start.
+- When the drill fails, it now prints Rampart's own logs, the previous container's included. They were missing, so the cause was found by reading the code.
+
+**Tests.** `TestOperatorWithoutAServiceAccountToken` (the three modes, the kubeconfig, another failure), `hack/helm-tests/operator-switch.sh` in CI, and the drill.

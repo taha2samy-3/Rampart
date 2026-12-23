@@ -13,8 +13,8 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Open pull requests | none (#1–#5 merged) | 2 |
 | Ticketing | — (all 6 slices of docs/49 done) | 3 |
 | Dependency-Track parity | W5 and W8 are skeletons (nothing calls them); W2 gives the latest version and W3 the distance, without age (D175); W1 lacks E1; W6 lacks the SPDX feed; releases and tags are modelled (D173) | 4 |
-| Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (66 of 101 routes undocumented); UI pass | 5 |
-| P1 features (v1.0 exit) | of 20: 10 done, 8 in part, 2 not working (A3, B4) | 6 |
+| Before Phase 4 | AB5 (in part), AB6 (`machine` accepted but nothing can report to it); feeds D7 and D9 (fields only); matcher corpus E1; G6 (routes all documented, D182; 77 response schemas generic, no client); UI pass | 5 |
+| P1 features (v1.0 exit) | of 20: 11 done, 9 in part, 0 not working | 6 |
 | Phase 4 itself | none of the 8 non-deferred items is done in full; SAML works SP-initiated (D172), without SLO or encryption | 7 |
 
 ## 2. Open pull requests
@@ -80,23 +80,23 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | Parser modules: one shared module for the domain types and the fingerprint, with a golden test in each parser repository | open (docs/34 F32) | docs/35 |
 | 1.2: a CI token's VEX as requests a triager approves | deferred post-v1.0 (D166) | docs/51 |
 | 1.5: `ClusterAdvisorySource` and the sweeper | done (D168): deleted, and Refresh honours `ClusterFeed` `egress: deny` | docs/51 |
-| Generated API client (G6) | **in part.** 66 of the 101 `/api/v1` routes are missing from `openapi.json`, and `openapi:check` (#11) only compares path names between two hand-written files (docs/56 C6). The OpenAPI document is served (`internal/query/openapi.go`, a static file) and `web/src/api/schema.d.ts` was generated from it once, but the UI calls go through hand-written types (`web/src/api/types.ts`), there is no `openapi-fetch` client, and CI neither regenerates the file nor checks that it matches the server | docs/01 G6, docs/13 |
+| Generated API client (G6) | **in part.** Every registered `/api/v1` operation (117) is in `openapi.json`, and a Go test fails on a missing or extra route (D182). 77 operations have generic response schemas, and there is no generated client yet. | docs/01 G6, docs/13 |
 | UI pass over the changes of W1 to W7 (shadow report in the analyzer history, ScanSource types, licence groups, history and diff, identity) with screenshots from the Playwright job | not started; after the open PRs | owner |
 
 ## 6. P1 features: every one is a v1.0 exit condition
 
 | Row | Feature | State | Evidence or what is missing |
 |---|---|---|---|
-| A3 | `ReportIngest` CRD (ingest an object already in storage) | **not working** | the CRD and reconciler validate and store the spec; nothing reads the object or runs a parser (docs/56 B1) |
+| A3 | `ReportIngest` CRD (ingest an object already in storage) | done (D177) | the server makes the run a presigned upload would, once per spec, within the tenant's prefix; the status follows the run. **Left:** TTL clean-up of finished resources, a cluster run |
 | A9 | SPDX 2.3 SBOM | done | `sbom-spdx` reader |
 | A10 | Generic JSON findings | done | D98 |
 | A11 | Declarative parser mappings | done | `IntegrationPackage` `runtime: mapping` (D98) |
-| A18 | WASM parser plugins as signed OCI artifacts | in part | a detached `.sig` checked with `RAMPART_WASM_PUBKEY` (`internal/wasmstore/signature.go`); not OCI signatures, and the chart delivers neither key nor `.sig` (docs/56 B4) |
-| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | **not working** for team, on-call and labels | on the CRD only; `domain.Application` and the store never carry them, so the migration-71 columns stay empty (docs/56 B2). Backstage: none |
-| B6 | Coverage: assets lacking SAST, SCA, secrets or container scans in the last N days | in part | per application and `GET /api/v1/coverage` work; team and on-call columns are empty (B4) |
+| A18 | WASM parser plugins as signed OCI artifacts | done | The 16 module images are cosign keyless-signed by their repositories' CI. CI verifies the signature of every digest the chart pins, with the exact signing identity, and the server checks each `parser.wasm` against its pinned SHA-256 (D185). Admission-time verification in the cluster is the operator's choice. |
+| B4 | Ownership: teams, owners, on-call; CODEOWNERS, Backstage, labels | in part | team, on-call and labels are stored and shown (D176). CODEOWNERS: CI sends the file, it is matched with GitHub's rules and applied to findings on every send and scan; a person's owner is never replaced (D186). **Left:** Backstage `catalog-info.yaml` owners: none |
+| B6 | Coverage: assets lacking SAST, SCA, secrets or container scans in the last N days | done | per application and `GET /api/v1/coverage`, with team and on-call (D176); the tenant view reads scans as compliance does and says when it cannot (D187) |
 | B7 | SBOM inventory with dependency graph and licences | done | D131 to D133, docs/40 |
 | C7 | Finding groups for bulk ticketing | done | D90 |
-| C8 | Notes, attachments, mentions, history | in part | notes and timeline (D38); attachments only as proof files on risk acceptance (D60); no mentions |
+| C8 | Notes, attachments, mentions, history | done | notes and timeline (D38); attachments as proof files on risk acceptance (D60); a note mentions a member as `@<e-mail>`, who alone is notified in-app (D188) |
 | D4 | CVSS v2, v3.1, v4: parse, validate, compute | done | v4.0 is FIRST's method, checked on every base vector (D171); the OSV sync and the live lookup score vector-only vulnerabilities with it (D174) |
 | F1 | Jira connector, two-way | done | D70; a container since ticketing slice 6 (#10, section 3) |
 | F3 | Notifications: Slack, Teams, email, signed webhooks, in-app | done | D69, D45 |
@@ -105,24 +105,24 @@ Q1 (ScanSource) is answered (D156). Q4 (live fetch on page view) is answered no 
 | F9 | Declarative trackers and notifiers | in part | declarative notifiers built (D94); declarative trackers not built (moved by D98) |
 | G3 | Compliance views (OWASP, CWE Top 25, ASVS, PCI, ISO, SSDF, CIS, SLSA) | in part | ASVS 4.0.3 has all 14 chapters from OWASP's file (D171). CIS and SLSA were invented and are removed; **left:** CIS from the benchmark ids scanners report, SLSA from build provenance |
 | H6 | Rate limiting and per-token quotas | done | D73 |
-| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | `values-airgap.yaml` and `hack/airgap-bundle.sh`; the image list is grepped from values files and omits parser modules; not run (docs/56 B7) |
-| H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | CNPG templates and the runbook exist; the runbook was never run (docs/56 B6) |
+| H12 | Air-gapped install: OCI bundle, feed mirror, no egress by default | in part | the bundle lists the rendered chart's pinned images, parser modules included, and is built in CI; image saving and `mirror.sh` exist but were not run; no install under the air-gap NetworkPolicy (D181, docs/56 B7) |
+| H13 | Backups and PITR via CNPG; disaster recovery runbook | in part | Backups through the Barman Cloud plugin; the runbook's drill (backup, PITR to a time, checks) runs in CI on kind, with render tests (D183). It becomes done once that CI job has passed. |
 
-Totals, of 20 (corrected 2026-12-22, after D174): done 10 (A9, A10, A11, B7, C7, D4, F1, F3, F4, H6); in part 8 (A18, B6, C8, F8, F9, G3, H12, H13); not working 2 (A3, B4).
+Totals, of 20 (corrected 2026-12-23, after D188): done 14 (A3, A9, A10, A11, A18, B6, B7, C7, C8, D4, F1, F3, F4, H6); in part 6 (B4 Backstage only, F8, F9, G3, H12, H13); not working 0.
 
 ## 7. Phase 4 itself (docs/09)
 
 | Item | State | Note |
 |---|---|---|
-| Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml` (3 replicas); `values.yaml` still says keep 1 replica, and 3 replicas were never run (docs/56 C4) |
-| Backup, point-in-time recovery, tested disaster-recovery runbook | in part | not tested (H13) |
+| Simple-scalable mode, high availability | in part | PDB, anti-affinity and `values-ha.yaml`; the kind e2e runs 3 replicas and an operator failover (D178). Several nodes and zones are not tested. |
+| Backup, point-in-time recovery, tested disaster-recovery runbook | in part | the drill runs in CI (D183, H13) |
 | Air-gapped install: OCI bundle, `ClusterFeedMirror`, egress deny | in part | H12 |
 | SAML and the identity-provider screens | in part | SP-initiated sign-in works with a verified, signed assertion, a replay record and an ACS handler (D172); not built: Single Logout, encrypted assertions, IdP-initiated sign-in; not tried with a real IdP |
 | Integration SDK part 2 | deferred (Phase 5) | WASM parsers built; CLI / public catalogue / declarative trackers deferred per owner decision |
 | Query SLO on the 5M-finding dataset | **not run** | `perf-slo.yml` has never run; the script times its own three queries as the superuser, not the API's as `rampart_app` (docs/56 C2) |
-| Parser fuzzing | in part | three fuzz targets here; WASM parser fuzzing lives in the parser repositories |
+| Parser fuzzing | in part | 11 fuzz targets on untrusted inputs run in CI, each checking a property (D184); WASM parser fuzzing lives in the parser repositories |
 | External security review | in part | the checklist exists, every box unchecked; the SAML lines now match D172 |
-| Upgrade and rollback tests across one minor version | in part | `kind.sh` upgrades to the same build; CI never sets `UPGRADE_TO_IMAGE_*`, so no upgrade from a `v0.3.x` tag runs (docs/56 C3) |
+| Upgrade and rollback tests across one minor version | done (D179) | CI job `upgrade` installs the last `v*` tag, upgrades to the commit, checks data and schema, rolls back and checks the old operator still reconciles |
 | ~~Arabic locale~~ | dropped | D165 |
 | Documentation site; CRD reference | deferred | skipped per owner direction |
 
@@ -138,7 +138,7 @@ Replaced on 2026-12-22 by [docs/56 §8](56-audit-2026-12-22.md): correct the doc
 - docs/09 Phase 4 listed the Arabic locale; removed (D165).
 - `web/README.md` says `/api/v1/openapi.json` does not exist yet; it does.
 - docs/35 says AB2 is not started, and PR #11's title says done; the code agrees with docs/35.
-- `deploy/helm/rampart/values.yaml` says to keep one replica (no leader election), while `values-ha.yaml` runs three.
+- ~~`deploy/helm/rampart/values.yaml` says to keep one replica (no leader election), while `values-ha.yaml` runs three.~~ Corrected by D178; the kind e2e runs three replicas.
 - The comments at `internal/domain/application_spec.go:32` and `internal/domain/entities.go:55` say `machine` is refused; the code accepts it.
 
 ## 10. Not verified here

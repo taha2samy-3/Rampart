@@ -121,6 +121,10 @@ export interface Finding {
   risk_acceptance_id?: string;
   /** The member who works on it (D59). */
   owner?: string;
+  /** Who set the owner: the application's CODEOWNERS file, or a person (D186). */
+  owner_source?: 'codeowners' | 'manual';
+  /** The code owners of the finding's file, as the application's CODEOWNERS names them (D186). */
+  codeowners?: string[];
   severity_override_reason?: string;
 }
 export interface RiskFactor {
@@ -141,6 +145,12 @@ export interface FindingRow {
   finding: Finding;
   risk: ScoreBreakdown;
   sla_due_date?: string | null;
+}
+
+/** The answer of PATCH /api/v1/findings/{id}: the finding as stored, and the members its note mentioned and notified (D188). */
+export interface TriageResult {
+  finding: FindingRow;
+  mentioned?: string[];
 }
 
 export interface FindingDetail extends FindingRow {

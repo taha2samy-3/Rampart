@@ -1,5 +1,7 @@
-# -target=all also runs the operator and the scheduler in every replica and there is no leader
-# election yet, so keep this at 1 until the targets are split (doc 15).
+# More than one replica is supported (C4, D178): the operator runs under leader election (one replica reconciles,
+# another takes over within seconds), and every periodic loop (SLA, expiry, retention, feeds, analysis, tickets,
+# package registries, ReportIngest, compliance snapshots) takes a PostgreSQL advisory lock or a claim, so it runs once.
+# values-ha.yaml sets 3 with a PodDisruptionBudget and anti-affinity; the kind e2e runs 3 and kills the leader.
 replicaCount: 1
 
 podDisruptionBudget:
@@ -12,7 +14,8 @@ topologySpreadConstraints: []
 image:
   repository: ghcr.io/rampart-aspm/rampart
   pullPolicy: IfNotPresent
-  tag: "v0.1.1"
+  # Empty: the chart's appVersion, which a release sets to its version, and CI publishes the image under it.
+  tag: ""
 
 imagePullSecrets: []
 nameOverride: ""
@@ -74,9 +77,15 @@ database:
     podAntiAffinityType: ""   # set to "preferred" or "required" for HA multi-node scheduling
     storage:
       size: 20Gi
-    # H13: Continuous WAL archiving and scheduled base backups via CloudNativePG barmanObjectStore.
+    # H13, D183: continuous WAL archiving and scheduled base backups to an S3 bucket.
     backup:
       enabled: false
+      # plugin: the Barman Cloud plugin (CloudNativePG 1.30 or newer, the plugin installed in the operator's namespace,
+      # and cert-manager). barmanObjectStore: the in-tree way, deprecated since CloudNativePG 1.26 and removed in 1.32.
+      method: plugin
+      # The cluster's folder in the bucket. Empty: the cluster's name. A restored cluster that archives into the same
+      # bucket needs a name of its own (the chart refuses the source's).
+      serverName: ""
       destinationPath: ""       # e.g. s3://rampart-backups/prod
       endpointURL: ""           # optional S3-compatible endpoint (MinIO, SeaweedFS, R2)
       retentionPolicy: "30d"
@@ -95,7 +104,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 74
+  minSchemaVersion: 78
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -253,7 +262,8 @@ auth:
     #  - {kind: user, name: alice@example.com, role: triager}
 
 operator:
-  # Installs the operator's permissions (RBAC) and lets the pod use the Kubernetes API.
+  # Installs the operator's permissions (RBAC) and lets the pod use the Kubernetes API. false: the server runs without
+  # the operator (mode is then off; on is refused).
   enabled: true
   # auto | on | off. auto starts the operator when the pod runs in a cluster (or has a kubeconfig) and carries on without it
   # otherwise; on refuses to start when there is no cluster configuration; off never starts it.

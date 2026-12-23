@@ -66,6 +66,8 @@ export interface Scenario {
   bulk?: { matched: number; updated: number; unchanged: number; failed: { id: string; error: string }[] | null };
   /** What PATCH /api/v1/findings/{id} answers: 200 (default), or a problem status. */
   patch?: 200 | 400 | 409;
+  /** The members a successful PATCH says its note mentioned and notified (D188). */
+  patchMentioned?: string[];
   /** What GET /api/v1/findings/{id} answers for the Reported by section. */
   sources?: { reported_by?: Reporter[]; also_reported_by?: CorrelatedRef[] } | 'error';
   /** Pages of GET /api/v1/audit; each call returns the next page. 'error' answers 500. */
@@ -117,6 +119,7 @@ export interface Scenario {
   componentPolicies?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; mode?: 'enforce' | 'audit'; description?: string; rules?: Array<{ id: string; message?: string; when: string; severity?: string }> }; error?: string }>;
   snapshots?: Array<{ id: string; snapshot_date: string; critical: number; high: number; medium: number; low: number; info: number; posture_score: number; components_total: number; components_outdated: number; created_at: string }>;
   coverage?: Array<{ application_id: string; slug: string; name: string; team?: string; on_call?: string; covered_categories: string[]; missing_categories: string[] }>;
+  coverageStatus?: number; // an error status for /api/v1/coverage (501: the store cannot read it)
   identityProviders?: Array<{ id: string; scope: 'cluster' | 'tenant'; name: string; display_name?: string; type: 'oidc' | 'saml'; enabled: boolean; issuer?: string; entity_id?: string; metadata_url?: string; email_domains?: string[]; saml_metadata_endpoint?: string }>;
 }
 
@@ -277,7 +280,7 @@ export function mockFetch(sc: Scenario): Calls {
       const st = sc.patch ?? 200;
       if (st === 409) return json({ type: 'https://rampart.aspm.dev/problems/conflict-version', title: 'The finding was changed by someone else.', status: 409, request_id: 'req_409' }, 409);
       if (st === 400) return json({ type: 'https://rampart.aspm.dev/problems/validation', title: 'a duplicate needs the id of the finding it duplicates, and it cannot be itself', status: 400 }, 400);
-      return json(finding(1));
+      return json(sc.patchMentioned ? { ...finding(1), mentioned: sc.patchMentioned } : finding(1));
     }
     if (path === '/api/v1/taxonomies') {
       const items = (sc.taxonomies ?? [{ id: 'owasp-top10-2021', name: 'OWASP Top 10', version: '2021' }]).map((f) => ({ source: 'https://owasp.org/Top10/', kind: 'cwe', controls: 10, ...f }));
@@ -489,6 +492,7 @@ export function mockFetch(sc: Scenario): Calls {
       return json({ configured: true, items: sc.snapshots ?? [] });
     }
     if (path === '/api/v1/coverage') {
+      if (sc.coverageStatus) return json({ type: 'unsupported', title: 'Scan coverage needs PostgreSQL', status: sc.coverageStatus, request_id: 'req_cov' }, sc.coverageStatus);
       return json({ window_days: 30, required: ['sast', 'sca', 'secret', 'container'], items: sc.coverage ?? [] });
     }
     if (path === '/api/v1/identity-providers') {
