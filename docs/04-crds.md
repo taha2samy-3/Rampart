@@ -326,6 +326,47 @@ spec:
     onBreach: true
 ```
 
+### `AutomationPolicy` / `ClusterAutomationPolicy`
+```yaml
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: AutomationPolicy               # ClusterAutomationPolicy for every tenant
+metadata: {name: test-code, namespace: payments}
+spec:
+  enabled: true
+  description: Test code is never shipped to a customer.
+  mode: simulate                     # the default: record what it would do; enforce does it
+  triggers: [finding.created]        # the default; finding.updated is a later scan that changed the finding
+  priority: 100                      # 0 to 1000, a lower number runs first, then the name decides
+  stop: false                        # true: when it is enforced and matches, no later policy looks at the finding in that scan
+  condition: finding.category == "sast" && finding.file.startsWith("test/")
+  actions:                           # at least one
+    setState:
+      state: out_of_scope            # open, under_investigation, affected, not_affected or out_of_scope
+      note: Test code, not shipped   # required
+    # setState of not_affected also needs justification, and may have impactStatement
+    # setSeverity: {severity: low, reason: Not reachable}
+    # setOwner: platform@example.com # a member of the tenant
+    addTags: [test-code]
+```
+A policy runs when a scan is merged (D228). Start with `simulate`, read what it would do on the Policies page, then set `enforce`. An enforced policy acts once on a finding. It does not replace a decision or a severity override that is already there. Its changes are in the timeline of the finding as `policy:<namespace>/<name>`, or `policy:cluster:<name>`.
+
+| `finding.` | What it is |
+|---|---|
+| `category`, `severity`, `tool_severity`, `risk_band`, `risk_score`, `state` | as on the finding; `tool_severity` is the word of the tool |
+| `scanner`, `rule_id`, `title`, `cwes` | what the scanner reported; `cwes` is a list of numbers |
+| `vulnerability`, `kev`, `fixed_version` | the CVE or advisory id, whether it is known to be exploited, and the version with the fix; empty when there is none |
+| `file`, `purl`, `image`, `track` | where it is; `track` is the branch or the release line |
+| `tags`, `owner`, `codeowners` | who has it; a list, an e-mail and a list. `codeowners` is empty on a new finding, because the file is matched after the merge |
+| `secret_verified`, `reopened`, `age_days` | whether a leaked credential works, how often it came back, and whole days since it was first reported |
+
+`app` is the same as in a `RiskPolicy`. A misspelt field is refused when the policy is applied. Examples:
+
+```
+finding.category == "secret" && finding.secret_verified
+finding.fixed_version == "" && !finding.kev && app.criticality == "low"
+"legacy" in finding.tags && finding.risk_band != "critical"
+```
+
 ### `ComponentPolicy` / `ClusterComponentPolicy`
 ```yaml
 apiVersion: rampart.aspm.dev/v1alpha1

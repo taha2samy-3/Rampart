@@ -1433,6 +1433,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/automation-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the automation policies in force for the tenant, with what each did so far (D228) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Automation policy list */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            configured: boolean;
+                            items: components["schemas"]["AutomationPolicyItem"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automation-policies/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The findings that one automation policy matched, newest first (D228) */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The ref of the policy: cluster:<name> or <namespace>/<name> */
+                    policy: string;
+                    /** @description Only the matches with this outcome */
+                    outcome?: "simulated" | "applied" | "nothing_to_change" | "refused" | "error";
+                    /** @description Items of a page */
+                    limit?: number;
+                    /** @description next_cursor of the page before */
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of matches */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AutomationMatchesResponse"];
+                    };
+                };
+                /** @description A parameter is not valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/snapshots": {
         parameters: {
             query?: never;
@@ -7901,7 +7992,7 @@ export interface components {
             name: string;
             namespace?: string;
             origin: string;
-            spec: components["schemas"]["Spec"];
+            spec: components["schemas"]["ComponentpolicySpec"];
         };
         JiraConnectorConfig: {
             accountId?: string;
@@ -8418,13 +8509,14 @@ export interface components {
             tokenSecretRef: components["schemas"]["SecretKeyRef"];
         };
         Spec: {
-            category?: string;
             condition: string;
             description?: string;
             enabled?: boolean;
             mode?: string;
-            severity?: string;
-            title?: string;
+            actions: components["schemas"]["Actions"];
+            priority?: number;
+            stop?: boolean;
+            triggers?: string[];
         };
         TaxonomyInfo: {
             controls: number;
@@ -9084,6 +9176,67 @@ export interface components {
             id: string;
             name: string;
             slug: string;
+        };
+        Actions: {
+            addTags?: string[];
+            setOwner?: string;
+            setSeverity?: components["schemas"]["SetSeverity"];
+            setState?: components["schemas"]["SetState"];
+        };
+        AutomationMatchesResponse: {
+            items: components["schemas"]["MatchedFinding"][];
+            next_cursor?: string;
+        };
+        AutomationPolicyItem: {
+            error?: string;
+            in_force: boolean;
+            name: string;
+            namespace?: string;
+            origin: string;
+            ref: string;
+            results: components["schemas"]["Results"];
+            spec: components["schemas"]["Spec"];
+        };
+        ComponentpolicySpec: {
+            category?: string;
+            condition: string;
+            description?: string;
+            enabled?: boolean;
+            mode?: string;
+            severity?: string;
+            title?: string;
+        };
+        MatchedFinding: {
+            application?: string;
+            detail?: string;
+            /** Format: uuid */
+            finding_id: string;
+            /** Format: date-time */
+            matched_at: string;
+            mode: string;
+            outcome: string;
+            severity: string;
+            state: string;
+            title: string;
+        };
+        Results: {
+            applied: number;
+            error: number;
+            /** Format: date-time */
+            last_match_at?: string;
+            nothing_to_change: number;
+            refused: number;
+            simulated: number;
+        };
+        SetSeverity: {
+            reason: string;
+            severity: string;
+        };
+        SetState: {
+            impactStatement?: string;
+            justification?: string;
+            note: string;
+            state: string;
         };
     };
     responses: never;
