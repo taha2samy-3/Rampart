@@ -353,6 +353,7 @@ A component the condition is true for is a finding of the scanner `policy:<name>
 | `licenseGroups` | the `LicenseGroup`s it is in: the name, or `namespace/name` for a tenant's |
 | `internal` | one of `Tenant.spec.internalPackages` |
 | `latestVersion`, `outdated` | from the package registries: `current`, `major`, `minor`, `patch`, `behind`; empty when unknown |
+| `ageDays` | whole days since the installed version was published, from the package registries; `-1` when unknown |
 
 `app` is the same as in a `RiskPolicy`. Read an attribute with `attr(app.attributes, "key", "")`. Examples:
 
@@ -360,6 +361,8 @@ A component the condition is true for is a finding of the scanner `policy:<name>
 component.purlBase in ["pkg:npm/event-stream", "pkg:npm/flatmap-stream"]
 component.outdated == "major" && component.direct
 component.license == "" && !component.internal
+component.ageDays > 1095 && component.outdated in ["major", "behind"]
+component.ageDays >= 0 && component.ageDays < 7
 ```
 
 ### `Policy` (automation / auto-triage / gates)

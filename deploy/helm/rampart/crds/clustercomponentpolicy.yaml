@@ -63,8 +63,8 @@ spec:
                   description: >-
                     A CEL condition over one component of an SBOM and its application. A component it is true for is a finding.
                     component has purl, purlBase, type, name, version, license, licenses, licenseExpression, licenseGroups, direct,
-                    scope, hashes, supplier, cpe, internal, latestVersion and outdated (current, major, minor, patch, behind, or
-                    empty when unknown). app is the same as in a RiskPolicy; read an attribute with attr(app.attributes, "key", "").
+                    scope, hashes, supplier, cpe, internal, latestVersion, outdated (current, major, minor, patch, behind, or
+                    empty when unknown) and ageDays (days since this version was published, or -1 when unknown). app is the same as in a RiskPolicy; read an attribute with attr(app.attributes, "key", "").
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true

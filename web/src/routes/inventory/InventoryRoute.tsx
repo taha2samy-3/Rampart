@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { get, qk, toProblem } from '@/api';
 import type { InventoryAsset } from '@/api/types';
+import { absoluteDate, ageInWords } from '@/lib/format';
 import {
   EmptyState,
   Input,
@@ -33,6 +34,8 @@ interface ComponentRow {
   license?: string;
   vulnerabilities: number;
   /** What the tenant's package registries report (D175); absent until a declared registry has answered. */
+  /** When the installed version was published (D222); absent until a declared registry has said. */
+  published_at?: string;
   latest_version?: string;
   latest_published_at?: string;
   latest_registry?: string;
@@ -238,7 +241,12 @@ export function InventoryRoute() {
                         <span className="text-12 text-ink-2 truncate max-w-sm">{c.purl}</span>
                       </div>
                     </Td>
-                    <Td className="font-mono text-12 text-ink-2">{c.version}</Td>
+                    <Td>
+                      <span className="flex flex-col" title={c.published_at ? `Published ${absoluteDate(c.published_at)}` : undefined}>
+                        <span className="font-mono text-12 text-ink-2">{c.version}</span>
+                        {c.published_at && <span className="text-12 text-ink-2">{ageInWords(c.published_at)}</span>}
+                      </span>
+                    </Td>
                     <Td><LatestCell c={c} /></Td>
                     <Td className="text-12 text-ink-2 uppercase">{c.type}</Td>
                     <Td className="text-12 text-ink">{c.application_name || '—'}</Td>

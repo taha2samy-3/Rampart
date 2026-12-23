@@ -69,7 +69,11 @@ type Component struct {
 	Internal          bool              `cel:"internal"`      // one of the tenant's internal packages
 	LatestVersion     string            `cel:"latestVersion"` // empty when no registry said
 	Outdated          string            `cel:"outdated"`      // current, major, minor, patch, behind, or empty when unknown
+	AgeDays           int64             `cel:"ageDays"`       // whole days since this version was published, or UnknownAge
 }
+
+// UnknownAge is the age of a version that no registry gave a date for. It is below every age, so "older than" is not true of it.
+const UnknownAge = -1
 
 // ErrPolicy is a policy refused, with the reason in its message.
 var ErrPolicy = errors.New("component policy refused")
@@ -152,7 +156,7 @@ func Parse(raw []byte) (*Policy, error) {
 
 var probe = Component{Purl: "pkg:npm/a@1.0.0", PurlBase: "pkg:npm/a", Type: "library", Name: "a", Version: "1.0.0", License: "MIT", Licenses: []string{"MIT"},
 	LicenseExpression: "MIT", LicenseGroups: []string{"permissive"}, Direct: true, Scope: "required", Hashes: map[string]string{"SHA-256": "00"}, Supplier: "s",
-	CPE: "cpe:2.3:a:a:a:1.0.0:*:*:*:*:*:*:*", Internal: true, LatestVersion: "2.0.0", Outdated: "major"}
+	CPE: "cpe:2.3:a:a:a:1.0.0:*:*:*:*:*:*:*", Internal: true, LatestVersion: "2.0.0", Outdated: "major", AgeDays: 400}
 
 // Match evaluates the condition for one component. An error is a condition that could not be decided, never a "no".
 func (p *Policy) Match(c Component, app risk.AppInput) (bool, error) {

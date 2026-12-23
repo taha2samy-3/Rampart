@@ -25,6 +25,8 @@ type Store interface {
 	ListPoliciesByKind(ctx context.Context, tenantID uuid.UUID, kind string) ([]domain.StoredPolicyObject, error)
 	StalePackages(ctx context.Context, tenantID uuid.UUID, purlTypes []string, now time.Time, limit int) ([]string, error)
 	SavePackageLatest(ctx context.Context, tenantID uuid.UUID, p store.PackageLatest) error
+	UndatedVersions(ctx context.Context, tenantID uuid.UUID, purlTypes []string, now time.Time, limit int) ([]store.PackageVersion, error)
+	SaveVersionsPublished(ctx context.Context, tenantID uuid.UUID, versions []store.VersionPublished) error
 	// TenantInternalPackages is Tenant.spec.internalPackages (docs/54 W7, D160).
 	TenantInternalPackages(ctx context.Context, tenantID uuid.UUID) ([]string, error)
 }
@@ -35,7 +37,7 @@ type Secrets interface {
 }
 
 const (
-	// PerTenant bounds the packages asked about per tenant and round, so one tenant with thousands of new packages
+	// PerTenant bounds the packages, and apart from them the installed versions, asked about per tenant and round, so one tenant with thousands of new packages
 	// does not hold the others back; the rest are asked in the next rounds.
 	PerTenant = 200
 	// retryAfter is when a failed attempt is tried again.
@@ -102,7 +104,8 @@ func (s *Sweeper) Registries(ctx context.Context, tenantID uuid.UUID) ([]registr
 	return out, nil
 }
 
-// Tenant asks about the tenant's stale packages and records the answers. It returns how many were asked about.
+// Tenant asks about the tenant's stale packages, and when its installed versions were published, and records the answers. It returns how
+// many were asked about.
 // A tenant that declares no registry is asked about nothing: no package name leaves the cluster unless a registry
 // was declared for its ecosystem (D175).
 func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID) (int, error) {
@@ -172,7 +175,57 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID) (int, error) {
 			return 0, fmt.Errorf("saving %s: %w", pb, err)
 		}
 	}
-	return len(stale), nil
+
+	versions, err := s.Store.UndatedVersions(ctx, tenantID, registry.PurlTypes(ecosystems), s.now(), PerTenant)
+	if err != nil {
+		return len(stale), err
+	}
+	for from := 0; from < len(versions); {
+		to := from + 1
+		for to < len(versions) && versions[to].PurlBase == versions[from].PurlBase {
+			to++
+		}
+		asked := regs
+		if internalPkg.Internal(domain.SBOMComponent{PurlBase: versions[from].PurlBase}) {
+			asked = internalRegs
+		}
+		if err := s.published(ctx, tenantID, hc, regs, asked, versions[from:to]); err != nil {
+			return len(stale) + from, err
+		}
+		from = to
+	}
+	return len(stale) + len(versions), nil
+}
+
+// published asks when the versions of one package were published (D222).
+func (s *Sweeper) published(ctx context.Context, tenantID uuid.UUID, hc *http.Client, regs, asked []registry.Registry, versions []store.PackageVersion) error {
+	pkg, ok := registry.PackageOfPurl(versions[0].PurlBase)
+	if !ok {
+		return nil
+	}
+	names := make([]string, 0, len(versions))
+	for _, v := range versions {
+		names = append(names, v.Version)
+	}
+	dates, err := s.Resolver.Published(ctx, hc, asked, pkg, names)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	now := s.now()
+	rows := make([]store.VersionPublished, 0, len(versions))
+	for _, v := range versions {
+		row := store.VersionPublished{PackageVersion: v, FetchedAt: now, ExpiresAt: now.Add(validity(regs, ""))}
+		if at, ok := dates[v.Version]; ok {
+			row.PublishedAt = &at
+		} else if err != nil {
+			row.Error, row.ExpiresAt = truncate(err.Error(), 500), now.Add(retryAfter)
+		}
+		rows = append(rows, row)
+	}
+	if err := s.Store.SaveVersionsPublished(ctx, tenantID, rows); err != nil {
+		return fmt.Errorf("saving the dates of %s: %w", versions[0].PurlBase, err)
+	}
+	return nil
 }
 
 func (s *Sweeper) now() time.Time {

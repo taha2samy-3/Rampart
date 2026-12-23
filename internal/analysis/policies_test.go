@@ -31,6 +31,8 @@ type policyStore struct {
 	latest    map[string]registry.Known
 	listErr   error
 	latestErr error
+	dates     map[store.PackageVersion]time.Time
+	datesErr  error
 	during    func() // called while an evaluation runs
 	forgotten []domain.AnalyzerRef
 }
@@ -52,6 +54,9 @@ func (p *policyStore) GetApplication(_ context.Context, _, id uuid.UUID) (*domai
 		return a, nil
 	}
 	return nil, store.ErrNotFound
+}
+func (p *policyStore) VersionDates(context.Context, uuid.UUID, uuid.UUID) (map[store.PackageVersion]time.Time, error) {
+	return p.dates, p.datesErr
 }
 func (p *policyStore) LatestPackages(context.Context, uuid.UUID, uuid.UUID) (map[string]registry.Known, error) {
 	if p.during != nil {
@@ -250,6 +255,8 @@ func TestPolicy_ReadsTheTenantsFacts(t *testing.T) {
 	e.ps.apps[e.app] = &domain.Application{ID: e.app, Environment: "Production", Attributes: map[string]any{"tier": "1"}}
 	e.ps.latest = map[string]registry.Known{"pkg:npm/lib1": {Ecosystem: "npm", Latest: "3.0.0"}, "pkg:npm/lib2": {Ecosystem: "npm", Latest: "1.0.0"}}
 	e.ps.internal = []string{"pkg:npm/lib0"}
+	day := 24 * time.Hour
+	e.ps.dates = map[store.PackageVersion]time.Time{{PurlBase: "pkg:npm/lib1", Version: "1.0.0"}: e.now.Add(-800*day - time.Hour), {PurlBase: "pkg:npm/lib2", Version: "9.9.9"}: e.now.Add(-900 * day)}
 	e.ps.groups = []domain.StoredLicenseGroup{{Origin: "cluster", Name: "copyleft", InForce: true, Spec: []byte(`{"licenses":["GPL-3.0-only"]}`)}}
 	run := &domain.IngestRun{ID: domain.NewID(), TenantID: e.tenant, ScanSourceID: e.source, ApplicationID: e.app, AssetID: e.asset, Track: "main", Status: domain.RunCompleted, CreatedAt: e.now}
 	if err := e.st.CreateIngestRun(e.ctx, run); err != nil {
@@ -265,9 +272,11 @@ func TestPolicy_ReadsTheTenantsFacts(t *testing.T) {
 	want := map[string]string{
 		"major":    `component.outdated == "major" && component.latestVersion == "3.0.0"`,
 		"internal": `component.internal`,
+		"old":      `component.ageDays == 800`,
+		"undated":  `component.ageDays == -1 && component.direct`, // the date of another version is not its date
 		"copyleft": `"copyleft" in component.licenseGroups && "GPL-3.0-only" in component.licenses`,
 	}
-	hit := map[string]string{"major": "lib1", "internal": "lib0", "copyleft": "lib2"}
+	hit := map[string]string{"major": "lib1", "internal": "lib0", "old": "lib1", "undated": "lib0", "copyleft": "lib2"}
 	refs := map[string]domain.AnalyzerRef{}
 	for name, cond := range want {
 		refs[name] = e.set(name, "condition", cond+` && app.environment == "production" && attr(app.attributes, "tier", "") == "1"`)
