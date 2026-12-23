@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -345,9 +346,12 @@ func TestIdentityProviderReconciler(t *testing.T) {
 		t.Errorf("saved idp fields mismatch: %+v", saved)
 	}
 
-	// Approve domain in store (D27)
-	saved.Status.Domains[0].Approved = true
-	_ = store.SaveIdentityProvider(ctx, &tenant.ID, *saved)
+	if c := st.GetCondition("DomainsApproved"); c == nil || c.Status != "False" || !strings.Contains(c.Message, "fintech.com") {
+		t.Errorf("the status must say which domain waits: %+v", c)
+	}
+
+	// A platform admin approves the domain in the resource's status (D27, D227)
+	cr.Status.Domains[0].Approved = true
 
 	// Reconcile again with an added domain
 	cr.Metadata.Generation = 2
@@ -366,6 +370,24 @@ func TestIdentityProviderReconciler(t *testing.T) {
 		if d.Domain == "fintech.co.uk" && d.Approved {
 			t.Errorf("newly added domain fintech.co.uk must start unapproved")
 		}
+	}
+
+	// An approval that only the store has (made before status.domains existed) is kept: the status says nothing about it.
+	cr.Status = operator.IdentityProviderStatus{}
+	if st, err = op.ReconcileIdentityProvider(ctx, cr); err != nil || !st.Domains[0].Approved || st.Domains[1].Approved {
+		t.Errorf("a stored approval must survive an empty status: %v %+v", err, st.Domains)
+	}
+	// Withdrawing it in the status takes it away.
+	cr.Status.Domains = slices.Clone(cr.Status.Domains) // the store in memory shares the slice, an API server does not
+	cr.Status.Domains[0].Approved = false
+	if saved, _ = store.GetIdentityProvider(ctx, &tenant.ID, "okta"); !saved.IsDomainApproved("bob@fintech.com") {
+		t.Fatal("the store must still hold the approval here, or this test shows nothing")
+	}
+	if st, err = op.ReconcileIdentityProvider(ctx, cr); err != nil || st.Domains[0].Approved {
+		t.Errorf("a withdrawn approval must not come back from the store: %v %+v", err, st.Domains)
+	}
+	if saved, _ = store.GetIdentityProvider(ctx, &tenant.ID, "okta"); saved.IsDomainApproved("bob@fintech.com") {
+		t.Error("the sign-in must refuse the domain after the withdrawal")
 	}
 
 	// Invalid IdentityProvider (missing issuer)

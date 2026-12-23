@@ -78,6 +78,16 @@ func TestSessionIdPLink_OnPostgreSQL(t *testing.T) {
 		t.Errorf("a local session: %+v %v", p, err)
 	}
 
+	// The provider's idle timeout stays with the session (D227); without one it is zero.
+	timed := auth.SessionRecord{ID: uuid.New(), TenantID: tenants[0], UserID: user, TokenHash: auth.HashToken(uuid.NewString()),
+		ExpiresAt: now.Add(time.Hour), LastSeenAt: now, CreatedAt: now, Idle: 30 * time.Minute}
+	if err := appStore.CreateSession(ctx, timed); err != nil {
+		t.Fatal(err)
+	}
+	if q, err := appStore.LookupSession(ctx, tenants[0], timed.TokenHash); err != nil || q.Session.Idle != 30*time.Minute || p.Session.Idle != 0 {
+		t.Errorf("idle timeouts: %+v %v; without one %s", q, err, p.Session.Idle)
+	}
+
 	for name, call := range map[string]func() (int64, error){
 		"no provider":          func() (int64, error) { return sysStore.RevokeIdPSessions(ctx, uuid.Nil, "alice", nil) },
 		"no person or session": func() (int64, error) { return sysStore.RevokeIdPSessions(ctx, idpA, "", nil) },

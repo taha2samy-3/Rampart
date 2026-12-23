@@ -934,10 +934,14 @@ func (r *IdentityProviderReconciler) Reconcile(ctx context.Context, cr *Identity
 			}
 		}
 	}
+	// status.domains is where a platform admin approves or withdraws a domain: the tenant can write the resource, not
+	// its status. What it says about a domain wins over what was stored (D227).
 	for _, d := range cr.Status.Domains {
 		clean := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d.Domain), "@"))
 		if d.Approved {
 			existingApproved[clean] = d
+		} else {
+			delete(existingApproved, clean)
 		}
 	}
 
@@ -959,6 +963,11 @@ func (r *IdentityProviderReconciler) Reconcile(ctx context.Context, cr *Identity
 	status.ObservedGeneration = cr.Metadata.Generation
 	status.RedirectURI = idp.Status.RedirectURI
 	status.Domains = idp.Status.Domains
+	if waiting := idp.UnapprovedDomains(); len(waiting) > 0 {
+		status.SetCondition("DomainsApproved", "False", "WaitingForApproval", "people of these domains are refused until a platform admin sets approved: true in status.domains: "+strings.Join(waiting, ", "))
+	} else {
+		status.SetCondition("DomainsApproved", "True", "Approved", "no domain waits for approval")
+	}
 	status.SetCondition("Ready", "True", "Reconciled", "IdentityProvider reconciled successfully")
 	return status, nil
 }

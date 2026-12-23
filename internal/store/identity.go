@@ -105,10 +105,10 @@ func (s *PostgresStore) CreateSession(ctx context.Context, r auth.SessionRecord)
 	return s.withTenantTx(ctx, r.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO session (id, tenant_id, user_id, token_hash, expires_at, last_seen_at, created_at,
-			                     idp_id, idp_name, idp_subject, idp_session, idp_token, idp_groups)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, ''), nullif($10, ''), nullif($11, ''), $12, $13)`,
+			                     idp_id, idp_name, idp_subject, idp_session, idp_token, idp_groups, idle_timeout_seconds)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, ''), nullif($10, ''), nullif($11, ''), $12, $13, $14)`,
 			r.ID, r.TenantID, r.UserID, r.TokenHash, r.ExpiresAt, r.LastSeenAt, r.CreatedAt,
-			nullUUID(r.IdP.ID), r.IdP.Name, r.IdP.Subject, r.IdP.Session, r.IdP.Token, nonNil(r.Groups))
+			nullUUID(r.IdP.ID), r.IdP.Name, r.IdP.Subject, r.IdP.Session, r.IdP.Token, nonNil(r.Groups), int64(r.Idle/time.Second))
 		return err
 	})
 }
@@ -119,19 +119,21 @@ func (s *PostgresStore) LookupSession(ctx context.Context, tenantID uuid.UUID, t
 	var p auth.SessionPrincipal
 	var role string
 	var idpID *uuid.UUID
+	var idleSeconds int64
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			SELECT s.id, s.tenant_id, s.user_id, s.token_hash, s.expires_at, s.last_seen_at, s.created_at,
 			       coalesce(u.email, ''), coalesce(u.display_name, ''), m.role,
-			       s.idp_id, coalesce(s.idp_name, ''), coalesce(s.idp_subject, ''), coalesce(s.idp_session, ''), s.idp_token, s.idp_groups
+			       s.idp_id, coalesce(s.idp_name, ''), coalesce(s.idp_subject, ''), coalesce(s.idp_session, ''), s.idp_token, s.idp_groups, s.idle_timeout_seconds
 			FROM session s
 			JOIN app_user u ON u.id = s.user_id AND u.status = 'active'
 			JOIN tenant_member m ON m.tenant_id = s.tenant_id AND m.user_id = s.user_id
 			WHERE s.tenant_id = $1 AND s.token_hash = $2`, tenantID, tokenHash).Scan(
 			&p.Session.ID, &p.Session.TenantID, &p.Session.UserID, &p.Session.TokenHash,
 			&p.Session.ExpiresAt, &p.Session.LastSeenAt, &p.Session.CreatedAt, &p.Email, &p.Name, &role,
-			&idpID, &p.Session.IdP.Name, &p.Session.IdP.Subject, &p.Session.IdP.Session, &p.Session.IdP.Token, &p.Session.Groups)
+			&idpID, &p.Session.IdP.Name, &p.Session.IdP.Subject, &p.Session.IdP.Session, &p.Session.IdP.Token, &p.Session.Groups, &idleSeconds)
 	})
+	p.Session.Idle = time.Duration(idleSeconds) * time.Second
 	if idpID != nil {
 		p.Session.IdP.ID = *idpID
 	}

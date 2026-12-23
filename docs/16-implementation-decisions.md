@@ -4862,3 +4862,35 @@ On a pull request the parser's id (`cluster:trivy`) was used, which no finding c
 **Rejected.** Using the tool that the source reported before. The first report of a new tool can be clean, and it would have closed the findings of the other tool.
 
 **Tests.** `wasm/scanner_test.go` in the `parsers` repository runs the four parsers, and checks the name against the family of the findings of every sample report. `internal/ingest/named_scanner_test.go` has the scopes. `internal/store/clean_report_test.go` sends real reports of the four tools through both paths on PostgreSQL.
+
+## D227: every setting of an identity provider is applied or refused (2026-12-23)
+
+**Context.** The review of D27 and D64 found settings of `IdentityProvider` and `ClusterIdentityProvider` that were accepted, stored and read by nothing:
+- `login.allowedDomains` and `login.requireGroup`. docs/14 says they restrict who may log in at all. Everyone the provider vouched for was let in.
+- `provisioning.jit`, `groupFilter` and `stripGroupPrefix`, all of `session`, and `oidc.acrValues`, `claims.email`, `claims.name` and `pkce`.
+- `oidc.requireEmailVerified` was off when absent. docs/14 says verified unless disabled.
+
+`login.emailDomains` was applied, and nobody could approve a domain: the API server pruned `status.domains`, which the CRD did not have, and no command or route called `ApproveDomainClaim`. A provider with that setting refused everyone.
+
+On the sign-in page, a SAML provider had no button. A tenant's own provider was never listed, because the page did not say which tenant it was for. A single provider from a resource was asked for as `default` and answered 404.
+
+Changing tenant made a session with a new 24 hours, so a session could go on without end.
+
+**Decision.**
+- Each setting works as the table in docs/14 section 3 says, for OIDC and SAML, in the one function both end in. What cannot be applied makes the resource not Ready. This is the rule of D224.
+- A refused person sees why: `domain_not_allowed`, `domain_unverified`, `group_required` or `acr_not_met`.
+- `requireGroup` is checked on the names the provider sends, before the filter and the prefix. A filter that cannot be read keeps no group.
+- The timeouts of a provider only shorten those of the server. A tenant writes its provider, and must not weaken the platform's limit. The idle timeout is kept with the session (`session.idle_timeout_seconds`, migration 00094).
+- A changed tenant keeps the end and the idle timeout of the session.
+- `acr_values` is a wish that a provider may ignore (OpenID Connect Core 1.0, section 3.1.2.1), so the `acr` of the ID token is checked.
+- `status.domains` is in the CRD, and a platform admin approves there. The tenant can write the resource and not its status, which is the separation D27 asks for. What the status says about a domain wins over the store, so an approval can be withdrawn. `rampart admin approve-domain` is for an installation without the operator.
+- A `ClusterIdentityProvider` is written by the platform admin, so its domains need no approval. `emailDomains` restricts it too, which it did not before.
+- `revalidateInterval` is refused, because re-validation is not built (D32).
+
+**Rejected.** Reading `requireEmailVerified` as off when absent, to change nothing for those who have it that way. An address nobody verified decides roles (`auth.oidc.bindings`) and now the domain check.
+
+**When you upgrade.** A provider that worked may now refuse people, because its settings count. Before the upgrade, check `allowedDomains`, `requireGroup` and `jit`. Set `requireEmailVerified: false` for a provider that does not send `email_verified`. Remove `revalidateInterval`.
+
+**Not built.** Finding the provider from the email address (docs/14 section 4). Sessions made before the upgrade keep the limits of the server until they end.
+
+**Tests.** `internal/domain/identity_provider_signin_test.go` has each setting and each refusal. `internal/auth/idp_settings_test.go` signs in through a test provider with each setting, for OIDC and SAML, and changes tenant. `TestApprovingADomainInTheStatus` approves and withdraws a domain on a real API server. The session limit and the approval are tested on PostgreSQL, and the sign-in page in `web/src/app/app.test.tsx`.

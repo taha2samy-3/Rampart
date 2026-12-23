@@ -202,32 +202,18 @@ func (s *PostgresStore) DeleteIdentityProvider(ctx context.Context, tenantID *uu
 	})
 }
 
-// ApproveDomainClaim verifies or platform-approves an email domain claim on an IdentityProvider (docs/16 D27).
+// ApproveDomainClaim approves an email domain that a provider lists in login.emailDomains (docs/16 D27). With a tenant,
+// the provider has to be the tenant's own: a ClusterIdentityProvider of the same name needs no approval.
 func (s *PostgresStore) ApproveDomainClaim(ctx context.Context, tenantID *uuid.UUID, name, domainName string) error {
 	idp, err := s.GetIdentityProvider(ctx, tenantID, name)
 	if err != nil {
 		return err
 	}
-	if idp == nil {
+	if idp == nil || (tenantID != nil && idp.TenantID == nil) {
 		return ErrNotFound
 	}
-
-	found := false
-	now := time.Now().UTC()
-	for i := range idp.Status.Domains {
-		if idp.Status.Domains[i].Domain == domainName {
-			idp.Status.Domains[i].Approved = true
-			idp.Status.Domains[i].VerifiedAt = &now
-			found = true
-			break
-		}
-	}
-	if !found {
-		idp.Status.Domains = append(idp.Status.Domains, domain.DomainClaimStatus{
-			Domain:     domainName,
-			Approved:   true,
-			VerifiedAt: &now,
-		})
+	if err := idp.ApproveDomain(domainName, time.Now().UTC()); err != nil {
+		return err
 	}
 	return s.SaveIdentityProvider(ctx, tenantID, *idp)
 }

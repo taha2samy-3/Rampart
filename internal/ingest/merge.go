@@ -1113,24 +1113,7 @@ func (m *MemoryStore) ApproveDomainClaim(ctx context.Context, tenantID *uuid.UUI
 	if !ok {
 		return store.ErrNotFound
 	}
-	now := time.Now().UTC()
-	found := false
-	for i := range idp.Status.Domains {
-		if idp.Status.Domains[i].Domain == domainName {
-			idp.Status.Domains[i].Approved = true
-			idp.Status.Domains[i].VerifiedAt = &now
-			found = true
-			break
-		}
-	}
-	if !found {
-		idp.Status.Domains = append(idp.Status.Domains, domain.DomainClaimStatus{
-			Domain:     domainName,
-			Approved:   true,
-			VerifiedAt: &now,
-		})
-	}
-	return nil
+	return idp.ApproveDomain(domainName, time.Now().UTC())
 }
 
 func connKey(tenantID uuid.UUID, name string) string {

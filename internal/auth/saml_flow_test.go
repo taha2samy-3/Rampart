@@ -209,7 +209,9 @@ type samlEnv struct {
 	idpKey samlKey
 }
 
-func newSAMLEnv(t testing.TB) *samlEnv {
+func newSAMLEnv(t testing.TB) *samlEnv { return newSAMLEnvWith(t, nil) }
+
+func newSAMLEnvWith(t testing.TB, change func(*domain.IdentityProvider)) *samlEnv {
 	t.Helper()
 	st := ingest.NewMemoryStore()
 	tenant := domain.NewID()
@@ -219,6 +221,9 @@ func newSAMLEnv(t testing.TB) *samlEnv {
 	idp := domain.IdentityProvider{
 		ID: domain.NewID(), TenantID: &tenant, Name: "corp", DisplayName: "Corp", Type: domain.IdPSAML,
 		Spec: domain.IdentityProviderSpec{Type: domain.IdPSAML, SAML: &domain.IdPSAMLConfig{MetadataXML: k.metadata()}},
+	}
+	if change != nil {
+		change(&idp)
 	}
 	if err := st.SaveIdentityProvider(ctx, &tenant, idp); err != nil {
 		t.Fatal(err)

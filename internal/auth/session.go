@@ -71,12 +71,16 @@ func (m *SessionManager) cookie(base string) string {
 // Create stores a new session and returns the cookie value: <tenant-uuid-hex>.<256-bit secret>.
 // The tenant is in the cookie so the lookup can run under that tenant's row-level security.
 func (m *SessionManager) Create(ctx context.Context, tenantID, userID uuid.UUID) (string, SessionRecord, error) {
-	return m.CreateFederated(ctx, tenantID, userID, IdPLink{}, "", nil)
+	return m.CreateFederated(ctx, tenantID, userID, IdPLink{}, "", nil, SessionLimits{})
 }
+
+// SessionLimits are the timeouts an identity provider sets for its sessions (D227); 0 sets none. They only shorten the
+// server's: a tenant's provider cannot keep people signed in for longer than the platform allows.
+type SessionLimits struct{ Idle, Absolute time.Duration }
 
 // CreateFederated is Create for a sign-in through an identity provider: the session keeps the link to the provider
 // (D199), the OIDC ID token, if any, sealed for this session only, and the groups the provider gave (D213).
-func (m *SessionManager) CreateFederated(ctx context.Context, tenantID, userID uuid.UUID, link IdPLink, idToken string, groups []string) (string, SessionRecord, error) {
+func (m *SessionManager) CreateFederated(ctx context.Context, tenantID, userID uuid.UUID, link IdPLink, idToken string, groups []string, limits SessionLimits) (string, SessionRecord, error) {
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
 		return "", SessionRecord{}, err
@@ -85,7 +89,7 @@ func (m *SessionManager) CreateFederated(ctx context.Context, tenantID, userID u
 	now := m.now().UTC()
 	rec := SessionRecord{
 		ID: domain.NewID(), TenantID: tenantID, UserID: userID, TokenHash: HashToken(raw),
-		ExpiresAt: now.Add(m.cfg.Absolute), LastSeenAt: now, CreatedAt: now,
+		ExpiresAt: now.Add(shorter(m.cfg.Absolute, limits.Absolute)), LastSeenAt: now, CreatedAt: now, Idle: limits.Idle,
 	}
 	rec.Groups, _ = SessionGroups(groups)
 	if link.Federated() {
@@ -102,6 +106,13 @@ func (m *SessionManager) CreateFederated(ctx context.Context, tenantID, userID u
 		return "", SessionRecord{}, err
 	}
 	return hex.EncodeToString(tenantID[:]) + "." + raw, rec, nil
+}
+
+func shorter(server, provider time.Duration) time.Duration {
+	if provider > 0 && provider < server {
+		return provider
+	}
+	return server
 }
 
 func parseSessionCookie(v string) (uuid.UUID, string, error) {
@@ -137,7 +148,7 @@ func (m *SessionManager) Principal(r *http.Request) (*SessionPrincipal, error) {
 	}
 	now := m.now().UTC()
 	s := p.Session
-	if now.After(s.ExpiresAt) || now.Sub(s.LastSeenAt) > m.cfg.Idle {
+	if now.After(s.ExpiresAt) || now.Sub(s.LastSeenAt) > shorter(m.cfg.Idle, s.Idle) {
 		_ = m.store.DeleteSession(r.Context(), s.TenantID, s.ID)
 		return nil, ErrUnauthorized
 	}

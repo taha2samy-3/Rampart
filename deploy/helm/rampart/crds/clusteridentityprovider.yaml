@@ -74,10 +74,13 @@ spec:
                           type: string
                     requireEmailVerified:
                       type: boolean
+                      description: "Absent is true: a sign-in whose email the provider does not mark as verified (email_verified) is refused. Set false only for a provider that never sends the claim and whose addresses you trust."
                     pkce:
                       type: string
+                      description: "Always S256. Another value is refused."
                     acrValues:
                       type: array
+                      description: "Sent as acr_values, and the acr claim of the ID token must be one of them, or the sign-in is refused (D227)."
                       items:
                         type: string
                     backchannelLogout:
@@ -118,32 +121,41 @@ spec:
                   properties:
                     emailDomains:
                       type: array
+                      description: "The domains whose people sign in here. Others are refused."
                       items:
                         type: string
                     allowedDomains:
                       type: array
+                      description: "When set, only people with an email address in one of these domains may sign in."
                       items:
                         type: string
                     requireGroup:
                       type: string
+                      description: "When set, only people the provider puts in this group may sign in. The name is the one the provider sends, before groupFilter and stripGroupPrefix."
                 provisioning:
                   type: object
                   properties:
                     jit:
                       type: boolean
+                      description: "Absent is true. false lets in only the people who are members of the tenant already."
                     groupFilter:
                       type: string
+                      description: "A regular expression (RE2). Only the groups it matches are used, for roles and access bindings."
                     stripGroupPrefix:
                       type: string
+                      description: "Removed from the start of each group that groupFilter keeps. Access bindings name the group without it."
                 session:
                   type: object
                   properties:
                     idleTimeout:
                       type: string
+                      description: "A duration of at least 5m, for example 1h. It can only shorten the idle timeout of the server."
                     absoluteTimeout:
                       type: string
+                      description: "A duration of at least 5m, for example 12h. It can only shorten the absolute timeout of the server."
                     revalidateInterval:
                       type: string
+                      description: "Designed, not built: a value is refused (D227)."
             status:
               type: object
               properties:

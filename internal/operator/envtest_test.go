@@ -501,3 +501,51 @@ func TestConnectorCRDKeepsTLSMode(t *testing.T) {
 		t.Fatalf("tlsMode implict: want the API server to refuse it, got %v", err)
 	}
 }
+
+// status.domains is in the CRD, so an API server keeps it, and approving a domain there reaches the sign-in at once
+// (D27, D227). Before, the field was pruned: nobody could approve a domain, and everyone of that provider was refused.
+func TestApprovingADomainInTheStatus(t *testing.T) {
+	c, store, _ := startEnv(t)
+	ctx := context.Background()
+	tenant := cr("Tenant", "", "acme", map[string]any{"displayName": "Acme", "namespaces": []any{"team-payments"}})
+	if err := c.Create(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+	ready(t, c, tenant, "Reconciled")
+	idp := cr("IdentityProvider", "team-payments", "okta", map[string]any{"type": "oidc",
+		"oidc":  map[string]any{"issuer": "https://okta.example.com", "clientId": "c"},
+		"login": map[string]any{"emailDomains": []any{"acme.com"}}})
+	if err := c.Create(ctx, idp); err != nil {
+		t.Fatal(err)
+	}
+	st := ready(t, c, idp, "Reconciled")
+	domains, _ := st["domains"].([]any)
+	if len(domains) != 1 || domains[0].(map[string]any)["approved"] != false {
+		t.Fatalf("the status must list the domain as not approved: %v", st["domains"])
+	}
+	id, err := store.GetTenantBySlug(ctx, "acme")
+	if err != nil || id == nil {
+		t.Fatal(err)
+	}
+	approve := func(yes bool) {
+		cur := &unstructured.Unstructured{}
+		cur.SetGroupVersionKind(idp.GroupVersionKind())
+		if err := c.Get(ctx, client.ObjectKeyFromObject(idp), cur); err != nil {
+			t.Fatal(err)
+		}
+		_ = unstructured.SetNestedSlice(cur.Object, []any{map[string]any{"domain": "acme.com", "approved": yes}}, "status", "domains")
+		if err := c.Status().Update(ctx, cur); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			if p, _ := store.GetIdentityProvider(ctx, &id.ID, "okta"); p != nil && p.IsDomainApproved("bob@acme.com") == yes {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("approved=%v in the status never reached the store", yes)
+			}
+		}
+	}
+	approve(true)
+	approve(false)
+}

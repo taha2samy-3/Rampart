@@ -39,6 +39,48 @@ describe('bootstrap sequence', () => {
     expect(screen.queryByRole('radio')).toBeNull();
   });
 
+  it('a SAML provider has a button, and its name goes with the request', async () => {
+    mockFetch({ loggedIn: false, methods: [{ id: 'corp', name: 'Corp SAML', type: 'saml' }] });
+    renderApp('/login');
+    await userEvent.click(await screen.findByRole('button', { name: 'Continue with Corp SAML' }));
+    expect(navigateTo).toHaveBeenCalledWith('/auth/login?return_to=%2Ffindings&idp=corp');
+  });
+
+  it('a tenant sign-in page offers the providers of that tenant, and the chosen one is used', async () => {
+    const calls = mockFetch({
+      loggedIn: false,
+      tenantMethods: { acme: [{ id: 'default', name: 'Single sign-on', type: 'oidc' }, { id: 'okta', name: 'Acme Okta', type: 'oidc' }] },
+    });
+    renderApp('/t/acme/login');
+    await userEvent.click(await screen.findByRole('radio', { name: 'Acme Okta' }));
+    expect(calls.some((c) => c.url === '/api/v1/ui-config?tenant=acme')).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(navigateTo).toHaveBeenCalledWith('/auth/login?tenant=acme&return_to=%2Ffindings&idp=okta');
+  });
+
+  it('typing another tenant asks for its sign-in methods', async () => {
+    mockFetch({ loggedIn: false, tenantMethods: { beta: [{ id: 'okta', name: 'Beta Okta', type: 'oidc' }] } });
+    renderApp('/t/acme/login');
+    const field = await screen.findByLabelText('Tenant');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'beta');
+    await userEvent.tab();
+    expect(await screen.findByRole('button', { name: 'Continue with Beta Okta' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['domain_not_allowed', /email domain may not sign in here/],
+    ['domain_unverified', /not approved for this sign-in method/],
+    ['group_required', /not in the group/],
+    ['acr_not_met', /stronger sign-in/],
+    ['invalid_response', /could not trust the answer/],
+    ['idp_not_found', /no longer exists/],
+  ])('explains a refused sign-in: %s', async (code, text) => {
+    mockFetch({ loggedIn: false });
+    renderApp(`/login?error=${code}`);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   it('an unsafe return_to is replaced, and the tenant field appears on /t/<tenant>/login', async () => {
     mockFetch({ loggedIn: false });
     renderApp('/t/acme/login?return_to=https%3A%2F%2Fevil.example');

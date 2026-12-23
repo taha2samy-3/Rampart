@@ -1133,8 +1133,11 @@ func runFindingsSetState(args []string, out io.Writer) error {
 // new password is read from a file or from standard input, never from the command line (argv shows up
 // in process listings and shell history).
 func runAdmin(args []string, stdin io.Reader) error {
+	if len(args) > 0 && args[0] == "approve-domain" {
+		return runApproveDomain(args[1:])
+	}
 	if len(args) == 0 || args[0] != "set-password" {
-		return fmt.Errorf("admin: subcommand required: 'set-password'")
+		return fmt.Errorf("admin: subcommand required: 'set-password' or 'approve-domain'")
 	}
 	fs := flag.NewFlagSet("admin set-password", flag.ContinueOnError)
 	tenantSlug := fs.String("tenant", "default", "tenant slug")
@@ -1189,5 +1192,51 @@ func runAdmin(args []string, stdin io.Reader) error {
 		return err
 	}
 	fmt.Printf("Password changed for %s in tenant %s. Its sessions were ended and any lock was cleared.\n", *username, *tenantSlug)
+	return nil
+}
+
+// runApproveDomain implements `rampart admin approve-domain`: a platform admin approves an email domain that a tenant's
+// IdentityProvider claims in login.emailDomains (D27, D227). It is for an installation whose configuration comes from
+// `rampart apply`; with the operator, the approval is in the resource's status, which the operator reads.
+func runApproveDomain(args []string) error {
+	fs := flag.NewFlagSet("admin approve-domain", flag.ContinueOnError)
+	tenantSlug := fs.String("tenant", "default", "tenant slug")
+	provider := fs.String("provider", "", "name of the tenant's IdentityProvider")
+	name := fs.String("domain", "", "domain to approve, as login.emailDomains lists it")
+	dbURL := fs.String("db-system-url", "", "PostgreSQL URL of rampart_system (default: $RAMPART_DATABASE_SYSTEM_URL)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *provider == "" || *name == "" {
+		return errors.New("admin approve-domain: --provider and --domain are required")
+	}
+	conn := firstNonEmptyCLI(*dbURL, os.Getenv("RAMPART_DATABASE_SYSTEM_URL"))
+	if conn == "" {
+		return errors.New("admin approve-domain: the rampart_system database URL is required (--db-system-url or RAMPART_DATABASE_SYSTEM_URL)")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	st, err := store.ConnectPostgres(ctx, conn)
+	if err != nil {
+		return fmt.Errorf("admin approve-domain: %w", err)
+	}
+	defer st.Close()
+	tenant, err := st.GetTenantBySlug(ctx, *tenantSlug)
+	if err != nil || tenant == nil {
+		return fmt.Errorf("admin approve-domain: tenant %q not found", *tenantSlug)
+	}
+	idp, err := st.GetIdentityProvider(ctx, &tenant.ID, *provider)
+	switch {
+	case err != nil:
+		return fmt.Errorf("admin approve-domain: %w", err)
+	case idp == nil || idp.TenantID == nil:
+		return fmt.Errorf("admin approve-domain: tenant %q has no identity provider %q of its own", *tenantSlug, *provider)
+	case idp.Status.ObservedGeneration > 0:
+		return fmt.Errorf("admin approve-domain: the operator manages %q, and would undo this: set approved: true in the resource's status.domains (kubectl edit identityprovider %s --subresource=status, in its namespace)", *provider, *provider)
+	}
+	if err := st.ApproveDomainClaim(ctx, &tenant.ID, *provider, *name); err != nil {
+		return fmt.Errorf("admin approve-domain: %w", err)
+	}
+	fmt.Printf("Approved %s for the identity provider %s of tenant %s.\n", *name, *provider, *tenantSlug)
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -21,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -260,8 +262,11 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"externaltracker": {gvkExternalTracker, externalTrackers}, "tickettracker": {gvkTicketTracker, ticketTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups},
 		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "reportingest": {gvkReportIngest, reportIngests},
 		"identityprovider": {gvkIdentityProvider, idps}, "accessbinding": {gvkAccessBinding, accessBindings}} {
-		gvk := c.gvk
-		if err := ctrl.NewControllerManagedBy(mgr).Named(name).For(newObj(gvk), gen).
+		gvk, when := c.gvk, gen
+		if name == "identityprovider" { // a platform admin approves a domain in the status (D227)
+			when = builder.WithPredicates(predicate.Or(predicate.GenerationChangedPredicate{}, domainApprovalChanged()))
+		}
+		if err := ctrl.NewControllerManagedBy(mgr).Named(name).For(newObj(gvk), when).
 			Watches(newObj(gvkTenant), handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
 				return k.requestsInTenantNamespaces(ctx, gvk, o)
 			})).Complete(c.r); err != nil {
@@ -269,6 +274,26 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		}
 	}
 	return mgr, nil
+}
+
+// domainApprovalChanged lets an update through when status.domains of an IdentityProvider changed.
+func domainApprovalChanged() predicate.Predicate {
+	domains := func(o client.Object) any {
+		u, ok := o.(*unstructured.Unstructured)
+		if !ok {
+			return nil
+		}
+		v, _, _ := unstructured.NestedFieldNoCopy(u.Object, "status", "domains")
+		return v
+	}
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return false },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			return e.ObjectOld != nil && e.ObjectNew != nil && !reflect.DeepEqual(domains(e.ObjectOld), domains(e.ObjectNew))
+		},
+	}
 }
 
 // Run starts the manager and blocks until ctx ends.

@@ -41,6 +41,12 @@ export const en = {
     errors: {
       invalid_state: 'The sign-in attempt expired or was opened in another tab. Start again.',
       idp_error: 'Your identity provider reported a problem. Try again, or ask your administrator to check the provider.',
+      idp_not_found: 'That sign-in method no longer exists. Start again and choose another.',
+      invalid_response: 'Rampart could not trust the answer of your identity provider. Try again, or ask your administrator to check the provider.',
+      domain_unverified: 'Your email domain is not approved for this sign-in method. Ask an administrator to approve it.',
+      domain_not_allowed: 'Your email domain may not sign in here. Use your work account, or ask an administrator.',
+      group_required: 'You signed in, but you are not in the group this sign-in method requires. Ask an administrator to add you.',
+      acr_not_met: 'This sign-in method needs a stronger sign-in, such as a second factor. Set it up at your identity provider, then try again.',
       email_unverified: 'Your identity provider has not verified your email address. Verify it there, then sign in again.',
       tenant_not_found: 'That tenant does not exist. Check the name in your Rampart address.',
       no_access: 'You signed in, but you have no access to this tenant. Ask an administrator to add you.',

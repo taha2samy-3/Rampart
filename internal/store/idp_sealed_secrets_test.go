@@ -3,12 +3,14 @@ package store_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"rampart/internal/domain"
+	"rampart/internal/store"
 )
 
 // TestIdentityProviderSealedSecrets_OnPostgreSQL: the sealed secrets of an identity provider are kept with it, come
@@ -72,12 +74,24 @@ func TestIdentityProviderSealedSecrets_OnPostgreSQL(t *testing.T) {
 		t.Errorf("List returned %d of the 2 providers", seen)
 	}
 
+	// Only a domain the tenant's own provider lists can be approved (D227). A cluster-wide provider of that name is not
+	// the tenant's: approving through it would have stored a copy of it as the tenant's.
+	if err := sysStore.ApproveDomainClaim(ctx, &tn.ID, tenantName, "evil.test"); err == nil {
+		t.Error("a domain the provider does not list was approved")
+	}
+	if err := sysStore.ApproveDomainClaim(ctx, &tn.ID, clusterName, "acme.test"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("approving through the cluster-wide provider: %v", err)
+	}
+
 	// Approving a domain reads the provider and writes it back: the secrets stay.
 	if err := sysStore.ApproveDomainClaim(ctx, &tn.ID, tenantName, "acme.test"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ = sysStore.GetIdentityProvider(ctx, &tn.ID, tenantName); !bytes.Equal(got.SealedSecrets, sealed) {
 		t.Errorf("approving a domain dropped the sealed secrets: %x", got.SealedSecrets)
+	}
+	if !got.IsDomainApproved("bob@acme.test") {
+		t.Error("the approval was not stored")
 	}
 
 	// A Secret removed from the resource: saved without, read back without.

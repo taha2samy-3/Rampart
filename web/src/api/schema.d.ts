@@ -7813,6 +7813,7 @@ export interface components {
             saml_metadata_endpoint?: string;
             scope: string;
             type: string;
+            unapproved_domains?: string[];
         };
         ImageSelector: {
             repository: string;

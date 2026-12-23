@@ -264,6 +264,18 @@ func TestAdminSetPasswordValidatesBeforeTouchingTheDatabase(t *testing.T) {
 	}
 }
 
+func TestAdminApproveDomainSaysWhatIsMissing(t *testing.T) {
+	t.Setenv("RAMPART_DATABASE_SYSTEM_URL", "")
+	for want, args := range map[string][]string{
+		"--provider and --domain are required": {"admin", "approve-domain", "--provider", "okta"},
+		"database URL is required":             {"admin", "approve-domain", "--provider", "okta", "--domain", "acme.com"},
+	} {
+		if err := runCLI(args...); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v: got %v, want %q", args, err, want)
+		}
+	}
+}
+
 func runCLI(args ...string) error {
 	handled, err := handleCLI(args)
 	if !handled {

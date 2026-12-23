@@ -17,17 +17,19 @@ type IdentityProviderReader interface {
 
 // IdentityProviderSummary is the secret-free view returned by GET /api/v1/identity-providers.
 type IdentityProviderSummary struct {
-	ID             uuid.UUID `json:"id"`
-	Scope          string    `json:"scope"` // "cluster" or "tenant"
-	Name           string    `json:"name"`
-	DisplayName    string    `json:"display_name,omitempty"`
-	Type           string    `json:"type"` // "oidc" or "saml"
-	Enabled        bool      `json:"enabled"`
-	Issuer         string    `json:"issuer,omitempty"`
-	EntityID       string    `json:"entity_id,omitempty"`
-	MetadataURL    string    `json:"metadata_url,omitempty"`
-	EmailDomains   []string  `json:"email_domains,omitempty"`
-	SAMLMetadataEP string    `json:"saml_metadata_endpoint,omitempty"`
+	ID           uuid.UUID `json:"id"`
+	Scope        string    `json:"scope"` // "cluster" or "tenant"
+	Name         string    `json:"name"`
+	DisplayName  string    `json:"display_name,omitempty"`
+	Type         string    `json:"type"` // "oidc" or "saml"
+	Enabled      bool      `json:"enabled"`
+	Issuer       string    `json:"issuer,omitempty"`
+	EntityID     string    `json:"entity_id,omitempty"`
+	MetadataURL  string    `json:"metadata_url,omitempty"`
+	EmailDomains []string  `json:"email_domains,omitempty"`
+	// UnapprovedDomains are those of EmailDomains that a platform admin has not approved: their people are refused (D27).
+	UnapprovedDomains []string `json:"unapproved_domains,omitempty"`
+	SAMLMetadataEP    string   `json:"saml_metadata_endpoint,omitempty"`
 }
 
 // handleListIdentityProviders handles GET /api/v1/identity-providers (Phase 4).
@@ -53,13 +55,14 @@ func (a *API) handleListIdentityProviders(w http.ResponseWriter, r *http.Request
 			scope = "tenant"
 		}
 		item := IdentityProviderSummary{
-			ID:           p.ID,
-			Scope:        scope,
-			Name:         p.Name,
-			DisplayName:  p.DisplayName,
-			Type:         string(p.Type),
-			Enabled:      true,
-			EmailDomains: p.Spec.Login.EmailDomains,
+			ID:                p.ID,
+			Scope:             scope,
+			Name:              p.Name,
+			DisplayName:       p.DisplayName,
+			Type:              string(p.Type),
+			Enabled:           true,
+			EmailDomains:      p.Spec.Login.EmailDomains,
+			UnapprovedDomains: p.UnapprovedDomains(),
 		}
 		if p.Spec.OIDC != nil {
 			item.Issuer = p.Spec.OIDC.Issuer

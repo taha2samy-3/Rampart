@@ -92,7 +92,7 @@ func (e *bindingEnv) person(email, idp string, groups ...string) func(method, pa
 	if err := e.h.store.UpsertMember(ctx, e.h.tenant, id, auth.RoleViewer); err != nil {
 		e.t.Fatal(err)
 	}
-	value, rec, err := e.sm.CreateFederated(ctx, e.h.tenant, id, auth.IdPLink{ID: uuid.New(), Name: idp, Subject: "sub-" + email}, "", groups)
+	value, rec, err := e.sm.CreateFederated(ctx, e.h.tenant, id, auth.IdPLink{ID: uuid.New(), Name: idp, Subject: "sub-" + email}, "", groups, auth.SessionLimits{})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -388,7 +388,7 @@ func TestSessionGroups_OnPostgreSQL(t *testing.T) {
 	id, _ := e.h.store.UpsertUser(ctx, auth.User{Issuer: "https://g.test", Subject: uuid.NewString(), Email: "g@acme.example"})
 	_ = e.h.store.UpsertMember(ctx, e.h.tenant, id, auth.RoleViewer)
 	for _, in := range [][]string{nil, {"a", "b c", `quo"te,{}`}} {
-		_, rec, err := e.sm.CreateFederated(ctx, e.h.tenant, id, auth.IdPLink{}, "", in)
+		_, rec, err := e.sm.CreateFederated(ctx, e.h.tenant, id, auth.IdPLink{}, "", in, auth.SessionLimits{})
 		if err != nil {
 			t.Fatal(err)
 		}

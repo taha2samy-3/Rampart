@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Navigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { loginUrl, localLogin, toProblem } from '@/api';
+import { getTenantUiConfig, loginUrl, localLogin, qk, toProblem } from '@/api';
 import { useApp } from '@/app/session';
 import { Button, Input, Logo, ProblemMessage, ScoreBar } from '@/components';
 import type { ScoreBreakdown } from '@/api/types';
@@ -14,7 +15,10 @@ export interface LoginSearch {
   request_id?: string;
 }
 
-const KNOWN = ['invalid_state', 'idp_error', 'email_unverified', 'tenant_not_found', 'no_access', 'internal'];
+const KNOWN = [
+  'invalid_state', 'invalid_response', 'idp_error', 'idp_not_found', 'email_unverified', 'domain_unverified', 'domain_not_allowed',
+  'group_required', 'acr_not_met', 'tenant_not_found', 'no_access', 'internal',
+];
 
 /** An illustration made of the product's own claim: a real score bar, not artwork. */
 const SAMPLE: ScoreBreakdown = {
@@ -33,11 +37,19 @@ export function LoginPage({ tenant: tenantParam, search }: { tenant?: string; se
   const { t } = useTranslation();
   const { config, session } = useApp();
   const returnTo = safeReturnTo(search.return_to);
-  const methods = config.login?.methods ?? [];
-  const sso = methods.filter((m) => m.type === 'oidc');
-  const password = methods.find((m) => m.type === 'password');
   const [tenant, setTenant] = useState(tenantParam ?? '');
-  const [idp, setIdp] = useState(sso[0]?.id ?? '');
+  // The tenant whose sign-in methods are shown: a tenant's own identity providers are listed only when it is named.
+  const [asked, setAsked] = useState((tenantParam ?? '').trim());
+  const own = useQuery({
+    queryKey: qk.tenantUiConfig(asked),
+    queryFn: ({ signal }) => getTenantUiConfig(asked, signal),
+    enabled: asked !== '' && !session,
+  });
+  const methods = own.data?.login?.methods ?? config.login?.methods ?? [];
+  const sso = methods.filter((m) => m.type === 'oidc' || m.type === 'saml');
+  const password = methods.find((m) => m.type === 'password');
+  const [chosen, setChosen] = useState('');
+  const idp = sso.find((m) => m.id === chosen)?.id ?? sso[0]?.id;
   useEffect(() => {
     document.title = `${t('login.title')} - ${config.product}`;
   }, [t, config.product]);
@@ -48,7 +60,7 @@ export function LoginPage({ tenant: tenantParam, search }: { tenant?: string; se
   const single = sso.length === 1 ? sso[0] : undefined;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    navigateTo(loginUrl(tenant.trim(), returnTo, sso.length > 1 ? idp : undefined));
+    navigateTo(loginUrl(tenant.trim(), returnTo, idp === 'default' ? undefined : idp));
   };
 
   return (
@@ -90,7 +102,7 @@ export function LoginPage({ tenant: tenantParam, search }: { tenant?: string; se
               <label htmlFor="tenant" className="mb-1 block text-13 font-medium">
                 {t('login.tenantField')}
               </label>
-              <Input id="tenant" value={tenant} onChange={(e) => setTenant(e.target.value)} autoComplete="organization" spellCheck={false} aria-describedby="tenant-help" />
+              <Input id="tenant" value={tenant} onChange={(e) => setTenant(e.target.value)} onBlur={() => setAsked(tenant.trim())} autoComplete="organization" spellCheck={false} aria-describedby="tenant-help" />
               <p id="tenant-help" className="mt-1 text-12 text-ink-2">
                 {t('login.tenantHelp')}
               </p>
@@ -104,7 +116,7 @@ export function LoginPage({ tenant: tenantParam, search }: { tenant?: string; se
                   <legend className="mb-1 p-0 text-13 font-medium">{t('login.chooser')}</legend>
                   {sso.map((m) => (
                     <label key={m.id} className="flex h-8 cursor-pointer items-center gap-2 text-13">
-                      <input type="radio" name="idp" className="accent-[var(--accent)]" checked={idp === m.id} onChange={() => setIdp(m.id)} />
+                      <input type="radio" name="idp" className="accent-[var(--accent)]" checked={idp === m.id} onChange={() => setChosen(m.id)} />
                       {m.name}
                     </label>
                   ))}
