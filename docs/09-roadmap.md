@@ -41,7 +41,7 @@ What is built and tested, against the phases below. Everything marked built has 
 | Phase 2: CI gate (`POST /api/v1/gate`, `rampart gate`) with the built-in new-critical rule (D37) | built; tested on PostgreSQL |
 | Phase 1: ingest run page in the UI (D37) | built; Vitest with axe, checked in a browser against the dev mock |
 | Phase 1: `RekeyJob`: a GHSA-keyed finding moves to its CVE's key after the alias arrives, merging with an existing one; the old key still finds it (D50) | built; tested on PostgreSQL. Not built: alias expiry, other categories |
-| Phase 2: retention: stale occurrences, old resolved findings, run results, old finding keys, raw reports (7 days when they name secrets), abandoned uploads, and the event and audit months, with minimums from PCI DSS 10.5.1 and an audit entry per tenant; partitions created ahead by `rampart maintenance` (Helm CronJob) (D53) | built; tested on PostgreSQL, the chart rendered in CI, Vitest. Not built: the `RetentionPolicy` resource, per-tenant periods, notification retention, GDPR purge by asset |
+| Phase 2: retention: stale occurrences, old resolved findings, run results, old finding keys, raw reports (7 days when they name secrets), abandoned uploads, and the event and audit months, with minimums from PCI DSS 10.5.1 and an audit entry per tenant; partitions created ahead by `rampart maintenance` (Helm CronJob) (D53) | built; tested on PostgreSQL, the chart rendered in CI, Vitest. The `RetentionPolicy` resource and periods per tenant: D244. Not built: notification retention, GDPR purge by asset |
 | Phase 2: the Application resource reaches the score: criticality, exposure, data classification and compensating controls are stored and read, a change re-scores existing findings, ingest never overwrites them, `rampart apply` and the operator share one mapping (D55) | built; tested on PostgreSQL and in unit tests |
 | Phase 2: `Application.selectors` for repositories and images; an asset is attached to its application for real (the link was never stored); assets waiting in Unassigned move with their findings when a selector claims them (D56) | built; tested on PostgreSQL and in unit tests. Not built: workload selectors (need the collector), a condition for overlapping selectors |
 | Phase 2: a not_affected or out_of_scope decision follows the issue to the asset's other tracks, for new findings with the same evidence; the gate does not count them as new (D57) | built; tested on PostgreSQL and in unit tests |
@@ -170,7 +170,7 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 
 ## Phase 5 — v1.x
 
-- Generic CEL policy engine with simulate mode; `Policy`, `Exception`, `RetentionPolicy`, `HierarchyNode` CRDs.
+- Policies with a simulate mode (`AutomationPolicy`, D228), `Exception` (D231), `RetentionPolicy`, `ClusterRetentionPolicy` and `HierarchyNode` (D244) are built.
 - Workers in pods of their own, as many as the work asks for (KEDA), and servers by processor time: built (D243). Not built, until a measurement asks for one: NATS event bus, Valkey, a ClickHouse or OpenSearch read store.
 - Dropped (D229): Dependency-Track forwarding and write-back, the DefectDojo-compatible API and the migration tool.
 - Reports of tools in the cluster: the `collector` target and `ClusterScanSource` are built (D236). Not built: other clusters through a kubeconfig, and workload selectors on an `Application`.

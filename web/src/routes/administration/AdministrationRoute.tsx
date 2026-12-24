@@ -9,6 +9,7 @@ import { AccessSection } from './AccessSection';
 import { AssistantsSection } from './AssistantsSection';
 import { LimitsSection } from './LimitsSection';
 import { PeopleSection } from './PeopleSection';
+import { RetentionSection } from './RetentionSection';
 import { RolesSection } from './RolesSection';
 import { cn } from '@/lib/cn';
 
@@ -110,6 +111,7 @@ export function AdministrationRoute() {
       {canAnywhere('access.manage') && <AccessSection />}
       <RolesSection />
       <LimitsSection />
+      <RetentionSection />
       <AssistantsSection />
       <ApiAccessSection />
     </div>

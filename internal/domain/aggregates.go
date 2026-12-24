@@ -43,16 +43,18 @@ type AppSummary struct {
 
 // HierarchyNode is a business unit, portfolio or team node in an N-level organizational tree (docs/01 B1, docs/03).
 type HierarchyNode struct {
-	ID        uuid.UUID      `json:"id"`
-	TenantID  uuid.UUID      `json:"tenant_id"`
-	ParentID  *uuid.UUID     `json:"parent_id,omitempty"`
-	Name      string         `json:"name"`
-	Slug      string         `json:"slug"`
-	Path      string         `json:"path"`
-	Tags      []string       `json:"tags,omitempty"`
-	Metadata  map[string]any `json:"metadata,omitempty"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
+	ID       uuid.UUID      `json:"id"`
+	TenantID uuid.UUID      `json:"tenant_id"`
+	ParentID *uuid.UUID     `json:"parent_id,omitempty"`
+	Name     string         `json:"name"`
+	Slug     string         `json:"slug"`
+	Path     string         `json:"path"`
+	Tags     []string       `json:"tags,omitempty"`
+	Metadata map[string]any `json:"metadata,omitempty"`
+	// Resource is the HierarchyNode that declares the node, "namespace/name"; empty when an application's spec.hierarchy made it (D244).
+	Resource  string    `json:"resource,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // HierarchyRollup aggregates findings and posture for a hierarchy node and all its descendant children (docs/06 section 2).

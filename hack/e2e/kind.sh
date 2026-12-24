@@ -448,6 +448,49 @@ then fail "a report that nobody gets was accepted"; fi
 for _ in $(seq 1 40); do [ "$(db "select count(*) from report_schedule where source = '$TEAM_NS/monthly'")" = 1 ] && break; sleep 3; done
 assert_eq "$(db "select string_agg(source, ',') from report_schedule")" "$TEAM_NS/monthly" "the server counts from now on, and only for the one in force"
 
+log "How long data is kept, and the units of the organisation (D244)"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: RetentionPolicy
+metadata: {name: default, namespace: $TEAM_NS}
+spec: {rawReportsDays: 30}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: RetentionPolicy
+metadata: {name: second, namespace: $TEAM_NS}
+spec: {rawReportsDays: 60}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterRetentionPolicy
+metadata: {name: default}
+spec: {auditDays: 400}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: HierarchyNode
+metadata: {name: cards, namespace: $TEAM_NS}
+spec: {parent: retail-banking}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready retentionpolicy/default --timeout=120s
+kubectl wait --for=condition=Ready clusterretentionpolicy/default --timeout=120s
+kubectl -n "$TEAM_NS" wait --for=condition=Ready=false retentionpolicy/second --timeout=120s
+kubectl -n "$TEAM_NS" wait --for=condition=Ready=false hierarchynode/cards --timeout=120s
+assert_eq "$(kubectl -n "$TEAM_NS" get hierarchynode cards -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}')" "ParentNotFound" "a node waits for its parent"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: HierarchyNode
+metadata: {name: retail-banking, namespace: $TEAM_NS}
+spec: {displayName: Retail banking}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready hierarchynode/retail-banking hierarchynode/cards --timeout=120s
+assert_eq "$(kubectl -n "$TEAM_NS" get hierarchynode cards -o jsonpath='{.status.path}')" "retail_banking.cards" "its place in the tree"
+refused() { # refused <what> <manifest>: the API server does not take it
+  if kubectl apply -f - <<<"$2" 2>/dev/null; then fail "$1 was accepted"; fi
+}
+refused "a node that moves" "{apiVersion: rampart.aspm.dev/v1alpha1, kind: HierarchyNode, metadata: {name: cards, namespace: $TEAM_NS}, spec: {}}"
+refused "an audit log of a month" "{apiVersion: rampart.aspm.dev/v1alpha1, kind: ClusterRetentionPolicy, metadata: {name: default}, spec: {auditDays: 30}}"
+kubectl -n "$TEAM_NS" delete hierarchynode cards --timeout=60s
+assert_eq "$(db "select managed_by from hierarchy_node where path = 'retail_banking.cards'")" "none" "a node outlives its resource"
+
 log "Reports that a tool keeps in the cluster become findings, and end with their workload (D236)"
 kubectl apply -f - <<YAML
 apiVersion: apiextensions.k8s.io/v1

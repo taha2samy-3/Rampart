@@ -7888,6 +7888,37 @@
           }
         }
       }
+    },
+    "/api/v1/retention": {
+      "get": {
+        "summary": "How long the data of the tenant is kept, and whose word it is (D244)",
+        "tags": [
+          "settings"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantRetention"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-schema-from": "handleGetRetention"
+      }
     }
   },
   "components": {
@@ -10790,6 +10821,9 @@
           },
           "updated_at": {
             "format": "date-time",
+            "type": "string"
+          },
+          "resource": {
             "type": "string"
           }
         },
@@ -16667,6 +16701,78 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/query.AssistantsResponse"
+      },
+      "RetentionPeriod": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "set_by": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "set_by",
+          "value"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.RetentionPeriod"
+      },
+      "RetentionProblem": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "resource"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.RetentionProblem"
+      },
+      "TenantRetention": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/RetentionPeriod"
+            },
+            "type": "array"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/RetentionProblem"
+            },
+            "type": "array"
+          },
+          "resources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "stopped": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "periods",
+          "problems",
+          "resources"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.TenantRetention"
       }
     }
   }

@@ -403,8 +403,8 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 			if v.IsWildcard {
 				prefix = v.Prefix
 			}
-			orClauses = append(orClauses, fmt.Sprintf("(hierarchy_path = $%d OR hierarchy_path LIKE $%d)", curIdx, curIdx+1))
-			args = append(args, prefix, prefix+".%")
+			orClauses = append(orClauses, fmt.Sprintf("(hierarchy_path = $%d OR starts_with(hierarchy_path, $%d))", curIdx, curIdx+1)) // a path holds underscores: not LIKE
+			args = append(args, prefix, prefix+".")
 			curIdx += 2
 		}
 	case "decision": // the row of the SLA policy's table that holds (D239); none: no row does

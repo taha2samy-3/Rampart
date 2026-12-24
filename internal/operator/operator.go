@@ -37,6 +37,9 @@ type Operator struct {
 	clusterAutoPol *PolicyReconciler
 	dedup          *PolicyReconciler
 	reports        *PolicyReconciler
+	retention      *PolicyReconciler
+	clusterRet     *PolicyReconciler
+	hierarchy      *HierarchyNodeReconciler
 	clusterDedup   *PolicyReconciler
 	clusterScans   *PolicyReconciler
 	compPolicies   *PolicyReconciler
@@ -85,6 +88,9 @@ func NewOperatorWithAllowlist(store apply.ConfigStore, secrets SecretProvider, s
 		clusterAutoPol: NewClusterAutomationPolicyReconciler(store),
 		dedup:          NewDedupPolicyReconciler(store),
 		reports:        NewScheduledReportReconciler(store),
+		retention:      NewRetentionPolicyReconciler(store),
+		clusterRet:     NewClusterRetentionPolicyReconciler(store),
+		hierarchy:      NewHierarchyNodeReconciler(store),
 		clusterDedup:   NewClusterDedupPolicyReconciler(store),
 		clusterScans:   NewClusterScanSourceReconciler(store),
 		compPolicies:   NewComponentPolicyReconciler(store),
@@ -390,4 +396,34 @@ func (op *Operator) ReconcileReportIngest(ctx context.Context, cr *PolicyCR) (*P
 }
 func (op *Operator) FinalizeReportIngest(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
 	return op.reportIngests.Finalize(ctx, cr)
+}
+
+// ReconcileRetentionPolicy syncs a RetentionPolicy (D244).
+func (op *Operator) ReconcileRetentionPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.retention.Reconcile(ctx, cr)
+}
+
+// FinalizeRetentionPolicy removes the policy: the periods of the platform hold again from the next sweep.
+func (op *Operator) FinalizeRetentionPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.retention.Finalize(ctx, cr)
+}
+
+// ReconcileClusterRetentionPolicy syncs a ClusterRetentionPolicy.
+func (op *Operator) ReconcileClusterRetentionPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, error) {
+	return op.clusterRet.Reconcile(ctx, cr)
+}
+
+// FinalizeClusterRetentionPolicy removes the policy: the periods of the configuration hold again.
+func (op *Operator) FinalizeClusterRetentionPolicy(ctx context.Context, cr *PolicyCR) (*PolicyStatus, bool, error) {
+	return op.clusterRet.Finalize(ctx, cr)
+}
+
+// ReconcileHierarchyNode syncs a HierarchyNode (D244).
+func (op *Operator) ReconcileHierarchyNode(ctx context.Context, cr *HierarchyNodeCR) (*HierarchyNodeStatus, error) {
+	return op.hierarchy.Reconcile(ctx, cr)
+}
+
+// FinalizeHierarchyNode leaves the node without a resource.
+func (op *Operator) FinalizeHierarchyNode(ctx context.Context, cr *HierarchyNodeCR) (*HierarchyNodeStatus, bool, error) {
+	return op.hierarchy.Finalize(ctx, cr)
 }

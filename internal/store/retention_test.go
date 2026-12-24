@@ -204,7 +204,7 @@ func TestRetention_Partitions(t *testing.T) {
 	}
 	// Running it with the real clock creates the coming months and keeps the current one.
 	now := time.Now().UTC()
-	if err := retention.MaintainLogs(ctx, owner, domain.DefaultRetentionPolicy(), now, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+	if err := retention.MaintainLogs(ctx, owner, domain.DefaultRetentionPolicy(), true, now, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
 		t.Fatal(err)
 	}
 	ahead := now.AddDate(0, 3, 0)

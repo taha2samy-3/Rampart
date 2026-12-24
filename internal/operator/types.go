@@ -151,6 +151,23 @@ type SLAPolicyStatus struct {
 	CommonStatus `json:",inline"`
 }
 
+// HierarchyNodeCR represents the HierarchyNode Custom Resource (D244).
+type HierarchyNodeCR struct {
+	APIVersion string              `json:"apiVersion"`
+	Kind       string              `json:"kind"`
+	Metadata   Metadata            `json:"metadata"`
+	Spec       map[string]any      `json:"spec"`
+	Status     HierarchyNodeStatus `json:"status,omitempty"`
+}
+
+// HierarchyNodeStatus says where the node is and what is under it.
+type HierarchyNodeStatus struct {
+	CommonStatus `json:",inline"`
+	Path         string `json:"path,omitempty"`
+	Applications int    `json:"applications"`
+	RiskScore    int    `json:"riskScore"`
+}
+
 // IdentityProviderCR represents the IdentityProvider Custom Resource (docs/04, docs/14, docs/16 D64).
 type IdentityProviderCR struct {
 	APIVersion string                      `json:"apiVersion"`

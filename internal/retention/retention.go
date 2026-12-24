@@ -12,6 +12,7 @@ package retention
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -33,23 +34,32 @@ type Store interface {
 	MarkReportPurged(ctx context.Context, tenantID, uploadID uuid.UUID, at time.Time) error
 	PurgeSBOMs(ctx context.Context, tenantID uuid.UUID, keepPerTrack int, cutoff time.Time) (store.SBOMPurge, error)
 	RecordAudit(ctx context.Context, e auth.AuditEvent) error
+	// ListPoliciesByKind gives the RetentionPolicies of the tenant and the ClusterRetentionPolicies (D244).
+	ListPoliciesByKind(ctx context.Context, tenantID uuid.UUID, kind string) ([]domain.StoredPolicyObject, error)
 }
 
 // Tenants lists every tenant (rampart_system).
 type Tenants func(ctx context.Context) ([]uuid.UUID, error)
 
-// Sweeper applies one retention policy.
+// Sweeper applies the retention of each tenant: the configuration, and what the resources change of it.
 type Sweeper struct {
 	store   Store
 	tenants Tenants
 	objects objectstore.Store // nil: no raw reports are stored, so none are removed
 	owner   *pgxpool.Pool     // nil: partitions are left to `rampart maintenance` (the Helm CronJob)
 	policy  domain.RetentionPolicy
+	off     bool // retention.enabled is false: the partitions are kept up, nothing is deleted, whatever a resource says
 	log     *slog.Logger
 	now     func() time.Time
 }
 
-// New returns a Sweeper. The policy must have passed Validate.
+// Off makes a Sweeper delete nothing: it only creates the coming partitions.
+func (s *Sweeper) Off() *Sweeper {
+	s.off = true
+	return s
+}
+
+// New returns a Sweeper. The policy, which is the configuration's, must have passed Validate.
 func New(st Store, tenants Tenants, objects objectstore.Store, owner *pgxpool.Pool, policy domain.RetentionPolicy, log *slog.Logger) *Sweeper {
 	return &Sweeper{store: st, tenants: tenants, objects: objects, owner: owner, policy: policy, log: log,
 		now: func() time.Time { return time.Now().UTC() }}
@@ -77,10 +87,9 @@ const reportsPerPass = 1000
 
 // sweepTenant removes one tenant's expired data. It stops at the first error and returns what it did so far;
 // what is left is picked up by the next sweep, because every step only removes what is already expired.
-func (s *Sweeper) sweepTenant(ctx context.Context, tenantID uuid.UUID) (TenantResult, error) {
+func (s *Sweeper) sweepTenant(ctx context.Context, tenantID uuid.UUID, p domain.RetentionPolicy) (TenantResult, error) {
 	var res TenantResult
 	now := s.now()
-	p := s.policy
 	var err error
 	if c := domain.Cutoff(now, p.OccurrencesDays); !c.IsZero() {
 		if res.Occurrences, err = s.store.PurgeAbsentOccurrences(ctx, tenantID, c); err != nil {
@@ -135,9 +144,21 @@ func (s *Sweeper) sweepTenant(ctx context.Context, tenantID uuid.UUID) (TenantRe
 
 // SweepTenant removes one tenant's expired data and, when anything went, records it in that tenant's audit log.
 func (s *Sweeper) SweepTenant(ctx context.Context, tenantID uuid.UUID) (TenantResult, error) {
-	res, err := s.sweepTenant(ctx, tenantID)
+	if s.off {
+		return TenantResult{}, nil
+	}
+	// Read for every sweep. When it cannot be read nothing is deleted: the tenant may have asked for a longer period.
+	stored, err := s.store.ListPoliciesByKind(ctx, tenantID, domain.RetentionPolicyKind)
+	if err != nil {
+		return TenantResult{}, fmt.Errorf("reading the retention policies: %w", err)
+	}
+	inForce, err := domain.ResolveRetention(s.policy, stored)
+	if err != nil {
+		return TenantResult{}, err
+	}
+	res, err := s.sweepTenant(ctx, tenantID, inForce.Policy)
 	if res.total() > 0 {
-		s.audit(ctx, tenantID, res)
+		s.audit(ctx, tenantID, res, inForce)
 	}
 	return res, err
 }
@@ -146,7 +167,7 @@ func (s *Sweeper) SweepTenant(ctx context.Context, tenantID uuid.UUID) (TenantRe
 // and does not stop the others.
 func (s *Sweeper) Sweep(ctx context.Context) {
 	if s.owner != nil {
-		if err := MaintainLogs(ctx, s.owner, s.policy, s.now(), s.log); err != nil {
+		if err := MaintainLogs(ctx, s.owner, s.policy, !s.off, s.now(), s.log); err != nil {
 			s.log.Warn("retention: maintaining the event and audit partitions failed", "error", err)
 		}
 	}
@@ -169,22 +190,34 @@ func (s *Sweeper) Sweep(ctx context.Context) {
 }
 
 // audit records a deletion as evidence: what kind, how many, and the policy that decided it.
-func (s *Sweeper) audit(ctx context.Context, tenantID uuid.UUID, res TenantResult) {
+func (s *Sweeper) audit(ctx context.Context, tenantID uuid.UUID, res TenantResult, by domain.RetentionInForce) {
 	err := s.store.RecordAudit(ctx, auth.AuditEvent{
 		TenantID: tenantID, Actor: "system:retention", Action: "retention.purge", ResourceType: "tenant", ResourceID: tenantID.String(),
-		Detail: map[string]any{"removed": res, "policy": s.policy},
+		Detail: map[string]any{"removed": res, "policy": by.Policy, "resources": by.Resources},
 	})
 	if err != nil {
 		s.log.Warn("retention: recording the audit entry failed", "tenant", tenantID, "error", err)
 	}
 }
 
-// MaintainLogs creates the event and audit partitions of the coming months and drops the months past
-// retention. It needs the owner role.
-func MaintainLogs(ctx context.Context, owner *pgxpool.Pool, policy domain.RetentionPolicy, now time.Time, log *slog.Logger) error {
+// MaintainLogs creates the event and audit partitions of the coming months and, with drop, drops the months past retention:
+// the configuration's, or what a ClusterRetentionPolicy says of them (D244). It needs the owner role.
+func MaintainLogs(ctx context.Context, owner *pgxpool.Pool, policy domain.RetentionPolicy, drop bool, now time.Time, log *slog.Logger) error {
 	if err := store.MaintainPartitions(ctx, owner, now); err != nil {
 		return err
 	}
+	if !drop {
+		return nil
+	}
+	stored, err := store.ClusterPolicies(ctx, owner, domain.RetentionPolicyKind)
+	if err != nil {
+		return fmt.Errorf("reading the cluster retention policies; no month was dropped: %w", err)
+	}
+	inForce, err := domain.ResolveRetention(policy, stored)
+	if err != nil {
+		return fmt.Errorf("no month was dropped: %w", err)
+	}
+	policy = inForce.Policy
 	dropped, err := store.DropExpiredPartitions(ctx, owner, domain.Cutoff(now, policy.EventsDays), domain.Cutoff(now, policy.AuditDays))
 	if len(dropped.Partitions) > 0 || dropped.DefaultRows > 0 {
 		log.Info("retention dropped expired log months", "partitions", dropped.Partitions, "default_rows", dropped.DefaultRows)

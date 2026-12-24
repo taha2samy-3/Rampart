@@ -392,6 +392,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	queryAPI.SetPlatformLimits(query.PlatformLimits{
 		UploadsPerHour: int64(r.cfg.Limits.IngestPerHour), ReportBytes: r.cfg.Ingest.MaxReportBytes, RequestsPerSecond: r.cfg.Limits.APIPerSecond,
 	})
+	queryAPI.SetRetention(query.RetentionConfig{Enabled: r.cfg.Retention.Enabled, Policy: r.cfg.Retention.RetentionPolicy})
 	if f := r.cfg.Provenance.TrustedRootsFile; f != "" {
 		v, err := loadProvenanceVerifier(f)
 		if err != nil {
@@ -517,9 +518,9 @@ func (r *Runner) Run(ctx context.Context) error {
 		if sysStore == nil {
 			r.logger.Warn("retention needs database.systemUrl to list tenants; retention is off")
 		} else {
-			policy, objectsToPurge, interval := r.cfg.Retention.RetentionPolicy, objects, r.cfg.Retention.Interval
+			policy, interval := r.cfg.Retention.RetentionPolicy, r.cfg.Retention.Interval
 			if !r.cfg.Retention.Enabled {
-				policy, objectsToPurge, interval = domain.RetentionPolicy{}, nil, 6*time.Hour
+				interval = 6 * time.Hour
 			}
 			var owner *pgxpool.Pool
 			if r.cfg.Database.MigrateURL != "" {
@@ -528,7 +529,10 @@ func (r *Runner) Run(ctx context.Context) error {
 				}
 				defer owner.Close()
 			}
-			sweeper := retention.New(pgStore, sysStore.ListTenantIDs, objectsToPurge, owner, policy, r.logger)
+			sweeper := retention.New(pgStore, sysStore.ListTenantIDs, objects, owner, policy, r.logger)
+			if !r.cfg.Retention.Enabled {
+				sweeper.Off()
+			}
 			go retention.Run(ctx, sweeper, sysStore.Pool(), interval)
 			// One compliance reading per framework per day, kept for audits (D102). It runs whether retention is on
 			// or not: the readings are evidence, kept 400 days by housekeeping (D99).

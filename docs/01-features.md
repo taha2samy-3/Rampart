@@ -30,7 +30,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 
 | # | Feature | Pri | Notes |
 |---|---|---|---|
-| B1 | Tenant → Hierarchy node (N-level, tag-driven) → Application → Service/Component → Environment | P0 (tree, filter, roll-up) / P2 (`HierarchyNode` CRD) | D54 |
+| B1 | Tenant → Hierarchy node (N-level, tag-driven) → Application → Service/Component → Environment | P0 (tree, filter, roll-up) / P2 (`HierarchyNode` CRD) | Built: the tree on the Applications page (group by business unit), and `HierarchyNode` (D54, D244) |
 | B2 | Asset types: repository, branch, container image (digest), Kubernetes workload, host, URL/endpoint, package (purl), cloud resource | P0 | Stable keys per type |
 | B3 | `Application` CRD with selectors mapping k8s workloads/namespaces/labels to applications | P0 | |
 | B4 | Ownership: teams, owners, on-call; from CODEOWNERS, Backstage, labels | P1 | |
@@ -118,7 +118,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | H4 | SCIM 2.0 provisioning | P2 | People and groups from Okta, Entra ID and others, `provisioning.scim` of an identity provider (built, D235) |
 | H5 | Append-only audit log with export API | P0 | |
 | H6 | Rate limiting and per-token quotas | P1 | |
-| H7 | Retention policies (`RetentionPolicy` CRD); partition drops; raw report removal | P0 (occurrence and event retention job) / P2 (`RetentionPolicy` CRD) | |
+| H7 | Retention policies (`RetentionPolicy` CRD); partition drops; raw report removal | P0 (occurrence and event retention job) / P2 (`RetentionPolicy` CRD) | Built: `RetentionPolicy` and `ClusterRetentionPolicy`, and the periods in force under Administration (D53, D244) |
 | H8 | Helm chart (umbrella: CNPG, SeaweedFS, NATS, Valkey optional) + Kustomize | P0 | |
 | H9 | Deployment modes: monolithic (`-target=all`), distributed; KEDA autoscaling | P0 (monolithic) / P1 (simple-scalable) / P2 (distributed, KEDA) | Built: one Deployment, or servers and workers apart with `workers.enabled`; KEDA for the workers and an HPA for the servers (D243) |
 | H10 | Operator: reconcile all CRDs, status conditions, finalizers | P0 for the kinds in scope of each phase | |

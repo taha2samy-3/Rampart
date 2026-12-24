@@ -52,6 +52,9 @@ rules:
       - automationpolicies
       - deduppolicies
       - scheduledreports
+      - retentionpolicies
+      - clusterretentionpolicies
+      - hierarchynodes
       - clusterdeduppolicies
       - exceptions
       - customroles
@@ -82,6 +85,9 @@ rules:
       - automationpolicies/status
       - deduppolicies/status
       - scheduledreports/status
+      - retentionpolicies/status
+      - clusterretentionpolicies/status
+      - hierarchynodes/status
       - clusterdeduppolicies/status
       - exceptions/status
       - customroles/status
@@ -124,6 +130,9 @@ rules:
       - automationpolicies/finalizers
       - deduppolicies/finalizers
       - scheduledreports/finalizers
+      - retentionpolicies/finalizers
+      - clusterretentionpolicies/finalizers
+      - hierarchynodes/finalizers
       - clusterdeduppolicies/finalizers
       - exceptions/finalizers
       - customroles/finalizers

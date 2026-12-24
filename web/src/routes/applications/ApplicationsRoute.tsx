@@ -4,17 +4,20 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { listApplications, qk, toProblem } from '@/api';
 import type { AppSummary } from '@/api/types';
-import { BandMixBar, BandShape, BAND_TEXT_CLASS, EmptyState, ProblemMessage, ScoreBar, Skeleton, Table, TBody, Td, Th, THead, Tr } from '@/components';
+import { BandMixBar, BandShape, BAND_TEXT_CLASS, EmptyState, ProblemMessage, ScoreBar, Select, Skeleton, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { groupByRepository, openText, whereText, worstBand } from '@/lib/apps';
+import { cn } from '@/lib/cn';
 import { absoluteDate, shortAge } from '@/lib/format';
+import { UnitsTable } from './UnitsTable';
 
 export interface ApplicationsSearch {
-  group?: 'repository';
+  group?: 'repository' | 'unit';
 }
 
 /**
  * Applications, the riskiest first (docs/13). A row opens the application page. An application of type repo is one
- * branch, so a repository can be several rows: they can be grouped by repository (AB5, D205).
+ * branch, so a repository can be several rows: they can be grouped by repository (AB5, D205). By business unit, the rows are the
+ * units of the organisation instead (D244).
  */
 export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
   const { t } = useTranslation();
@@ -30,8 +33,11 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
 
   const open = (id: string) => void navigate({ to: '/applications/$id', params: { id } });
 
+  const hasRepos = rows.some((a) => a.repository);
   let body: React.ReactNode;
-  if (q.isPending) {
+  if (search.group === 'unit') {
+    body = <UnitsTable />;
+  } else if (q.isPending) {
     body = (
       <div aria-busy="true" aria-label={t('common.loading')}>
         {Array.from({ length: 6 }, (_, i) => (
@@ -58,9 +64,9 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
         <THead className="sticky top-0 z-10">
           <tr role="row">
             <Th>{t('apps.colApp')}</Th>
-            <Th>{t('apps.colOpen')}</Th>
+            <Th className="@max-[700px]/list:hidden">{t('apps.colOpen')}</Th>
             <Th>{t('apps.colRisk')}</Th>
-            <Th align="end">{t('apps.colBreached')}</Th>
+            <Th align="end" className="@max-[520px]/list:hidden">{t('apps.colBreached')}</Th>
             <Th align="end">{t('apps.colScan')}</Th>
           </tr>
         </THead>
@@ -95,16 +101,19 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
     <div className="@container/list flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between gap-3 border-b border-rule px-3 py-2">
         <h1 className="display text-16">{t('apps.title')}</h1>
-        {rows.some((a) => a.repository) && (
-          <label className="flex items-center gap-2 text-13">
-            <input
-              type="checkbox"
-              checked={grouped}
-              onChange={(e) => void navigate({ to: '/applications', search: { group: e.target.checked ? 'repository' : undefined }, replace: true })}
-            />
-            {t('apps.groupByRepo')}
-          </label>
-        )}
+        <span className="flex items-center gap-2 text-13">
+          <span aria-hidden="true">{t('apps.groupBy')}</span>
+          <Select
+            label={t('apps.groupBy')}
+            value={search.group ?? ''}
+            onValueChange={(v) => void navigate({ to: '/applications', search: { group: (v || undefined) as ApplicationsSearch['group'] }, replace: true })}
+            options={[
+              { value: '', label: t('apps.groupNone') },
+              ...(hasRepos || grouped ? [{ value: 'repository', label: t('apps.groupRepo') }] : []),
+              { value: 'unit', label: t('apps.groupUnit') },
+            ]}
+          />
+        </span>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">{body}</div>
     </div>
@@ -151,7 +160,7 @@ function AppRow({ app, maxOpen, onOpen }: { app: AppSummary; maxOpen: number; on
           );
         })()}
       </Td>
-      <Td align="end" className={app.sla_breached > 0 ? 'font-semibold' : 'text-ink-2'}>{app.sla_breached}</Td>
+      <Td align="end" className={cn('@max-[520px]/list:hidden', app.sla_breached > 0 ? 'font-semibold' : 'text-ink-2')}>{app.sla_breached}</Td>
       <Td align="end" className="text-ink-2" title={app.last_scan ? absoluteDate(app.last_scan) : undefined}>
         {app.last_scan ? shortAge(app.last_scan) : t('apps.never')}
       </Td>

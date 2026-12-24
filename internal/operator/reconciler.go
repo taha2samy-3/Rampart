@@ -727,6 +727,53 @@ func NewDedupPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
 		parse: func(b []byte) error { _, err := crosstool.Parse(b); return err }}
 }
 
+// NewRetentionPolicyReconciler reconciles RetentionPolicy resources (D244); the retention sweep reads them.
+func NewRetentionPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
+	r := &PolicyReconciler{store: store, kind: domain.RetentionPolicyKind, label: "RetentionPolicy",
+		parse: func(b []byte) error { _, err := domain.ParseRetentionSpec(b, false); return err }}
+	r.statusOf = func(ctx context.Context, tenantID uuid.UUID, cr *PolicyCR, _ []byte, status *PolicyStatus) {
+		retentionStatus(ctx, store, tenantID, cr.Metadata.Namespace+"/"+cr.Metadata.Name, status)
+	}
+	return r
+}
+
+// NewClusterRetentionPolicyReconciler reconciles ClusterRetentionPolicy resources: for every tenant, and for the logs all share.
+func NewClusterRetentionPolicyReconciler(store apply.ConfigStore) *PolicyReconciler {
+	r := &PolicyReconciler{store: store, kind: domain.RetentionPolicyKind, cluster: true, label: "ClusterRetentionPolicy",
+		parse: func(b []byte) error { _, err := domain.ParseRetentionSpec(b, true); return err }}
+	r.clusterStatusOf = func(ctx context.Context, name string, _ []byte, status *PolicyStatus) {
+		retentionStatus(ctx, store, uuid.Nil, "cluster/"+name, status)
+	}
+	return r
+}
+
+// retentionStatus sets Ready: False when another policy of the same level is in force. Somebody who asked to keep data longer
+// must not read that all is well while it is deleted.
+func retentionStatus(ctx context.Context, store apply.ConfigStore, tenantID uuid.UUID, ref string, status *PolicyStatus) {
+	ls, ok := store.(interface {
+		ListPoliciesByKind(ctx context.Context, tenantID uuid.UUID, kind string) ([]domain.StoredPolicyObject, error)
+	})
+	if !ok {
+		status.SetCondition("Ready", "Unknown", "Pending", "this store cannot say which policy is in force")
+		return
+	}
+	stored, err := ls.ListPoliciesByKind(ctx, tenantID, domain.RetentionPolicyKind)
+	if err != nil {
+		status.SetCondition("Ready", "Unknown", "Pending", "reading the policies failed: "+err.Error())
+		return
+	}
+	got, err := domain.ResolveRetention(domain.RetentionPolicy{}, stored)
+	if err != nil {
+		status.SetCondition("Ready", "False", "NotInForce", "nothing is deleted until every retention policy can be read: "+err.Error())
+		return
+	}
+	if !slices.Contains(got.Resources, ref) {
+		status.SetCondition("Ready", "False", "NotInForce", "another policy is in force: of several, the one named default, else the first by name; in force are "+strings.Join(got.Resources, ", "))
+		return
+	}
+	status.SetCondition("Ready", "True", "Reconciled", "the next retention sweep follows it; Administration shows every period and who set it")
+}
+
 // NewScheduledReportReconciler reconciles ScheduledReport resources (D241).
 func NewScheduledReportReconciler(store apply.ConfigStore) *PolicyReconciler {
 	return &PolicyReconciler{store: store, kind: report.Kind, label: "ScheduledReport",
@@ -1765,4 +1812,69 @@ func (r *TicketTrackerReconciler) Finalize(ctx context.Context, cr *PolicyCR) (*
 		}
 	}
 	return status, true, nil
+}
+
+// HierarchyNodeReconciler reconciles HierarchyNode resources (D244).
+type HierarchyNodeReconciler struct{ store apply.ConfigStore }
+
+// NewHierarchyNodeReconciler returns one.
+func NewHierarchyNodeReconciler(store apply.ConfigStore) *HierarchyNodeReconciler {
+	return &HierarchyNodeReconciler{store: store}
+}
+
+// Reconcile creates or updates the node. A node that waits for its parent is looked at again, as every resource that is not Ready.
+func (r *HierarchyNodeReconciler) Reconcile(ctx context.Context, cr *HierarchyNodeCR) (*HierarchyNodeStatus, error) {
+	status := &cr.Status
+	tenant, err := r.store.GetTenantByNamespace(ctx, cr.Metadata.Namespace)
+	if err != nil {
+		status.SetCondition("Ready", "False", "StorageError", err.Error())
+		return status, err
+	}
+	if tenant == nil {
+		status.SetCondition("Ready", "False", "TenantNotFound", fmt.Sprintf("no tenant lists namespace %q", cr.Metadata.Namespace))
+		return status, nil
+	}
+	status.ObservedGeneration = cr.Metadata.Generation
+	raw, err := json.Marshal(cr.Spec)
+	if err != nil {
+		status.SetCondition("Ready", "False", "InvalidSpec", err.Error())
+		return status, nil
+	}
+	spec, err := domain.ParseHierarchyNodeSpec(cr.Metadata.Name, raw)
+	if err != nil {
+		status.SetCondition("Ready", "False", "InvalidSpec", err.Error())
+		return status, nil
+	}
+	hs, ok := r.store.(domain.HierarchyStore)
+	if !ok {
+		status.SetCondition("Ready", "Unknown", "Pending", "this store keeps no hierarchy")
+		return status, nil
+	}
+	st, err := hs.SaveHierarchyNode(ctx, tenant.ID, domain.HierarchyResource{Namespace: cr.Metadata.Namespace, Name: cr.Metadata.Name, Spec: *spec})
+	if err != nil {
+		for reason, is := range map[string]error{"ParentNotFound": domain.ErrHierarchyParent, "PathTaken": domain.ErrHierarchyTaken, "Moved": domain.ErrHierarchyMoved} {
+			if errors.Is(err, is) {
+				status.SetCondition("Ready", "False", reason, err.Error())
+				return status, nil
+			}
+		}
+		status.SetCondition("Ready", "False", "StorageError", err.Error())
+		return status, err
+	}
+	status.Path, status.Applications, status.RiskScore = st.Path, st.Applications, st.RiskScore
+	status.SetCondition("Ready", "True", "Reconciled", "applications whose spec.hierarchy gives this path, and access bindings that name it, belong to this node")
+	return status, nil
+}
+
+// Finalize keeps the node, the applications under it and the access given on it (D49).
+func (r *HierarchyNodeReconciler) Finalize(ctx context.Context, cr *HierarchyNodeCR) (*HierarchyNodeStatus, bool, error) {
+	tenant, err := r.store.GetTenantByNamespace(ctx, cr.Metadata.Namespace)
+	if err != nil {
+		return nil, false, err
+	}
+	hs, ok := r.store.(domain.HierarchyStore)
+	if tenant == nil || !ok {
+		return nil, true, nil
+	}
+	return nil, true, hs.OrphanHierarchyNode(ctx, tenant.ID, cr.Metadata.Namespace, cr.Metadata.Name)
 }
