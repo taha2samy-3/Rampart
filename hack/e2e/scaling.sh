@@ -90,6 +90,8 @@ field() { python3 -c 'import sys,json;print(json.load(sys.stdin)[sys.argv[1]])' 
 password="$(kubectl -n "$NS" get secret "$REL-admin" -o jsonpath='{.data.password}' | base64 -d)"
 curl -fsS -c "$jar" -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$password\"}" "$web/auth/local/login"
 csrf="$(curl -fsS -b "$jar" "$web/auth/session" | field csrfToken)"
+# An upload does not create an application; the administrator's tenant is the built-in one.
+db "insert into application (id, tenant_id, slug, name) values (gen_random_uuid(), '01931f6a-0000-7000-8000-000000000000', 'scaling', 'Scaling')" >/dev/null
 report="$(mktemp)"
 printf '%s' '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"semgrep","rules":[{"id":"e2e.scaling","shortDescription":{"text":"A finding of the scaling test"}}]}},"results":[{"ruleId":"e2e.scaling","level":"error","message":{"text":"found"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"main.go"},"region":{"startLine":7}}}]}]}]}' > "$report"
 upload="$(curl -fsS -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
