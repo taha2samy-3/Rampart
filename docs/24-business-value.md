@@ -89,7 +89,7 @@ Each segment below is a buyer the incumbents serve badly, with the reason taken 
 |---|---|---|---|
 | About 20 integrations against 140–375+ | ArmorCode, DefectDojo, Brinqa, Black Duck | the integration SDK and installable plugins (23 §6); SARIF and CycloneDX already cover tools that emit them | plugin design, then Phase 4–5 |
 | No scanners of its own | Aikido, Snyk, Cycode, Checkmarx | by design: Rampart is the neutral layer. It does not suit a buyer who wants one tool for everything | not planned |
-| No AI triage or AI remediation | ArmorCode, Apiiro, DefectDojo Pro | not planned. The explainable score is the counter-argument; an MCP server is P2 | P2 |
+| No AI triage or AI remediation | ArmorCode, Apiiro, DefectDojo Pro | not planned. The explainable score is the counter-argument; an MCP server lets a person's own assistant read, and triage when they allow it (D242) | P2 |
 | No reachability or deep code analysis | Apiiro, Snyk, Phoenix | reachability is consumed from other tools, not computed (01 D7) | P2 |
 | No SaaS offering | everyone selling SaaS | a managed single-tenant offering is a business option (section 6) | open |
 | No production references, no external security review, high availability not validated | everyone | v1.0 exit criteria (09 Phase 4) | Phase 4 |

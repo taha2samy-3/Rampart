@@ -742,6 +742,26 @@ export interface Person {
   groups: string[];
   last_sign_in?: string;
 }
+/** An AI assistant that somebody connected (docs/16 D242). */
+export interface Assistant {
+  id: string;
+  /** What it calls itself. */
+  client: string;
+  /** Where it was sent back to: unlike its name, that is checked. */
+  address: string;
+  person: string;
+  may_write: boolean;
+  created_at: string;
+  last_used_at?: string;
+  expires_at: string;
+}
+export interface Assistants {
+  /** What an assistant is given to connect; absent when the server lets none. */
+  url?: string;
+  /** The list has everybody's, and not only the caller's own. */
+  everyone: boolean;
+  items: Assistant[];
+}
 export interface RoleCatalogue { items: RoleItem[]; permissions: PermissionInfo[] }
 /** A role for one person, token or group on one application, on a part of the hierarchy, or on the whole tenant (D48). */
 export interface AccessBinding {

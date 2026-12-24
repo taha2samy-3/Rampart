@@ -39,6 +39,8 @@ func Housekeeping(ctx context.Context, system *pgxpool.Pool, now time.Time) (Hou
 	}{
 		{"federation_jti", `DELETE FROM federation_jti WHERE expires_at < $1`, now},
 		{"webhook_delivery", `DELETE FROM webhook_delivery WHERE expires_at < $1`, now},
+		// An assistant's grant that ran out, or whose code nobody came for (D242).
+		{"assistant_grant", `DELETE FROM assistant_grant WHERE expires_at < $1 OR code_used_at IS NULL AND code_expires_at < $1`, now},
 		{"quota_usage", `DELETE FROM quota_usage WHERE window_start < $1`, now.Add(-QuotaKeep)},
 		{"held_close", `DELETE FROM held_close WHERE decided_at IS NOT NULL AND decided_at < $1`, now.Add(-HeldCloseKeep)},
 		{"compliance_snapshot", `DELETE FROM compliance_snapshot WHERE day < $1::date`, now.Add(-ComplianceSnapshotKeep)},

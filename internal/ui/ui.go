@@ -24,7 +24,7 @@ const ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; connect
 	"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 
 // apiPrefixes belong to the backend: an unknown path under them is a 404, never the SPA shell.
-var apiPrefixes = []string{"/api/", "/auth/", "/ingest/", "/hooks/", "/scim/", "/compat/"}
+var apiPrefixes = []string{"/api/", "/auth/", "/ingest/", "/hooks/", "/scim/", "/compat/", "/oauth/", "/mcp", "/.well-known/"}
 
 // Handler serves hashed assets as immutable, index.html as no-cache, and falls back to index.html
 // for client-side routes so deep links such as /t/acme/findings/<id> work (doc 13 section 3).
@@ -42,11 +42,6 @@ func Handler(opts ...Options) http.Handler {
 		root = sub
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
 		h := w.Header()
 		h.Set("Content-Security-Policy", ContentSecurityPolicy)
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -60,6 +55,11 @@ func Handler(opts ...Options) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
 		}
 
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")

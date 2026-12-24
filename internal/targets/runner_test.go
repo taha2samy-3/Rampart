@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,5 +108,18 @@ func TestRunnerAnswersWhileItDrains(t *testing.T) {
 	}
 	if status(cfg.Server.HTTPAddr, "/") != 0 {
 		t.Error("the server still answers after it stopped")
+	}
+}
+
+// D242: a server that cannot let assistants connect says so at the start, and does not run without what it was told to do.
+func TestRunnerSaysWhyAssistantsCannotConnect(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Server.HTTPAddr, cfg.Server.OpsAddr = "127.0.0.1:0", "127.0.0.1:0"
+	cfg.MCP.Enabled = true
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := targets.NewRunner(cfg, slog.New(slog.NewTextHandler(io.Discard, nil))).Run(ctx)
+	if err == nil || !strings.Contains(err.Error(), "mcp.enabled: needs PostgreSQL") {
+		t.Fatalf("got %v", err)
 	}
 }

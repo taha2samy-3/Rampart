@@ -1,6 +1,9 @@
 {{- if and (not .Values.operator.enabled) (eq .Values.operator.mode "on") }}
 {{- fail "operator.mode is on and operator.enabled is false: the pod has no access to the Kubernetes API, so the operator cannot start" }}
 {{- end }}
+{{- if and .Values.mcp.enabled (not (regexMatch "^(https://|http://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?/?$)" .Values.server.publicUrl)) }}
+{{- fail "mcp.enabled needs server.publicUrl, an https address: assistants are sent there, and a person agrees there" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -131,6 +134,11 @@ spec:
             - name: RAMPART_PROVENANCE_TRUSTED_ROOTS_FILE
               value: /etc/rampart/provenance/trusted_root.jsonl
             {{- end }}
+            # AI assistants (D242). /mcp and /oauth are there only when it is on.
+            - name: RAMPART_MCP_ENABLED
+              value: {{ .Values.mcp.enabled | quote }}
+            - name: RAMPART_MCP_CLIENT_DOCUMENTS
+              value: {{ .Values.mcp.clientDocuments | quote }}
             # Threat intelligence (KEV, EPSS, optionally OSV). Needs egress, or a mirror set in the URLs below.
             - name: RAMPART_FEEDS_ENABLED
               value: {{ .Values.feeds.enabled | quote }}

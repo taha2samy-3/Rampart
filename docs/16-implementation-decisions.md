@@ -340,7 +340,7 @@ Phase 1 fields and their columns: `state`, `severity`, `risk` (band), `score` (r
 
 - A namespaced CR in a namespace that has no `Tenant` gets `Ready=False`, reason `TenantNotFound`.
 - Hierarchy path labels are slugs: lower-case, `[a-z0-9_]`, other characters replaced by `_`, to satisfy `ltree`.
-- `scheduler` belongs to the `write` composite. `mcp` is always its own Deployment.
+- `scheduler` belongs to the `write` composite. (`mcp` was to be its own Deployment; it is a route of `query-api`, D242.)
 - River retry policy: 25 attempts with exponential backoff for transient errors (network, 5xx, lock timeout); permanent errors (unparseable report, hash mismatch, unknown format) fail immediately with a typed code on `ingest_run.error`.
 - Problem type catalogue (prefix `https://rampart.aspm.dev/problems/`): `validation`, `unauthorized`, `forbidden`, `not-found`, `conflict-version`, `idempotency-key-reused`, `rate-limited`, `quota-exceeded`, `payload-too-large`, `unsupported-format`, `upstream-unavailable`, `internal`.
 - Fixtures live in `internal/parsers/<name>/testdata/<tool-version>/`. `hack/fixtures` holds only large load-test inputs.
@@ -5263,3 +5263,34 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Sources.** GitLab's documentation, "Security dashboard", section "Export as PDF". The README and licence of go-pdf/fpdf v0.12.0, and the README of maroto. RFC 5322 section 2.1.1 and RFC 2045 section 6.8 for the lines of a mail.
 
 **Tests.** `internal/store/reports_test.go` on PostgreSQL: when it is made and when not, two replicas, a long stop, a suspended one, a deleted one, other times, what is kept, another tenant, a missing application, and each number for all the applications and for one. `internal/report`: the spec, the times, the text from right to left, and a whole report. `report_mail_test.go`: the mail with its file. The API server refuses a wrong resource on kind. `reports.test.tsx`.
+
+## D242: AI assistants, over the Model Context Protocol (2026-12-24)
+
+**Context.** docs/01 plans an MCP server (G8), docs/14 wanted its sign-in "against the same IdP", and D17 made it a Deployment of its own. People already ask an assistant about their code. With this it can answer "what must I fix first in checkout" from what Rampart knows, and set a finding to "not affected" when they tell it to. The specification of 2026-07-28 is the one that holds: it has no sessions and no handshake, and each request stands alone.
+
+**Decision.**
+- **Two ways in.** `rampart mcp` runs on a person's own machine, with their `rampart login`, and needs nothing on the server. `/mcp` on the server is for assistants that run elsewhere, and is off until `mcp.enabled` turns it on: what an assistant reads goes to the company that runs it, and that is for the owner of the data to decide.
+- **Rampart gives the tokens itself.** An identity provider would have to register each assistant, few of them let a client register itself, and none can be asked for a token that is good for Rampart's address only. A tenant may also sign in with SAML or with the local administrator, where there is no OAuth server at all. So Rampart is a small OAuth 2.1 authorization server, for this and for nothing else: public clients, the authorization code, PKCE with S256. Whoever is signed in agrees, however they signed in.
+- **A route of `query-api`, and not a Deployment.** The protocol keeps nothing between two requests, so any replica answers. Another Deployment would have to be trusted with everybody's rights to call the API.
+- **Each tool is a call of the REST API as the person.** Roles, limits, checks and the audit log are those that are there, and there is no second set that could differ. The audit log has the person as the actor and "Assistant: <name>" as the program.
+- **It reads. It changes only when the person ticked the box**, and then the state, the owner and a note of up to 50 findings: what somebody would do by hand in the list. It accepts no risk, deletes nothing and changes no setting.
+- **The connection holds the person, not a role.** The role, the groups and the membership are looked up at each request. It ends with the membership.
+- **Tokens of their own kind.** `rpm_` opens `/mcp` only, and `rpt_` or a session does not open it (RFC 8707). A page of another site is refused by its Origin. The token is never passed on: the call inside the process carries the person.
+- **A second use ends it.** A code or an old refresh token that comes again means that two have it, so both lose. Within 30 seconds of a refresh it is taken for two requests of one client that met, and only refused.
+- **30 days**, like the token of `rampart login`. Refreshing does not make it longer.
+- **Nothing is stored at registration.** Anybody may register, so a table would be for anybody to fill. The id of a client is what it registered, sealed with a key made from the session key. Every replica can read it, and a new session key makes assistants connect again.
+- **Only https, or http on the person's own machine, to come back to.** Another app can claim the same scheme (`myapp://`), and would get the code. The specification allows these two only.
+- **The page says what is known.** The name is what the application calls itself, and the page says so. The address is checked, and is shown.
+- **What scanners write is data.** Titles and paths come from code that may be hostile, and could tell an assistant what to do. The instructions of the server say so, and changing findings is a tool of its own that the assistant's program can ask about each time. That lowers the risk and does not remove it: the box that is not ticked is what does.
+- **Requests count with those of the person**, so an assistant in a loop is slowed like a script.
+- **The syntax of the search is told to the assistant**, and a test reads that text and parses each part of it.
+
+**Not built.** Assistants that run in a web page of their own and call `/mcp` from it (that needs CORS). Resources and prompts of the protocol: tools do what is needed. A switch for each tenant. A choice of applications for one assistant: that comes with the limit on what a member may read, which is planned before v1.0.
+
+**Migration 106** adds the table `assistant_grant`. A server of the old version does not read it.
+
+**Not verified.** An assistant that people use. The tests connect with the client of the official Go SDK, which finds its way from the refusal to the token by itself.
+
+**Sources.** Model Context Protocol, specification 2026-07-28: transports, authorization, security best practices. RFC 6749, 7009, 7591, 7636, 8252, 8707, 9207, 9728. `draft-ietf-oauth-client-id-metadata-document-00`. The Go SDK v1.9.1 and its licence.
+
+**Tests.** `internal/store/assistant_test.go` on PostgreSQL: from the refusal to a changed finding, the page and its refusals, codes, tokens, roles that change, groups, SCIM, another tenant, the list. `internal/auth/oauth_test.go`: addresses, documents of clients, sealed ids. `internal/mcpserver`: each tool. `cmd/rampart/mcp_test.go` starts the command and speaks to it. The kind test connects an assistant, reads, and disconnects it. `hack/helm-tests/mcp.sh`. `assistants.test.tsx`.

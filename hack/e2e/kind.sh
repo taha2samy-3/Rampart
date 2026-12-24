@@ -90,6 +90,7 @@ assert_contains "$(curl -fsS http://127.0.0.1:18080/api/v1/ui-config)" '"product
 assert_eq "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/v1/findings)" "401" "findings without credentials"
 assert_eq "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: 01931f6a-0000-7000-8000-000000000001' http://127.0.0.1:18080/api/v1/findings)" "401" "a forged tenant header is not credentials"
 assert_eq "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/)" "200" "the embedded web UI is served"
+assert_eq "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/mcp)" "404" "no assistant may connect unless somebody turned it on (D242)"
 csp="$(curl -sI http://127.0.0.1:18080/ | tr -d '\r' | grep -i '^content-security-policy' || true)"
 assert_contains "$csp" "default-src 'self'" "CSP"
 
@@ -561,7 +562,8 @@ before_session="$(kubectl -n "$NS" get secret "$REL-session" -o jsonpath='{.data
 before_dbapp="$(kubectl -n "$NS" get secret "$REL-db-app" -o jsonpath='{.data.password}')"
 
 log "helm upgrade (pre-upgrade migration hook, rolling update, optional cross-version)"
-upgrade_args=("${helm_args[@]}" --set resources.requests.cpu=400m --set podDisruptionBudget.enabled=true --set podDisruptionBudget.minAvailable=1)
+upgrade_args=("${helm_args[@]}" --set resources.requests.cpu=400m --set podDisruptionBudget.enabled=true --set podDisruptionBudget.minAvailable=1
+  --set mcp.enabled=true --set server.publicUrl=http://localhost:18080)
 if [ -n "${UPGRADE_TO_IMAGE_REPO:-}" ] && [ -n "${UPGRADE_TO_IMAGE_TAG:-}" ]; then
   upgrade_args+=(--set "image.repository=$UPGRADE_TO_IMAGE_REPO" --set "image.tag=$UPGRADE_TO_IMAGE_TAG")
 fi
@@ -603,6 +605,34 @@ kill "$pf" 2>/dev/null || true
 kubectl -n "$NS" port-forward "svc/$REL" 18080:8080 19090:9090 >/tmp/pf.log 2>&1 &
 pf=$!; trap 'kill $pf 2>/dev/null || true; dump' ERR
 wait_until 30 "port-forward after the failover" curl -fsS http://127.0.0.1:19090/readyz
+
+log "An AI assistant is connected by a person, reads, and is disconnected (D242)"
+web=http://localhost:18080; back=http://127.0.0.1:43110/callback; verifier="$(printf 'v%.0s' $(seq 1 50))"; jar="$(mktemp)"
+challenge="$(printf %s "$verifier" | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=')"
+field() { python3 -c 'import sys,json;print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+assert_contains "$(curl -s -D - -o /dev/null -X POST "$web/mcp" | tr -d '\r')" "resource_metadata=\"$web/.well-known/oauth-protected-resource/mcp\"" "the refusal says where to ask"
+assert_eq "$(curl -fsS "$web/.well-known/oauth-protected-resource/mcp" | field resource)" "$web/mcp" "the address that tokens are for"
+client="$(curl -fsS -H 'Content-Type: application/json' -d "{\"client_name\":\"e2e\",\"redirect_uris\":[\"$back\"]}" "$web/oauth/register" | field client_id)"
+curl -fsS -c "$jar" -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$admin_pw\"}" "$web/auth/local/login"
+ask=(--data-urlencode response_type=code --data-urlencode "client_id=$client" --data-urlencode "redirect_uri=$back" --data-urlencode "code_challenge=$challenge" --data-urlencode code_challenge_method=S256 --data-urlencode "resource=$web/mcp")
+csrf="$(curl -fsS -G -b "$jar" "${ask[@]}" "$web/oauth/authorize" | sed -n 's/.*name="csrf_token" value="\([0-9a-f]*\)".*/\1/p')"
+[ -n "$csrf" ] || fail "the page that asks the person has no form"
+sent="$(curl -s -o /dev/null -w '%{redirect_url}' -b "$jar" "${ask[@]}" --data-urlencode "csrf_token=$csrf" -d decision=allow "$web/oauth/authorize")"
+code="$(python3 -c 'import sys,urllib.parse as u;print(u.parse_qs(u.urlsplit(sys.argv[1]).query)["code"][0])' "$sent")"
+access="$(curl -fsS -d grant_type=authorization_code --data-urlencode "client_id=$client" --data-urlencode "redirect_uri=$back" -d "code_verifier=$verifier" --data-urlencode "code=$code" "$web/oauth/token" | field access_token)"
+mcp() { curl -s -w '\n%{http_code}' -H "Authorization: Bearer $access" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$1" "$web/mcp"; }
+# The administrator belongs to the built-in tenant, and "checkout" to another one.
+pg "insert into application (id, tenant_id, slug, name) values (gen_random_uuid(), '01931f6a-0000-7000-8000-000000000000', 'assistant-reads', 'Assistant reads')" >/dev/null
+apps="$(mcp '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_applications","arguments":{}}}')"
+assert_contains "$apps" "assistant-reads" "the assistant reads the applications"
+case "$apps" in *checkout*) fail "the assistant reads the applications of another tenant: $apps" ;; esac
+assert_contains "$(mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"update_findings","arguments":{"ids":["01931f6a-0000-7000-8000-000000000001"],"note":"x"}}}')" "only read" "it was allowed to read, and not to change"
+assert_eq "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access" "$web/api/v1/findings")" "401" "its token is for the assistant's endpoint only"
+connected="$(curl -fsS -b "$jar" "$web/api/v1/assistants" | python3 -c 'import sys,json;print(json.load(sys.stdin)["items"][0]["id"])')"
+csrf="$(curl -fsS -b "$jar" "$web/auth/session" | field csrfToken)"
+assert_eq "$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -b "$jar" -H "X-CSRF-Token: $csrf" "$web/api/v1/assistants/$connected")" "204" "disconnect"
+assert_eq "$(mcp '{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}' | tail -1)" "401" "a disconnected assistant"
+rm -f "$jar"
 
 log "helm rollback (no database restore needed, doc 15)"
 helm rollback "$REL" 1 --namespace "$NS" --wait --timeout 10m

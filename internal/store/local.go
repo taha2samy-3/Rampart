@@ -87,7 +87,9 @@ func (s *PostgresStore) SetLocalAdminPassword(ctx context.Context, tenantID uuid
 			return err
 		}
 		if userID != nil {
-			_, err = tx.Exec(ctx, `DELETE FROM session WHERE tenant_id = $1 AND user_id = $2`, tenantID, *userID)
+			if _, err = tx.Exec(ctx, `DELETE FROM session WHERE tenant_id = $1 AND user_id = $2`, tenantID, *userID); err == nil {
+				_, err = tx.Exec(ctx, `DELETE FROM assistant_grant WHERE tenant_id = $1 AND user_id = $2`, tenantID, *userID)
+			}
 		}
 		return err
 	})

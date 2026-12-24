@@ -69,7 +69,7 @@ Left navigation, in this order:
 | **Feeds** | Where the vulnerability data comes from: each feed, its last sync, its records, Sync and Test, the ClusterFeed in force (D135); advisory sources |
 | **Ticketing** | Tracker containers (`ClusterExternalTracker`, `ExternalTracker`) with Test, tracker bindings (Jira, GitHub, external, filtered by the connector `kind` the server sends), and the tickets and outbox queue (docs/49, D152) |
 | **Notifiers** | Notifier connectors (Slack, Teams, email, webhook, plugin), notifier packages, and the catalogue filtered to notifiers. `/integrations` redirects here. Not called "Notifications": that is the person's inbox under the bell (D45, D154) |
-| **Administration** | Users, Teams, Access bindings, Identity providers, Audit log, Tenant settings, API access (guidance; there is no token API, D82) |
+| **Administration** | Users, Teams, Access bindings, Identity providers, Audit log, Tenant settings, AI assistants (how to connect one, who has, and an end to it, D242), API access (guidance; there is no token API, D82) |
 
 Objects managed by a CRD show a "Managed by Kubernetes" badge with the namespace/name, are read-only in the UI, and offer "View YAML" and "Copy kubectl command". Objects created in the UI offer "Export as YAML" so teams can move them to GitOps. **Connectors are never created in the UI** (D82): they carry secrets, and the operator is the only reader of Secrets (D1); the catalogue produces a resource and validates it against the server.
 
@@ -229,7 +229,7 @@ Budgets are checked in CI with Lighthouse CI and a bundle-size check.
 - **Phase 1**: shell, login, findings workbench (query bar, facets, table, docked inspector), ingest runs.
 - **Phase 2**: triage dialogs, risk waterfall, risk acceptance, application pages, dashboard, compliance views, admin (users, bindings, audit).
 - **Phase 3**: integration catalogue and mapping editor, schema-generated connector forms, connectors, Dependency-Track source page and mapping editor, groups and tickets, saved views, exports, SSE.
-- **Phase 4**: asset graph, identity providers UI, Arabic locale completion, MCP settings.
+- **Phase 4**: asset graph, identity providers UI, Arabic locale completion.
 
 ## 10. Status
 

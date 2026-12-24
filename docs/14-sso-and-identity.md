@@ -15,7 +15,7 @@
 | CI pipelines | **OIDC workload federation** (GitHub Actions, GitLab CI, Azure DevOps, CircleCI, Buildkite) | P1 | no stored secret in CI |
 | In-cluster callers | Kubernetes ServiceAccount projected tokens, verified against the issuing cluster's OIDC JWKS | P1 | for `ScheduledScan` jobs and sidecars |
 | Automation | API tokens (scoped, expiring, hashed) | P0 | |
-| MCP clients | OAuth 2.1 authorization code with PKCE against the same IdP | P2 | |
+| AI assistants (MCP clients) | OAuth 2.1 authorization code with PKCE. Rampart gives the tokens, and whoever is signed in agrees | P2, built (D242) | off by default |
 | First administrator and break-glass | one local admin per tenant, bootstrap secret, switches itself off once an IdP is configured unless `keepEnabled` | P0, built | audited, alerting on use. See section 11 |
 
 Identity providers verified by conformance tests or documented setup guides: Okta, Microsoft Entra ID, Google Workspace, Keycloak, Auth0, Ping Identity, OneLogin, JumpCloud, GitLab, Authentik, Zitadel, Dex. GitHub (OAuth without OIDC ID tokens) and LDAP/Active Directory are supported through Dex or Keycloak as a broker; we do not implement LDAP binds ourselves.
@@ -216,7 +216,18 @@ The gateway verifies signature (JWKS cached per issuer), `aud`, expiry, and clai
 
 **Kubernetes.** Pods present a projected ServiceAccount token with the tenant-specific audience; the gateway verifies it against the issuing cluster's OIDC discovery and JWKS, and the source lists allowed `namespace/serviceaccount` pairs. No Kubernetes API access is needed by the gateway.
 
-**Service-to-service.** Targets do not call each other over HTTP in the base design. Where they will (optional `mcp` → `query-api`), they use short-lived internally signed JWTs; a mesh can add mTLS.
+**Service-to-service.** Targets do not call each other over HTTP in the base design. Where they will, they use short-lived internally signed JWTs; a mesh can add mTLS. The MCP endpoint is a part of `query-api` and calls the API within the process.
+
+**AI assistants** (D242). With `mcp.enabled`, an assistant that is given `https://<host>/mcp` finds its way by itself:
+
+1. It is refused with 401, and the answer names `/.well-known/oauth-protected-resource/mcp` (RFC 9728), which names Rampart as the authorization server.
+2. It registers at `/oauth/register`, or names itself by the URL of a document that says who it is. Nothing is stored for either.
+3. It opens `/oauth/authorize` in the browser. Whoever is not signed in signs in first, in the way the tenant has. The page says who asks, where it goes back to and for how long, and asks whether it may change findings too. The box is not ticked.
+4. It exchanges the code for a token (`rpm_`, one hour) and a refresh token (`rpr_`, changed at each use), with PKCE.
+
+The connection holds the person and not a role: their role, their groups and their membership are looked up at every request. It ends after 30 days, when it is disconnected under Administration, when the person leaves the tenant or is switched off by SCIM, and when the password of the local administrator changes. A code or a refresh token that comes a second time ends it too, because one of the two had stolen it.
+
+A token of an assistant opens `/mcp` and nothing else, and an API token or a session does not open `/mcp`.
 
 ## 9. Authorization recap
 

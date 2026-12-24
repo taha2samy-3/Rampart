@@ -30,6 +30,7 @@ type Config struct {
 	Connectors    ConnectorsConfig    `json:"connectors" yaml:"connectors"`
 	Limits        LimitsConfig        `json:"limits" yaml:"limits"`
 	Provenance    ProvenanceConfig    `json:"provenance" yaml:"provenance"`
+	MCP           MCPConfig           `json:"mcp" yaml:"mcp"`
 }
 
 // LimitsConfig configures request rate limits and usage quotas (Milestone 3.3, Section 3.4).
@@ -232,6 +233,15 @@ type ProvenanceConfig struct {
 	TrustedRootsFile string `json:"trusted_roots_file" yaml:"trustedRootsFile"`
 }
 
+// MCPConfig lets AI assistants connect to this server over the Model Context Protocol (D242).
+type MCPConfig struct {
+	// Enabled serves /mcp and the pages with which a person agrees. Off: neither is there. `rampart mcp` uses the API and works either way.
+	Enabled bool `json:"enabled" yaml:"enabled"`
+	// ClientDocuments reads the document of an assistant that names itself by a URL. Turn it off where the server has no way out: assistants
+	// then register themselves here.
+	ClientDocuments bool `json:"client_documents" yaml:"clientDocuments"`
+}
+
 // ConnectorsConfig holds platform-level connector settings, including SSRF allowlists for internal integrations (D69).
 type ConnectorsConfig struct {
 	SSRFAllowlist SSRFAllowlistConfig `json:"ssrf_allowlist" yaml:"ssrfAllowlist"`
@@ -346,6 +356,7 @@ func DefaultConfig() *Config {
 			Session:        SessionSettings{IdleTimeout: 8 * time.Hour, AbsoluteTimeout: 24 * time.Hour},
 			BootstrapAdmin: BootstrapAdminSettings{Username: "admin", Tenant: "default"},
 		},
+		MCP: MCPConfig{ClientDocuments: true},
 		Limits: LimitsConfig{
 			IngestPerHour:    1000,
 			ReportBytes:      52428800, // 50 MiB
@@ -771,6 +782,12 @@ func applyEnv(cfg *Config) {
 	}
 	if v := get("PROVENANCE_TRUSTED_ROOTS_FILE"); v != "" {
 		cfg.Provenance.TrustedRootsFile = v
+	}
+	if v := get("MCP_ENABLED"); v != "" {
+		cfg.MCP.Enabled = strings.ToLower(v) == "true" || v == "1"
+	}
+	if v := get("MCP_CLIENT_DOCUMENTS"); v != "" {
+		cfg.MCP.ClientDocuments = strings.ToLower(v) == "true" || v == "1"
 	}
 	if v := get("CONNECTORS_SSRF_ALLOWLIST_CIDRS"); v != "" {
 		cfg.Connectors.SSRFAllowlist.CIDRs = splitList(v)

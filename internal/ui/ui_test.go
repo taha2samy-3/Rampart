@@ -68,9 +68,15 @@ func TestClientRoutesFallBackToIndexButAPIAndMissingAssetsDoNot(t *testing.T) {
 			t.Errorf("%s must serve the SPA shell, got %d", p, rec.Code)
 		}
 	}
-	for _, p := range []string{"/api/v1/nope", "/auth/nope", "/ingest/v1/nope", "/assets/missing.js", "/missing.png"} {
+	for _, p := range []string{"/api/v1/nope", "/auth/nope", "/ingest/v1/nope", "/mcp", "/oauth/authorize", "/.well-known/oauth-protected-resource", "/assets/missing.js", "/missing.png"} {
 		if rec := get(h, "GET", p); rec.Code != 404 {
 			t.Errorf("%s must be 404, got %d", p, rec.Code)
+		}
+	}
+	// Not "this method is wrong here", which would say that another one works.
+	for _, p := range []string{"/api/v1/nope", "/mcp", "/oauth/token"} {
+		if rec := get(h, "POST", p); rec.Code != 404 {
+			t.Errorf("POST %s must be 404, got %d", p, rec.Code)
 		}
 	}
 	if rec := get(h, "POST", "/"); rec.Code != http.StatusMethodNotAllowed {

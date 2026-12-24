@@ -84,6 +84,8 @@ Occurrences that are no longer present are deleted after the retention period. R
 
 **FindingGroup**: `id`, `name`, `group_by` (component | rule | file | cve | manual), `key`, `application_id`, `finding_ids[]`, `ticket_links[]`, and for a campaign `due_on`, `contact`, `query` (what it was made from), `closed_at`, `closed_by` (D240).
 
+**Assistant**: what a person lets an AI assistant do in their name (D242): `id`, `person`, `client` (what it calls itself), `address` (where it was sent back to), `may_write`, `last_used_at`, `expires_at`, and the hashes of its code and tokens. The role is not kept: it is the person's of the moment.
+
 **Report**: `id`, `source` (the ScheduledReport, namespace/name), `title`, `due_at`, `period_from`, `period_to`, `applications[]`, `connectors[]`, the PDF as it was sent, and `error` when it could not be made or not everybody could get it. The last 24 of each schedule are kept (D241).
 
 **RiskAcceptance**: `id`, `name`, `scope` (findings[] | rule + asset selector | vulnerability + application), `decision` (accept | mitigate | transfer | avoid), `justification` (OpenVEX justification enum when `not_affected`), `impact_statement`, `owner`, `approver?`, `status` (pending | approved | rejected | expired | revoked), `proof_files[]`, `expires_at`, `on_expiry` (reactivate | notify_only), `restart_sla_on_expiry`, `created_by`, `created_at`.

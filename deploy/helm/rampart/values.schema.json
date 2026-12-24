@@ -287,6 +287,23 @@
         }
       }
     },
+    "mcp": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "AI assistants over the Model Context Protocol (docs/16 D242)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Serve /mcp, and the page with which a person connects an assistant"
+        },
+        "clientDocuments": {
+          "type": "boolean",
+          "default": true,
+          "description": "Read the document of an assistant that names itself by a URL"
+        }
+      }
+    },
     "provenance": {
       "type": "object",
       "additionalProperties": false,

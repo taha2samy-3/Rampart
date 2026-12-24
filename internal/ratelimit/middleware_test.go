@@ -310,3 +310,44 @@ func TestTokenQuotaTightensOnItsOwnCounter(t *testing.T) {
 		}
 	}
 }
+
+// D242: what asks to connect an assistant is counted by address, and what an assistant asks is counted with its person.
+func TestRateLimit_Assistants(t *testing.T) {
+	mw := ratelimit.NewMiddleware(config.LimitsConfig{APIPerSecond: 1}, &mockQuotaStore{usage: map[string]int64{}}, auth.NewAuthenticator())
+	h := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	until := func(once func() int) (n int) {
+		for n = 0; n < 50 && once() == http.StatusOK; n++ {
+		}
+		return n
+	}
+	from := func(addr, path string) func() int {
+		return func() int {
+			r := httptest.NewRequest("POST", path, nil)
+			r.RemoteAddr = addr
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			return w.Code
+		}
+	}
+	if n := until(from("192.0.2.1:1", "/oauth/register")); n == 0 || n == 50 {
+		t.Errorf("one address registered %d times", n)
+	}
+	if from("192.0.2.2:1", "/oauth/register")() != http.StatusOK {
+		t.Error("another address waits for the first")
+	}
+	person := func(id uuid.UUID) func() int {
+		return func() int {
+			w := httptest.NewRecorder()
+			if mw.AllowUser(w, httptest.NewRequest("POST", "/mcp", nil), &auth.ContextUser{UserID: id, SessionID: uuid.New(), Subject: id.String(), TenantID: uuid.Nil}) {
+				return http.StatusOK
+			}
+			return w.Code
+		}
+	}
+	if n := until(person(uuid.New())); n == 0 || n == 50 {
+		t.Errorf("one person asked %d times", n)
+	}
+	if person(uuid.New())() != http.StatusOK {
+		t.Error("another person waits for the first")
+	}
+}

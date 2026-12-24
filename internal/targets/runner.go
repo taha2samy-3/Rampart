@@ -37,6 +37,7 @@ import (
 	"rampart/internal/ingest"
 	"rampart/internal/integrations"
 	"rampart/internal/jobs"
+	"rampart/internal/mcpserver"
 	"rampart/internal/provenance"
 	"rampart/internal/query"
 	"rampart/internal/ratelimit"
@@ -554,6 +555,9 @@ func (r *Runner) Run(ctx context.Context) error {
 		queryAPI.RegisterRoutes(mux)
 	}
 
+	ratelimit.SetTrustedProxies(r.cfg.Server.TrustedProxies) // whose X-Forwarded-For is believed (D84)
+	rlMiddleware := ratelimit.NewMiddleware(r.cfg.Limits, storeBackend, authn)
+
 	// Sign-in, sessions, ui-config and /me (doc 13 section 3, doc 14 section 2).
 	if isAll || contains(targetList, "query-api") {
 		h, err := r.buildAuthHandlers(storeBackend, systemBackend, authn)
@@ -568,6 +572,11 @@ func (r *Runner) Run(ctx context.Context) error {
 				PublicURL: r.cfg.Server.PublicURL, Logger: r.logger,
 			}).RegisterRoutes(mux)
 		}
+		if r.cfg.MCP.Enabled {
+			if err := r.mountMCP(mux, storeBackend, h, queryAPI, rlMiddleware, safeClient); err != nil {
+				return fmt.Errorf("mcp.enabled: %w", err)
+			}
+		}
 	}
 
 	// The SPA owns every path the backend does not (deep links fall back to index.html).
@@ -575,9 +584,6 @@ func (r *Runner) Run(ctx context.Context) error {
 		r.logger.Info("serving the web UI on /")
 		mux.Handle("/", ui.Handler(ui.Options{HSTS: strings.HasPrefix(r.cfg.Server.PublicURL, "https://")}))
 	}
-
-	ratelimit.SetTrustedProxies(r.cfg.Server.TrustedProxies) // whose X-Forwarded-For is believed (D84)
-	rlMiddleware := ratelimit.NewMiddleware(r.cfg.Limits, storeBackend, authn)
 
 	httpServer := &http.Server{
 		Addr:              r.cfg.Server.HTTPAddr,
@@ -717,6 +723,38 @@ func (r *Runner) autoApplyDefaultResources(ctx context.Context, configStore stor
 			break
 		}
 	}
+}
+
+// mountMCP serves the MCP endpoint and the pages with which a person connects an assistant (D242). Its tools call the API within this process.
+func (r *Runner) mountMCP(mux *http.ServeMux, st store.Store, h *auth.Handlers, api *query.API, limits *ratelimit.Middleware, safe *connectors.SafeClient) error {
+	grants, ok := st.(auth.AssistantStore)
+	if !ok {
+		return errors.New("needs PostgreSQL")
+	}
+	key, err := readSecretFile(r.cfg.Auth.Session.KeyFile)
+	if err != nil {
+		return fmt.Errorf("auth.session.keyFile: %w", err)
+	}
+	deps := auth.OAuthDeps{Store: grants, Sessions: h.Sessions, Audit: st, PublicURL: r.cfg.Server.PublicURL, Logger: r.logger}
+	if t, ok := st.(interface {
+		GetTenant(ctx context.Context, id uuid.UUID) (*domain.Tenant, error)
+	}); ok {
+		deps.Tenants = t
+	}
+	if r.cfg.MCP.ClientDocuments {
+		deps.Fetch = safe.HTTPClient(uuid.Nil, "")
+	}
+	o, err := auth.NewOAuth(deps, key)
+	if err != nil {
+		return err
+	}
+	o.RegisterRoutes(mux)
+	rest := http.NewServeMux()
+	api.RegisterRoutes(rest)
+	(&mcpserver.Handler{REST: api.Audited(rest), Grants: grants, OAuth: o, Version: version.Version, Allow: limits.AllowUser, Logger: r.logger}).Routes(mux)
+	api.SetAssistantURL(o.ResourceURL())
+	r.logger.Info("assistants may connect", "url", o.ResourceURL(), "client_documents", r.cfg.MCP.ClientDocuments)
+	return nil
 }
 
 // buildAuthHandlers wires the browser auth endpoints. Sessions exist when there is a way to sign in:

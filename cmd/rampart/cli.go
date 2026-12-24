@@ -85,6 +85,9 @@ func handleCLI(args []string) (bool, error) {
 	case "findings":
 		return true, runFindings(args[1:], os.Stdout)
 
+	case "mcp":
+		return true, runMCP(args[1:])
+
 	case "vex":
 		return true, runVEX(args[1:], os.Stdout)
 
