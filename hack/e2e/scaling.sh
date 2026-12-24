@@ -108,7 +108,9 @@ wait_until 60 "KEDA asks for a worker" wanted 1
 finished() { case "$(db "select status from ingest_run where id = '$run'")" in completed*|failed|stale) ;; *) return 1 ;; esac; }
 wait_until 240 "the report is read" finished
 assert_eq "$(db "select count(*) from finding where rule_id like '%e2e.scaling%'")" "1" "the finding of the report (run: $(db "select status, error from ingest_run where id = '$run'"))"
-kubectl -n "$NS" logs "deploy/$REL" | grep -q 'this process adds jobs and runs none' || fail "the server runs jobs itself"
+# Into a file: with pipefail, a grep that stops at its first match makes kubectl fail.
+kubectl -n "$NS" logs "deploy/$REL" -c rampart >/tmp/server.log
+grep -q 'this process adds jobs and runs none' /tmp/server.log || fail "the server runs jobs itself"
 
 log "More work than one worker takes: the most that is allowed, and no more"
 # Jobs that are marked as running and that nobody touches: work that stays for as long as the test needs it.
