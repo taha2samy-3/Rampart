@@ -66,11 +66,13 @@ Environment prefix `RAMPART_`, nested keys joined with `_`. File `/etc/rampart/c
 
 | Key | Default | Meaning |
 |---|---|---|
-| `target` | `all` | comma list of targets |
+| `target` | `all` | comma list of `all`, `ingest-gateway`, `query-api`, `web-ui`, `operator`, `collector`, `worker`; another name is refused (D243) |
 | `server.http.addr` | `:8080` | API, ingest, UI |
 | `server.ops.addr` | `:9090` | `/metrics`, `/healthz`, `/readyz` (separate port, never exposed through the Gateway) |
 | `server.publicUrl` | — | external base URL for links, redirects, cookies |
 | `server.drainDelay` | `0` (the chart sets `5s`) | how long the server goes on answering after the stop signal (D217) |
+| `jobs.stopTimeout` | `10s` (`300s` in a worker of the chart) | how long running jobs may finish after the stop signal (D243) |
+| `jobs.parallelReports` | `20` (`5` in a worker of the chart) | how many reports one process reads at once (D243) |
 | `database.url` / `database.directUrl` / `database.readUrl` | — | pooled, direct, replica (all as `rampart_app` / `rampart_ro`) |
 | `database.migrateUrl` | — | `rampart_owner`; used only by migrations (D30) |
 | `database.systemUrl` | — | `rampart_system`; tenant bootstrap, feed sync, maintenance (D30) |
@@ -403,7 +405,7 @@ Rules that follow:
 | `Tenant` | Refused while data exists unless `spec.deletionPolicy: Purge` |
 
 - Status is throttled to one write per object per 5 minutes (immediately only on condition changes). Rolling counters (`ingests24h`, `logins24h`, `evaluations24h`) are **not** written to status; they are Prometheus metrics. Status keeps conditions, ids, `lastIngest`, and open-finding counts by band.
-- The operator needs egress to connector, Dependency-Track and IdP endpoints for validation probes; the NetworkPolicy table in 15 §5 gains that row. KEDA needs a read-only database role (`rampart_keda`, `SELECT` on a queue-depth view) and a network path to PostgreSQL.
+- The operator needs egress to connector, Dependency-Track and IdP endpoints for validation probes; the NetworkPolicy table in 15 §5 gains that row. KEDA needs no database role: it asks the ops port (D243).
 - Watching reports in managed clusters moves out of the operator into a separate `collector` target (it has an S3 path, content-hash dedup and a per-subject debounce, and it produces ordinary ingest runs). It is deferred to after v1.0. (Built in D236, which looks at intervals and does not watch.)
 
 ## D22. Ingest credentials and CI federation (closes finding 11)
@@ -5294,3 +5296,32 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Sources.** Model Context Protocol, specification 2026-07-28: transports, authorization, security best practices. RFC 6749, 7009, 7591, 7636, 8252, 8707, 9207, 9728. `draft-ietf-oauth-client-id-metadata-document-00`. The Go SDK v1.9.1 and its licence.
 
 **Tests.** `internal/store/assistant_test.go` on PostgreSQL: from the refusal to a changed finding, the page and its refusals, codes, tokens, roles that change, groups, SCIM, another tenant, the list. `internal/auth/oauth_test.go`: addresses, documents of clients, sealed ids. `internal/mcpserver`: each tool. `cmd/rampart/mcp_test.go` starts the command and speaks to it. The kind test connects an assistant, reads, and disconnects it. `hack/helm-tests/mcp.sh`. `assistants.test.tsx`.
+
+## D243: Workers that follow the work (2026-12-24)
+
+**Context.** The plan had one Deployment for each of eleven targets, scaled by KEDA with SQL of its own (docs/02 section 6, docs/15 section 9). The code has one queue in PostgreSQL and one kind of heavy work: reading a report. Every process ran every job, whatever its `-target` said, and the names `parser`, `enrich`, `policy`, `notify`, `sync` and `scheduler` were accepted and meant nothing. So a flood of reports slowed the pages down, and the only answer was more copies of everything.
+
+**Decision.**
+- **One new target, `worker`.** It runs the queued jobs and nothing else: no HTTP port, no operator, no periodic loops, no first administrator. `-target=all` is as before, and stays the default.
+- **A target without `worker` adds jobs and runs none**, and says so in its log. The names that meant nothing are refused with the list of those that exist. This changes what `-target=query-api` does: it used to run jobs too.
+- **Two Deployments, not eleven.** `workers.enabled` puts the jobs in `<release>-worker`. The servers keep the pages, the operator, the collector and the periodic loops, which run once in the installation whatever their number. More Deployments would each need their own settings, for work that takes seconds a day.
+- **KEDA asks Rampart, and not PostgreSQL.** `GET /backlog` on the ops port gives the jobs that are due or running. The plan's SQL scaler needed a database role, a password in KEDA's hands and a way through the network to the database, and it would have tied the installation to the tables of River. Now KEDA may reach one port, and the ops port already had no sign-in: the answer is a few numbers for the whole installation and names no tenant.
+- **What is due counts, whatever its state is called.** A retry whose time has come is moved to "available" by a worker. With no worker nobody moves it, so a count of "available" would leave it there for ever.
+- **What runs counts too.** Otherwise the last worker would be taken away because it had just started the last job.
+- **Two numbers.** Reports are heavy, and a worker reads `parallelReports` of them at once (5). Everything else is light, and one worker is enough for 40. The larger answer wins.
+- **No answer is not zero.** When the count fails, `/backlog` answers 503 and KEDA keeps the workers there are, and at least one.
+- **A worker that is taken away finishes what it has begun**, for up to five minutes. What is not done by then goes back to the queue with all its attempts. The same now holds for a server that stops, for ten seconds: until now each rollout cut a running report off at once, and that cost it an attempt.
+- **`minReplicas` is 1.** Zero works and is tested. With it the first upload after a quiet time waits for a pod to start.
+- **The servers can follow the load as well**, with `autoscaling.enabled`: a plain HorizontalPodAutoscaler by processor time, which needs no KEDA.
+- **A worker has another name label.** The Service, the disruption budget and the Deployment of the server select by name and instance, and the selector of a Deployment cannot be changed afterwards. A worker under the same name would be sent requests.
+- **A worker holds less.** It has no way to the Kubernetes API, and no secret of sign-in, feeds or the first administrator.
+
+**What stays in the servers.** A report that is sent in one request (up to 32 MiB) is read while the sender waits, because the answer says what was found. `autoscaling.enabled` is for those. The workers read what is uploaded in two steps, what the collector finds, and what a `ReportIngest` names. The feed sync is a periodic loop and stays as well.
+
+**Not built.** NATS, Valkey and a second store for reading (docs/09 lists them as optional). Nothing measured so far needs them: the queue is PostgreSQL's, limits and sessions work there with several replicas, and each of the three would be another service to install, back up and patch. They come back when a measurement asks for one.
+
+**Database connections.** Each worker opens as many as a server. `max_connections` must allow for `maxReplicas` of them; `pool_max_conns` in the URL limits a pool.
+
+**Sources.** KEDA 2.21: the `metrics-api` scaler, and the specification of `ScaledObject` with `fallback.behavior`. River v0.51.2, its source: `SoftStopTimeout`, a client without queues, and what a leader does. Kubernetes: pod termination, and HorizontalPodAutoscaler v2.
+
+**Tests.** `internal/store/workers_test.go` on PostgreSQL: what counts, a job added here and run there, a stop in time and too late, reports at once, and two whole processes side by side. `internal/jobs/backlog_test.go`, `internal/telemetry/jobs_metric_test.go`, the configuration and the start. `hack/helm-tests/workers.sh`. `hack/e2e/scaling.sh` in a job of its own, with KEDA in a kind cluster and the network policies on: no worker, a report, three workers, no worker.

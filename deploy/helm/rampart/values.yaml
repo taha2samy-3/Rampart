@@ -4,6 +4,40 @@
 # values-ha.yaml sets 3 with a PodDisruptionBudget and anti-affinity; the kind e2e runs 3 and kills the leader.
 replicaCount: 1
 
+# As many servers as the requests need, by processor time, instead of replicaCount (docs/16 D243). It needs the Kubernetes
+# metrics server and resources.requests.cpu.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+
+# The background jobs (reading uploaded reports, analysing SBOMs, sending notifications) in pods of their own (docs/16 D243). Off:
+# every server runs them besides answering people. On: the servers only queue them, so a flood of reports does not slow the
+# pages down, and the number of workers follows the work.
+# Each worker opens database connections as a server does: PostgreSQL's max_connections must allow for maxReplicas of them.
+workers:
+  enabled: false
+  # How many, when KEDA does not decide.
+  replicas: 1
+  # How many reports one worker reads at once. They are the heavy jobs: about one processor each.
+  parallelReports: 5
+  # How long running jobs may finish when a worker is taken away. What is not done by then is started again by another one.
+  stopTimeoutSeconds: 300
+  # Empty: the same as `resources`.
+  resources: {}
+  # The number of workers follows the jobs that are due or running. It needs KEDA (https://keda.sh) in the cluster.
+  keda:
+    enabled: false
+    # 0 takes the last worker away when there is nothing to do; the next upload then waits for a pod to start.
+    minReplicas: 1
+    maxReplicas: 5
+    # One worker for so many jobs other than reports; for reports it is parallelReports.
+    otherJobsPerReplica: 40
+    # Seconds between two looks at the jobs, and without any before the last worker goes (with minReplicas 0).
+    pollingInterval: 15
+    cooldownPeriod: 300
+
 podDisruptionBudget:
   enabled: false
   minAvailable: 1
@@ -351,6 +385,11 @@ networkPolicy:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: monitoring
+  # Where KEDA's operator runs, with workers.keda.enabled: it asks the ops port how many jobs there are.
+  kedaFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: keda
   # Where the operator reaches the Kubernetes API. Empty: the addresses of the "kubernetes" Service's EndpointSlices,
   # read from the cluster at install. When they cannot be read (helm template, Argo CD) the rule opens ports 443 and
   # 6443 to any address, which the chart refuses when allowHttpsEgress is false: set the addresses here then.

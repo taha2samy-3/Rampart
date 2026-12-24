@@ -25,10 +25,50 @@ var (
 type RiverQueue struct {
 	client *river.Client[pgx.Tx]
 	pool   *pgxpool.Pool
+	works  bool // false: jobs are added here and run by another process (D243)
 }
 
+// ParseQueue holds the reports to read.
+const ParseQueue = "parse"
+
+// queueWorkers is every queue and how many of its jobs one process runs at once.
+var queueWorkers = map[string]int{
+	river.QueueDefault: 50,
+	ParseQueue:         20,
+	NotifyQueue:        20,
+	AnalysisQueue:      10,
+	AdvisoryQueue:      5,
+}
+
+// JobTimeout is the longest one job may run. River cancels a job after one minute by default. A parse job streams a report
+// of up to 512 MiB (D6) and must not be cut off mid-merge; progress is committed per batch, so a retry resumes safely.
+const JobTimeout = 30 * time.Minute
+
+// Option changes how a process takes part in the queue.
+type Option func(*options)
+
+type options struct {
+	insertOnly      bool
+	stopTimeout     time.Duration
+	parallelReports int
+}
+
+// InsertOnly makes a process that adds jobs and runs none: other processes are the workers (D243).
+func InsertOnly() Option { return func(o *options) { o.insertOnly = true } }
+
+// StopTimeout is how long running jobs may still finish after the process is told to stop. Without it they are cut off at
+// once, and each loses one of its attempts.
+func StopTimeout(d time.Duration) Option { return func(o *options) { o.stopTimeout = d } }
+
+// ParallelReports is how many reports this process reads at once. Zero keeps the default.
+func ParallelReports(n int) Option { return func(o *options) { o.parallelReports = n } }
+
 // NewRiverQueue initializes the River job queue with optional LISTEN/NOTIFY or poll-only fallback (D4).
-func NewRiverQueue(ctx context.Context, pool *pgxpool.Pool, directURL string, workers *river.Workers) (*RiverQueue, error) {
+func NewRiverQueue(ctx context.Context, pool *pgxpool.Pool, directURL string, workers *river.Workers, opts ...Option) (*RiverQueue, error) {
+	var o options
+	for _, set := range opts {
+		set(&o)
+	}
 	if pool == nil {
 		return nil, fmt.Errorf("jobs: database connection pool is required")
 	}
@@ -40,19 +80,20 @@ func NewRiverQueue(ctx context.Context, pool *pgxpool.Pool, directURL string, wo
 	driver := riverpgxv5.New(pool)
 
 	cfg := &river.Config{
-		Workers: workers,
-		Queues: map[string]river.QueueConfig{
-			river.QueueDefault: {MaxWorkers: 50},
-			"parse":            {MaxWorkers: 20},
-			NotifyQueue:        {MaxWorkers: 20},
-			AnalysisQueue:      {MaxWorkers: 10},
-			AdvisoryQueue:      {MaxWorkers: 5},
-		},
+		Workers:           workers,
 		FetchPollInterval: 1 * time.Second,
-		// River cancels a job after one minute by default. A parse job streams a report of up to 512 MiB
-		// (D6) and must not be cut off mid-merge; progress is committed per batch, so a retry resumes safely.
-		JobTimeout: 30 * time.Minute,
-		Schema:     "river", // doc 12; keep in sync with store.RiverSchema
+		JobTimeout:        JobTimeout,
+		SoftStopTimeout:   o.stopTimeout,
+		Schema:            "river", // doc 12; keep in sync with store.RiverSchema
+	}
+	if !o.insertOnly { // a client without queues only adds jobs
+		cfg.Queues = make(map[string]river.QueueConfig, len(queueWorkers))
+		for name, n := range queueWorkers {
+			if name == ParseQueue && o.parallelReports > 0 {
+				n = o.parallelReports
+			}
+			cfg.Queues[name] = river.QueueConfig{MaxWorkers: n}
+		}
 	}
 
 	// D4 line 55: If no direct URL, River runs in poll-only mode
@@ -68,6 +109,7 @@ func NewRiverQueue(ctx context.Context, pool *pgxpool.Pool, directURL string, wo
 	return &RiverQueue{
 		client: client,
 		pool:   pool,
+		works:  !o.insertOnly,
 	}, nil
 }
 
@@ -76,20 +118,26 @@ func (q *RiverQueue) Client() *river.Client[pgx.Tx] {
 	return q.client
 }
 
-// Start begins processing River jobs.
+// Start begins processing River jobs. In a process that only adds jobs there is nothing to start.
 func (q *RiverQueue) Start(ctx context.Context) error {
+	if !q.works {
+		return nil
+	}
 	return q.client.Start(ctx)
 }
 
 // Stop gracefully drains and stops the River client.
 func (q *RiverQueue) Stop(ctx context.Context) error {
+	if !q.works {
+		return nil
+	}
 	return q.client.Stop(ctx)
 }
 
 // EnqueueParse inserts a ParseJob into River with UniqueOpts (D2 line 23).
 func (q *RiverQueue) EnqueueParse(ctx context.Context, args ParseJobArgs) error {
 	_, err := q.client.Insert(ctx, args, &river.InsertOpts{
-		Queue: "parse",
+		Queue: ParseQueue,
 		UniqueOpts: river.UniqueOpts{
 			ByArgs: true,
 		},
@@ -101,7 +149,7 @@ func (q *RiverQueue) EnqueueParse(ctx context.Context, args ParseJobArgs) error 
 // EnqueueParseTx enqueues a ParseJob inside an ongoing transaction (D2 line 23).
 func (q *RiverQueue) EnqueueParseTx(ctx context.Context, tx pgx.Tx, args ParseJobArgs) error {
 	_, err := q.client.InsertTx(ctx, tx, args, &river.InsertOpts{
-		Queue: "parse",
+		Queue: ParseQueue,
 		UniqueOpts: river.UniqueOpts{
 			ByArgs: true,
 		},

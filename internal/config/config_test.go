@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,7 +92,7 @@ func TestLoad_MCP(t *testing.T) {
 }
 
 func TestLoadWithEnv(t *testing.T) {
-	t.Setenv("RAMPART_TARGET", "parser")
+	t.Setenv("RAMPART_TARGET", "worker")
 	t.Setenv("RAMPART_SERVER_HTTP_ADDR", ":8088")
 	t.Setenv("RAMPART_INGEST_BATCH_ROWS", "2500")
 
@@ -100,8 +101,8 @@ func TestLoadWithEnv(t *testing.T) {
 		t.Fatalf("failed to load config with env: %v", err)
 	}
 
-	if cfg.Target != "parser" {
-		t.Errorf("expected target 'parser', got %q", cfg.Target)
+	if cfg.Target != "worker" {
+		t.Errorf("expected target 'worker', got %q", cfg.Target)
 	}
 	if cfg.Server.HTTPAddr != ":8088" {
 		t.Errorf("expected HTTP addr ':8088', got %q", cfg.Server.HTTPAddr)
@@ -299,5 +300,62 @@ func TestProvenanceTrustedRootsFile(t *testing.T) {
 	t.Setenv("RAMPART_PROVENANCE_TRUSTED_ROOTS_FILE", "/etc/rampart/provenance/trusted_root.jsonl")
 	if cfg, err = config.Load([]string{}); err != nil || cfg.Provenance.TrustedRootsFile != "/etc/rampart/provenance/trusted_root.jsonl" {
 		t.Fatalf("env: %+v %v", cfg.Provenance, err)
+	}
+}
+
+// D243: the targets that exist are taken, alone and together. A name that nothing answers to is refused with the list.
+func TestTargets(t *testing.T) {
+	for in, want := range map[string]string{
+		"all": "all", "worker": "worker", " ingest-gateway , query-api,web-ui,,operator,collector ": "ingest-gateway query-api web-ui operator collector",
+	} {
+		cfg, err := config.Load([]string{"-target=" + in})
+		if err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		if got := strings.Join(cfg.Targets(), " "); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+	for _, in := range []string{"parser", "scheduler", "all,notify", "Worker", " , "} {
+		_, err := config.Load([]string{"-target=" + in})
+		if err == nil || !strings.Contains(err.Error(), "query-api, web-ui, operator, collector, worker") {
+			t.Errorf("%q: got %v, want a refusal that lists the targets", in, err)
+		}
+	}
+}
+
+// D243: how long jobs may finish and how many reports are read at once, from the file and from the environment.
+func TestJobsConfig(t *testing.T) {
+	load := func(yaml string) (config.JobsConfig, error) {
+		p := filepath.Join(t.TempDir(), "rampart.yaml")
+		if err := os.WriteFile(p, []byte(yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("RAMPART_CONFIG_FILE", p)
+		cfg, err := config.Load(nil)
+		if err != nil {
+			return config.JobsConfig{}, err
+		}
+		return cfg.Jobs, nil
+	}
+	if got, err := load("target: all\n"); err != nil || got != (config.JobsConfig{StopTimeout: 10 * time.Second, ParallelReports: 20}) {
+		t.Errorf("default: %+v, %v", got, err)
+	}
+	if got, err := load("jobs: {stopTimeout: 5m, parallelReports: 4}\n"); err != nil || got != (config.JobsConfig{StopTimeout: 5 * time.Minute, ParallelReports: 4}) {
+		t.Errorf("file: %+v, %v", got, err)
+	}
+	for bad, names := range map[string]string{
+		"{stopTimeout: 0s}": "jobs.stopTimeout", "{stopTimeout: 31m}": "jobs.stopTimeout",
+		"{parallelReports: 0}": "jobs.parallelReports", "{parallelReports: 101}": "jobs.parallelReports",
+	} {
+		if _, err := load("jobs: " + bad + "\n"); err == nil || !strings.Contains(err.Error(), names) {
+			t.Errorf("%s: got %v, want a refusal that names %s", bad, err, names)
+		}
+	}
+	t.Setenv("RAMPART_JOBS_STOP_TIMEOUT", "30m")
+	t.Setenv("RAMPART_JOBS_PARALLEL_REPORTS", "100")
+	if got, err := load("jobs: {stopTimeout: 5m, parallelReports: 4}\n"); err != nil || got != (config.JobsConfig{StopTimeout: 30 * time.Minute, ParallelReports: 100}) {
+		t.Errorf("environment: %+v, %v", got, err)
 	}
 }

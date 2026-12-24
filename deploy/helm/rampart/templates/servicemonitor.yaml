@@ -16,8 +16,17 @@ spec:
     matchNames:
       - {{ .Release.Namespace }}
   selector:
+    {{- if .Values.workers.enabled }}
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [{{ include "rampart.name" . }}, {{ include "rampart.name" . }}-worker]
+    {{- else }}
     matchLabels:
       {{- include "rampart.selectorLabels" . | nindent 6 }}
+    {{- end }}
   endpoints:
     - port: ops
       path: /metrics

@@ -62,6 +62,16 @@ spec:
             summary: "A vulnerability feed has not synced successfully for a long time"
             description: "Feed {{`{{ $labels.feed }}`}} last synced successfully {{`{{ $value | humanizeDuration }}`}} ago. Vulnerability scores are being worked out from old data."
 
+        - alert: RampartJobsNotRunning
+          # Every process reports the same queues, hence max. Work waits and none is being done: the workers are gone or stuck.
+          expr: sum(max by (namespace, queue) (rampart_jobs{state="waiting"})) by (namespace) > 0 and sum(max by (namespace, queue) (rampart_jobs{state="running"})) by (namespace) == 0
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Rampart jobs are waiting and none is running"
+            description: "{{`{{ $value }}`}} jobs, such as uploaded reports, have been waiting in {{`{{ $labels.namespace }}`}} and nothing works on them. Look at the workers (workers.enabled) or at the server."
+
         - alert: RampartIngestErrorRateHigh
           expr: sum(rate(rampart_ingest_runs_total{status="failed"}[15m])) / sum(rate(rampart_ingest_runs_total[15m])) > 0.1
           for: 10m

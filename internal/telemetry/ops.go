@@ -12,13 +12,14 @@ import (
 type ReadinessChecker func(ctx context.Context) error
 
 // OpsServer runs the internal operations endpoints on its own dedicated port (D6).
-// It serves /healthz, /readyz, and /metrics.
+// It serves /healthz, /readyz and /metrics, and what is added with Handle.
 type OpsServer struct {
 	server    *http.Server
 	ready     atomic.Bool
 	checkers  []ReadinessChecker
 	startTime time.Time
 	metrics   atomic.Pointer[http.Handler]
+	mux       *http.ServeMux
 }
 
 // NewOpsServer creates an OpsServer bound to the specified address (default :9090).
@@ -34,6 +35,7 @@ func NewOpsServer(addr string, checkers ...ReadinessChecker) *OpsServer {
 	mux.HandleFunc("/readyz", ops.handleReadyz)
 	mux.HandleFunc("/metrics", ops.handleMetrics)
 
+	ops.mux = mux
 	ops.server = &http.Server{
 		Addr:              addr,
 		Handler:           mux,
@@ -61,6 +63,9 @@ func (s *OpsServer) Shutdown(ctx context.Context) error {
 	s.ready.Store(false)
 	return s.server.Shutdown(ctx)
 }
+
+// Handle adds an endpoint for the platform's own machinery. The port has no sign-in: nothing about a tenant belongs here.
+func (s *OpsServer) Handle(pattern string, h http.Handler) { s.mux.Handle(pattern, h) }
 
 // SetReady updates the internal readiness flag.
 func (s *OpsServer) SetReady(ready bool) {

@@ -49,6 +49,24 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
+The labels of the workers (D243). Another name than the server's: the Service, the PodDisruptionBudget and the Deployment of the
+server select its pods by name and instance, and a worker answers no request.
+*/}}
+{{- define "rampart.workerSelectorLabels" -}}
+app.kubernetes.io/name: {{ include "rampart.name" . }}-worker
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{- define "rampart.workerLabels" -}}
+helm.sh/chart: {{ include "rampart.chart" . }}
+{{ include "rampart.workerSelectorLabels" . }}
+{{- if .Chart.AppVersion }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+
+{{/*
 Create the name of the service account to use
 */}}
 {{- define "rampart.serviceAccountName" -}}
@@ -202,4 +220,49 @@ A recovered cluster that archives must not write where its source does: CloudNat
 {{- fail (printf "database.cnpg.backup.serverName is %q, the recovery source: a restored cluster must archive under another name (set backup.serverName)" $src) -}}
 {{- end -}}
 {{- end -}}
+{{- end }}
+
+{{/*
+What every process of Rampart must reach (NetworkPolicy egress rules): DNS, PostgreSQL and the object store.
+*/}}
+{{- define "rampart.dataEgress" -}}
+# DNS
+- to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+  ports:
+    - {port: 53, protocol: UDP}
+    - {port: 53, protocol: TCP}
+# PostgreSQL
+- to:
+    {{- if .Values.database.cnpg.enabled }}
+    - podSelector:
+        matchLabels:
+          cnpg.io/cluster: {{ include "rampart.cnpgName" . }}
+    {{- else }}
+    {{- if not .Values.networkPolicy.database.to }}{{ fail "networkPolicy.database.to is required when database.cnpg.enabled=false" }}{{ end }}
+    {{- toYaml .Values.networkPolicy.database.to | nindent 4 }}
+    {{- end }}
+  ports:
+    - port: {{ .Values.networkPolicy.database.port }}
+      protocol: TCP
+# Object storage
+- to:
+    {{- if .Values.seaweedfs.enabled }}
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: {{ include "rampart.name" . }}-objectstore
+          app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- else }}
+    {{- if not .Values.networkPolicy.objectStore.to }}{{ fail "networkPolicy.objectStore.to is required when seaweedfs.enabled=false" }}{{ end }}
+    {{- toYaml .Values.networkPolicy.objectStore.to | nindent 4 }}
+    {{- end }}
+  ports:
+    {{- if .Values.seaweedfs.enabled }}
+    - port: 8333
+    {{- else }}
+    - port: {{ .Values.networkPolicy.objectStore.port }}
+    {{- end }}
+      protocol: TCP
 {{- end }}

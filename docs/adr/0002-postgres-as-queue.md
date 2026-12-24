@@ -9,7 +9,7 @@ The pipeline (parse → merge → enrich → policy → notify) is a chain of re
 - Define `internal/events.EventBus` and `internal/jobs` abstractions.
 - Default implementation: **River** on the same PostgreSQL. Jobs are inserted in the same transaction as the state change they depend on (transactional outbox). Unique jobs keyed by `(kind, ingest_run_id)` make retries idempotent. Periodic jobs cover feed sync, SLA sweeps, retention.
 - Optional implementation: **NATS JetStream** for external fan-out (SIEM, multi-cluster, webhooks at scale), enabled by Helm `eventBus.type=nats`. Internal pipeline stays on River even when NATS is on; NATS mirrors domain events.
-- Scaling: KEDA Postgres scaler on River queue depth per queue (`parse`, `enrich`, `policy`, `notify`, `dtrack-sync`, `dtrack-push`, `maintenance`).
+- Scaling: KEDA on the number of jobs that are due or running, which it asks Rampart for (`/backlog`), and not PostgreSQL (D243). The queues are `default`, `parse`, `notify`, `analysis` and `advisory`.
 - The pipeline emits one event per run and scope, not one job per finding, so queue volume follows the number of reports. River's notifier uses a direct database connection; behind PgBouncer alone it runs in poll-only mode.
 
 ## Consequences

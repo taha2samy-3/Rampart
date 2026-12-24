@@ -1,0 +1,49 @@
+name: Autoscaling
+
+# The workers and KEDA: none without work, one for a report, more for more, and none again (docs/16 D243).
+# Weekly, on demand, and on a pull request that touches what it depends on.
+on:
+  schedule:
+    - cron: "41 4 * * 3"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - deploy/helm/rampart/**
+      - hack/e2e/scaling.sh
+      - internal/jobs/**
+      - internal/targets/runner.go
+      - internal/telemetry/ops.go
+      - .github/workflows/scaling.yml
+
+permissions:
+  contents: read
+concurrency:
+  group: scaling-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scaling:
+    name: Workers follow the work (KEDA)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KO_DOCKER_REPO: ko.local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - uses: azure/setup-helm@v4
+      - uses: ko-build/setup-ko@v0.8
+      - uses: helm/kind-action@v1
+        with: {cluster_name: rampart-scaling}
+      - run: helm dependency update deploy/helm/rampart
+      - name: Build the image and load it into kind
+        run: |
+          mkdir -p web/dist && [ -f web/dist/index.html ] || echo '<!doctype html>' > web/dist/index.html
+          ko build --bare --tags e2e ./cmd/rampart
+          kind load docker-image ko.local:e2e --name rampart-scaling
+      - name: No work, a report, more work, no work
+        env: {IMAGE_REPO: ko.local, IMAGE_TAG: e2e}
+        run: hack/e2e/scaling.sh
+      - if: always()
+        run: shellcheck -S warning hack/e2e/scaling.sh hack/helm-tests/workers.sh

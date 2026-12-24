@@ -28,18 +28,13 @@ How the platform behaves as a Kubernetes workload, target by target, and which c
 | `ingest-gateway` | Deployment + Service | 2+ | HPA on CPU and RPS | minAvailable 1 | public route `/ingest`, `/hooks`, `/api/v2` shim |
 | `query-api` | Deployment + Service | 2+ | HPA on CPU and RPS | minAvailable 1 | routes `/api`, `/auth`, `/scim`; uses CNPG `-ro` for reads where safe |
 | `web-ui` | Deployment + Service | 2 | HPA on CPU | minAvailable 1 | static files, read-only root filesystem |
-| `parser` | Deployment | 1–N | KEDA on `parse` queue depth and age | maxUnavailable 50% | CPU-heavy; memory bounded by batch size |
-| `enrich` | Deployment | 1–N | KEDA on `enrich` queue | — | egress to feed mirrors only |
-| `policy` | Deployment | 1–N | KEDA on `policy` queue | — | maintains read models |
-| `notify` | Deployment | 1–N | KEDA on `notify` queue | — | egress to ticketing and chat |
-| `sync` | Deployment | 1–N | KEDA on `dtrack-sync`, `dtrack-push` | — | egress to Dependency-Track and other upstreams |
+| `worker` | Deployment (`workers.enabled`) | 1–N, or 0–N | KEDA on the jobs that are due or running (section 9) | — | reads reports, analyses SBOMs, sends notifications; no HTTP port and no access to the Kubernetes API (D243) |
 | `operator` | Deployment | 2 (leader election) | none | minAvailable 1 | reads and writes its own resources through a ClusterRole |
 | `collector` | Deployment | 1 active (advisory lock) | none | — | a ClusterRole of its own that only reads: the reports and the workloads they are about (D236), and the list of pods when `collector.runningImages` is on (D238) |
-| `scheduler` | Deployment | 2 (leader election) | none | — | River periodic jobs; could be folded into `policy` in small installs |
 | migrations | plain Job on install (waits for the database), `pre-upgrade` hook on upgrade; every target has an init container `rampart migrate wait` | — | — | — | `rampart migrate up` |
 | feed bootstrap | Job (optional) | — | — | — | first-time feed load, air-gap import |
 
-Workers may scale to zero with KEDA when queues are empty; gateway, query-api and operator never do.
+This table is the most that the targets allow. The chart installs one Deployment, or two with `workers.enabled`: the servers (every target but `worker`) and the workers (D243). Scoring, policies, feeds and the other periodic loops run in the servers, once in the installation. Workers may scale to zero with KEDA; the servers never do.
 
 ## 3. Pod specification baseline
 
@@ -88,7 +83,7 @@ Indicative sizing (starting points, tuned by load tests):
 | sync | Dependency-Track API | upstream |
 | operator | Kubernetes API; connector, Dependency-Track and IdP endpoints | reconcile and validation probes |
 | collector | Kubernetes API, object storage | reading the reports (D236) and the pods (D238) in the cluster |
-| KEDA | Postgres (read-only role on a queue-depth view) | scaling |
+| KEDA | the servers' ops port, `/backlog` (`networkPolicy.kedaFrom`) | scaling (D243) |
 | Prometheus | all targets `/metrics` | scraping |
 
   In air-gapped mode the `enrich` egress rule points only at the internal mirror. The chart renders this for the monolithic install as `networkPolicy.*` (docs/16 D49).
@@ -121,8 +116,14 @@ Indicative sizing (starting points, tuned by load tests):
 
 ## 9. Autoscaling
 
-- **HPA** (autoscaling/v2) for HTTP targets: CPU 70% plus RPS from Prometheus Adapter or Gateway metrics.
-- **KEDA** `ScaledObject` for workers with the PostgreSQL scaler, for example `select count(*) from river.river_job where queue='parse' and state='available'` with target 5 per replica, plus a trigger on oldest job age so long reports do not starve. `minReplicaCount: 0` allowed, `cooldownPeriod: 300`.
+- **HPA** (autoscaling/v2) for the servers: `autoscaling.enabled`, processor time at 70% of the request. Requests per second would need an adapter for Prometheus, and is not built.
+- **KEDA** `ScaledObject` for the workers: `workers.keda.enabled` (D243). It asks `GET /backlog` on the ops port of the servers every 15 seconds:
+
+  ```json
+  {"reports": 7, "other": 2, "queues": {"parse": {"waiting": 4, "running": 3}, "notify": {"waiting": 2, "running": 0}}}
+  ```
+
+  One worker for each `workers.parallelReports` reports, or for each `workers.keda.otherJobsPerReplica` other jobs, whichever asks for more. With no answer the number stays. The same numbers are the metric `rampart_jobs{queue,state}`; every process reports all the queues, so take the `max` and not the sum. The alert `RampartJobsNotRunning` fires when jobs wait for 15 minutes and none runs.
 - **Backpressure**: the gateway returns `429` with `Retry-After` when the tenant's queued bytes or run count exceed quota; per-tenant fairness in job fetch order prevents one tenant from monopolising parsers.
 - **VPA** in recommendation mode to tune requests.
 

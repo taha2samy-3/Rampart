@@ -31,7 +31,20 @@ type Config struct {
 	Limits        LimitsConfig        `json:"limits" yaml:"limits"`
 	Provenance    ProvenanceConfig    `json:"provenance" yaml:"provenance"`
 	MCP           MCPConfig           `json:"mcp" yaml:"mcp"`
+	Jobs          JobsConfig          `json:"jobs" yaml:"jobs"`
 }
+
+// JobsConfig is about the background jobs of a process that runs them: the targets all and worker (D243).
+type JobsConfig struct {
+	// StopTimeout is how long running jobs may still finish after the process is told to stop. What is not done by then
+	// is given back to the queue and starts again elsewhere.
+	StopTimeout time.Duration `json:"stop_timeout" yaml:"stopTimeout"`
+	// ParallelReports is how many reports one process reads at once. They are the heavy jobs: each one uses a processor.
+	ParallelReports int `json:"parallel_reports" yaml:"parallelReports"`
+}
+
+// maxJobStopTimeout is the longest a single job may run (jobs.JobTimeout): waiting longer cannot help.
+const maxJobStopTimeout = 30 * time.Minute
 
 // LimitsConfig configures request rate limits and usage quotas (Milestone 3.3, Section 3.4).
 type LimitsConfig struct {
@@ -337,6 +350,7 @@ func DefaultConfig() *Config {
 			Region:        "us-east-1",
 			UsePathStyle:  true,
 		},
+		Jobs:      JobsConfig{StopTimeout: 10 * time.Second, ParallelReports: 20}, // inside Kubernetes' default grace period, together with the drain
 		Feeds:     FeedsConfig{Interval: 6 * time.Hour},
 		Retention: RetentionConfig{Enabled: true, Interval: 6 * time.Hour, RetentionPolicy: domain.DefaultRetentionPolicy()},
 		Ingest: IngestConfig{
@@ -379,7 +393,7 @@ func Load(args []string) (*Config, error) {
 	// 3. Parse command-line flags
 	fs := flag.NewFlagSet("rampart", flag.ContinueOnError)
 
-	targetFlag := fs.String("target", cfg.Target, "Target component: all, ingest-gateway, parser, enrich, policy, notify, sync, query-api, operator, scheduler")
+	targetFlag := fs.String("target", cfg.Target, "What this process runs, separated by commas: "+targetNames)
 	httpAddrFlag := fs.String("http-addr", cfg.Server.HTTPAddr, "HTTP listener address (:8080)")
 	opsAddrFlag := fs.String("ops-addr", cfg.Server.OpsAddr, "Ops listener address (:9090 for :healthz, :readyz, :metrics)")
 	dbURLFlag := fs.String("db-url", cfg.Database.URL, "PostgreSQL pooled URL")
@@ -439,19 +453,29 @@ func Load(args []string) (*Config, error) {
 	return cfg, nil
 }
 
+// validTargets are the targets that exist. A name that the code does nothing for is refused: a process that was told to be
+// a "parser" and is none would look healthy and leave the work undone (D243).
 var validTargets = map[string]bool{
 	"all":            true,
 	"ingest-gateway": true,
-	"parser":         true,
-	"enrich":         true,
-	"policy":         true,
-	"notify":         true,
-	"sync":           true,
 	"query-api":      true,
-	"operator":       true,
-	"scheduler":      true,
 	"web-ui":         true,
+	"operator":       true,
 	"collector":      true,
+	"worker":         true,
+}
+
+const targetNames = "all, ingest-gateway, query-api, web-ui, operator, collector, worker"
+
+// Targets are the names in Target, without spaces and empty items.
+func (c *Config) Targets() []string {
+	var out []string
+	for _, item := range strings.Split(c.Target, ",") {
+		if name := strings.TrimSpace(item); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // Validate checks configuration sanity.
@@ -460,11 +484,20 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("config: target cannot be empty")
 	}
 
-	for _, item := range strings.Split(c.Target, ",") {
-		targetName := strings.TrimSpace(item)
-		if targetName != "" && !validTargets[targetName] {
-			return fmt.Errorf("config: invalid target %q", targetName)
+	names := c.Targets()
+	if len(names) == 0 {
+		return fmt.Errorf("config: target names nothing to run; choose from %s", targetNames)
+	}
+	for _, name := range names {
+		if !validTargets[name] {
+			return fmt.Errorf("config: invalid target %q; the targets are %s", name, targetNames)
 		}
+	}
+	if c.Jobs.StopTimeout <= 0 || c.Jobs.StopTimeout > maxJobStopTimeout {
+		return fmt.Errorf("config: jobs.stopTimeout must be more than 0 and at most %s, got %s", maxJobStopTimeout, c.Jobs.StopTimeout)
+	}
+	if c.Jobs.ParallelReports < 1 || c.Jobs.ParallelReports > 100 {
+		return fmt.Errorf("config: jobs.parallelReports must be from 1 to 100, got %d", c.Jobs.ParallelReports)
 	}
 
 	if c.Server.HTTPAddr == "" {
@@ -562,6 +595,16 @@ func applyEnv(cfg *Config) {
 	if v := get("SERVER_DRAIN_DELAY"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			cfg.Server.DrainDelay = d
+		}
+	}
+	if v := get("JOBS_STOP_TIMEOUT"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Jobs.StopTimeout = d
+		}
+	}
+	if v := get("JOBS_PARALLEL_REPORTS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.Jobs.ParallelReports = n
 		}
 	}
 	if v := get("SERVER_PUBLIC_URL"); v != "" {

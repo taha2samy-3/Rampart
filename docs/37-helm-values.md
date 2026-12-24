@@ -46,6 +46,9 @@ create the Secret and the chart reads it.
 | Key | Default | What it does |
 |---|---|---|
 | `replicaCount` | `1` | Pods of the Deployment. More than one is supported (D178): the operator runs under leader election, and every periodic loop takes a PostgreSQL advisory lock or a claim. `values-ha.yaml` sets 3; read its first lines, because the CloudNativePG operator needs two copies as well (D217). The schema refuses less than 1. |
+| `autoscaling.enabled` | `false` | As many servers as the requests need, by processor time, instead of `replicaCount` (D243). It needs the Kubernetes metrics server, and `resources.requests.cpu`. |
+| `autoscaling.minReplicas`, `maxReplicas` | `2`, `5` | The least and the most. The chart refuses a least that is more than the most. |
+| `autoscaling.targetCPUUtilizationPercentage` | `70` | Percent of `resources.requests.cpu`. |
 | `image.repository` | `ghcr.io/rampart-aspm/rampart` | The image of the server, of the migrate Job and of the maintenance CronJob. |
 | `image.tag` | `""` | The tag. Empty means the chart's `appVersion`: a release packages the chart with its version as `appVersion` and publishes the image under that version (D181). |
 | `image.pullPolicy` | `IfNotPresent` | Pull policy of the same three. |
@@ -242,7 +245,8 @@ they need. The bundled PostgreSQL cluster and SeaweedFS are not denied by this c
 |---|---|---|
 | `networkPolicy.enabled` | `false` | Create the policies. |
 | `networkPolicy.ingressFrom` | every namespace | Who may reach the HTTP port: the ingress controller and anything else that calls the API. Narrow it, for example to `- namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}`. |
-| `networkPolicy.metricsFrom` | the `monitoring` namespace | Who may scrape the ops port. |
+| `networkPolicy.metricsFrom` | the `monitoring` namespace | Who may scrape the ops port, of the servers and of the workers. |
+| `networkPolicy.kedaFrom` | the `keda` namespace | Who may ask the servers' ops port how many jobs there are. Used only with `workers.keda.enabled`. |
 | `networkPolicy.kubeApiCidrs` | `[]` | Where the operator and the collector reach the Kubernetes API, as CIDRs (`10.0.0.1/32`). Empty: the chart reads the addresses of the `kubernetes` Service's EndpointSlices at install (D196). When it cannot (`helm template`, a dry run, no `list` on EndpointSlices in `default`), the rule has ports 443 and 6443 and no destination if `allowHttpsEgress` is on. If HTTPS egress is off, the render fails and asks for this value. Read again at each upgrade. Used only with `operator.enabled` or `collector.enabled`. |
 | `networkPolicy.allowHttpsEgress` | `true` | Outbound HTTPS to the internet: feeds, the identity provider, connectors and Dependency-Track. Turn off for an air-gapped install and list the mirrors in `egressExtra`. |
 | `networkPolicy.database.to`, `port` | `[]`, `5432` | Where PostgreSQL is when the chart does not run it. **Required** (the chart fails) when `database.cnpg.enabled` is `false`. A list of NetworkPolicy peers. |
@@ -374,6 +378,25 @@ Sigstore and GitHub add keys to these roots when they rotate. A bundle signed un
 
 `rampart mcp`, on a person's own machine, uses the API and works either way.
 
+### 3.16 `workers`: the background jobs in pods of their own
+
+Off, every server runs the jobs besides answering people. On, the servers only queue them (D243). A report that is sent in one request is read by a server either way; `autoscaling` is for those.
+
+| Key | Default | What it does |
+|---|---|---|
+| `workers.enabled` | `false` | A second Deployment, `<release>-worker`. |
+| `workers.replicas` | `1` | How many workers, when KEDA does not decide. |
+| `workers.parallelReports` | `5` | How many reports one worker reads at once: about one processor each. |
+| `workers.stopTimeoutSeconds` | `300` | How long running jobs may finish when a worker is taken away. The rest is started again by another worker. At most 1800, the longest a job may run. |
+| `workers.resources` | `{}` | Empty: the same as `resources`. |
+| `workers.keda.enabled` | `false` | As many workers as there are jobs for. It needs [KEDA](https://keda.sh) in the cluster (tested with 2.21.2), and `workers.enabled`. |
+| `workers.keda.minReplicas`, `maxReplicas` | `1`, `5` | The least and the most. With 0, the first upload after a quiet time waits for a pod to start. |
+| `workers.keda.otherJobsPerReplica` | `40` | One worker for so many jobs other than reports. For reports it is `parallelReports`. |
+| `workers.keda.pollingInterval` | `15` | Seconds between two looks at the jobs. |
+| `workers.keda.cooldownPeriod` | `300` | Seconds without a job before the last worker goes, with `minReplicas` 0. |
+
+Each worker opens database connections as a server does: PostgreSQL's `max_connections` must allow for `maxReplicas` of them.
+
 ## 4. `values.schema.json`
 
 Helm refuses an install whose values break the schema. It checks only these keys:
@@ -381,6 +404,8 @@ Helm refuses an install whose values break the schema. It checks only these keys
 | Key | Rule |
 |---|---|
 | `replicaCount` | integer, at least 1 |
+| `autoscaling.*` | boolean; replicas from 1 to 100; percent from 1 to 100; no other key |
+| `workers.*` | booleans; `replicas` and `parallelReports` from 1 to 100; `stopTimeoutSeconds` from 1 to 1800; `keda.minReplicas` from 0; no other key |
 | `image.repository` | non-empty string; `image.tag` a string |
 | `operator.enabled`, `operator.mode` | boolean; `auto`, `on` or `off` |
 | `operator.clusterIdentityProviderSecrets` | unique Secret names (DNS subdomain, lower case, up to 253) |

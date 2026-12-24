@@ -161,3 +161,37 @@ func RecordVersionComparison(ctx context.Context, mode string, checked, disagree
 	add("disagreed", disagreed)
 	add("not_compared", notCompared)
 }
+
+// JobCount is how many jobs of a queue are waiting or running.
+type JobCount struct {
+	Queue string
+	State string // waiting, running
+	N     int64
+}
+
+// ObserveJobs exports the job queues (rampart_jobs), by queue and state. read is called at every scrape; a failure leaves the
+// metric out of that scrape, because a zero would say that there is no work. The queues are shared, so every process reports
+// the same numbers: use max, not sum.
+func ObserveJobs(read func(context.Context) ([]JobCount, error)) (stop func(), err error) {
+	g, err := meter.Int64ObservableGauge("rampart.jobs",
+		metric.WithDescription("Background jobs of the whole installation, by queue and state (waiting: due and not started, running)."))
+	if err != nil {
+		return nil, err
+	}
+	reg, err := meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		counts, err := read(ctx)
+		if err != nil {
+			return err
+		}
+		for _, c := range counts {
+			o.ObserveInt64(g, c.N, metric.WithAttributes(attribute.String("queue", c.Queue), attribute.String("state", c.State)))
+		}
+		return nil
+	}, g)
+	if err != nil {
+		return nil, err
+	}
+	return func() { _ = reg.Unregister() }, nil
+}

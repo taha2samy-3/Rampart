@@ -123,3 +123,17 @@ func TestRunnerSaysWhyAssistantsCannotConnect(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// D243: a worker without the queue, or without the reports that it is there to read, says so at the start.
+func TestWorkerSaysWhatItNeeds(t *testing.T) {
+	for _, target := range []string{"worker", "query-api,worker"} {
+		cfg := config.DefaultConfig()
+		cfg.Server.HTTPAddr, cfg.Server.OpsAddr, cfg.Target = "127.0.0.1:0", "127.0.0.1:0", target
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := targets.NewRunner(cfg, slog.New(slog.NewTextHandler(io.Discard, nil))).Run(ctx)
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), "needs database.url") {
+			t.Errorf("%s: got %v", target, err)
+		}
+	}
+}

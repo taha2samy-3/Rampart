@@ -17,7 +17,9 @@ import (
 	"rampart/internal/scoring"
 	"rampart/internal/secrets"
 	"rampart/internal/workflow"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -80,6 +82,17 @@ func (r *Runner) Run(ctx context.Context) error {
 		"http_addr", r.cfg.Server.HTTPAddr,
 		"ops_addr", r.cfg.Server.OpsAddr,
 	)
+
+	// What this process does (D243). "all" is everything. "worker" runs the queued jobs and nothing else: no HTTP routes, no
+	// operator, no periodic loops, no first administrator. Every other process adds jobs, and runs them only when "worker" is
+	// among its targets.
+	targetList := r.cfg.Targets()
+	isAll := contains(targetList, "all")
+	runsJobs := isAll || contains(targetList, "worker")
+	workerOnly := !isAll && !slices.ContainsFunc(targetList, func(t string) bool { return t != "worker" })
+	if contains(targetList, "worker") && r.cfg.Database.URL == "" {
+		return errors.New("the target worker needs database.url: the jobs are in PostgreSQL")
+	}
 
 	if err := r.verifyWasmModules(); err != nil {
 		return err
@@ -161,31 +174,20 @@ func (r *Runner) Run(ctx context.Context) error {
 	if sysStore != nil {
 		systemBackend = sysStore
 	}
-	if err := r.ensureDefaultTenant(ctx, storeBackend, systemBackend, defaultTenantID); err != nil {
-		return err
-	}
-
-	if err := r.bootstrapLocalAdmin(ctx, storeBackend); err != nil {
-		return err
-	}
-
 	authn := auth.NewAuthenticatorWithStore(storeBackend)
-	if err := r.bootstrapAdminToken(ctx, authn, storeBackend, defaultTenantID, pgStore != nil); err != nil {
-		return err
-	}
-
-	// 3b. The operator (D1, D3): only in-cluster or with an explicit kubeconfig.
-	if err := r.startOperator(ctx, storeBackend, sysStore, errOperatorChan); err != nil {
-		return err
-	}
-
-	// 4. Parse selected targets
-	targetList := strings.Split(r.cfg.Target, ",")
-	isAll := false
-	for _, t := range targetList {
-		if strings.TrimSpace(t) == "all" {
-			isAll = true
-			break
+	if !workerOnly {
+		if err := r.ensureDefaultTenant(ctx, storeBackend, systemBackend, defaultTenantID); err != nil {
+			return err
+		}
+		if err := r.bootstrapLocalAdmin(ctx, storeBackend); err != nil {
+			return err
+		}
+		if err := r.bootstrapAdminToken(ctx, authn, storeBackend, defaultTenantID, pgStore != nil); err != nil {
+			return err
+		}
+		// 3b. The operator (D1, D3): only in-cluster or with an explicit kubeconfig.
+		if err := r.startOperator(ctx, storeBackend, sysStore, errOperatorChan); err != nil {
+			return err
 		}
 	}
 
@@ -218,6 +220,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	objects, err := r.buildObjectStore(ctx)
 	if err != nil {
 		return err
+	}
+	if contains(targetList, "worker") && objects == nil {
+		return errors.New("the target worker needs object storage: the reports that it reads are there")
 	}
 	processor := ingest.NewProcessor(storeBackend, registry, objects, r.logger)
 	processor.SetLimits(r.cfg.Ingest.BatchRows, r.cfg.Ingest.MaxReportBytes)
@@ -266,6 +271,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	}()
 
 	var queue jobs.JobQueue = jobs.NewInMemJobQueue()
+	stopJobs := func() {}
 	// Notifications are one job per connector and message (docs/23 K4, D97): the worker resolves the connector and
 	// its secrets when it sends.
 	notifyWorker := &jobs.NotifyDeliveryWorker{Handle: func(ctx context.Context, a jobs.NotifyDeliveryArgs) error {
@@ -285,7 +291,11 @@ func (r *Runner) Run(ctx context.Context) error {
 	var analysisSvc *analysis.Service
 	if pgStore != nil {
 		directURL := firstNonEmpty(r.cfg.Database.DirectURL, r.cfg.Database.URL)
-		riverQ, err := jobs.NewRiverQueue(ctx, pgStore.Pool(), directURL, jobs.NewWorkersWithAnalysis(processor.HandleParse, analysisWorker, notifyWorker))
+		queueOpts := []jobs.Option{jobs.StopTimeout(r.cfg.Jobs.StopTimeout), jobs.ParallelReports(r.cfg.Jobs.ParallelReports)}
+		if !runsJobs {
+			queueOpts = append(queueOpts, jobs.InsertOnly())
+		}
+		riverQ, err := jobs.NewRiverQueue(ctx, pgStore.Pool(), directURL, jobs.NewWorkersWithAnalysis(processor.HandleParse, analysisWorker, notifyWorker), queueOpts...)
 		if err != nil {
 			return fmt.Errorf("initializing river job queue: %w", err)
 		}
@@ -296,7 +306,9 @@ func (r *Runner) Run(ctx context.Context) error {
 			analysisWorker.Handle = analysisSvc.Run
 			processor.SetAnalysisTrigger(analysisSvc)
 			// The sweep reads the SBOMs and analyzers of every tenant, which row-level security allows only the system role.
-			if sysStore != nil {
+			if workerOnly {
+				r.logger.Debug("analysis: the scheduled sweep runs in the other processes")
+			} else if sysStore != nil {
 				go analysis.RunSweeper(ctx, analysis.New(sysStore, processor, riverQ, pgStore, acfg, r.logger), sysStore.Pool(), analysis.SweepInterval, r.logger)
 			} else {
 				r.logger.Warn("analysis: the scheduled sweep needs the system database role (database.systemUrl); SBOMs are analysed when uploaded or asked for, not on a schedule")
@@ -307,14 +319,36 @@ func (r *Runner) Run(ctx context.Context) error {
 		if err := riverQ.Start(ctx); err != nil {
 			return fmt.Errorf("starting river job queue: %w", err)
 		}
-		defer func() {
-			stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		// Running jobs may finish; what is not done in time is given back to the queue. The jobs need the database and the
+		// tracker connections, so this comes before those are closed.
+		stopJobs = sync.OnceFunc(func() {
+			stopCtx, cancel := context.WithTimeout(context.Background(), r.cfg.Jobs.StopTimeout+5*time.Second)
 			defer cancel()
-			_ = riverQ.Stop(stopCtx)
-		}()
+			if err := riverQ.Stop(stopCtx); err != nil {
+				r.logger.Warn("some jobs were still running at the end; they are started again elsewhere", "err", err)
+			}
+		})
+		defer stopJobs()
 		queue = riverQ
 		notifRouter.SetDeliveryQueue(riverQ)
-		r.logger.Info("river job queue started (PostgreSQL backed)")
+		if runsJobs {
+			r.logger.Info("job queue: this process runs jobs", "parallel_reports", r.cfg.Jobs.ParallelReports)
+		} else {
+			r.logger.Warn("job queue: this process adds jobs and runs none; a process with the target worker must run them")
+		}
+		// How much work there is: for an autoscaler as JSON, for Prometheus as rampart_jobs (D243).
+		r.ops.Handle("GET /backlog", jobs.BacklogHandler(riverQ.Backlog))
+		stopObserving, err := telemetry.ObserveJobs(func(c context.Context) ([]telemetry.JobCount, error) {
+			b, err := riverQ.Backlog(c)
+			return b.JobCounts(), err
+		})
+		if err != nil {
+			return fmt.Errorf("setting up the metric of the job queue: %w", err)
+		}
+		defer stopObserving()
+	}
+	if workerOnly {
+		return r.serve(ctx, nil, pgStore, stopJobs, errOperatorChan, errOpsChan)
 	}
 
 	// D4: declarative configuration (tenants, namespaces, sources) is written by rampart_system.
@@ -591,15 +625,23 @@ func (r *Runner) Run(ctx context.Context) error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
+	return r.serve(ctx, httpServer, pgStore, stopJobs, errOperatorChan, errOpsChan)
+}
+
+// serve says that the process is ready, waits for the signal to stop, and takes the process down in order: first the
+// requests, then the jobs, then the database. httpServer is nil in a process that only runs jobs.
+func (r *Runner) serve(ctx context.Context, httpServer *http.Server, pgStore *store.PostgresStore, stopJobs func(), errOperatorChan, errOpsChan <-chan error) error {
 	errHTTPChan := make(chan error, 1)
-	go func() {
-		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			errHTTPChan <- fmt.Errorf("http server error: %w", err)
-		}
-	}()
+	if httpServer != nil {
+		go func() {
+			if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				errHTTPChan <- fmt.Errorf("http server error: %w", err)
+			}
+		}()
+	}
 
 	r.ops.SetReady(true)
-	r.logger.Info("rampart initialized and ready to receive traffic")
+	r.logger.Info("rampart initialized and ready", "target", r.cfg.Target)
 
 	// Wait for context cancellation or unrecoverable server failure
 	select {
@@ -615,7 +657,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	// Requests still arrive for a moment after the signal: the pod leaves the Service at the same time, not before (D217).
 	r.ops.SetReady(false)
-	if d := r.cfg.Server.DrainDelay; d > 0 {
+	if d := r.cfg.Server.DrainDelay; d > 0 && httpServer != nil {
 		r.logger.Info("not ready; still answering while traffic moves away", "for", d)
 		select {
 		case <-time.After(d):
@@ -624,12 +666,15 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 	}
 
-	// Graceful shutdown with 10s deadline
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if httpServer != nil {
+		httpCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_ = httpServer.Shutdown(httpCtx)
+		cancel()
+	}
+	stopJobs() // they were told to stop with the signal, so this waits for what is left of their time
+	opsCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-
-	_ = r.ops.Shutdown(shutdownCtx)
-	_ = httpServer.Shutdown(shutdownCtx)
+	_ = r.ops.Shutdown(opsCtx) // last: the liveness probe still asks while a long job finishes
 	if pgStore != nil {
 		pgStore.Close()
 	}
