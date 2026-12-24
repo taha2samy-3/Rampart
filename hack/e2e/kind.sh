@@ -621,8 +621,11 @@ sent="$(curl -s -o /dev/null -w '%{redirect_url}' -b "$jar" "${ask[@]}" --data-u
 code="$(python3 -c 'import sys,urllib.parse as u;print(u.parse_qs(u.urlsplit(sys.argv[1]).query)["code"][0])' "$sent")"
 access="$(curl -fsS -d grant_type=authorization_code --data-urlencode "client_id=$client" --data-urlencode "redirect_uri=$back" -d "code_verifier=$verifier" --data-urlencode "code=$code" "$web/oauth/token" | field access_token)"
 mcp() { curl -s -w '\n%{http_code}' -H "Authorization: Bearer $access" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$1" "$web/mcp"; }
+# The administrator belongs to the built-in tenant, and "checkout" to another one.
+pg "insert into application (id, tenant_id, slug, name) values (gen_random_uuid(), '01931f6a-0000-7000-8000-000000000000', 'assistant-reads', 'Assistant reads')" >/dev/null
 apps="$(mcp '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_applications","arguments":{}}}')"
-assert_contains "$apps" "checkout" "the assistant reads the applications"
+assert_contains "$apps" "assistant-reads" "the assistant reads the applications"
+case "$apps" in *checkout*) fail "the assistant reads the applications of another tenant: $apps" ;; esac
 assert_contains "$(mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"update_findings","arguments":{"ids":["01931f6a-0000-7000-8000-000000000001"],"note":"x"}}}')" "only read" "it was allowed to read, and not to change"
 assert_eq "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access" "$web/api/v1/findings")" "401" "its token is for the assistant's endpoint only"
 connected="$(curl -fsS -b "$jar" "$web/api/v1/assistants" | python3 -c 'import sys,json;print(json.load(sys.stdin)["items"][0]["id"])')"
