@@ -38,6 +38,14 @@ spec:
       ports:
         - port: ops
           protocol: TCP
+    {{- if and .Values.workers.enabled .Values.workers.keda.enabled }}
+    # KEDA asks how many jobs there are (D243).
+    - from:
+        {{- toYaml .Values.networkPolicy.kedaFrom | nindent 8 }}
+      ports:
+        - port: ops
+          protocol: TCP
+    {{- end }}
     {{- if .Values.feeds.plugins }}
     # Feed plugins post their files to the API (D94).
     - from:
@@ -50,45 +58,7 @@ spec:
           protocol: TCP
     {{- end }}
   egress:
-    # DNS
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-      ports:
-        - {port: 53, protocol: UDP}
-        - {port: 53, protocol: TCP}
-    # PostgreSQL
-    - to:
-        {{- if .Values.database.cnpg.enabled }}
-        - podSelector:
-            matchLabels:
-              cnpg.io/cluster: {{ include "rampart.cnpgName" . }}
-        {{- else }}
-        {{- if not .Values.networkPolicy.database.to }}{{ fail "networkPolicy.database.to is required when database.cnpg.enabled=false" }}{{ end }}
-        {{- toYaml .Values.networkPolicy.database.to | nindent 8 }}
-        {{- end }}
-      ports:
-        - port: {{ .Values.networkPolicy.database.port }}
-          protocol: TCP
-    # Object storage
-    - to:
-        {{- if .Values.seaweedfs.enabled }}
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: {{ include "rampart.name" . }}-objectstore
-              app.kubernetes.io/instance: {{ .Release.Name }}
-        {{- else }}
-        {{- if not .Values.networkPolicy.objectStore.to }}{{ fail "networkPolicy.objectStore.to is required when seaweedfs.enabled=false" }}{{ end }}
-        {{- toYaml .Values.networkPolicy.objectStore.to | nindent 8 }}
-        {{- end }}
-      ports:
-        {{- if .Values.seaweedfs.enabled }}
-        - port: 8333
-        {{- else }}
-        - port: {{ .Values.networkPolicy.objectStore.port }}
-        {{- end }}
-          protocol: TCP
+    {{- include "rampart.dataEgress" . | nindent 4 }}
     {{- if or .Values.operator.enabled .Values.collector.enabled }}
     {{- /*
     The operator reconciles through the Kubernetes API, and the collector reads reports there. Its addresses: networkPolicy.kubeApiCidrs, else the endpoints of
@@ -135,4 +105,35 @@ spec:
     {{- with .Values.networkPolicy.egressExtra }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
+{{- if .Values.workers.enabled }}
+---
+# The workers (D243): nobody calls them but Prometheus, and they do not call the Kubernetes API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "rampart.fullname" . }}-worker
+  labels:
+    {{- include "rampart.workerLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "rampart.workerSelectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- toYaml .Values.networkPolicy.metricsFrom | nindent 8 }}
+      ports:
+        - port: ops
+          protocol: TCP
+  egress:
+    {{- include "rampart.dataEgress" . | nindent 4 }}
+    {{- if .Values.networkPolicy.allowHttpsEgress }}
+    # Connectors and analyzers.
+    - ports:
+        - {port: 443, protocol: TCP}
+    {{- end }}
+    {{- with .Values.networkPolicy.egressExtra }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
 {{- end }}

@@ -76,7 +76,10 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["group", "resources"],
+            "required": [
+              "group",
+              "resources"
+            ],
             "properties": {
               "group": {
                 "type": "string",
@@ -105,7 +108,10 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["group", "resources"],
+            "required": [
+              "group",
+              "resources"
+            ],
             "properties": {
               "group": {
                 "type": "string",
@@ -316,6 +322,95 @@
         "existingConfigMap": {
           "type": "string",
           "description": "A ConfigMap with the key trusted_root.jsonl; wins over trustedRoots"
+        }
+      }
+    },
+    "autoscaling": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The number of servers by processor time (docs/16 D243)",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "minReplicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "maxReplicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "targetCPUUtilizationPercentage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    },
+    "workers": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Pods that only run the background jobs (docs/16 D243)",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "parallelReports": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Reports one worker reads at once"
+        },
+        "stopTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1800,
+          "description": "A single job runs at most 1800 seconds"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "keda": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minReplicas": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "maxReplicas": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "otherJobsPerReplica": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "pollingInterval": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600
+            },
+            "cooldownPeriod": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 86400
+            }
+          }
         }
       }
     }

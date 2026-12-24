@@ -47,7 +47,7 @@
 - **Install**: Helm umbrella chart (`charts/rampart`) with sub-charts CNPG (Postgres), SeaweedFS (object storage), Valkey, NATS toggled by `mode` and `bundled.*` flags; Kustomize overlays for the operator; OLM bundle optional for OpenShift.
 - **Upgrades**: Helm `pre-upgrade` hook Job runs migrations; migrations are backward compatible for one minor version (expand/contract), so rolling pods on different versions is safe.
 - **HA**: every target stateless except the operator/scheduler leader (Lease election); CNPG 3-instance cluster with synchronous replica optional; SeaweedFS in a clustered layout or an external S3.
-- **Scaling**: KEDA `ScaledObject` per worker target on River queue depth (Postgres scaler) or JetStream lag; HPA on CPU/RPS for gateway and query-api.
+- **Scaling**: KEDA adds and removes workers as the jobs that are due or running ask for it, and an HPA the servers by processor time (built, D243).
 - **Backups / DR**: CNPG Barman to object storage, PITR; raw reports are reproducible inputs so they can be excluded from backups; DR runbook in `docs/ops/`.
 - **Observability**: OTel traces across gateway → job → connector with the ingest run id as a baggage item; Prometheus metrics (`rampart_ingest_runs_total`, `rampart_findings_open{tenant,band}`, `rampart_sla_breaches_total`, `rampart_parser_duration_seconds{family}`, River queue metrics, controller-runtime metrics); Grafana dashboards shipped in the chart; alert rules for queue age, failed ingests, feed staleness.
 - **Air-gapped**: OCI bundle (`rampart-bundle.tar`) containing images, chart, CRDs, feed snapshots; `ClusterFeedMirror.egress: deny`; `rampart feeds snapshot` / `rampart feeds import` CLI.

@@ -42,16 +42,13 @@ All targets are built into one binary (`rampart`) and one container image. `-tar
 | Target | Responsibility | Scaling signal | Talks to |
 |---|---|---|---|
 | `ingest-gateway` | AuthN for upload tokens and CI federation, idempotency, presigned URL issuance, small direct uploads, inbound webhooks, writes `upload` and `ingest_run` rows and enqueues the parse job | HTTP RPS | Postgres, S3 |
-| `parser` | Fetch raw report, detect format, parse (streaming), normalize, fingerprint, batch-merge into findings/occurrences, emit `finding.*` events | queue depth (`parse` queue) | Postgres, S3 |
-| `enrich` | Resolve CVE/GHSA/OSV aliases, attach CVSS/EPSS/KEV/SSVC, package metadata; feed sync jobs | queue depth (`enrich`), cron | Postgres, feed mirrors |
-| `policy` | Risk score computation, SLA deadlines, CEL policies (auto-triage, routing), roll-ups, posture score | queue depth (`policy`) | Postgres |
-| `notify` | Downstream connectors: Jira, GitHub/GitLab issues, Slack/Teams/email, webhooks; ticket status sync | queue depth (`notify`) | Postgres, external APIs |
-| `sync` | Upstream connectors: Dependency-Track (portfolio and project pulls, SBOM forwarding, triage write-back), later SonarQube, GitHub Code Scanning, Snyk. Produces `RawFinding`s for the same merge pipeline | queue depth (`dtrack-sync`, `dtrack-push`) | Postgres, S3, upstream APIs |
+| `worker` | The queued jobs (D243): fetch a raw report, detect its format, parse (streaming), normalize, fingerprint, batch-merge into findings and occurrences, score; analyse SBOMs; send notifications | jobs that are due or running | Postgres, S3, analyzers, chat and mail |
 | `query-api` | OpenAPI 3.1 REST for UI/CLI, and `/mcp` for AI assistants when `mcp.enabled` is on (D242): queries and commands (triage, bulk, risk acceptance, admin), SSO sessions, CI gate evaluation. Never parses reports | HTTP RPS | Postgres (read replica OK), S3 (signed download links) |
 | `web-ui` | Static SPA (React/TS). Served by `query-api` in monolithic mode, by its own nginx/static Deployment in distributed mode | HTTP RPS | `query-api` |
 | `operator` | controller-runtime manager: reconciles all CRDs into config tables, syncs referenced Secret material (encrypted) for the other targets, writes status conditions and summaries. | 1 leader + standby | Kubernetes API, Postgres |
 | `collector` | Reads the reports that tools keep as resources in this cluster, as a `ClusterScanSource` says, and gives those that changed to the parse queue (D236). Only reads the cluster | 1 active (advisory lock) | Kubernetes API, Postgres, S3 |
-| `scheduler` | Periodic jobs: SLA sweep, risk acceptance expiry, retention, feed sync, report generation | 1 leader | Postgres |
+
+Threat intelligence feeds, SLA and acceptance expiry, tickets, scheduled reports and retention are periodic loops. They run in every process but a `worker`, and a lock in PostgreSQL lets one of them work at a time.
 
 In monolithic mode `ingest-gateway`, `query-api` and `web-ui` share one HTTP listener but are mounted on different route prefixes (`/ingest/v1`, `/api/v1`, `/`). In distributed mode the Ingress routes prefixes to different Services.
 
@@ -105,10 +102,9 @@ Key properties:
 | Mode | What runs | Infra | When |
 |---|---|---|---|
 | **monolithic** | one Deployment, `-target=all` | Postgres (bundled CNPG or external), object storage (bundled SeaweedFS or any S3 API), optional Valkey | eval, small teams, air-gapped single node, local dev (`docker compose`) |
-| **simple-scalable** | `write` (gateway+parser+enrich+policy+notify+sync+scheduler), `read` (query-api+web-ui), `operator` | same | mid-size |
-| **distributed** | one Deployment per target, KEDA scaling of worker targets, read replicas, NATS JetStream optional | CNPG HA, S3, Valkey, NATS | large / multi-tenant SaaS |
+| **with workers** | servers (`ingest-gateway,query-api,web-ui,operator,collector`) and workers (`worker`), each with its own number of pods; KEDA for the workers, an HPA for the servers | same | many reports, or large ones |
 
-Helm values: `mode: monolithic | simple-scalable | distributed`; everything else derives from it.
+Helm values: `workers.enabled`, `workers.keda.enabled`, `autoscaling.enabled` (D243). State is in PostgreSQL and the object store, so an installation goes from one mode to the other with a `helm upgrade`.
 
 ## 7. Cross-cutting
 

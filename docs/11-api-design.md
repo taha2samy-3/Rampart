@@ -12,7 +12,7 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | `/mcp` | `query-api` | AI assistants, when `mcp.enabled` is on (D242) | a token given for this address only |
 | `/oauth`, `/.well-known/oauth-*` | `query-api` | AI assistants that ask to be connected (D242) | the session of the person who agrees; PKCE |
 | `/scim/v2/{tenant}/{idp}` | `query-api` | IdP | the token of that provider (built, D235; [14-sso-and-identity.md](14-sso-and-identity.md) §6) |
-| `/healthz`, `/readyz`, `/metrics` | every target | platform | none / network policy |
+| `/healthz`, `/readyz`, `/metrics`, `/backlog` | every target, on the ops port | platform; `/backlog` is the number of jobs, for an autoscaler (D243) | none / network policy |
 
 ## Conventions
 

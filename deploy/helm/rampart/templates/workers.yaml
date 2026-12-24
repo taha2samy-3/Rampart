@@ -1,0 +1,78 @@
+{{- if and .Values.workers.keda.enabled (not .Values.workers.enabled) }}
+{{- fail "workers.keda.enabled scales the workers: set workers.enabled too" }}
+{{- end }}
+{{- if .Values.workers.enabled }}
+{{- $keda := .Values.workers.keda }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rampart.fullname" . }}-worker
+  labels:
+    {{- include "rampart.workerLabels" . | nindent 4 }}
+spec:
+  {{- if not $keda.enabled }}
+  replicas: {{ .Values.workers.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "rampart.workerSelectorLabels" . | nindent 6 }}
+  {{- include "rampart.podTemplate" (dict "worker" true "Values" .Values "Chart" .Chart "Release" .Release "Capabilities" .Capabilities "Template" .Template) | nindent 2 }}
+{{- if $keda.enabled }}
+{{- if gt (int $keda.minReplicas) (int $keda.maxReplicas) }}
+{{- fail "workers.keda.minReplicas is more than workers.keda.maxReplicas" }}
+{{- end }}
+{{- $backlog := printf "http://%s.%s.svc:%v/backlog" (include "rampart.fullname" .) .Release.Namespace .Values.service.opsPort }}
+---
+# As many workers as the jobs need (D243). KEDA asks the server how many jobs are due or running: it needs no access to the
+# database. When it gets no answer it keeps the workers there are, and at least one.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "rampart.fullname" . }}-worker
+  labels:
+    {{- include "rampart.workerLabels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ include "rampart.fullname" . }}-worker
+  minReplicaCount: {{ $keda.minReplicas }}
+  maxReplicaCount: {{ $keda.maxReplicas }}
+  pollingInterval: {{ $keda.pollingInterval }}
+  cooldownPeriod: {{ $keda.cooldownPeriod }}
+  fallback:
+    failureThreshold: 3
+    replicas: {{ max 1 (int $keda.minReplicas) }}
+    behavior: currentReplicasIfHigher
+  triggers:
+    - type: metrics-api
+      name: reports
+      metadata:
+        url: {{ $backlog | quote }}
+        valueLocation: reports
+        targetValue: {{ .Values.workers.parallelReports | quote }}
+    - type: metrics-api
+      name: other
+      metadata:
+        url: {{ $backlog | quote }}
+        valueLocation: other
+        targetValue: {{ $keda.otherJobsPerReplica | quote }}
+{{- end }}
+{{- if .Values.metrics.serviceMonitor.enabled }}
+---
+# Only for Prometheus: nothing calls a worker.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "rampart.fullname" . }}-worker
+  labels:
+    {{- include "rampart.workerLabels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  ports:
+    - port: {{ .Values.service.opsPort }}
+      targetPort: ops
+      protocol: TCP
+      name: ops
+  selector:
+    {{- include "rampart.workerSelectorLabels" . | nindent 4 }}
+{{- end }}
+{{- end }}

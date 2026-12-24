@@ -171,7 +171,7 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 ## Phase 5 — v1.x
 
 - Generic CEL policy engine with simulate mode; `Policy`, `Exception`, `RetentionPolicy`, `HierarchyNode` CRDs.
-- Distributed mode with KEDA; NATS event bus; Valkey; optional ClickHouse or OpenSearch read store.
+- Workers in pods of their own, as many as the work asks for (KEDA), and servers by processor time: built (D243). Not built, until a measurement asks for one: NATS event bus, Valkey, a ClickHouse or OpenSearch read store.
 - Dropped (D229): Dependency-Track forwarding and write-back, the DefectDojo-compatible API and the migration tool.
 - Reports of tools in the cluster: the `collector` target and `ClusterScanSource` are built (D236). Not built: other clusters through a kubeconfig, and workload selectors on an `Application`.
 - One issue from several tools: `DedupPolicy` and `ClusterDedupPolicy` are built (D237).

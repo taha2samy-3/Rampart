@@ -120,7 +120,7 @@ Priority legend, tied to the roadmap in [09-roadmap.md](09-roadmap.md): **P0** =
 | H6 | Rate limiting and per-token quotas | P1 | |
 | H7 | Retention policies (`RetentionPolicy` CRD); partition drops; raw report removal | P0 (occurrence and event retention job) / P2 (`RetentionPolicy` CRD) | |
 | H8 | Helm chart (umbrella: CNPG, SeaweedFS, NATS, Valkey optional) + Kustomize | P0 | |
-| H9 | Deployment modes: monolithic (`-target=all`), distributed; KEDA autoscaling | P0 (monolithic) / P1 (simple-scalable) / P2 (distributed, KEDA) | |
+| H9 | Deployment modes: monolithic (`-target=all`), distributed; KEDA autoscaling | P0 (monolithic) / P1 (simple-scalable) / P2 (distributed, KEDA) | Built: one Deployment, or servers and workers apart with `workers.enabled`; KEDA for the workers and an HPA for the servers (D243) |
 | H10 | Operator: reconcile all CRDs, status conditions, finalizers | P0 for the kinds in scope of each phase | |
 | H11 | Observability: OpenTelemetry traces/metrics/logs, Prometheus, health/readiness, Grafana dashboards | P0 (metrics, traces, health) / P1 (dashboards, alert rules) | |
 | H12 | Air-gapped install: OCI bundle of charts/images, `FeedMirror`, no egress by default | P1 | |
