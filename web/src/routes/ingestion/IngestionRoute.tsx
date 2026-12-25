@@ -52,6 +52,7 @@ function sourceText(r: RunRow): string {
 }
 
 function foundText(r: RunRow): string {
+  if (r.status === 'failed') return 'Nothing was read';
   if (r.ephemeral) return `${r.stats.created} new`;
   return `${r.stats.created} new, ${r.stats.closed} closed`;
 }

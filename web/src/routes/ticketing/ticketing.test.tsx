@@ -45,11 +45,14 @@ describe('ticketing route and containerized trackers', () => {
     const calls = mockFetch({ loggedIn: true, role: 'admin' });
     const { container } = renderApp('/ticketing');
 
-    const table = await screen.findByRole('table', { name: 'Tracker containers' });
+    const table = await screen.findByRole('table', { name: 'Trackers' });
     expect(within(table).getByText('jira-tracker')).toBeInTheDocument();
     expect(within(table).getByText('jira-tracker.tools.svc.cluster.local:50051')).toBeInTheDocument();
     expect(within(table).getByText('Ready')).toBeInTheDocument();
 
+    // Nothing is picked until somebody picks it
+    expect(screen.queryByRole('button', { name: 'Test connection' })).toBeNull();
+    await userEvent.click(within(table).getByRole('button', { name: /jira-tracker/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Test connection' }));
     expect(await screen.findByText(/Serving: Jira Container/)).toBeInTheDocument();
     expect(screen.getByText(/token \(required\)/)).toBeInTheDocument();
@@ -57,16 +60,16 @@ describe('ticketing route and containerized trackers', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('lists tracker bindings and validates tracker connector resources in the Bindings & Policy tab', async () => {
+  it('lists tracker bindings and validates tracker connector resources in the Connections tab', async () => {
     mockFetch({ loggedIn: true, role: 'admin' });
     const { container } = renderApp('/ticketing?tab=bindings');
 
-    const table = await screen.findByRole('table', { name: 'Tracker bindings table' });
+    const table = await screen.findByRole('table', { name: 'Connections to trackers' });
     expect(within(table).getByText('jira-container-binding')).toBeInTheDocument();
     expect(within(table).getByText('jira-sec')).toBeInTheDocument();
     expect(within(table).queryByText('slack-appsec')).toBeNull();
 
-    await userEvent.click(screen.getByRole('button', { name: '+ New Tracker Binding' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a connection' }));
     const catalogue = await screen.findByRole('dialog', { name: 'Connector catalogue' });
     expect(within(catalogue).getByText('External tracker container')).toBeInTheDocument();
     expect(within(catalogue).queryByText('Slack')).toBeNull();
@@ -95,17 +98,17 @@ describe('ticketing route and containerized trackers', () => {
       ],
     });
     renderApp('/ticketing?tab=bindings');
-    const table = await screen.findByRole('table', { name: 'Tracker bindings table' });
+    const table = await screen.findByRole('table', { name: 'Connections to trackers' });
     expect(within(table).getByText('boards-sec')).toBeInTheDocument();
     expect(within(table).queryByText('jira-like-notifier')).toBeNull();
   });
 
   it('lists TicketTracker CRD bindings alongside connector bindings', async () => {
     const { container } = renderAppWithTicketTrackers();
-    const table = await screen.findByRole('table', { name: 'Tracker bindings table' });
+    const table = await screen.findByRole('table', { name: 'Connections to trackers' });
     expect(within(table).getByText('jira-crd-binding')).toBeInTheDocument();
-    expect(within(table).getByText('cluster/jira-container · SEC')).toBeInTheDocument();
-    expect(within(table).getByText('TicketTracker')).toBeInTheDocument();
+    expect(within(table).getByText('jira-container, project SEC')).toBeInTheDocument();
+    expect(within(table).getByText('To the tracker')).toBeInTheDocument();
     expect(within(table).getByText('Ready')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -113,19 +116,19 @@ describe('ticketing route and containerized trackers', () => {
   it('no longer claims live updates for the ticket queue', async () => {
     mockFetch({ loggedIn: true, role: 'admin' });
     renderApp('/ticketing?tab=queue');
-    await screen.findByRole('table', { name: 'Ticket outbox table' });
+    await screen.findByRole('table', { name: 'Tickets waiting to be opened' });
     expect(screen.queryByText(/Live updates/)).toBeNull();
   });
 
-  it('shows opened tickets and pending outbox items in the Tickets & Outbox tab', async () => {
+  it('shows opened tickets and pending outbox items in the Tickets tab', async () => {
     mockFetch({ loggedIn: true, role: 'admin' });
     const { container } = renderApp('/ticketing?tab=queue');
 
-    const outbox = await screen.findByRole('table', { name: 'Ticket outbox table' });
+    const outbox = await screen.findByRole('table', { name: 'Tickets waiting to be opened' });
     expect(within(outbox).getByText('SQL Injection in /checkout')).toBeInTheDocument();
-    expect(within(outbox).getByText('reserved')).toBeInTheDocument();
+    expect(within(outbox).getByText('Being opened')).toBeInTheDocument();
 
-    const opened = await screen.findByRole('table', { name: 'Opened tickets table' });
+    const opened = await screen.findByRole('table', { name: 'Tickets opened' });
     expect(within(opened).getByText('SEC-104')).toBeInTheDocument();
     expect(within(opened).getByText('jira-container-binding')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
@@ -139,14 +142,14 @@ describe('ticketing route and containerized trackers', () => {
     const calls = mockFetch({ loggedIn: true, role: 'admin', ticketOutbox: outbox });
     const { container } = renderApp('/ticketing?tab=queue');
 
-    const table = await screen.findByRole('table', { name: 'Ticket outbox table' });
-    const retryButtons = within(table).getAllByRole('button', { name: 'Retry' });
+    const table = await screen.findByRole('table', { name: 'Tickets waiting to be opened' });
+    const retryButtons = within(table).getAllByRole('button', { name: 'Try again' });
     expect(retryButtons).toHaveLength(1);
 
     await userEvent.click(retryButtons[0]!);
     expect(calls.some((c) => c.method === 'POST' && c.url === '/api/v1/tickets/f-fail/retry')).toBe(true);
     expect(await within(table).findByText('0')).toBeInTheDocument();
-    expect(within(table).queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(within(table).queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -159,8 +162,8 @@ describe('ticketing route and containerized trackers', () => {
       ],
     });
     renderApp('/ticketing?tab=queue');
-    const table = await screen.findByRole('table', { name: 'Ticket outbox table' });
-    expect(within(table).getByText('failed')).toBeInTheDocument();
-    expect(within(table).queryByRole('button', { name: 'Retry' })).toBeNull();
+    const table = await screen.findByRole('table', { name: 'Tickets waiting to be opened' });
+    expect(within(table).getByText('Failed')).toBeInTheDocument();
+    expect(within(table).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });

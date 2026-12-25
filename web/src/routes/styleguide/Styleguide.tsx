@@ -147,7 +147,7 @@ export function Styleguide() {
       <Section title="Feedback">
         <div className="flex items-center gap-4"><Spinner label="Loading" /><Skeleton className="h-3 w-40" /></div>
         <ProblemMessage className="mt-4" problem={{ type: 'x', title: 'Failed to list findings', status: 500, detail: 'The database did not answer within 5 s.', request_id: 'req_mock_a1b2c3' }} onRetry={() => {}} />
-        <EmptyState className="px-0" title="No findings yet" action={<CommandLine command="rampart upload --source default semgrep.sarif" />}>
+        <EmptyState className="px-0" title="No findings yet" action={<CommandLine command="rampart upload semgrep.sarif --parser sarif --source default" />}>
           Upload a report to see findings here.
         </EmptyState>
       </Section>

@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { listTickets, qk, retryTicket, toProblem } from '@/api';
 import { useAccess } from '@/app/useAccess';
-import { Button, EmptyState, ProblemMessage, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
+import { BAND_LABEL, Button, EmptyState, ProblemMessage, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
+import type { Band } from '@/lib/band';
 import { absoluteDateTime } from '@/lib/format';
 
 export function TicketsQueueView() {
@@ -35,12 +37,12 @@ export function TicketsQueueView() {
   if (q.isPending) {
     return (
       <div className="flex items-center gap-2 py-8 text-15 text-ink-2">
-        <Spinner size={16} /> Loading tickets & outbox…
+        <Spinner size={16} /> {t('ticketing.ticketsLoading')}
       </div>
     );
   }
   if (q.isError) {
-    return <ProblemMessage problem={toProblem(q.error)} title="Could not load tickets queue" onRetry={() => void q.refetch()} className="mt-4" />;
+    return <ProblemMessage problem={toProblem(q.error)} title={t('ticketing.ticketsFailed')} onRetry={() => void q.refetch()} className="mt-4" />;
   }
 
   const data = q.data;
@@ -56,39 +58,38 @@ export function TicketsQueueView() {
     <div className="mt-4 space-y-8">
       <section aria-labelledby="tq-outbox-heading">
         <div className="mb-2">
-          <h2 id="tq-outbox-heading" className="text-16 font-semibold text-ink">Outbox Queue</h2>
+          <h2 id="tq-outbox-heading" className="text-16 font-semibold text-ink">{t('ticketing.waitingTitle')}</h2>
         </div>
         {retryError && (
           <p role="alert" className="mb-2 text-15 text-critical">{retryError}</p>
         )}
         {data.outbox.length === 0 ? (
-          <EmptyState title="Outbox is clear">No pending or failed ticket creations in the queue.</EmptyState>
+          <p className="m-0 text-15 text-ink-2">{t('ticketing.waitingEmpty')}</p>
         ) : (
-          <Table aria-label="Ticket outbox table">
+          <Table stack aria-label={t('ticketing.waitingTable')}>
+            <colgroup><col /><col className="w-[103px]" /><col className="w-[114px]" /><col className="w-[92px]" /><col /><col className="w-[194px]" />{mayManage && <col className="w-[126px]" />}</colgroup>
             <THead>
               <Tr>
-                <Th>Finding</Th>
-                <Th>Severity</Th>
-                <Th>Status</Th>
-                <Th className="text-right">Attempts</Th>
-                <Th>Last error</Th>
-                <Th>Updated</Th>
-                {mayManage && <Th>{t('ticketing.colActions')}</Th>}
+                <Th>{t('ticketing.colFinding')}</Th>
+                <Th>{t('ticketing.colSeverity')}</Th>
+                <Th>{t('ticketing.colStatus')}</Th>
+                <Th align="end">{t('ticketing.colAttempts')}</Th>
+                <Th>{t('ticketing.colError')}</Th>
+                <Th>{t('ticketing.colUpdated')}</Th>
+                {mayManage && <Th><span className="sr-only">{t('ticketing.colActions')}</span></Th>}
               </Tr>
             </THead>
             <TBody>
               {data.outbox.map((row) => (
                 <Tr key={row.finding_id}>
-                  <Td className="font-medium text-ink">{row.finding_title || row.finding_id}</Td>
-                  <Td className="text-14 text-ink-2">{row.severity || '—'}</Td>
+                  <Td className="font-medium" title={row.finding_title}><Link to="/findings/$id" params={{ id: row.finding_id }}>{row.finding_title || row.finding_id}</Link></Td>
+                  <Td className="text-14 text-ink-2">{BAND_LABEL[row.severity as Band] ?? row.severity}</Td>
                   <Td className="text-14">
-                    <span className={row.status === 'failed' ? 'font-medium text-critical' : 'text-ink-2'}>{row.status}</span>
+                    <span className={row.status === 'failed' ? 'font-medium text-critical' : 'text-ink-2'}>{t(`ticketing.outbox.${row.status}`, { defaultValue: row.status })}</span>
                   </Td>
-                  <Td className="text-right font-mono tabular-nums">{row.attempts}</Td>
-                  <Td className="max-w-xs truncate font-mono text-14 text-critical" title={row.last_error || ''}>
-                    {row.last_error || '—'}
-                  </Td>
-                  <Td className="font-mono text-14 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
+                  <Td align="end">{row.attempts}</Td>
+                  <Td className="whitespace-normal break-words py-1.5 text-14 text-critical">{row.last_error}</Td>
+                  <Td className="text-14 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
                   {mayManage && (
                     <Td>
                       {row.status === 'failed' && (
@@ -111,18 +112,19 @@ export function TicketsQueueView() {
       </section>
 
       <section aria-labelledby="tq-opened-heading">
-        <h2 id="tq-opened-heading" className="mb-2 text-16 font-semibold text-ink">Opened Tickets</h2>
+        <h2 id="tq-opened-heading" className="mb-2 text-16 font-semibold text-ink">{t('ticketing.openedTitle')}</h2>
         {data.tickets.length === 0 ? (
-          <EmptyState title="No tickets opened yet">Tickets created for critical findings, groups, or attestation renewals will appear here.</EmptyState>
+          <p className="m-0 text-15 text-ink-2">{t('ticketing.openedEmpty')}</p>
         ) : (
-          <Table aria-label="Opened tickets table">
+          <Table stack aria-label={t('ticketing.openedTable')}>
+            <colgroup><col /><col /><col className="w-[137px]" /><col className="w-[92px]" /><col className="w-[194px]" /></colgroup>
             <THead>
               <Tr>
-                <Th>Reference</Th>
-                <Th>Binding</Th>
-                <Th>State</Th>
-                <Th className="text-right">Findings</Th>
-                <Th>Updated</Th>
+                <Th>{t('ticketing.colTicket')}</Th>
+                <Th>{t('ticketing.colConnection')}</Th>
+                <Th>{t('ticketing.colState')}</Th>
+                <Th align="end">{t('ticketing.colFindings')}</Th>
+                <Th>{t('ticketing.colUpdated')}</Th>
               </Tr>
             </THead>
             <TBody>
@@ -137,10 +139,10 @@ export function TicketsQueueView() {
                       row.external_ref
                     )}
                   </Td>
-                  <Td className="font-medium text-ink">{row.connector}</Td>
+                  <Td>{row.connector}</Td>
                   <Td className="text-14 text-ink-2">{row.state}</Td>
-                  <Td className="text-right font-mono tabular-nums">{row.finding_count}</Td>
-                  <Td className="font-mono text-14 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
+                  <Td align="end">{row.finding_count}</Td>
+                  <Td className="text-14 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
                 </Tr>
               ))}
             </TBody>

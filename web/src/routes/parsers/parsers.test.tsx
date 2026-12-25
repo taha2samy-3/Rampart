@@ -49,16 +49,16 @@ describe('the Parsers page', () => {
     const { container } = renderApp('/parsers');
     const table = await screen.findByRole('table', { name: 'Parsers' });
     const row = (name: string) => within(table).getByText(name).closest('tr')!;
-    expect(within(table).queryByText('cyclonedx SBOM Parser')).toBeNull(); // an SBOM parser is on the other tab
+    expect(within(table).queryByText(/cyclonedx/)).toBeNull(); // an SBOM parser is on the other tab
 
-    expect(within(row('sarif Parser')).getByText('WASM module')).toBeInTheDocument();
-    expect(within(row('sarif Parser')).getByText('Ready')).toBeInTheDocument();
-    expect(within(row('sarif Parser')).getByText('Completed')).toBeInTheDocument();
-    expect(within(row('bandit Parser')).getByText('Lua script')).toBeInTheDocument();
-    expect(within(row('bandit Parser')).getByText('Failed')).toBeInTheDocument(); // it last worked and failed
-    expect(within(row('semgrep Parser')).getByText('Module missing')).toBeInTheDocument();
-    expect(within(row('semgrep Parser')).getByText('Never used')).toBeInTheDocument();
-    expect(within(row('broken Parser')).getByText('Refused')).toBeInTheDocument();
+    expect(within(row('sarif')).getByText('WASM module')).toBeInTheDocument();
+    expect(within(row('sarif')).getByText('Ready')).toBeInTheDocument();
+    expect(within(row('sarif')).getByText('Completed')).toBeInTheDocument();
+    expect(within(row('bandit')).getByText('Lua script')).toBeInTheDocument();
+    expect(within(row('bandit')).getByText('Failed')).toBeInTheDocument(); // it last worked and failed
+    expect(within(row('semgrep')).getByText('Module missing')).toBeInTheDocument();
+    expect(within(row('semgrep')).getByText('Never used')).toBeInTheDocument();
+    expect(within(row('broken')).getByText('Refused')).toBeInTheDocument();
     expect(screen.getByText('4 installed: 2 ready, 2 with a problem.')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -68,19 +68,19 @@ describe('the Parsers page', () => {
     renderApp('/parsers');
     await userEvent.click(await screen.findByRole('tab', { name: 'SBOM parsers' }));
     const table = await screen.findByRole('table', { name: 'SBOM parsers' });
-    expect(within(table).getByText('cyclonedx SBOM Parser')).toBeInTheDocument();
-    expect(within(table).queryByText('sarif Parser')).toBeNull();
-    const spdx = within(table).getByText('spdx SBOM Parser').closest('tr')!;
-    expect(within(spdx).getByText('spdx')).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: /^cyclonedx/ })).toBeInTheDocument();
+    expect(within(table).queryByText('sarif')).toBeNull();
+    const spdx = within(table).getByRole('button', { name: /^spdx/ }).closest('tr')!;
+    expect(within(spdx).getByRole('cell', { name: 'spdx' })).toBeInTheDocument(); // what it reads
     expect(within(spdx).getByText('Module missing')).toBeInTheDocument();
-    expect(within(table).getByText('openvex SBOM Parser')).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: /^openvex/ })).toBeInTheDocument();
     expect(screen.getByText('3 installed: 2 ready, 1 with a problem.')).toBeInTheDocument();
   });
 
   it('the details are there only while a parser is picked, and closing them goes back to its row', async () => {
     mockFetch({ loggedIn: true, parsers: PARSERS });
     renderApp('/parsers');
-    const row = await screen.findByRole('button', { name: /semgrep Parser/ });
+    const row = await screen.findByRole('button', { name: /semgrep/ });
     expect(screen.queryByRole('complementary', { name: 'Parser details' })).toBeNull();
     await userEvent.click(row);
     await userEvent.click(within(screen.getByRole('complementary', { name: 'Parser details' })).getByRole('button', { name: 'Close the details' }));
@@ -92,19 +92,19 @@ describe('the Parsers page', () => {
   it('the inspector says what is wrong, and when it last worked, with a link to the run', async () => {
     mockFetch({ loggedIn: true, parsers: PARSERS });
     renderApp('/parsers');
-    await userEvent.click(await screen.findByRole('button', { name: /semgrep Parser/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /semgrep/ }));
     const insp = screen.getByRole('complementary', { name: 'Parser details' });
     expect(within(insp).getByText('Module missing')).toBeInTheDocument();
     expect(within(insp).getByText(/its WASM module is not installed on this server/)).toBeInTheDocument();
     expect(within(insp).getByText(/Deliver the modules with parsers.delivery/)).toBeInTheDocument();
     expect(within(insp).getByText('semgrep', { selector: 'span.font-mono' })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /bandit Parser/ }));
+    await userEvent.click(screen.getByRole('button', { name: /bandit/ }));
     expect(within(insp).getByText('parse_error')).toBeInTheDocument();
     expect(within(insp).getByRole('link', { name: 'Open the run' })).toHaveAttribute('href', expect.stringContaining('sel=run-2'));
     expect(within(insp).getByText(/Last time it completed/)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /broken Parser/ }));
+    await userEvent.click(screen.getByRole('button', { name: /broken/ }));
     expect(within(insp).getByText('spec.detect: no filename or content probe')).toBeInTheDocument();
     expect(within(insp).getByText(/The server refused the resource/)).toBeInTheDocument();
   });
@@ -114,8 +114,8 @@ describe('the Parsers page', () => {
     renderApp('/parsers');
     const table = await screen.findByRole('table', { name: 'Parsers' });
     await userEvent.type(screen.getByRole('searchbox', { name: 'Find a parser' }), 'bandit');
-    expect(within(table).getByText('bandit Parser')).toBeInTheDocument();
-    expect(within(table).queryByText('sarif Parser')).toBeNull();
+    expect(within(table).getByText('bandit')).toBeInTheDocument();
+    expect(within(table).queryByText('sarif')).toBeNull();
     await userEvent.clear(screen.getByRole('searchbox', { name: 'Find a parser' }));
     await userEvent.type(screen.getByRole('searchbox', { name: 'Find a parser' }), 'zzz');
     expect(await screen.findByText('No parser matches')).toBeInTheDocument();
@@ -131,19 +131,19 @@ describe('the Parsers page', () => {
     });
     renderApp('/parsers');
     const table = await screen.findByRole('table', { name: 'Parsers' });
-    expect(within(table).getByText('sarif Parser')).toBeInTheDocument();
-    expect(within(table).getByText('gitleaks Parser')).toBeInTheDocument();
+    expect(within(table).getByText('sarif')).toBeInTheDocument();
+    expect(within(table).getByText('gitleaks')).toBeInTheDocument();
 
     const secretsBtn = screen.getByRole('button', { name: /Secrets/ });
     await userEvent.click(secretsBtn);
 
-    expect(within(table).getByText('gitleaks Parser')).toBeInTheDocument();
-    expect(within(table).queryByText('sarif Parser')).toBeNull();
+    expect(within(table).getByText('gitleaks')).toBeInTheDocument();
+    expect(within(table).queryByText('sarif')).toBeNull();
 
     const allBtn = screen.getByRole('button', { name: /All/ });
     await userEvent.click(allBtn);
-    expect(within(table).getByText('sarif Parser')).toBeInTheDocument();
-    expect(within(table).getByText('gitleaks Parser')).toBeInTheDocument();
+    expect(within(table).getByText('sarif')).toBeInTheDocument();
+    expect(within(table).getByText('gitleaks')).toBeInTheDocument();
   });
 
   it('is empty with a way forward when nothing is installed, and says so when the list cannot be loaded', async () => {
@@ -189,7 +189,7 @@ describe('the Parsers page', () => {
   it('shows no package section for a parser that is not a package', async () => {
     mockFetch({ loggedIn: true, parsers: PARSERS });
     renderApp('/parsers');
-    await userEvent.click(await screen.findByRole('button', { name: /sarif Parser/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /sarif/ }));
     expect(screen.queryByTestId('parser-package')).toBeNull();
   });
 });

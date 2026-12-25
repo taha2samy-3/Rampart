@@ -144,9 +144,9 @@ describe('Application Route: Tags, Licenses & Dependency Graph Tabs', () => {
 
     renderApp(`/applications/${APP_ID}?tab=licenses`);
 
-    expect(await screen.findByText('Distinct licences')).toBeInTheDocument();
+    expect(await screen.findByText(/ under \d licences?\./)).toBeInTheDocument();
     // every tab is mounted; read only the Licenses one
-    const panel = within(screen.getByText("Distinct licences").closest<HTMLElement>('[role="tabpanel"]')!);
+    const panel = within(screen.getByText(/ under \d licences?\./).closest<HTMLElement>('[role="tabpanel"]')!);
     // the SPDX expression is shown, not the raw name the POM gave
     expect(panel.getAllByText('Apache-2.0').length).toBeGreaterThan(0);
     expect(panel.getAllByText('GPL-3.0-only').length).toBeGreaterThan(0);
@@ -175,7 +175,7 @@ describe('Application Route: Tags, Licenses & Dependency Graph Tabs', () => {
     await userEvent.selectOptions(panel.getByRole('combobox', { name: 'Show licences' }), 'all');
 
     // the drawer shows the packages and the string as the SBOM gave it
-    const viewButtons = panel.getAllByRole('button', { name: /View Packages/i });
+    const viewButtons = panel.getAllByRole('button', { name: /See packages/ });
     await userEvent.click(viewButtons[0]!);
     expect(panel.getAllByText('log4j-core').length).toBeGreaterThan(0);
     expect(panel.getByText('As the SBOM gives it: The Apache Software License, Version 2.0')).toBeInTheDocument();
@@ -191,7 +191,7 @@ describe('Application Route: Tags, Licenses & Dependency Graph Tabs', () => {
     renderApp(`/applications/${APP_ID}?tab=licenses`);
 
     expect(await screen.findByText('No licence groups installed')).toBeInTheDocument();
-    const panel = within(screen.getByText("Distinct licences").closest<HTMLElement>('[role="tabpanel"]')!);
+    const panel = within(screen.getByText(/ under \d licences?\./).closest<HTMLElement>('[role="tabpanel"]')!);
     expect(panel.queryByRole('columnheader', { name: 'Licence groups' })).not.toBeInTheDocument();
     expect(panel.queryByText(/permissive|copyleft/i)).not.toBeInTheDocument();
     expect(panel.queryByRole('option', { name: 'In no group' })).not.toBeInTheDocument();
@@ -215,7 +215,7 @@ describe('Application Route: Tags, Licenses & Dependency Graph Tabs', () => {
     });
     renderApp(`/applications/${APP_ID}?tab=licenses`);
     expect(await screen.findByText(/is what the SPDX licence list 3\.29\.0 says/)).toBeInTheDocument();
-    const panel = within(screen.getByText('Distinct licences').closest<HTMLElement>('[role="tabpanel"]')!);
+    const panel = within(screen.getByText(/ under \d licences?\./).closest<HTMLElement>('[role="tabpanel"]')!);
     const table = within(panel.getAllByRole('table').find((t) => within(t).queryByRole('columnheader', { name: 'OSI' }))!);
     const cells = (licence: string) => within(table.getByText(licence).closest('tr')!).getAllByRole('cell').map((c) => c.textContent);
     expect(cells('MIT')).toEqual(expect.arrayContaining(['Approved', 'Free']));

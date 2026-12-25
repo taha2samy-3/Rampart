@@ -1,6 +1,6 @@
 # ADR 0006 — Dependency-Track is the SCA system of record when connected; Rampart integrates in four flows
 
-Status: accepted (API details marked "confirm" in doc 10 must be verified against a live instance before implementation) · Date: 2026-11-11
+Status: superseded on 2026-12-04 (D129, D156): the integration was removed, and Rampart matches packages to vulnerabilities itself (D142 to D144, docs/38). Kept as history. · Date: 2026-11-11
 
 ## Context
 Teams adopting an ASPM usually already run OWASP Dependency-Track for SBOM management and continuous component analysis. DefectDojo's link to DT is one-way: DT pushes a Finding Packaging Format export on a schedule and only `FALSE_POSITIVE` is honoured. That loses events, triage, policy violations and the SBOM itself. Building our own continuous component analysis would duplicate DT.

@@ -121,7 +121,7 @@ function Matches({ policy }: { policy: AutomationPolicyItem }) {
   const rows = q.data.pages.flatMap((p) => p.items);
   return (
     <div className="mt-2 overflow-x-auto">
-      <Table aria-label={t('policies.automation.matchesLabel', { name: policy.name })} className="min-w-[640px]">
+      <Table stack aria-label={t('policies.automation.matchesLabel', { name: policy.name })} className="min-w-[640px]">
         <colgroup><col /><col className="w-[114px]" /><col className="w-[206px]" /><col className="w-[160px]" /></colgroup>
         <THead>
           <tr>

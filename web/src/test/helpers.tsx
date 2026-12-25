@@ -71,6 +71,8 @@ export interface Scenario {
   /** What POST /auth/local/login answers: 204 on success, or a problem status. */
   local?: 204 | 401 | 403 | 429;
   findings?: ReturnType<typeof finding>[] | 'error';
+  /** How many open findings are the caller's, and how many of them are late (the counts of the overview). */
+  mine?: { open: number; late: number; more?: boolean } | 'error';
   /** Pages of runs for GET /api/v1/runs; each call returns the next page. 'error' answers 500. */
   runs?: ReturnType<typeof run>[][] | 'error';
   /** The signed-in role (default triager). */
@@ -880,6 +882,11 @@ export function mockFetch(sc: Scenario): Calls {
       return json({ parsers: sc.parsers ?? DEFAULT_PARSERS });
     }
     if (path === '/api/v1/findings') {
+      const asked = new URL(url, 'http://x').searchParams.get('q') ?? '';
+      if (sc.mine && asked.includes('owner:me')) {
+        if (sc.mine === 'error') return json({ type: 'https://rampart.aspm.dev/problems/internal', title: 'Failed to list findings', status: 500, request_id: 'req_mine' }, 500);
+        return json({ items: null, total: asked.includes('sla:breached') ? sc.mine.late : sc.mine.open, total_more: sc.mine.more });
+      }
       if (sc.findings === 'error') return json({ type: 'https://rampart.aspm.dev/problems/internal', title: 'Failed to list findings', status: 500, request_id: 'req_1' }, 500);
       const items = sc.findings ?? [];
       return json({ items: items.length ? items : null, total: items.length, next_cursor: '' });

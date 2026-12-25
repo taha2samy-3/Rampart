@@ -69,49 +69,55 @@ export function ApplicationSourcesSection({ app }: { app: ApplicationPage }) {
     retry: false,
   });
 
-  const appSlug = app.slug || app.name.toLowerCase().replace(/[^a-z0-9]/g, '-');
-  const appBranch = app.branch || 'main';
+  const slug = app.slug || app.name.toLowerCase().replace(/[^a-z0-9]/g, '-');
+  const branch = app.branch || 'main';
+
+  // The federation rules are the server's own: the provider binds the token to the job's repository and branch, and
+  // the ids are the ones that a renamed repository keeps (D22, D80). A rule by the repository's name is refused.
+  const auth = (pad: string) =>
+    [
+      'auth:',
+      '  federation:',
+      '    issuer: https://token.actions.githubusercontent.com',
+      '    provider: github',
+      '    boundClaims:',
+      '      repository_id: "<repository id>"',
+      '      repository_owner_id: "<owner id>"',
+    ].map((l) => pad + l).join('\n');
 
   const k8sSnippet = `apiVersion: rampart.aspm.dev/v1alpha1
 kind: ScanSource
 metadata:
-  name: ${appSlug}-ci
-  namespace: <tenant-namespace>
+  name: ${slug}-ci
+  namespace: <tenant namespace>
 spec:
   applicationRef:
-    name: ${appSlug}
+    name: ${slug}
   type: upload
-  categories:
-    - sast
-    - sca
-    - secret
-  auth:
-    federation:
-      issuer: https://token.actions.githubusercontent.com
-      boundClaims:
-        repository: <org/repo>`;
+  categories: [sast, sca, secret]
+${auth('  ')}`;
 
   const helmSnippet = `bootstrap:
   enabled: true
   scanSources:
-    - name: ${appSlug}-ci
+    - name: ${slug}-ci
       type: upload
       categories: [sast, sca, secret]
       applicationRef:
-        name: ${appSlug}
-      auth:
-        federation:
-          issuer: https://token.actions.githubusercontent.com
-          boundClaims:
-            repository: <org/repo>`;
+        name: ${slug}
+${auth('      ')}`;
 
-  const ciSnippet = `# Push scan results directly to Rampart Gateway
-curl -X POST "https://<rampart-host>/api/v1/ingest" \\
-  -H "Authorization: Bearer <INGEST_TOKEN>" \\
-  -H "X-Rampart-Application: ${appSlug}" \\
-  -H "X-Rampart-Source: ${appSlug}-ci" \\
-  -H "X-Rampart-Branch: ${appBranch}" \\
-  -F "file=@results.sarif"`;
+  const ciSnippet = `# RAMPART_TOKEN holds an ingest token.
+rampart upload results.sarif --parser sarif \\
+  --server ${window.location.origin} \\
+  --app ${slug} --source ${slug}-ci --branch ${branch}
+
+# The same without the rampart command
+curl --fail -X POST ${window.location.origin}/ingest/v1/reports \\
+  -H "Authorization: Bearer $RAMPART_TOKEN" \\
+  -F parser=sarif -F application=${slug} \\
+  -F source=${slug}-ci -F branch=${branch} \\
+  -F file=@results.sarif`;
 
   if (isPending) {
     return (
@@ -128,7 +134,7 @@ curl -X POST "https://<rampart-host>/api/v1/ingest" \\
       <div className="p-4">
         <ProblemMessage
           problem={p}
-          title={t('apps.sourcesFailed', { defaultValue: 'Failed to load scan sources' })}
+          title={t('appSources.failed')}
           onRetry={() => void refetch()}
         />
       </div>
@@ -142,13 +148,10 @@ curl -X POST "https://<rampart-host>/api/v1/ingest" \\
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3">
         <div>
           <h2 id="sources-heading" className="text-16 font-semibold text-ink">
-            {t('apps.tabSources', { defaultValue: 'Scan Sources & Pipelines' })}
+            {t('appSources.title')}
           </h2>
           <p className="mt-0.5 text-14 text-ink-2">
-            {t('apps.sourcesSub', {
-              defaultValue:
-                'Pipelines, CI/CD integrations, and security scanner sources exclusively bound to this application.',
-            })}
+            {t('appSources.intro')}
           </p>
         </div>
         <Button
@@ -158,29 +161,26 @@ curl -X POST "https://<rampart-host>/api/v1/ingest" \\
           disabled={isFetching}
         >
           <IconRefresh className={cn('size-3.5', isFetching && 'animate-spin')} />
-          <span>{t('common.refresh', { defaultValue: 'Refresh' })}</span>
+          <span>{t('appSources.refresh')}</span>
         </Button>
       </div>
 
       {!hasSources ? (
         <div className="rounded-ctl border border-rule bg-surface/50 p-6">
           <EmptyState
-            title={t('apps.noSourcesTitle', { defaultValue: 'No Scan Sources Bound Yet' })}
+            title={t('appSources.emptyTitle')}
             className="p-0"
           >
             <p className="mt-1 text-15 text-ink-2">
-              {t('apps.noSourcesDesc', {
-                defaultValue:
-                  'No security scanners or CI/CD pipelines are currently connected to this application. Declare a ScanSource via Kubernetes, configure it in Helm values, or upload scans via CI.',
-              })}
+              {t('appSources.emptyBody')}
             </p>
 
             <div className="mt-6">
               <Tabs value={snippetTab} onValueChange={(v) => setSnippetTab(v as 'k8s' | 'helm' | 'ci')}>
-                <TabsList label="Configuration Snippets">
-                  <TabsTrigger value="k8s" icon={IconCluster}>Kubernetes CRD</TabsTrigger>
-                  <TabsTrigger value="helm" icon={IconFile}>Helm values.yaml</TabsTrigger>
-                  <TabsTrigger value="ci" icon={IconTerminal}>CI Pipeline (cURL)</TabsTrigger>
+                <TabsList label={t('appSources.ways')}>
+                  <TabsTrigger value="k8s" icon={IconCluster}>{t('appSources.wayResource')}</TabsTrigger>
+                  <TabsTrigger value="helm" icon={IconFile}>{t('appSources.wayHelm')}</TabsTrigger>
+                  <TabsTrigger value="ci" icon={IconTerminal}>{t('appSources.wayCi')}</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="k8s" forceMount className="data-[state=inactive]:hidden focus-visible:outline-none">
@@ -199,74 +199,36 @@ curl -X POST "https://<rampart-host>/api/v1/ingest" \\
           </EmptyState>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-ctl border border-rule bg-surface">
-          <Table>
-            <THead>
-              <Tr>
-                <Th>{t('apps.sourceColName', { defaultValue: 'Source / Pipeline' })}</Th>
-                <Th>{t('apps.sourceColStatus', { defaultValue: 'Status' })}</Th>
-                <Th>{t('apps.sourceColMode', { defaultValue: 'Mode' })}</Th>
-                <Th>{t('apps.sourceColCategories', { defaultValue: 'Disciplines' })}</Th>
-                <Th>{t('apps.sourceColAuth', { defaultValue: 'Authentication' })}</Th>
-                <Th>{t('apps.sourceColBranch', { defaultValue: 'Baseline Branch' })}</Th>
-                <Th className="text-right">{t('apps.sourceColRuns', { defaultValue: 'Total Runs' })}</Th>
-                <Th className="text-right">{t('apps.sourceColLastScan', { defaultValue: 'Last Scan' })}</Th>
+        <Table stack aria-label={t('appSources.title')}>
+          <colgroup><col /><col className="w-[92px]" /><col className="w-[92px]" /><col className="w-[206px]" /><col className="w-[183px]" /><col className="w-[69px]" /><col className="w-[126px]" /></colgroup>
+          <THead>
+            <tr>
+              <Th>{t('appSources.source')}</Th>
+              <Th>{t('appSources.state')}</Th>
+              <Th>{t('appSources.type')}</Th>
+              <Th>{t('appSources.finds')}</Th>
+              <Th>{t('appSources.signsIn')}</Th>
+              <Th align="end">{t('appSources.runs')}</Th>
+              <Th align="end">{t('appSources.last')}</Th>
+            </tr>
+          </THead>
+          <TBody>
+            {sources.map((src) => (
+              <Tr key={src.id} className="h-[53px]">
+                <Td title={src.name}>
+                  <span className="block truncate font-medium">{src.name}</span>
+                  {src.scanner_family && <span className="block truncate text-14 text-ink-2">{src.scanner_family}</span>}
+                </Td>
+                <Td className={src.active ? undefined : 'text-ink-2'}>{t(src.active ? 'appSources.on' : 'appSources.off')}</Td>
+                <Td className="text-ink-2">{t(`appSources.types.${src.type || 'upload'}`, { defaultValue: src.type })}</Td>
+                <Td className="whitespace-normal py-1.5 text-ink-2">{src.categories.join(', ')}</Td>
+                <Td className="whitespace-normal py-1.5 text-ink-2">{t(`appSources.auth.${src.auth_type}`, { defaultValue: t('appSources.auth.token') })}</Td>
+                <Td align="end">{src.total_runs}</Td>
+                <Td align="end" className="text-ink-2">{src.last_scan_at ? absoluteDate(src.last_scan_at) : t('appSources.never')}</Td>
               </Tr>
-            </THead>
-            <TBody>
-              {sources.map((src) => {
-                const isMulti = src.auth_type === 'multi';
-                const isFed = src.auth_type === 'federation';
-
-                return (
-                  <Tr key={src.id}>
-                    <Td className="font-medium text-ink">
-                      <div>
-                        <span>{src.name}</span>
-                        {src.scanner_family && (
-                          <span className="ms-1.5 text-14 text-ink-2">({src.scanner_family})</span>
-                        )}
-                      </div>
-                    </Td>
-                    <Td>
-                      <span className="text-14">
-                        <span className={src.active ? 'text-ink' : 'text-ink-2'}>
-                          {src.active
-                            ? t('common.active', { defaultValue: 'Active' })
-                            : t('common.disabled', { defaultValue: 'Disabled' })}
-                        </span>
-                      </span>
-                    </Td>
-                    <Td>
-                      <span className="text-14 text-ink">{src.type || 'upload'}</span>
-                    </Td>
-                    <Td>
-                      <span className="text-14 text-ink-2">{src.categories.join(', ')}</span>
-                    </Td>
-                    <Td>
-                      {isMulti ? (
-                        <span className="text-14 text-ink">Token and OIDC federation</span>
-                      ) : isFed ? (
-                        <span className="text-14 text-ink">OIDC federation</span>
-                      ) : (
-                        <span className="text-14 text-ink">Token</span>
-                      )}
-                    </Td>
-                    <Td className="font-mono text-14 text-ink-2">
-                      {appBranch}
-                    </Td>
-                    <Td className="text-right font-medium text-ink">
-                      {src.total_runs}
-                    </Td>
-                    <Td className="text-right text-14 text-ink-2">
-                      {src.last_scan_at ? absoluteDate(src.last_scan_at) : t('common.never', { defaultValue: 'Never' })}
-                    </Td>
-                  </Tr>
-                );
-              })}
-            </TBody>
-          </Table>
-        </div>
+            ))}
+          </TBody>
+        </Table>
       )}
     </section>
   );

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { listTrackerEvents, qk, toProblem } from '@/api';
-import type { TrackerContainerItem, TrackerEvent, TrackerTestResult } from '@/api/types';
+import type { TrackerContainerItem, TrackerTestResult } from '@/api/types';
 import { Button, ProblemMessage, Spinner } from '@/components';
 import { IconWarning } from '@/components/icons';
 import { cn } from '@/lib/cn';
@@ -25,11 +25,6 @@ function Outcome({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   );
 }
 
-function eventLabel(e: Pick<TrackerEvent, 'event' | 'outcome'>): string {
-  if (e.outcome === 'succeeded') return e.event === 'test' ? 'Probe succeeded' : 'Check succeeded';
-  return e.event === 'test' ? 'Probe failed' : 'Check failed';
-}
-
 export function TrackerInspector({
   tracker,
   mayManage,
@@ -38,7 +33,7 @@ export function TrackerInspector({
   testError,
   onTest,
 }: {
-  tracker: TrackerContainerItem | null;
+  tracker: TrackerContainerItem;
   mayManage: boolean;
   testing: boolean;
   result?: TrackerTestResult;
@@ -47,14 +42,9 @@ export function TrackerInspector({
 }) {
   const { t } = useTranslation();
   const events = useQuery({
-    queryKey: qk.trackers.events(tracker ?? { scope: '', name: '' }),
-    queryFn: ({ signal }) => listTrackerEvents(tracker as TrackerContainerItem, signal),
-    enabled: !!tracker,
+    queryKey: qk.trackers.events(tracker),
+    queryFn: ({ signal }) => listTrackerEvents(tracker, signal),
   });
-
-  if (!tracker) {
-    return <p className="p-4 text-15 text-ink-2">{t('ticketing.inspectorEmpty')}</p>;
-  }
 
   const capabilities = result?.capabilities ?? (tracker.last_event?.detail?.capabilities ? tracker.last_event.detail.capabilities.split(',').filter(Boolean) : []);
 
@@ -64,32 +54,32 @@ export function TrackerInspector({
         <h2 className="text-16 font-semibold break-words">{tracker.name}</h2>
         <p className="mt-0.5 text-ink-2">
           {t(`ticketing.scope_${tracker.scope}`, { defaultValue: tracker.scope })}
-          {tracker.namespace ? ` · ${tracker.namespace}` : ''}
+          {tracker.namespace ? `, ${tracker.namespace}` : ''}
         </p>
       </header>
 
       {tracker.state === 'refused' && tracker.reason && (
         <section aria-labelledby="tr-refused">
-          <h3 id="tr-refused" className="font-semibold">Refused by server</h3>
+          <h3 id="tr-refused" className="font-semibold">{t('ticketing.refusedTitle')}</h3>
           <p className="mt-1 break-words text-critical">{tracker.reason}</p>
         </section>
       )}
-      {tracker.state === 'disabled' && <p className="text-ink-2">This tracker resource is disabled and will not serve bindings.</p>}
+      {tracker.state === 'disabled' && <p className="text-ink-2">{t('ticketing.disabledNote')}</p>}
 
       <section aria-labelledby="tr-setup">
-        <h3 id="tr-setup" className="font-semibold">Configuration</h3>
+        <h3 id="tr-setup" className="font-semibold">{t('ticketing.configuration')}</h3>
         <dl className="mt-1.5 space-y-1.5">
           {tracker.target && (
-            <Row label="Endpoint" stacked>
+            <Row label={t('ticketing.colTarget')} stacked>
               <span className="font-mono text-14">{tracker.target}</span>
             </Row>
           )}
-          <Row label="Protocol"><span className="font-mono text-14">{tracker.protocol}</span></Row>
-          <Row label="Transport">{tracker.tls === 'tls' ? 'Encrypted (TLS)' : 'Plaintext (cluster network)'}</Row>
-          <Row label="Timeout">{tracker.timeout_seconds}s</Row>
-          <Row label="Bindings">{tracker.bound_connectors}</Row>
+          <Row label={t('ticketing.protocol')}><span className="font-mono text-14">{tracker.protocol}</span></Row>
+          <Row label={t('ticketing.connection')}>{tracker.tls === 'tls' ? t('ticketing.tls') : t('ticketing.plaintext')}</Row>
+          <Row label={t('ticketing.timeout')}>{t('ticketing.seconds', { count: tracker.timeout_seconds })}</Row>
+          <Row label={t('ticketing.colBound')}>{t('ticketing.usedBy', { count: tracker.bound_connectors })}</Row>
           {capabilities.length > 0 && (
-            <Row label="Capabilities" stacked>
+            <Row label={t('ticketing.capabilities')} stacked>
               <span className="font-mono text-14">{capabilities.join(', ')}</span>
             </Row>
           )}
@@ -105,20 +95,20 @@ export function TrackerInspector({
 
       {(result || testError) && (
         <section aria-labelledby="tr-result" aria-live="polite">
-          <h3 id="tr-result" className="font-semibold">Last probe result</h3>
+          <h3 id="tr-result" className="font-semibold">{t('ticketing.lastTest')}</h3>
           {testError ? (
             <p role="alert" className="mt-1 break-words text-critical">{t('ticketing.testFailed')}: {testError}</p>
           ) : result ? (
             <div className="mt-1 space-y-2">
               <p><Outcome ok={result.ok}>{result.message}</Outcome></p>
-              <p className="text-14 text-ink-2">{result.latency_ms} ms round-trip</p>
+              <p className="text-14 text-ink-2">{t('ticketing.took', { ms: result.latency_ms })}</p>
               {result.declared_secrets && result.declared_secrets.length > 0 && (
                 <div>
-                  <p className="text-14 font-medium text-ink">Declared secrets</p>
+                  <p className="text-14 font-medium text-ink">{t('ticketing.secrets')}</p>
                   <ul className="mt-1 space-y-0.5 font-mono text-14 text-ink-2">
                     {result.declared_secrets.map((s) => (
                       <li key={s.name}>
-                        {s.name}{s.required ? ' (required)' : ''}{s.holds ? ` — ${s.holds}` : ''}
+                        {s.name}{s.required ? ` (${t('ticketing.secretRequired')})` : ''}{s.holds ? `: ${s.holds}` : ''}
                       </li>
                     ))}
                   </ul>
@@ -130,24 +120,24 @@ export function TrackerInspector({
       )}
 
       <section aria-labelledby="tr-history">
-        <h3 id="tr-history" className="font-semibold">Recent probes</h3>
+        <h3 id="tr-history" className="font-semibold">{t('ticketing.history')}</h3>
         {events.isPending ? (
           <div className="mt-2"><Spinner size={14} /></div>
         ) : events.isError ? (
-          <ProblemMessage problem={toProblem(events.error)} title="Could not load probe history" onRetry={() => void events.refetch()} className="mt-2" />
+          <ProblemMessage problem={toProblem(events.error)} title={t('ticketing.historyFailed')} onRetry={() => void events.refetch()} className="mt-2" />
         ) : (events.data ?? []).length === 0 ? (
-          <p className="mt-1 text-ink-2">No probes recorded yet.</p>
+          <p className="mt-1 text-ink-2">{t('ticketing.historyEmpty')}</p>
         ) : (
           <ul className="mt-1 divide-y divide-rule border-y border-rule">
             {(events.data ?? []).map((e) => (
               <li key={e.id} className="py-2">
                 <Outcome ok={e.outcome === 'succeeded'}>
-                  <span className="font-medium">{eventLabel(e)}</span>
+                  <span className="font-medium">{t(`ticketing.outcome.${e.event}_${e.outcome}`)}</span>
                 </Outcome>
                 <p className="mt-0.5 break-words text-ink-2">{e.message}</p>
                 <p className="mt-0.5 font-mono text-14 text-ink-2">
                   {absoluteDateTime(e.at)}
-                  {e.actor ? `, by ${e.actor}` : ''}
+                  {e.actor ? `, ${t('ticketing.by', { who: e.actor })}` : ''}
                   {`, ${e.latency_ms} ms`}
                 </p>
               </li>

@@ -173,6 +173,7 @@ function makeFindings() {
         id: `f0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
         asset_id: `a0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
         application_id: APPS[i % 3],
+        owner: i % 4 === 0 ? 'sara.ahmed@acme.example' : i % 4 === 1 ? 'omar@acme.example' : undefined,
         category,
         rule_scanner_family: family,
         rule_id: `${family}.rule.${100 + i}`,
@@ -440,6 +441,8 @@ function filter(q) {
       test = (r) => {
         if (field === 'risk' || field === 'severity') return vals.includes(r.risk.band);
         if (field === 'state') return vals.includes(r.finding.state);
+        if (field === 'owner') return vals.some((v) => (v === 'none' ? !r.finding.owner : r.finding.owner === (v === 'me' ? 'sara.ahmed@acme.example' : v)));
+        if (field === 'sla') return r.sla_due_date && Date.parse(r.sla_due_date) < Date.now() && !r.finding.sla_paused_at;
         if (field === 'scanner') return vals.includes(r.finding.rule_scanner_family);
         if (field === 'category') return vals.includes(r.finding.category);
         if (field === 'cve') return r.finding.vulnerability_id && vals.some((v) => r.finding.vulnerability_id.toLowerCase().includes(v.toLowerCase()));
@@ -820,7 +823,7 @@ const server = http.createServer((req, res) => {
             tenant_id: 't-test',
             application_id: a.id,
             name: 'nightly-deep-scan',
-            type: 'apiPull',
+            type: 'ci',
             categories: ['sast'],
             auth_type: 'token',
             scanner_family: 'semgrep',

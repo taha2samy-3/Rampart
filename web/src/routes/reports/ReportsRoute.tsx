@@ -138,7 +138,7 @@ function Kept({ items }: { items: KeptReport[] }) {
       <p className="mt-1 text-15 text-ink-2">{t(items.length ? 'reports.keptBody' : 'reports.keptEmpty')}</p>
       {items.length > 0 && (
         <div className="mt-2 overflow-x-auto">
-          <Table aria-label={t('reports.kept')} className="min-w-[777px]">
+          <Table stack aria-label={t('reports.kept')} className="min-w-[777px]">
             <colgroup><col /><col className="w-[240px]" /><col className="w-[194px]" /><col className="w-[126px]" /></colgroup>
             <THead>
               <tr>

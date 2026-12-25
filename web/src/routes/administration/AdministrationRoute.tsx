@@ -72,7 +72,7 @@ export function AdministrationRoute() {
               {q.data && rows.length === 0 && <EmptyState className="p-0 text-left" title={t('admin.empty')} />}
               {rows.length > 0 && (
                 <div className="overflow-x-auto">
-                  <Table aria-label={t('admin.tableLabel')} className="min-w-[777px]">
+                  <Table stack aria-label={t('admin.tableLabel')} className="min-w-[777px]">
                     <colgroup><col className="w-[194px]" /><col className="w-[240px]" /><col /><col className="w-[73px]" /></colgroup>
                     <THead>
                       <tr>
@@ -86,7 +86,7 @@ export function AdministrationRoute() {
                       {rows.map((e) => {
                         const status = e.detail?.status;
                         return (
-                          <Tr key={e.id}>
+                          <Tr key={e.id} className="h-[53px]">
                             <Td><time dateTime={e.at} title={e.at}>{new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></Td>
                             <Td className="truncate">{e.actor.replace(/^user:/, '')}</Td>
                             <Td>

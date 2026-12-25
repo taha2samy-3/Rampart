@@ -47,7 +47,7 @@ function Source({ source: s }: { source: ClusterSourceItem }) {
       {s.reason && <p className="m-0 mt-2 text-15 font-semibold">{why(s.reason)}</p>}
       {s.resources.length > 0 && (
         <div className="mt-2 overflow-x-auto">
-          <Table aria-label={s.name} className="min-w-[1143px]">
+          <Table stack aria-label={s.name} className="min-w-[1143px]">
             <colgroup><col className="w-[400px]" /><col className="w-[137px]" /><col className="w-[103px]" /><col className="w-[80px]" /><col className="w-[206px]" /><col /></colgroup>
             <THead>
               <Tr>

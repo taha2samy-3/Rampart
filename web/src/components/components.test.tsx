@@ -51,7 +51,7 @@ describe('base components pass axe', () => {
     const { container } = render(
       <main>
         <Button variant="primary">Continue</Button>
-        <EmptyState title="No findings yet" action={<CommandLine command="rampart upload --source default semgrep.sarif" />}>Upload a report.</EmptyState>
+        <EmptyState title="No findings yet" action={<CommandLine command="rampart upload semgrep.sarif --parser sarif --source default" />}>Upload a report.</EmptyState>
         <ProblemMessage problem={{ type: 't', title: 'Failed', status: 500, request_id: 'req_1' }} />
       </main>,
     );

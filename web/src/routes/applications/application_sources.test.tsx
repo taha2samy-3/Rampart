@@ -69,20 +69,20 @@ describe('Application Sources & Pipelines Tab', () => {
     stubSources(sampleSources);
     const { container } = renderApp(`/applications/${APP_ID}?tab=sources`);
 
-    expect(await screen.findByRole('heading', { name: /Scan Sources & Pipelines/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sources' })).toBeInTheDocument();
 
     // Source 1 checks
     expect(screen.getByText('checkout-ci')).toBeInTheDocument();
-    expect(screen.getByText('(semgrep)')).toBeInTheDocument();
-    expect(screen.getByText('Token and OIDC federation')).toBeInTheDocument();
-    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.getAllByText('semgrep')[0]).toBeInTheDocument();
+    expect(screen.getByText('Token or OIDC')).toBeInTheDocument();
+    expect(screen.getByText('On')).toBeInTheDocument();
     expect(screen.getByText('14')).toBeInTheDocument();
     expect(screen.getByText(/^sast, sca/)).toBeInTheDocument();
 
     // Source 2 checks
     expect(screen.getByText('dast-scheduled')).toBeInTheDocument();
-    expect(screen.getByText('ci')).toBeInTheDocument();
-    expect(screen.getByText('Disabled')).toBeInTheDocument();
+    expect(screen.getByText('CI')).toBeInTheDocument();
+    expect(screen.getByText('Switched off')).toBeInTheDocument();
     expect(screen.getAllByText('3').length).toBeGreaterThanOrEqual(1);
 
     // Accessibility check
@@ -94,19 +94,32 @@ describe('Application Sources & Pipelines Tab', () => {
     stubSources({ sources: [], total: 0 });
     renderApp(`/applications/${APP_ID}?tab=sources`);
 
-    expect(await screen.findByText(/No Scan Sources Bound Yet/i)).toBeInTheDocument();
-    expect(screen.getByText(/Kubernetes CRD/i)).toBeInTheDocument();
-    expect(screen.getByText(/Helm values.yaml/i)).toBeInTheDocument();
-    expect(screen.getByText(/CI Pipeline \(cURL\)/i)).toBeInTheDocument();
+    expect(await screen.findByText('No source yet')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Resource' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Helm values' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Upload from CI' })).toBeInTheDocument();
 
     // Contains app slug in snippets
     expect(screen.getAllByText(/checkout-service-ci/i).length).toBeGreaterThanOrEqual(1);
+
+    // What people copy is what the server takes: the upload address, the parser by name, and a GitHub rule by the ids
+    const code = Array.from(document.querySelectorAll('pre'), (x) => x.textContent ?? '');
+    expect(code).toHaveLength(3);
+    expect(code[2]).toContain('rampart upload results.sarif --parser sarif');
+    expect(code[2]).toContain(`${window.location.origin}/ingest/v1/reports`);
+    expect(code[2]).not.toContain('/api/v1/ingest');
+    for (const resource of code.slice(0, 2)) {
+      expect(resource).toContain('provider: github');
+      expect(resource).toContain('repository_id:');
+      expect(resource).toContain('repository_owner_id:');
+      expect(resource).not.toMatch(/\brepository:/);
+    }
   });
 
   it('renders problem message when sources fetch fails', async () => {
     stubSources({ title: 'Internal Server Error', status: 500 }, 500);
     renderApp(`/applications/${APP_ID}?tab=sources`);
 
-    expect(await screen.findByText(/Failed to load scan sources/i)).toBeInTheDocument();
+    expect(await screen.findByText('The sources could not be loaded')).toBeInTheDocument();
   });
 });

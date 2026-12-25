@@ -52,7 +52,7 @@ export function AssistantsSection() {
             {data.items.length === 0 ? (
               data.url && <EmptyState className="p-0 text-left" title={t(data.everyone ? 'admin.assistantsNone' : 'admin.assistantsNoneOwn')} />
             ) : (
-              <Table aria-label={t('admin.assistantsTitle')} className="min-w-[937px]">
+              <Table stack aria-label={t('admin.assistantsTitle')} className="min-w-[937px]">
                 <colgroup><col />{data.everyone && <col className="w-[229px]" />}<col className="w-[171px]" /><col className="w-[194px]" /><col className="w-[137px]" /><col className="w-[137px]" /></colgroup>
                 <THead>
                   <tr>

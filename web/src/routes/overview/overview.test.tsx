@@ -22,6 +22,53 @@ describe('overview', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  describe('what is assigned to the reader', () => {
+    const yours = async () => screen.findByRole('region', { name: 'Assigned to you' });
+
+    it('counts the open ones and the late ones, and links to each list', async () => {
+      const calls = mockFetch({ loggedIn: true, mine: { open: 7, late: 2 } });
+      renderApp('/overview');
+      const s = await yours();
+      expect(await within(s).findByText('2 are past their deadline.')).toBeInTheDocument();
+      expect(s).toHaveTextContent('7 open findings.');
+      const q = (name: string) => new URL(within(s).getByRole('link', { name }).getAttribute('href')!, 'http://x').searchParams.get('q');
+      expect(q('See them')).toBe('owner:me state:open,under_investigation,affected');
+      expect(q('See the late ones')).toBe('owner:me state:open,under_investigation,affected sla:breached');
+      // Counted by the server over everything, not from a page of findings
+      expect(calls.filter((c) => c.url.includes('owner')).every((c) => new URL(c.url, 'http://x').searchParams.get('limit') === '1')).toBe(true);
+    });
+
+    it('says one in the singular, and that nothing is late', async () => {
+      mockFetch({ loggedIn: true, mine: { open: 1, late: 0 } });
+      renderApp('/overview');
+      const s = await yours();
+      expect(await within(s).findByText('None is past its deadline.')).toBeInTheDocument();
+      expect(s).toHaveTextContent('1 open finding.');
+      expect(within(s).queryByRole('link', { name: 'See the late ones' })).toBeNull();
+    });
+
+    it('says when nothing is, and does not ask for the late ones', async () => {
+      const calls = mockFetch({ loggedIn: true, mine: { open: 0, late: 0 } });
+      renderApp('/overview');
+      expect(await screen.findByText('No open finding is assigned to you.')).toBeInTheDocument();
+      expect(calls.some((c) => c.url.includes('breached'))).toBe(false);
+    });
+
+    it('says that a count is a part when the server stopped counting', async () => {
+      mockFetch({ loggedIn: true, mine: { open: 10000, late: 10000, more: true } });
+      renderApp('/overview');
+      expect(await within(await yours()).findByText('10,000+ are past their deadline.')).toBeInTheDocument();
+    });
+
+    it('never shows a failure as nothing', async () => {
+      mockFetch({ loggedIn: true, mine: 'error' });
+      renderApp('/overview');
+      expect(await screen.findByText('What is assigned to you could not be counted')).toBeInTheDocument();
+      expect(screen.queryByText('No open finding is assigned to you.')).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Past their deadline' })).toBeInTheDocument(); // the rest of the page stays
+    });
+  });
+
   it('says how the deadlines are going and what is open, in words', async () => {
     mockFetch({ loggedIn: true });
     renderApp('/overview');

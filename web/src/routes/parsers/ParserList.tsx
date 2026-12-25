@@ -22,6 +22,9 @@ export function parserResourceKind(p: ParserDescriptor): 'ClusterParser' | 'Clus
 }
 
 /** Resolves the clean resource name / upload format of a parser. */
+/** The server adds the word to the name of a resource ("bandit Parser"); on a list of parsers it says nothing. */
+const parserTitle = (p: ParserDescriptor) => p.name.replace(/( SBOM)? Parser$/, '');
+
 export function parserResourceName(p: ParserDescriptor): string {
   if (p.resource_name) return p.resource_name;
   return p.id
@@ -187,7 +190,7 @@ export function ParserList({ family }: { family: Family }) {
           ) : shown.length === 0 ? (
             <EmptyState title={t('parsers.noMatch')}>{t('analyzers.noMatchHint')}</EmptyState>
           ) : (
-            <Table aria-label={label} className="md:min-w-[44rem]">
+            <Table stack aria-label={label} className="md:min-w-[44rem]">
               <THead>
                 <tr>
                   <Th className="md:w-[30%]">{t('parsers.colParser')}</Th>
@@ -224,7 +227,7 @@ function ParserRow({ p, family, selected, onSelect }: { p: ParserDescriptor; fam
     <Tr selected={selected} className="h-12 align-middle">
       <Td className="whitespace-normal">
         <button type="button" data-row-id={p.id} onClick={onSelect} aria-pressed={selected} className="block max-w-full text-start hover:text-accent">
-          <span className="block break-words font-medium md:truncate">{p.name}</span>
+          <span className="block break-words font-medium md:truncate">{parserTitle(p)}</span>
           <span className="block break-all font-mono text-14 text-ink-2 md:truncate">{ref}</span>
         </button>
       </Td>
@@ -273,7 +276,7 @@ function ParserInspector({ p }: { p: ParserDescriptor }) {
     <div className="space-y-5 p-4 text-15">
       <header>
         <div className="flex items-center gap-2">
-          <h2 className="break-words text-16 font-semibold">{p.name}</h2>
+          <h2 className="break-words text-16 font-semibold">{parserTitle(p)}</h2>
           <span className="text-14 text-ink-2">{kind}</span>
         </div>
         <p className="mt-0.5 break-all font-mono text-14 text-ink-2">{ref}</p>

@@ -153,12 +153,12 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
 
   return (
     <div className="space-y-6 pt-2">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Metric label="Packages" value={packages.length} />
-        <Metric label="Distinct licences" value={rows.filter((r) => !r.none).length} />
-        <Metric label="Not recognised" value={counts.unrecognised} unit="pkgs" />
-        <Metric label="No licence stated" value={counts.none} unit="pkgs" />
-      </div>
+      <p className="mt-0 text-15">
+        {t('licences.summary', { packages: t('licences.packages', { count: packages.length }), licences: t('licences.licences', { count: rows.filter((r) => !r.none).length }) })}{' '}
+        <span className="text-ink-2">
+          {counts.none + counts.unrecognised === 0 ? t('licences.allRead') : t('licences.notRead', { none: counts.none, unrecognised: counts.unrecognised })}
+        </span>
+      </p>
       {query.data.truncated && <p className="m-0 text-15">{t('appSbom.truncated', { shown: packages.length, total: query.data.total })}</p>}
 
       <LicenceGroupsSummary
@@ -183,7 +183,7 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="w-full sm:w-72">
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search licence or package..." />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Licence or package" placeholder="Licence or package" />
         </div>
         <Select label="Show licences" value={filter} onValueChange={setFilter} options={filterOptions} />
       </div>
@@ -197,8 +197,8 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className={activeRow ? 'lg:col-span-7' : 'lg:col-span-12'}>
-            <div className="overflow-hidden rounded-ctl border border-rule bg-surface">
-              <Table>
+            <div>
+              <Table stack aria-label="Licences">
                 <THead>
                   <Tr>
                     <Th>Licence</Th>
@@ -206,7 +206,7 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
                     {hasSpdx && <Th>OSI</Th>}
                     {hasSpdx && <Th>FSF</Th>}
                     <Th align="end">Packages</Th>
-                    <Th align="end">Action</Th>
+                    <Th align="end"><span className="sr-only">Packages of the licence</span></Th>
                   </Tr>
                 </THead>
                 <TBody>
@@ -230,9 +230,9 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
                           <button
                             type="button"
                             onClick={() => setSelectedLicense(isSelected ? null : row.label)}
-                            className="text-14 font-medium text-accent hover:underline"
+                            className="min-h-6 text-14 font-medium text-accent hover:underline"
                           >
-                            {isSelected ? 'Hide Packages' : 'View Packages'}
+                            {isSelected ? 'Hide packages' : 'See packages'}
                           </button>
                         </Td>
                       </Tr>
@@ -301,17 +301,6 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
   );
 }
 
-function Metric({ label, value, unit }: { label: string; value: number; unit?: string }) {
-  return (
-    <div className="rounded-ctl border border-rule bg-surface p-3.5">
-      <span className="text-14 font-medium text-ink-2">{label}</span>
-      <p className="mt-1 text-22 font-semibold text-ink">
-        {value} {unit && <span className="text-14 font-normal text-ink-2">{unit}</span>}
-      </p>
-    </div>
-  );
-}
-
 /** The licence groups installed, what each holds and on what basis, and how many packages are in it. */
 function LicenceGroupsSummary({
   state,
@@ -357,8 +346,8 @@ function LicenceGroupsSummary({
           </p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-ctl border border-rule bg-surface">
-          <Table>
+        <div>
+          <Table stack aria-label="Licence groups">
             <THead>
               <Tr>
                 <Th>Group</Th>
@@ -374,7 +363,7 @@ function LicenceGroupsSummary({
                     {g.key}
                     {g.scope === 'tenant' && <span className="ms-2 text-14 font-normal text-ink-2">this tenant</span>}
                   </Td>
-                  <Td className="text-15 text-ink-2">
+                  <Td className="whitespace-normal py-1.5 text-15 text-ink-2">
                     {g.description || `${g.licenses.length} licence${g.licenses.length === 1 ? '' : 's'}`}
                     <span className="mt-0.5 block font-mono text-14">{g.licenses.join(', ')}</span>
                   </Td>
@@ -386,7 +375,7 @@ function LicenceGroupsSummary({
               ))}
               <Tr>
                 <Td className="text-15 text-ink-2">In no group</Td>
-                <Td className="text-15 text-ink-2">
+                <Td className="whitespace-normal py-1.5 text-15 text-ink-2">
                   A component is in a group when every way of complying with its licence involves a licence of the group.
                 </Td>
                 <Td />

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { listTrackers, qk, testTracker, toProblem } from '@/api';
 import type { TrackerContainerItem, TrackerTestResult } from '@/api/types';
 import { useAccess } from '@/app/useAccess';
-import { EmptyState, ProblemMessage, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
+import { EmptyState, ProblemMessage, SidePane, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { cn } from '@/lib/cn';
 import { absoluteDateTime } from '@/lib/format';
 import { StatusMark } from '@/routes/parsers/StatusMark';
@@ -45,7 +45,7 @@ export function TrackerContainersView() {
   if (q.isPending) {
     return (
       <div className="flex items-center gap-2 py-8 text-15 text-ink-2">
-        <Spinner size={16} /> Checking registered tracker containers…
+        <Spinner size={16} /> {t('ticketing.checking')}
       </div>
     );
   }
@@ -64,7 +64,7 @@ export function TrackerContainersView() {
 
   const readyCount = all.filter((x) => x.state === 'ready').length;
   const refusedCount = all.filter((x) => x.state === 'refused').length;
-  const selectedItem = all.find((x) => keyOf(x) === selected) ?? all[0] ?? null;
+  const selectedItem = all.find((x) => keyOf(x) === selected) ?? null;
   const testingKey = test.isPending && test.variables ? keyOf(test.variables) : null;
 
   return (
@@ -73,14 +73,14 @@ export function TrackerContainersView() {
         {t('ticketing.summary', { count: all.length, ready: readyCount, refused: refusedCount })}
       </p>
 
-      <div className="mt-3 border-t border-rule lg:grid lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className={cn('mt-3 grid grid-cols-1 border-b border-t border-rule', selectedItem && 'lg:grid-cols-[minmax(0,1fr)_24rem]')}>
         <div className="min-w-0">
-          <Table aria-label="Tracker containers" className="table-fixed">
+          <Table stack aria-label={t('ticketing.tabContainers')}>
             <THead>
               <Tr>
                 <Th className="w-[27%]">{t('ticketing.colTracker')}</Th>
                 <Th className="hidden w-[25%] md:table-cell">{t('ticketing.colTarget')}</Th>
-                <Th className="w-[12%] text-right">{t('ticketing.colBound')}</Th>
+                <Th align="end" className="w-[12%]">{t('ticketing.colBound')}</Th>
                 <Th className="w-[17%]">{t('ticketing.colStatus')}</Th>
                 <Th className="w-[19%]">{t('ticketing.colLastEvent')}</Th>
               </Tr>
@@ -93,7 +93,7 @@ export function TrackerContainersView() {
                 return (
                   <Tr key={k} selected={isSelected} className="h-12 align-middle">
                     <Td className="whitespace-normal">
-                      <button type="button" onClick={() => setSelected(k)} aria-pressed={isSelected} className="block max-w-full text-start hover:text-accent">
+                      <button type="button" data-row-id={k} onClick={() => setSelected(k)} aria-pressed={isSelected} className="block max-w-full text-start hover:text-accent">
                         <span className="block break-words font-medium md:truncate">{item.name}</span>
                         <span className="block break-words text-14 text-ink-2 md:truncate">
                           {t(`ticketing.scope_${item.scope}`, { defaultValue: item.scope })}
@@ -103,10 +103,10 @@ export function TrackerContainersView() {
                     </Td>
                     <Td className="hidden whitespace-normal md:table-cell">
                       <span className="block truncate font-mono text-14" title={item.target ?? ''}>
-                        {item.target || 'Not configured'}
+                        {item.target || t('ticketing.noAddress')}
                       </span>
                     </Td>
-                    <Td className="text-right font-mono tabular-nums">{item.bound_connectors}</Td>
+                    <Td align="end">{item.bound_connectors}</Td>
                     <Td className="whitespace-normal">
                       <span className={cn('inline-flex items-center gap-1.5', item.state === 'refused' && 'text-critical')}>
                         <StatusMark health={item.state === 'refused' ? 'problem' : item.state === 'ready' ? 'ok' : 'idle'} />
@@ -119,7 +119,7 @@ export function TrackerContainersView() {
                           <StatusMark health={lastBad ? 'problem' : 'ok'} className="mt-0.5" />
                           <span>
                             <span className={cn('block', lastBad && 'text-critical')}>
-                              {lastBad ? 'Probe failed' : 'Probe succeeded'}
+                              {t(`ticketing.outcome.${item.last_event.event}_${item.last_event.outcome}`)}
                             </span>
                             <span className="block font-mono text-14 text-ink-2">{absoluteDateTime(item.last_event.at)}</span>
                           </span>
@@ -137,16 +137,18 @@ export function TrackerContainersView() {
             </TBody>
           </Table>
         </div>
-        <aside aria-label="Tracker container details" className="border-t border-rule lg:border-s lg:border-t-0">
-          <TrackerInspector
+        {selectedItem && (
+          <SidePane flow label={t('ticketing.details')} rowId={keyOf(selectedItem)} onClose={() => setSelected(null)}>
+            <TrackerInspector
             tracker={selectedItem}
             mayManage={mayManage}
-            testing={testingKey !== null && selectedItem !== null && testingKey === keyOf(selectedItem)}
-            result={selectedItem ? results[keyOf(selectedItem)] : undefined}
-            testError={selectedItem ? testErrors[keyOf(selectedItem)] : undefined}
+            testing={testingKey === keyOf(selectedItem)}
+            result={results[keyOf(selectedItem)]}
+            testError={testErrors[keyOf(selectedItem)]}
             onTest={(item) => test.mutate(item)}
-          />
-        </aside>
+            />
+          </SidePane>
+        )}
       </div>
     </div>
   );

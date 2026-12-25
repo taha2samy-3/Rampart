@@ -62,9 +62,13 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             ver="${GITHUB_REF_NAME#v}"
           else
-            ver="$(yq '.version' "$CHART_DIR/Chart.yaml")"
+            # A chart of main is a pre-release of its own number, and runs the image CI publishes for the same commit.
+            # Under the number in Chart.yaml it would replace a chart that is already released (docs/16 D254).
+            ver="$(yq '.version' "$CHART_DIR/Chart.yaml")-main.${GITHUB_RUN_NUMBER}"
+            app="$GITHUB_SHA"
           fi
           echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "app=${app:-$ver}" >> "$GITHUB_OUTPUT"
 
           # Sync README into chart dir for Artifact Hub rendering
           cp README.md "$CHART_DIR/README.md"
@@ -85,7 +89,7 @@ jobs:
         run: |
           mkdir -p dist
           version="${{ steps.meta.outputs.version }}"
-          helm package "$CHART_DIR" --version "$version" --app-version "$version" --destination dist
+          helm package "$CHART_DIR" --version "$version" --app-version "${{ steps.meta.outputs.app }}" --destination dist
 
       - name: Push Helm Chart to GHCR OCI
         id: push

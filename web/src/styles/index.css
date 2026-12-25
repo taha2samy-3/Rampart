@@ -102,6 +102,60 @@
   }
 }
 
+/* A table on a phone (Table stack): each row a block, each value beside the heading of its column. */
+@media (max-width: 639px) {
+  .stack,
+  .stack tbody,
+  .stack tbody tr,
+  .stack tbody td {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+  }
+  .stack colgroup {
+    display: none;
+  }
+  .stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .stack tbody tr {
+    padding-block: 10px;
+  }
+  .stack tbody td {
+    padding: 0;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .stack tbody td:empty {
+    display: none;
+  }
+  .stack tbody td[data-label] {
+    margin-top: 4px;
+    min-height: 1.5em;
+    padding-inline-start: 7.75rem;
+  }
+  .stack tbody td[data-label]::before {
+    content: attr(data-label);
+    position: absolute;
+    inset-inline-start: 0;
+    width: 7.25rem;
+    color: var(--ink-2);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    font-weight: 400;
+  }
+  .stack .truncate {
+    overflow: visible;
+    white-space: normal;
+  }
+}
+
 /* Panes open and close in 120 ms; none of it runs under reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
   .pane-anim {
