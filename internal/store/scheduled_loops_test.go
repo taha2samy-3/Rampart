@@ -71,7 +71,8 @@ func TestScheduledLoops_RecordHowTheyWent_OnPostgreSQL(t *testing.T) {
 			schedule.Acceptances: func(c context.Context) { workflow.RunExpirySweeper(c, wf, s, pool, time.Hour, quiet) },
 			schedule.Exceptions:  func(c context.Context) { workflow.RunExceptionSync(c, wf, s, pool, time.Hour, quiet) },
 			schedule.Dedup:       func(c context.Context) { workflow.RunCrossToolSync(c, wf, s, pool, time.Hour, quiet) },
-			schedule.Tickets:     func(c context.Context) { connectors.RunTicketSweeper(c, s, nil, pool, time.Hour, quiet) },
+			// No ticket system: the tests of a shard share one database, and a ticket that another test left due is not opened here.
+			schedule.Tickets: func(c context.Context) { connectors.RunTicketSweeper(c, s, noTracker{}, pool, time.Hour, quiet) },
 			schedule.Reports: func(c context.Context) {
 				workflow.RunReports(c, workflow.NewReports(appStore, nil, "", quiet), s, pool, time.Hour, quiet)
 			},

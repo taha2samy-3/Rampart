@@ -4257,7 +4257,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List groups */
+        /** The finding groups and the campaigns of the tenant, each with its progress */
         get: {
             parameters: {
                 query?: never;
@@ -4364,7 +4364,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get group */
+        /** One finding group with its findings and its progress */
         get: {
             parameters: {
                 query?: never;
@@ -6438,7 +6438,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List views */
+        /** The saved views of the findings: the caller's own, and those shared with the tenant */
         get: {
             parameters: {
                 query?: never;
@@ -6480,7 +6480,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create view */
+        /** Saves a view of the findings: a name and a filter */
         post: {
             parameters: {
                 query?: never;
@@ -6548,7 +6548,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete view */
+        /** Deletes a saved view */
         delete: {
             parameters: {
                 query?: never;
