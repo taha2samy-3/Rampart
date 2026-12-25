@@ -490,6 +490,8 @@ parsers:
     dependencycheck: {enabled: true}
     trivyoperator: {enabled: true}
     policyreport: {enabled: true}
+    actionlint: {enabled: true}
+    eslint: {enabled: true}
     # Lua: a script in the resource, no module
     bandit: {enabled: true}
     zap: {enabled: true}
