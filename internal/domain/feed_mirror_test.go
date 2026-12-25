@@ -99,6 +99,7 @@ func manyEcosystems(n int) string {
 func TestParseFeedMirrorSpec_DenyRefusesPublicAddresses(t *testing.T) {
 	for name, raw := range map[string]string{
 		"kev":          `{"egress":"deny","kev":{"url":"https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"}}`,
+		"kev default":  `{"egress":"deny","kev":{"url":"https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"}}`,
 		"epss":         `{"egress":"deny","epss":{"url":"https://epss.cyentia.com/epss_scores-current.csv.gz"}}`,
 		"nvd":          `{"egress":"deny","nvd":{"url":"https://services.nvd.nist.gov/rest/json/cves/2.0"}}`,
 		"osv":          `{"egress":"deny","osv":{"url":"https://osv-vulnerabilities.storage.googleapis.com"}}`,

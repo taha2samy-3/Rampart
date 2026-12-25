@@ -91,6 +91,17 @@ before_session="$(kubectl -n "$NS" get secret "$REL-session" -o jsonpath='{.data
 
 log "Upgrade CloudNativePG to the version this commit pins; the release keeps running on it"
 helm upgrade cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --wait --timeout 5m  # pinned: operator 1.31.0 (D183)
+# The new operator replaces the instance's Pod some time after it starts, and until then the cluster still says Ready from before.
+# The Pod is the new one when its bootstrap container has the operator's image (CloudNativePG decides it so, cluster_upgrade.go).
+operator_image="$(kubectl -n cnpg-system get deploy -l app.kubernetes.io/name=cloudnative-pg -o jsonpath='{.items[0].spec.template.spec.containers[0].image}')"
+[ -n "$operator_image" ] || fail "the image of the CloudNativePG operator was not found"
+replaced() {
+  [ "$(kubectl -n "$NS" get pod "$REL-postgres-1" -o jsonpath='{.spec.initContainers[?(@.name=="bootstrap-controller")].image}' 2>/dev/null)" = "$operator_image" ] \
+    && kubectl -n "$NS" wait --for=condition=Ready "pod/$REL-postgres-1" --timeout=2s >/dev/null 2>&1 \
+    && [ "$(pg "select 1" 2>/dev/null)" = 1 ]
+}
+for _ in $(seq 1 150); do replaced && break; sleep 2; done
+replaced || fail "the database did not move to $operator_image"
 kubectl -n "$NS" wait --for=condition=Ready "clusters.postgresql.cnpg.io/$REL-postgres" --timeout=300s
 kubectl -n "$NS" rollout status "deploy/$REL" --timeout=300s
 assert_eq "$(pg "select id from application where slug='payments'")" "$app_id" "the release still reads its data on the upgraded CloudNativePG"

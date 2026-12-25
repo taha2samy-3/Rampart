@@ -226,3 +226,20 @@ func TestOptionalSourcesSkipSwitchedOff(t *testing.T) {
 		}
 	}
 }
+
+// The address of the CISA list is written in the server and in each file that installs a ClusterFeed. They have to be the same,
+// or an installation reads an address nobody meant (D255: www.cisa.gov refuses some cloud networks).
+func TestDefaultKEVAddressIsOneEverywhere(t *testing.T) {
+	for _, f := range []string{
+		"deploy/helm/rampart/values.yaml", "deploy/compose/resources/default-resources.yaml", "deploy/presets/clusterfeed-default.yaml",
+		"internal/query/feeds.go",
+	} {
+		b, err := os.ReadFile(filepath.Join("..", "..", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(b), "/known_exploited_vulnerabilities.json"); n != 1 || !strings.Contains(string(b), `"`+DefaultKEVURL+`"`) {
+			t.Errorf("%s names the CISA list %d times, and must name %s once", f, n, DefaultKEVURL)
+		}
+	}
+}

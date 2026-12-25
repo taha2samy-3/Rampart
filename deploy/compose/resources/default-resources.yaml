@@ -35,7 +35,7 @@ spec:
   egress: allow
   kev:
     enabled: true
-    url: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+    url: "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
   epss:
     enabled: true
     url: "https://epss.cyentia.com/epss_scores-current.csv.gz"

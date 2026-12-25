@@ -5581,3 +5581,22 @@ The address in the commands is the one the reader has open.
 **Checked.** The registry was read without signing in: the image has the tags of v0.3.26, the old address has none, and the three charts this one depends on are there.
 
 **Limits.** The image of a commit is published when the whole CI has passed, which is later than its chart.
+
+## D255: what the first real installation showed (2026-12-25)
+
+**Context.** v0.4.0 was installed over an older version on a cluster at a cloud provider. The feeds page said that CISA KEV failed with 403, and the server's log held an error that repeated.
+
+**KEV.** `www.cisa.gov` answered 403 to the cluster. The same request, with the same client and name, got the file from another network, so the site refuses the network and not the request. Without this list no finding is known to be exploited, which changes scores and deadlines.
+
+- The default address is now the file in `cisagov/kev-data` on GitHub, which CISA calls the mirror of its own data files. The two files were compared byte for byte and were equal. It answers a conditional request with 304, as the site does.
+- The mirror follows the site: on 2026-12-23 by about two hours. That is less than the interval of the feeds, 6 hours.
+- One default, not a second address tried in silence: what the ClusterFeed names is what is read. Whoever prefers the site sets `kev.url`.
+- With `egress: deny` the new address is refused like the old one.
+
+**A connector that could not be deleted.** A connector whose type is no longer accepted is not stored. Its deletion then failed with "connector not found", the finalizer stayed, and the resource with it. Nothing to remove now counts as removed. The other finalizers already did so.
+
+**Log.** The libraries under controller-runtime had no logger: their messages were dropped, and a stack trace was printed that looked like a crash. They now log as the rest of the server does.
+
+**Tests.** `TestParseFeedMirrorSpec_DenyRefusesPublicAddresses` (the new address), `TestDefaultKEVAddressIsOneEverywhere`, and `internal/operator/connector_delete_test.go`.
+
+**Limits.** The 403 was seen from one provider. That the cluster reaches the new address is not proven until it runs there; the Metasploit feed already reads from the same host.
