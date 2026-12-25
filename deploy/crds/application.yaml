@@ -199,4 +199,189 @@ spec:
                       - status
       subresources:
         status: {}
-
+    - name: v1beta1
+      served: true
+      storage: false
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              properties:
+                displayName:
+                  type: string
+                businessCriticality:
+                  type: string
+                  enum:
+                    - low
+                    - medium
+                    - high
+                    - critical
+                internetFacing:
+                  type: boolean
+                owners:
+                  type: array
+                  items:
+                    type: string
+                team:
+                  type: string
+                  maxLength: 128
+                  description: The team that owns the application. The coverage view shows it.
+                onCall:
+                  type: string
+                  maxLength: 256
+                  description: Who is paged for it (a rota, a channel, an address). The coverage view shows it.
+                provenance:
+                  type: object
+                  description: What the application's SLSA build provenance is checked against (G3, D194).
+                  properties:
+                    signerWorkflows:
+                      type: array
+                      maxItems: 20
+                      description: >-
+                        Reusable workflows trusted to build the application in isolation, as
+                        github.com/<owner>/<repo>/.github/workflows/<file>.yml, optionally with @refs/heads/<branch> or
+                        @refs/tags/<tag>. A build signed by one of them on a GitHub-hosted runner is SLSA Build L3;
+                        without one, a GitHub-hosted build is L2.
+                      items:
+                        type: string
+                        maxLength: 512
+                        pattern: '^(https://)?github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml(@refs/(heads|tags)/[A-Za-z0-9_./-]+)?$'
+                labels:
+                  type: object
+                  maxProperties: 32
+                  description: Free key/value labels; a key is a label name with an optional prefix ("tier", "acme.com/cost-center").
+                  additionalProperties:
+                    type: string
+                    maxLength: 256
+                dataClassification:
+                  type: array
+                  items:
+                    type: string
+                    enum: [pii, pci, phi, secret, public]
+                compensatingControls:
+                  description: Controls in front of the application. waf and apiGateway lower the score of findings from dynamic scans (docs/16 D55).
+                  type: array
+                  items:
+                    type: string
+                    enum: [waf, apiGateway, mtls, privateNetwork]
+                type:
+                  type: string
+                  enum: [repo, machine]
+                  description: >-
+                    What kind of thing the application is. repo is one branch of one repository and needs repository and branch.
+                    machine is one host and needs machine.hostname (docs/16 D207). Left out, the application is repository-wide, as before.
+                repository:
+                  type: string
+                  maxLength: 2048
+                  description: 'The repository address of a repo application: one repository, no pattern. Needs type repo.'
+                branch:
+                  type: string
+                  maxLength: 255
+                  pattern: '^[^\s*]+$'
+                  description: 'The branch of a repo application: one branch, no pattern, because an application is one branch. Needs type repo.'
+                machine:
+                  type: object
+                  description: 'The host of a machine application: an upload that names this hostname belongs to it. Needs type machine.'
+                  required: [hostname]
+                  properties:
+                    hostname:
+                      type: string
+                      minLength: 1
+                      maxLength: 254
+                      pattern: '^[A-Za-z0-9_.-]+$'
+                      description: 'The name the uploads state, one machine, no pattern and no port. Letter case and a final dot do not matter; a short name and a full one are two names.'
+                releases:
+                  type: object
+                  description: 'The tags of the repository that are releases of this application (D173). Needs type repo. Every release is merged on one track, release: the latest one is what the inventory shows, the older ones stay in the SBOM history and in GET /api/v1/applications/{id}/releases.'
+                  properties:
+                    tags:
+                      type: array
+                      maxItems: 20
+                      description: 'Tag names, or patterns with one trailing * (v* is every tag starting with v). Without refs/tags/.'
+                      items:
+                        type: string
+                        maxLength: 255
+                        pattern: '^[^\s*]+\*?$'
+                environment:
+                  type: string
+                  enum: [production, staging, test, development]
+                  description: 'Where the application runs. Left out, the application is not described, and the score gives it no environment points.'
+                attributes:
+                  type: object
+                  description: 'Arbitrary dynamic attributes and custom enterprise metadata for policy scoring.'
+                  x-kubernetes-preserve-unknown-fields: true
+                complianceScope:
+                  description: >-
+                    The compliance scopes the application is in, for example pci or sox. A ComplianceFramework with
+                    appliesTo.complianceScope reads only the applications that list the scope (docs/16 D102).
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: string
+                    pattern: '^[a-z0-9][a-z0-9:._-]{0,63}$'
+                selectors:
+                  description: Attach repositories and images to this application automatically. A pattern is an exact key or a prefix ending in * (docs/16 D56).
+                  type: object
+                  properties:
+                    repositories:
+                      type: array
+                      items:
+                        type: object
+                        required: [url]
+                        properties:
+                          url:
+                            type: string
+                            minLength: 1
+                    images:
+                      type: array
+                      items:
+                        type: object
+                        required: [repository]
+                        properties:
+                          repository:
+                            type: string
+                            minLength: 1
+                    workloads:
+                      description: Not built yet (needs a connected cluster); a resource that sets it is refused with the reason.
+                      type: array
+                      items:
+                        type: object
+                        x-kubernetes-preserve-unknown-fields: true
+              required:
+                - displayName
+            status:
+              type: object
+              properties:
+                applicationId:
+                  type: string
+                observedGeneration:
+                  type: integer
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time
+                    required:
+                      - type
+                      - status
+      subresources:
+        status: {}

@@ -182,7 +182,7 @@ The working plan, with milestones 3.0 to 3.6, the facts read from the vendors' d
 - Remediation campaigns: built (D240).
 - Scheduled PDF reports: built (D241).
 - MCP server: built (D242).
-- `v1beta1` CRDs with conversion webhook.
+- `v1beta1` definitions: built for the ten kinds that stood still over two minor releases, with a check that keeps them so and no conversion webhook (D245). The others follow one by one.
 
 ## How we work
 

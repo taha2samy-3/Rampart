@@ -12,6 +12,7 @@ This document defines strict operational rules for AI agents working on Rampart 
   - Always mirror the change to `deploy/helm/rampart/crds/`.
   - Re-run `python3 hack/crds-bundle.py` to regenerate `deploy/rampart-crds.yaml`.
   - Validate with `python3 hack/crds-bundle.py --check`.
+  - The script writes `v1beta1` from `v1alpha1`; edit only `v1alpha1`. A kind with `v1beta1` may only gain (`python3 hack/crds-compat.py origin/main`).
 
 ## 3. WASM Modules & Parser Execution
 - In local development and backend tests:

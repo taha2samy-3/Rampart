@@ -107,8 +107,10 @@ assert_eq "$(pg "select id from application where slug='payments'")" "$app_id" "
 assert_eq "$(kubectl -n "$NS" get secret "$REL-session" -o jsonpath='{.data.session\.key}')" "$before_session" "sessions stay valid across the upgrade"
 kubectl wait --for=condition=Ready tenant/upgrade --timeout=120s
 kubectl -n "$TEAM_NS" wait --for=condition=Ready application/payments --timeout=120s
+# What the release stored is there as v1beta1, and an object written as v1beta1 outlives the rollback below (D245).
+assert_eq "$(kubectl -n "$TEAM_NS" get applications.v1beta1.rampart.aspm.dev payments -o jsonpath='{.spec.displayName}')" "Payments" "an object of the release, as v1beta1"
 kubectl apply -f - <<YAML
-apiVersion: rampart.aspm.dev/v1alpha1
+apiVersion: rampart.aspm.dev/v1beta1
 kind: Application
 metadata: {name: made-after-upgrade, namespace: $TEAM_NS}
 spec: {displayName: "Made after the upgrade", team: "platform"}
