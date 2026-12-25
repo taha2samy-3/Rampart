@@ -315,3 +315,43 @@ func TestDispatchAndSweep_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("the sweep did not queue the analysis that is due: %+v", added)
 	}
 }
+
+// D259: what else than the built-in matcher looked at an asset. Its own analyses and an SBOM do not count as such, and neither
+// does another application or tenant.
+func TestAssetsComparedByOthers_OnPostgreSQL(t *testing.T) {
+	e := newPGEnv(t)
+	fs, err := e.app.GetApplicationBySlug(e.ctx, e.tenant, "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	appID := fs.ID
+	by := func() string {
+		got, err := e.app.AssetsComparedByOthers(e.ctx, e.tenant, appID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(got[e.asset], " ")
+	}
+	if got := by(); strings.Contains(got, store.ComparedByExternal) {
+		t.Fatalf("before any analysis: %q", got)
+	}
+	ref := e.analyzer("trivy-" + uuid.NewString()[:8])
+	e.svcs[ref.Name].err = errors.New("down")
+	_ = e.run(ref, jobs.AnalysisMaxAttempts)
+	if got := by(); strings.Contains(got, store.ComparedByExternal) {
+		t.Errorf("an analysis that failed compared nothing: %q", got)
+	}
+	e.svcs[ref.Name].err = nil
+	if err := e.run(ref, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := by(); !strings.Contains(got, store.ComparedByExternal) || strings.Contains(got, "analyzer:") {
+		t.Errorf("after it completed: %q", got)
+	}
+	if got, err := e.app.AssetsComparedByOthers(e.ctx, e.tenant, uuid.New()); err != nil || len(got) != 0 {
+		t.Errorf("another application: %v, %v", got, err)
+	}
+	if got, err := e.app.AssetsComparedByOthers(e.ctx, uuid.New(), appID); err != nil || len(got) != 0 {
+		t.Errorf("another tenant: %v, %v", got, err)
+	}
+}

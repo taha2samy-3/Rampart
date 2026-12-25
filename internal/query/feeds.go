@@ -45,6 +45,15 @@ type FeedItemResponse struct {
 	NextSync    *time.Time `json:"next_sync,omitempty"`
 	License     string     `json:"license,omitempty"`
 	Attribution string     `json:"attribution,omitempty"`
+	// Ecosystems are the package ecosystems that the OSV feed reads (D259). The built-in matcher compares no package of another.
+	Ecosystems []FeedEcosystem `json:"ecosystems,omitempty"`
+}
+
+// FeedEcosystem is one ecosystem of the OSV feed. Loaded is false until its archive was read once.
+type FeedEcosystem struct {
+	Name    string `json:"name"`
+	Loaded  bool   `json:"loaded"`
+	Records int    `json:"records"`
 }
 
 // FeedsListResponse is the payload for GET /api/v1/feeds.
@@ -182,6 +191,11 @@ type FeedSyncer interface {
 // FeedExplainer says why the server's configuration does not run a feed ("" when it does). enrich.OnDemand implements it.
 type FeedExplainer interface {
 	Why(ctx context.Context, feed string) string
+}
+
+// FeedEcosystems says which OSV ecosystems a round reads. enrich.OnDemand implements it.
+type FeedEcosystems interface {
+	Ecosystems(ctx context.Context) []string
 }
 
 // FeedScheduled says how often a feed is synced and how soon one that failed is tried again. enrich.OnDemand implements it.
@@ -338,6 +352,19 @@ func (a *API) getFeedItemsAndMirror(ctx context.Context) (*domain.FeedMirrorSpec
 	items = append(items, buildFeedItem("osv", "OSV (Open Source Vulnerabilities)", "Package Advisories",
 		"Open Source Vulnerabilities database covering open-source package registries and ecosystems.",
 		osvURL, osvIsMirror, why("osv", osvMirror, osvOn), stateMap["osv"]))
+	if osv := &items[len(items)-1]; osv.Enabled {
+		var names []string
+		if fe, ok := a.feedSync.(FeedEcosystems); ok {
+			names = fe.Ecosystems(ctx)
+		} else if mirror != nil && mirror.OSV != nil {
+			names = mirror.OSV.Ecosystems // this server does not sync, another one does
+		}
+		records, _ := enrich.OSVProgress(stateMap["osv"].Cursor)
+		for _, name := range names {
+			n, loaded := records[name]
+			osv.Ecosystems = append(osv.Ecosystems, FeedEcosystem{Name: name, Loaded: loaded, Records: n})
+		}
+	}
 
 	// 2. Optional sources declared in mirror
 	if mirror != nil {

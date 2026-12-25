@@ -216,4 +216,23 @@ describe('Sync', () => {
     await screen.findByRole('table', { name: 'Feeds' });
     expect(screen.queryByRole('tab', { name: /Advisory Sources/i })).toBeNull();
   });
+
+  // D259
+  it('names the ecosystems that OSV is read for, and which are not there yet', async () => {
+    withFeeds(() => [
+      feed({ name: 'osv', display_name: 'OSV', ecosystems: [{ name: 'npm', loaded: true, records: 1204 }, { name: 'Debian', loaded: false, records: 0 }] }),
+      feed({ name: 'nvd', display_name: 'NVD' }),
+    ]);
+    renderApp('/feeds');
+    const osv = await screen.findByRole('button', { name: /^OSV/ });
+    expect(osv).toHaveTextContent('2 ecosystems');
+    await userEvent.click(osv);
+    const inspector = screen.getByRole('complementary', { name: 'Feed details' });
+    expect(within(inspector).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['npm1,204 advisories', 'DebianNot loaded yet']);
+    expect(within(inspector).getByText(/Only packages of these are compared with OSV/)).toBeInTheDocument();
+    const nvd = screen.getByRole('button', { name: /^NVD/ });
+    expect(nvd).not.toHaveTextContent('ecosystem');
+    await userEvent.click(nvd);
+    expect(within(screen.getByRole('complementary', { name: 'Feed details' })).queryByText('Ecosystems')).toBeNull();
+  });
 });

@@ -432,6 +432,11 @@ type osvCursor struct {
 	Rows       int                       `json:"rows"`
 	Full       bool                      `json:"full"`
 	Ecosystems map[string]osvEcoProgress `json:"ecosystems"`
+	// Added is when the last round ended that read an ecosystem for the first time. A package that was compared before then was
+	// not compared with it (D259). Adding is true from the first such ecosystem of a round until its end, so a server that stops
+	// between the two does not lose it.
+	Added  *time.Time `json:"added,omitempty"`
+	Adding bool       `json:"adding,omitempty"`
 }
 
 type osvEcoProgress struct {
@@ -448,6 +453,23 @@ const (
 	// every ecosystem is rewritten once.
 	osvRowsVersion = 3 // 2: `upstream` is read (D215); 3: the package URLs of NuGet are in small letters, and a row knows its CVEs (D216)
 )
+
+// OSVProgress reads what the cursor of the OSV feed says: how many records there are of each ecosystem that was read, and when
+// an ecosystem was last added (zero when that is not known).
+func OSVProgress(cursor *string) (records map[string]int, added time.Time) {
+	records = map[string]int{}
+	var cur osvCursor
+	if cursor == nil || json.Unmarshal([]byte(*cursor), &cur) != nil || cur.V != osvCursorVersion {
+		return records, added
+	}
+	for name, e := range cur.Ecosystems {
+		records[name] = e.Records
+	}
+	if cur.Added != nil {
+		added = *cur.Added
+	}
+	return records, added
+}
 
 func (s *FeedSyncer) loadOSVCursor(ctx context.Context, full bool) osvCursor {
 	cur := osvCursor{V: osvCursorVersion, Rows: osvRowsVersion, Full: full, Ecosystems: map[string]osvEcoProgress{}}
@@ -492,10 +514,27 @@ func (s *FeedSyncer) syncOSVAll(ctx context.Context, cfg FeedConfig) (total int,
 			break // the round was told to stop
 		}
 	}
+	s.noteAddedEcosystems(ctx, cfg)
 	if len(errs) == 0 {
 		return total, nil
 	}
 	return total, fmt.Errorf("osv: %d of %d ecosystems could not be read (%s): %w", len(failed), len(cfg.OSVEcosystems), strings.Join(failed, ", "), errors.Join(errs...))
+}
+
+// noteAddedEcosystems records that a round ended in which an ecosystem was read for the first time: once a round, because the
+// packages are compared again from then on, and eight new ecosystems are no reason to do that eight times.
+func (s *FeedSyncer) noteAddedEcosystems(ctx context.Context, cfg FeedConfig) {
+	ctx, cancel := stateCtx(ctx)
+	defer cancel()
+	cur := s.loadOSVCursor(ctx, cfg.StorageFull)
+	if !cur.Adding {
+		return
+	}
+	now := time.Now().UTC()
+	cur.Added, cur.Adding = &now, false
+	if err := s.saveOSVCursor(ctx, cur); err != nil {
+		slog.Warn("feeds: that an OSV ecosystem was added was not stored; the next round tries again", "err", err)
+	}
 }
 
 // syncOSVEcosystem downloads <base>/<ecosystem>/all.zip to a temporary file (a zip needs random access), then streams
@@ -533,6 +572,7 @@ func (s *FeedSyncer) syncOSVEcosystem(ctx context.Context, cfg FeedConfig, eco s
 	if err != nil {
 		return res.Written + res.Skipped, err
 	}
+	cur.Adding = cur.Adding || !known
 	cur.Ecosystems[eco] = osvEcoProgress{URL: u, ETag: next.ETag, LastModified: next.LastModified, Modified: res.MaxModified, Records: res.Written + res.Skipped}
 	if err := s.saveOSVCursor(ctx, cur); err != nil {
 		slog.Warn("feeds: the OSV cursor was not stored; the next round reads the whole archive again", "ecosystem", eco, "err", err)

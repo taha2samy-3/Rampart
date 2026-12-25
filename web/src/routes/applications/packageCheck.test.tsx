@@ -133,4 +133,46 @@ describe('the packages of the SBOM', () => {
     expect(await within(t).findByText('2 open')).toBeInTheDocument();
     expect(within(t).getByText('None open')).toBeInTheDocument();
   });
+
+  // D259: the comparison ran, and could say nothing about these.
+  const deb = (name: string, release?: string) => pkg({ ref: name, name, purl: `pkg:deb/debian/${name}@1`, not_compared: { reason: 'no_data', ecosystem: 'Debian', release } });
+  const mixed = [pkg(), deb('bash'), deb('zlib1g'), pkg({ ref: 'g', name: 'tool', purl: 'pkg:generic/tool@1', not_compared: { reason: 'unsupported' } })];
+
+  it('says of each package that was left out that it is not known, and why', async () => {
+    const { container } = open({ sbom, analyzers: [analyzer('completed')] }, 'sbom', mixed);
+    const t = await screen.findByRole('table', { name: 'Application packages table' });
+    expect(within(row(t, 'bash')).getByText('Not compared')).toBeInTheDocument();
+    expect(within(row(t, 'lodash')).getByText('None open')).toBeInTheDocument();
+    expect(screen.getByText('4 packages, 3 not compared')).toBeInTheDocument();
+    const panel = t.closest('[role=tabpanel]') as HTMLElement;
+    expect(within(panel).getByText('2 packages of Debian: its advisories are not loaded.')).toBeInTheDocument();
+    expect(within(panel).getByText('1 package is of a kind that cannot be compared (generic).')).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'See which are loaded in Feeds' })).toHaveAttribute('href', '/feeds');
+    await userEvent.click(within(t).getByRole('button', { name: /bash/ }));
+    expect(await screen.findByText(/The advisories of Debian are not loaded, so there was nothing to compare this package with/)).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows only those when asked', async () => {
+    open({ sbom, analyzers: [analyzer('completed')] }, 'sbom', mixed);
+    const t = await screen.findByRole('table', { name: 'Application packages table' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Which packages' }), 'Not compared');
+    expect(within(t).queryByText('lodash')).toBeNull();
+    expect(within(t).getAllByText('Not compared')).toHaveLength(3);
+  });
+
+  it('does not offer that when nothing was left out', async () => {
+    open({ sbom, analyzers: [analyzer('completed')] }, 'sbom');
+    await screen.findByRole('table', { name: 'Application packages table' });
+    expect(screen.getByRole('option', { name: 'All packages' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Not compared' })).toBeNull();
+  });
+
+  it('the check on the CVEs tab does not say that all were compared', async () => {
+    open({ sbom, analyzers: [analyzer('completed')] }, 'cves', mixed);
+    expect(await screen.findByText('The packages were compared with known vulnerabilities, except 3. None was found.')).toBeInTheDocument();
+    const left = row(await table(), 'Packages left out');
+    expect(within(left).getByText('3 packages were not compared')).toBeInTheDocument();
+    expect(within(left).getByText('2 packages of Debian: its advisories are not loaded.')).toBeInTheDocument();
+  });
 });

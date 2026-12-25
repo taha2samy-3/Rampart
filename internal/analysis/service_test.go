@@ -743,3 +743,27 @@ func TestTheSweepComparesAgainWhenTheAdvisoriesArrive(t *testing.T) {
 		t.Fatalf("a later sync of the feed is not the first: %d", n)
 	}
 }
+
+// D259: an ecosystem that is added later is such an arrival too. A package of Debian that was compared before Debian was loaded
+// would read "none" for a day.
+func TestTheSweepComparesAgainWhenAnEcosystemIsAdded(t *testing.T) {
+	e := newEnv(t, analysis.Config{MaxAge: 24 * time.Hour})
+	e.st.SaveClusterAnalyzer(domain.AnalyzerKindSBOM, "native", []byte(`{"enabled":true}`), "")
+	ref := domain.AnalyzerRef{Kind: "sbom", Scope: "cluster", Name: "native"}
+	synced, finished := e.now.Add(-5*time.Hour), e.now.Add(-time.Hour)
+	feed := func(added time.Time) {
+		cursor := `{"v":1,"ecosystems":{"npm":{"records":1}},"added":"` + added.UTC().Format(time.RFC3339) + `"}`
+		e.st.SetFeedState(domain.FeedState{Feed: "osv", Status: "success", LastSync: &synced, Cursor: &cursor})
+	}
+	if err := e.st.SaveSBOMAnalysis(e.ctx, domain.SBOMAnalysis{TenantID: e.tenant, SBOMID: e.sbom.ID, Analyzer: ref, State: domain.AnalysisCompleted, FinishedAt: &finished, UpdatedAt: finished}); err != nil {
+		t.Fatal(err)
+	}
+	feed(synced)
+	if n, err := e.svc.Sweep(e.ctx); n != 0 || err != nil {
+		t.Fatalf("it was compared with all there is: %d, %v", n, err)
+	}
+	feed(e.now.Add(-time.Minute))
+	if n, err := e.svc.Sweep(e.ctx); n != 1 || err != nil {
+		t.Fatalf("an ecosystem was added since: %d, %v", n, err)
+	}
+}

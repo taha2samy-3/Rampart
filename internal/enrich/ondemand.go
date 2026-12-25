@@ -74,6 +74,17 @@ func (o *OnDemand) Why(ctx context.Context, feed string) string {
 	return ""
 }
 
+// Ecosystems are the OSV ecosystems that a round reads: the ClusterFeed's, or else the server's own.
+func (o *OnDemand) Ecosystems(ctx context.Context) []string {
+	cfg := o.cfg
+	if cfg.Mirror != nil {
+		if m, err := cfg.Mirror(ctx); err == nil {
+			cfg.applyMirror(m, o.log)
+		}
+	}
+	return cfg.OSVEcosystems
+}
+
 // Schedule says how often a feed is synced, and how soon one that failed is tried again: the scheduler's own times.
 func (o *OnDemand) Schedule() (every, retry time.Duration) { return o.cfg.Interval, o.cfg.checkEvery() }
 

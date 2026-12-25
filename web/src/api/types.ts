@@ -1209,6 +1209,8 @@ export interface FeedItem {
   next_sync?: string;
   license?: string;
   attribution?: string;
+  /** What the OSV feed reads (D259): a package of any other ecosystem is not compared by the built-in matcher. */
+  ecosystems?: { name: string; loaded: boolean; records: number }[];
 }
 
 export interface FeedMirrorSpec {

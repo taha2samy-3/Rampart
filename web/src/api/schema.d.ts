@@ -8594,6 +8594,7 @@ export interface components {
             /** Format: date-time */
             started_at?: string;
             progress?: components["schemas"]["FeedProgress"];
+            ecosystems?: components["schemas"]["FeedEcosystem"][];
         };
         FeedMirrorSource: {
             enabled?: boolean;
@@ -8909,6 +8910,7 @@ export interface components {
             vulnerabilities: number;
             /** Format: date-time */
             published_at?: string;
+            not_compared?: components["schemas"]["Gap"];
         };
         Item: {
             error?: string;
@@ -10541,6 +10543,16 @@ export interface components {
             parts?: number;
             records?: number;
             total?: number;
+        };
+        FeedEcosystem: {
+            loaded: boolean;
+            name: string;
+            records: number;
+        };
+        Gap: {
+            ecosystem?: string;
+            reason: string;
+            release?: string;
         };
     };
     responses: never;

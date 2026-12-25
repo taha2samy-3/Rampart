@@ -241,7 +241,10 @@ function FeedRow({ feed, now, probe, selected, onSelect }: { feed: FeedItem; now
       <Td className="whitespace-normal">
         <button type="button" data-row-id={feed.name} onClick={onSelect} aria-pressed={selected} className="block max-w-full text-start hover:text-accent">
           <span className="block truncate font-medium">{feed.display_name}</span>
-          <span className="block truncate text-14 text-ink-2">{feed.category}</span>
+          <span className="block truncate text-14 text-ink-2">
+            {feed.category}
+            {(feed.ecosystems ?? []).length > 0 && `, ${t('feeds.ecosystemCount', { count: feed.ecosystems?.length })}`}
+          </span>
         </button>
       </Td>
       <Td className="whitespace-normal">

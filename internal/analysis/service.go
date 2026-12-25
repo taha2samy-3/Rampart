@@ -379,20 +379,32 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 	return queued, nil
 }
 
-// advisoriesSince is when the matcher first had advisories to compare with, zero when that is not known. An analysis that
-// ended before then compared with nothing, so it is due at once and not a day later (D257).
+// advisoriesSince is when the matcher last got advisories of a kind it did not have: the first ones (D257), or those of an
+// ecosystem that was added (D259). Zero when that is not known. An analysis that ended before then did not compare with them, so
+// it is due at once and not a day later.
 func (s *Service) advisoriesSince(ctx context.Context) time.Time {
 	fs, ok := s.store.(interface {
 		FeedFirstSync(ctx context.Context, feed string) (*time.Time, error)
+		ListFeedStates(ctx context.Context) ([]domain.FeedState, error)
 	})
 	if !ok {
 		return time.Time{}
 	}
-	at, err := fs.FeedFirstSync(ctx, enrich.SourceOSV)
-	if err != nil || at == nil {
-		return time.Time{}
+	var since time.Time
+	if at, err := fs.FeedFirstSync(ctx, enrich.SourceOSV); err == nil && at != nil {
+		since = *at
 	}
-	return *at
+	if states, err := fs.ListFeedStates(ctx); err == nil {
+		for _, st := range states {
+			if st.Feed != enrich.SourceOSV {
+				continue
+			}
+			if _, added := enrich.OSVProgress(st.Cursor); added.After(since) {
+				since = added
+			}
+		}
+	}
+	return since
 }
 
 // completedBefore is the time before which a completed analysis is due again. An analyzer with a schedule is due when the schedule has fired

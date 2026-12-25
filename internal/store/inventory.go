@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"rampart/internal/analyzer/matcher"
 	"rampart/internal/domain"
 	"rampart/internal/registry"
 )
@@ -52,6 +53,10 @@ type InventoryComponent struct {
 	Asset                 string    `json:"asset_name"`
 	Application           string    `json:"application_name,omitempty"`
 	Vulnerabilities       int       `json:"vulnerabilities"` // open vulnerabilities of this package on this asset; not licence or policy findings
+
+	// NotCompared says why the built-in matcher could not compare this package, on the list of one application (D259). Absent when
+	// it could, when a vulnerability of the package is open, and when another analyzer or a scanner looked at the asset.
+	NotCompared *matcher.Gap `json:"not_compared,omitempty"`
 
 	// PublishedAt is when the installed version was published, as the registries say it (docs/54 W3, D222); absent when none has said.
 	PublishedAt *time.Time `json:"published_at,omitempty"`
