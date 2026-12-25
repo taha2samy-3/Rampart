@@ -86,8 +86,8 @@ export function ComplianceSummary({ appId }: { appId: string }) {
   };
   return (
     <section className="mt-6" aria-labelledby="app-compliance">
-      <h2 id="app-compliance" className="mb-1 text-14 font-semibold">{t('apps.complianceTitle')}</h2>
-      <p className="m-0 mb-2 text-12 text-ink-2">{t('apps.complianceHelp')}</p>
+      <h2 id="app-compliance" className="mb-1 text-16 font-semibold">{t('apps.complianceTitle')}</h2>
+      <p className="m-0 mb-2 text-14 text-ink-2">{t('apps.complianceHelp')}</p>
       {q.isPending && <Skeleton className="h-16 w-full" />}
       {q.isError && <ProblemMessage problem={toProblem(q.error)} title={t('apps.complianceFailed')} onRetry={() => void q.refetch()} />}
       {q.data && q.data.frameworks.length === 0 && <EmptyState className="p-0 text-left" title={t('apps.complianceEmpty')} />}
@@ -104,7 +104,7 @@ export function ComplianceSummary({ appId }: { appId: string }) {
         </>
       )}
       {q.data && q.data.not_in_scope.length > 0 && (
-        <p className="m-0 mt-2 text-12 text-ink-2">{t('apps.complianceNotInScope', { names: q.data.not_in_scope.join(', ') })}</p>
+        <p className="m-0 mt-2 text-14 text-ink-2">{t('apps.complianceNotInScope', { names: q.data.not_in_scope.join(', ') })}</p>
       )}
     </section>
   );
@@ -132,10 +132,10 @@ function Row({ f, appId, pinned, onPin }: { f: AppFramework; appId: string; pinn
     <li className="flex items-center gap-3 border-b border-rule py-2.5">
       <FrameworkMark id={f.id} name={f.name} origin={f.origin} logo={f.logo} size={28} />
       <div className="min-w-0 flex-1">
-        <Link to="/compliance" search={{ framework: f.id, application: appId }} className="text-13 font-medium text-ink no-underline hover:underline">
+        <Link to="/compliance" search={{ framework: f.id, application: appId }} className="text-15 font-medium text-ink no-underline hover:underline">
           {f.name} <span className="font-normal text-ink-2">{f.version}</span>
         </Link>
-        <p className="m-0 text-12 text-ink-2">{line}</p>
+        <p className="m-0 text-14 text-ink-2">{line}</p>
       </div>
       <div role="img" aria-label={counts} className="flex h-2 w-44 shrink-0 overflow-hidden border border-rule">
         {f.clear > 0 && <span style={{ width: pct(f.clear), background: 'var(--resolved)' }} />}
@@ -148,7 +148,7 @@ function Row({ f, appId, pinned, onPin }: { f: AppFramework; appId: string; pinn
         aria-label={pinned ? t('apps.complianceUnpin', { name: f.name }) : t('apps.compliancePin', { name: f.name })}
         title={pinned ? t('apps.complianceUnpin', { name: f.name }) : t('apps.compliancePin', { name: f.name })}
         onClick={onPin}
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-ctl border border-transparent text-16 leading-none text-ink-2 hover:border-rule hover:text-ink aria-pressed:text-accent"
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-ctl border border-transparent text-18 leading-none text-ink-2 hover:border-rule hover:text-ink aria-pressed:text-accent"
       >
         <span aria-hidden="true">{pinned ? '★' : '☆'}</span>
       </button>

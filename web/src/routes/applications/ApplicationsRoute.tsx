@@ -41,7 +41,7 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
     body = (
       <div aria-busy="true" aria-label={t('common.loading')}>
         {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className="flex h-[46px] items-center gap-3 border-b border-rule px-3">
+          <div key={i} className="flex h-[53px] items-center gap-3 border-b border-rule px-3">
             <Skeleton className="h-3 flex-1" />
           </div>
         ))}
@@ -56,17 +56,17 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
       <Table role="grid" aria-label={t('apps.tableLabel')}>
         <colgroup>
           <col />
-          <col className="w-[240px] @max-[700px]/list:hidden" />
-          <col className="w-[170px]" />
-          <col className="w-[110px] @max-[520px]/list:hidden" />
-          <col className="w-[116px]" />
+          <col className="w-[274px] @max-[800px]/list:hidden" />
+          <col className="w-[194px] @max-[594px]/list:w-[98px]" />
+          <col className="w-[126px] @max-[594px]/list:hidden" />
+          <col className="w-[133px]" />
         </colgroup>
         <THead className="sticky top-0 z-10">
           <tr role="row">
             <Th>{t('apps.colApp')}</Th>
-            <Th className="@max-[700px]/list:hidden">{t('apps.colOpen')}</Th>
+            <Th className="@max-[800px]/list:hidden">{t('apps.colOpen')}</Th>
             <Th>{t('apps.colRisk')}</Th>
-            <Th align="end" className="@max-[520px]/list:hidden">{t('apps.colBreached')}</Th>
+            <Th align="end" className="@max-[594px]/list:hidden">{t('apps.colBreached')}</Th>
             <Th align="end">{t('apps.colScan')}</Th>
           </tr>
         </THead>
@@ -74,7 +74,7 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
           groupByRepository(rows).map((g) => (
             <TBody key={g.repository}>
               <tr role="row" className="border-b border-rule bg-chrome">
-                <th scope="rowgroup" colSpan={5} className="px-3 py-1.5 text-start text-12 font-medium text-ink">
+                <th scope="rowgroup" colSpan={5} className="px-3 py-1.5 text-start text-14 font-medium text-ink">
                   <span className={g.repository ? 'font-mono' : undefined}>{g.repository || t('apps.notARepo')}</span>
                   <span className="ms-2 font-normal text-ink-2">
                     {g.repository ? `${t('apps.repoBranches', { count: g.apps.length })}, ` : ''}
@@ -100,8 +100,8 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
   return (
     <div className="@container/list flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between gap-3 border-b border-rule px-3 py-2">
-        <h1 className="display text-16">{t('apps.title')}</h1>
-        <span className="flex items-center gap-2 text-13">
+        <h1 className="display text-18">{t('apps.title')}</h1>
+        <span className="flex items-center gap-2 text-15">
           <span aria-hidden="true">{t('apps.groupBy')}</span>
           <Select
             label={t('apps.groupBy')}
@@ -131,21 +131,21 @@ function AppRow({ app, maxOpen, onOpen }: { app: AppSummary; maxOpen: number; on
       onKeyDown={(e) => {
         if (e.key === 'Enter') onOpen();
       }}
-      className="h-[46px] cursor-pointer align-middle focus-visible:outline-offset-[-2px]"
+      className="h-[53px] cursor-pointer align-middle focus-visible:outline-offset-[-2px]"
     >
       <Td className="py-0">
         <Link to="/applications/$id" params={{ id: app.id }} className="block truncate font-medium text-ink no-underline hover:underline" onClick={(e) => e.stopPropagation()}>
           {app.name}
         </Link>
-        <span className="block truncate text-[11.5px] leading-4 text-ink-2" title={where || undefined}>
+        <span className="block truncate text-13 leading-4 text-ink-2" title={where || undefined}>
           {where ? `${where}. ` : ''}
           {t('apps.criticality', { level: app.business_criticality })}
           {app.internet_facing ? `, ${t('apps.internetFacing')}` : ''}
         </span>
       </Td>
-      <Td className="py-0 @max-[700px]/list:hidden">
+      <Td className="py-0 @max-[800px]/list:hidden">
         <BandMixBar open={app.open} max={maxOpen} label={text || t('apps.noOpen')} />
-        <span className={`mt-1 block truncate text-[11.5px] leading-4 ${text ? '' : 'text-ink-2'}`}>{text || t('apps.noOpen')}</span>
+        <span className={`mt-1 block truncate text-13 leading-4 ${text ? '' : 'text-ink-2'}`}>{text || t('apps.noOpen')}</span>
       </Td>
       <Td>
         {(() => {
@@ -153,14 +153,14 @@ function AppRow({ app, maxOpen, onOpen }: { app: AppSummary; maxOpen: number; on
           const b = worstBand(app.open);
           return (
             <span className="flex items-center gap-2">
-              {b ? <BandShape band={b} size={11} /> : <span aria-hidden="true" className="inline-block w-[11px]" />}
-              <span className={`w-9 text-end text-14 font-semibold tnum ${b ? BAND_TEXT_CLASS[b] : 'text-ink-2'}`}>{app.risk_score}</span>
-              <ScoreBar breakdown={null} score={app.risk_score} band={b} />
+              {b ? <BandShape band={b} size={13} /> : <span aria-hidden="true" className="inline-block w-[13px]" />}
+              <span className={`w-9 text-end text-16 font-semibold tnum ${b ? BAND_TEXT_CLASS[b] : 'text-ink-2'}`}>{app.risk_score}</span>
+              <ScoreBar breakdown={null} score={app.risk_score} band={b} className="@max-[594px]/list:hidden" />
             </span>
           );
         })()}
       </Td>
-      <Td align="end" className={cn('@max-[520px]/list:hidden', app.sla_breached > 0 ? 'font-semibold' : 'text-ink-2')}>{app.sla_breached}</Td>
+      <Td align="end" className={cn('@max-[594px]/list:hidden', app.sla_breached > 0 ? 'font-semibold' : 'text-ink-2')}>{app.sla_breached}</Td>
       <Td align="end" className="text-ink-2" title={app.last_scan ? absoluteDate(app.last_scan) : undefined}>
         {app.last_scan ? shortAge(app.last_scan) : t('apps.never')}
       </Td>

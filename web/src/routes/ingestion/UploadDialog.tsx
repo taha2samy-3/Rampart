@@ -105,7 +105,7 @@ function UploadForm({ onDone }: { onDone: () => void }) {
       className="flex flex-col gap-4"
     >
       <div>
-        <label htmlFor={ids.file} className="mb-1 block text-12 font-medium text-ink">
+        <label htmlFor={ids.file} className="mb-1 block text-14 font-medium text-ink">
           {t('ingestion.uploadFileLabel')}
         </label>
         <div
@@ -137,23 +137,23 @@ function UploadForm({ onDone }: { onDone: () => void }) {
           {file ? (
             <div className="flex flex-col items-center gap-1">
               <span className="font-medium text-ink">{file.name}</span>
-              <span className="text-12 text-ink-2">{(file.size / 1024).toFixed(1)} KB</span>
+              <span className="text-14 text-ink-2">{(file.size / 1024).toFixed(1)} KB</span>
             </div>
           ) : (
-            <span className="text-13 text-ink-2">{t('ingestion.uploadDropZone')}</span>
+            <span className="text-15 text-ink-2">{t('ingestion.uploadDropZone')}</span>
           )}
         </div>
       </div>
 
       <div>
-        <label htmlFor={ids.format} className="mb-1 block text-12 font-medium text-ink">
+        <label htmlFor={ids.format} className="mb-1 block text-14 font-medium text-ink">
           {t('ingestion.uploadFormat')}
         </label>
         <select
           id={ids.format}
           value={format}
           onChange={(e) => setFormat(e.target.value)}
-          className="h-8 w-full rounded-ctl border border-rule bg-surface px-2.5 text-13 text-ink focus:border-accent focus:outline-none"
+          className="h-8 w-full rounded-ctl border border-rule bg-surface px-2.5 text-15 text-ink focus:border-accent focus:outline-none"
         >
           <option value="">{t('ingestion.uploadFormatAuto')}</option>
           {parsers.map((p) => {
@@ -166,20 +166,20 @@ function UploadForm({ onDone }: { onDone: () => void }) {
             );
           })}
         </select>
-        <p className="mt-1 text-12 text-ink-2">
+        <p className="mt-1 text-14 text-ink-2">
           {t('ingestion.uploadFormatHelp')}
         </p>
       </div>
 
       <div>
-        <label htmlFor={ids.app} className="mb-1 block text-12 font-medium text-ink">
+        <label htmlFor={ids.app} className="mb-1 block text-14 font-medium text-ink">
           {t('ingestion.uploadApplication')}
         </label>
         <select
           id={ids.app}
           value={app}
           onChange={(e) => setApp(e.target.value)}
-          className="h-8 w-full rounded-ctl border border-rule bg-surface px-2.5 text-13 text-ink focus:border-accent focus:outline-none"
+          className="h-8 w-full rounded-ctl border border-rule bg-surface px-2.5 text-15 text-ink focus:border-accent focus:outline-none"
         >
           <option value="">{t('ingestion.uploadChooseApplication')}</option>
           {accessibleApps.map((a) => (
@@ -191,21 +191,21 @@ function UploadForm({ onDone }: { onDone: () => void }) {
         </select>
         {creating && (
           <div className="mt-2">
-            <label htmlFor={ids.newApp} className="mb-1 block text-12 font-medium text-ink">{t('ingestion.uploadNewApplicationName')}</label>
+            <label htmlFor={ids.newApp} className="mb-1 block text-14 font-medium text-ink">{t('ingestion.uploadNewApplicationName')}</label>
             <Input id={ids.newApp} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t('ingestion.uploadApplicationPlaceholder')} />
-            <p className="mt-1 text-12 text-ink-2">{newSlug ? t('ingestion.uploadNewApplicationHint', { slug: newSlug }) : t('ingestion.uploadNewApplicationEmpty')}</p>
+            <p className="mt-1 text-14 text-ink-2">{newSlug ? t('ingestion.uploadNewApplicationHint', { slug: newSlug }) : t('ingestion.uploadNewApplicationEmpty')}</p>
           </div>
         )}
         {(appsQuery.isError || parsersQuery.isError) && (
-          <p role="alert" className="mt-1 text-12 text-critical">{t('ingestion.uploadListFailed')}</p>
+          <p role="alert" className="mt-1 text-14 text-critical">{t('ingestion.uploadListFailed')}</p>
         )}
         {accessibleApps.length === 0 && !appsQuery.isLoading && !appsQuery.isError && (
-          <p className="mt-1 text-12 text-critical">{t('ingestion.noAccessibleApps')}</p>
+          <p className="mt-1 text-14 text-critical">{t('ingestion.noAccessibleApps')}</p>
         )}
       </div>
 
       <div>
-        <label htmlFor={ids.track} className="mb-1 block text-12 font-medium text-ink">
+        <label htmlFor={ids.track} className="mb-1 block text-14 font-medium text-ink">
           {t('ingestion.uploadTrack')}
         </label>
         <Input

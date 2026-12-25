@@ -53,15 +53,15 @@ export function TrackerInspector({
   });
 
   if (!tracker) {
-    return <p className="p-4 text-13 text-ink-2">{t('ticketing.inspectorEmpty')}</p>;
+    return <p className="p-4 text-15 text-ink-2">{t('ticketing.inspectorEmpty')}</p>;
   }
 
   const capabilities = result?.capabilities ?? (tracker.last_event?.detail?.capabilities ? tracker.last_event.detail.capabilities.split(',').filter(Boolean) : []);
 
   return (
-    <div className="space-y-5 p-4 text-13">
+    <div className="space-y-5 p-4 text-15">
       <header>
-        <h2 className="text-14 font-semibold break-words">{tracker.name}</h2>
+        <h2 className="text-16 font-semibold break-words">{tracker.name}</h2>
         <p className="mt-0.5 text-ink-2">
           {t(`ticketing.scope_${tracker.scope}`, { defaultValue: tracker.scope })}
           {tracker.namespace ? ` · ${tracker.namespace}` : ''}
@@ -81,16 +81,16 @@ export function TrackerInspector({
         <dl className="mt-1.5 space-y-1.5">
           {tracker.target && (
             <Row label="Endpoint" stacked>
-              <span className="font-mono text-12">{tracker.target}</span>
+              <span className="font-mono text-14">{tracker.target}</span>
             </Row>
           )}
-          <Row label="Protocol"><span className="font-mono text-12">{tracker.protocol}</span></Row>
+          <Row label="Protocol"><span className="font-mono text-14">{tracker.protocol}</span></Row>
           <Row label="Transport">{tracker.tls === 'tls' ? 'Encrypted (TLS)' : 'Plaintext (cluster network)'}</Row>
           <Row label="Timeout">{tracker.timeout_seconds}s</Row>
           <Row label="Bindings">{tracker.bound_connectors}</Row>
           {capabilities.length > 0 && (
             <Row label="Capabilities" stacked>
-              <span className="font-mono text-12">{capabilities.join(', ')}</span>
+              <span className="font-mono text-14">{capabilities.join(', ')}</span>
             </Row>
           )}
         </dl>
@@ -111,11 +111,11 @@ export function TrackerInspector({
           ) : result ? (
             <div className="mt-1 space-y-2">
               <p><Outcome ok={result.ok}>{result.message}</Outcome></p>
-              <p className="text-12 text-ink-2">{result.latency_ms} ms round-trip</p>
+              <p className="text-14 text-ink-2">{result.latency_ms} ms round-trip</p>
               {result.declared_secrets && result.declared_secrets.length > 0 && (
                 <div>
-                  <p className="text-12 font-medium text-ink">Declared secrets</p>
-                  <ul className="mt-1 space-y-0.5 font-mono text-12 text-ink-2">
+                  <p className="text-14 font-medium text-ink">Declared secrets</p>
+                  <ul className="mt-1 space-y-0.5 font-mono text-14 text-ink-2">
                     {result.declared_secrets.map((s) => (
                       <li key={s.name}>
                         {s.name}{s.required ? ' (required)' : ''}{s.holds ? ` — ${s.holds}` : ''}
@@ -145,7 +145,7 @@ export function TrackerInspector({
                   <span className="font-medium">{eventLabel(e)}</span>
                 </Outcome>
                 <p className="mt-0.5 break-words text-ink-2">{e.message}</p>
-                <p className="mt-0.5 font-mono text-12 text-ink-2">
+                <p className="mt-0.5 font-mono text-14 text-ink-2">
                   {absoluteDateTime(e.at)}
                   {e.actor ? `, by ${e.actor}` : ''}
                   {`, ${e.latency_ms} ms`}

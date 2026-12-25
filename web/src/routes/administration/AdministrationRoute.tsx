@@ -37,15 +37,15 @@ export function AdministrationRoute() {
   const rows = useMemo<AuditEntry[]>(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
 
   return (
-    <div className="mx-auto max-w-[1000px] px-6 py-5">
-      <h1 className="display text-28">{t('admin.title')}</h1>
+    <div className="mx-auto max-w-[1143px] px-6 py-5">
+      <h1 className="display text-32">{t('admin.title')}</h1>
       <section className="mt-5" aria-labelledby="audit-h">
-        <h2 id="audit-h" className="text-13 font-semibold">{t('admin.auditTitle')}</h2>
+        <h2 id="audit-h" className="text-15 font-semibold">{t('admin.auditTitle')}</h2>
         {!mayReadAudit ? (
-          <p className="m-0 mt-1 text-13 text-ink-2">{t('admin.adminsOnly')}</p>
+          <p className="m-0 mt-1 text-15 text-ink-2">{t('admin.adminsOnly')}</p>
         ) : (
           <>
-            <p className="m-0 mt-1 text-13 text-ink-2">{t('admin.auditIntro')}</p>
+            <p className="m-0 mt-1 text-15 text-ink-2">{t('admin.auditIntro')}</p>
             <form
               className="mt-3 flex flex-wrap items-center gap-2"
               onSubmit={(e) => {
@@ -53,10 +53,10 @@ export function AdministrationRoute() {
                 setApplied({ actor: draft.actor.trim(), action: draft.action.trim() });
               }}
             >
-              <Input aria-label={t('admin.actorFilter')} placeholder={t('admin.actorFilter')} value={draft.actor} onChange={(e) => setDraft({ ...draft, actor: e.target.value })} className="w-[220px]" />
-              <Input aria-label={t('admin.actionFilter')} placeholder={t('admin.actionFilter')} value={draft.action} onChange={(e) => setDraft({ ...draft, action: e.target.value })} className="w-[220px]" />
+              <Input aria-label={t('admin.actorFilter')} placeholder={t('admin.actorFilter')} value={draft.actor} onChange={(e) => setDraft({ ...draft, actor: e.target.value })} className="w-[251px]" />
+              <Input aria-label={t('admin.actionFilter')} placeholder={t('admin.actionFilter')} value={draft.action} onChange={(e) => setDraft({ ...draft, action: e.target.value })} className="w-[251px]" />
               <Button type="submit">{t('admin.apply')}</Button>
-              <span className="ms-auto flex gap-3 text-13">
+              <span className="ms-auto flex gap-3 text-15">
                 <a href={auditExportUrl('csv', applied)} download>{t('admin.exportCsv')}</a>
                 <a href={auditExportUrl('ndjson', applied)} download>{t('admin.exportNdjson')}</a>
               </span>
@@ -71,8 +71,8 @@ export function AdministrationRoute() {
               {q.data && rows.length === 0 && <EmptyState className="p-0 text-left" title={t('admin.empty')} />}
               {rows.length > 0 && (
                 <div className="overflow-x-auto">
-                  <Table aria-label={t('admin.tableLabel')} className="min-w-[680px]">
-                    <colgroup><col className="w-[170px]" /><col className="w-[210px]" /><col /><col className="w-[64px]" /></colgroup>
+                  <Table aria-label={t('admin.tableLabel')} className="min-w-[777px]">
+                    <colgroup><col className="w-[194px]" /><col className="w-[240px]" /><col /><col className="w-[73px]" /></colgroup>
                     <THead>
                       <tr>
                         <Th>{t('admin.when')}</Th>
@@ -89,8 +89,8 @@ export function AdministrationRoute() {
                             <Td><time dateTime={e.at} title={e.at}>{new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></Td>
                             <Td className="truncate">{e.actor.replace(/^user:/, '')}</Td>
                             <Td>
-                              <span className="block truncate font-mono text-12" title={e.action}>{shortAction(e.action)}</span>
-                              {e.resource_id && <span className="block truncate text-12 text-ink-2">{e.resource_type} {e.resource_id}</span>}
+                              <span className="block truncate font-mono text-14" title={e.action}>{shortAction(e.action)}</span>
+                              {e.resource_id && <span className="block truncate text-14 text-ink-2">{e.resource_type} {e.resource_id}</span>}
                             </Td>
                             <Td align="end" className={cn(status !== undefined && status >= 400 && 'font-semibold')}>{status ?? ''}</Td>
                           </Tr>
@@ -129,9 +129,9 @@ function ApiAccessSection() {
   const { t } = useTranslation();
   return (
     <section className="mt-8" aria-labelledby="api-access-h" data-testid="api-access">
-      <h2 id="api-access-h" className="text-13 font-semibold">{t('admin.apiTitle')}</h2>
-      <p className="m-0 mt-1 max-w-[72ch] text-13 text-ink">{t('admin.apiNoTokens')}</p>
-      <ul className="m-0 mt-2 flex max-w-[72ch] list-disc flex-col gap-1 ps-5 text-13 text-ink-2">
+      <h2 id="api-access-h" className="text-15 font-semibold">{t('admin.apiTitle')}</h2>
+      <p className="m-0 mt-1 max-w-[72ch] text-15 text-ink">{t('admin.apiNoTokens')}</p>
+      <ul className="m-0 mt-2 flex max-w-[72ch] list-disc flex-col gap-1 ps-5 text-15 text-ink-2">
         <li>{t('admin.apiCi')}</li>
         <li>{t('admin.apiCli')}</li>
       </ul>

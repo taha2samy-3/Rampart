@@ -8,7 +8,7 @@ import { cn } from '@/lib/cn';
 export function FeedInspector({
   feed, probe, mayManage, busy, probing, onSync, onTest,
 }: {
-  feed: FeedItem | null;
+  feed: FeedItem;
   probe?: FeedTestResult;
   mayManage: boolean;
   /** Any sync is running or starting: one runs at a time. */
@@ -18,16 +18,15 @@ export function FeedInspector({
   onTest: (name: string) => void;
 }) {
   const { t } = useTranslation();
-  if (!feed) return <p className="p-4 text-13 text-ink-2">{t('feeds.inspectorEmpty')}</p>;
   const off = !feed.enabled;
 
   return (
-    <div className="space-y-5 p-4 text-13">
+    <div className="space-y-5 p-4 text-15">
       <header>
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-14 font-semibold">{feed.display_name}</h3>
+          <h3 className="text-16 font-semibold">{feed.display_name}</h3>
           <span className={cn(
-            'text-12 font-medium',
+            'text-14 font-medium',
             feed.enabled ? 'text-ink' : 'text-ink-2',
           )}>
             {feed.enabled ? t('feeds.enabled') : t('feeds.disabled')}
@@ -38,15 +37,15 @@ export function FeedInspector({
 
       <section aria-labelledby="f-source">
         <h4 id="f-source" className="font-semibold">{t('feeds.source')}</h4>
-        <p className="mt-1 break-all font-mono text-12 text-ink-2">{feed.url}</p>
+        <p className="mt-1 break-all font-mono text-14 text-ink-2">{feed.url}</p>
         {feed.is_mirror && <p className="mt-1 text-ink-2">{t('feeds.mirror')}</p>}
         {feed.license && (
-          <p className="mt-1 text-12 text-ink-2">
+          <p className="mt-1 text-14 text-ink-2">
             <span className="font-medium text-ink">{t('feeds.license')}:</span> {feed.license}
           </p>
         )}
         {feed.attribution && (
-          <p className="mt-0.5 text-12 text-ink-2">
+          <p className="mt-0.5 text-14 text-ink-2">
             <span className="font-medium text-ink">{t('feeds.attribution')}:</span> {feed.attribution}
           </p>
         )}

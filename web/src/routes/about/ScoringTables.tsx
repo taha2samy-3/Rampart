@@ -18,8 +18,8 @@ export function BaseAndBands({ scoring }: { scoring: ScoringResponse }) {
   return (
     <div className="grid gap-x-10 gap-y-4 sm:grid-cols-2">
       <section aria-labelledby="sc-base">
-        <h3 id="sc-base" className="text-13 font-semibold">{t('about.baseTitle')}</h3>
-        <dl className="mt-1 grid max-w-xs grid-cols-[1fr_auto] gap-y-0.5 text-13">
+        <h3 id="sc-base" className="text-15 font-semibold">{t('about.baseTitle')}</h3>
+        <dl className="mt-1 grid max-w-xs grid-cols-[1fr_auto] gap-y-0.5 text-15">
           {SEVERITIES.map((s) => (
             <div key={s} className="contents">
               <dt className="capitalize text-ink-2">{s}</dt>
@@ -29,8 +29,8 @@ export function BaseAndBands({ scoring }: { scoring: ScoringResponse }) {
         </dl>
       </section>
       <section aria-labelledby="sc-bands">
-        <h3 id="sc-bands" className="text-13 font-semibold">{t('about.bandsTitle')}</h3>
-        <ul className="m-0 mt-1 list-none p-0 text-13 text-ink-2">
+        <h3 id="sc-bands" className="text-15 font-semibold">{t('about.bandsTitle')}</h3>
+        <ul className="m-0 mt-1 list-none p-0 text-15 text-ink-2">
           {(['critical', 'high', 'medium'] as const).map((b) => (
             <li key={b} className="first-letter:uppercase">{t('about.bandFrom', { band: b, from: bands[b] })}</li>
           ))}
@@ -110,7 +110,7 @@ export function FactorsTable({ factors }: { factors: ScoringFactor[] }) {
             aria-pressed={selectedGroup === 'all'}
             onClick={() => setSelectedGroup('all')}
             className={cn(
-              'rounded-ctl border px-2.5 py-1 text-12 font-medium',
+              'rounded-ctl border px-2.5 py-1 text-14 font-medium',
               selectedGroup === 'all'
                 ? 'border-accent bg-accent text-accent-contrast'
                 : 'border-rule bg-surface text-ink-2 hover:bg-chrome hover:text-ink',
@@ -128,7 +128,7 @@ export function FactorsTable({ factors }: { factors: ScoringFactor[] }) {
                 aria-pressed={selectedGroup === g}
                 onClick={() => setSelectedGroup(g)}
                 className={cn(
-                  'rounded-ctl border px-2.5 py-1 text-12 font-medium',
+                  'rounded-ctl border px-2.5 py-1 text-14 font-medium',
                   selectedGroup === g
                     ? 'border-accent bg-accent text-accent-contrast'
                     : 'border-rule bg-surface text-ink-2 hover:bg-chrome hover:text-ink',
@@ -141,19 +141,19 @@ export function FactorsTable({ factors }: { factors: ScoringFactor[] }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="relative min-w-[200px] max-w-xs">
+          <div className="relative min-w-[229px] max-w-xs">
             <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-2" />
             <Input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t('about.searchPlaceholder')}
-              className="h-7 pl-8 text-12"
+              className="h-7 pl-8 text-14"
               aria-label={t('about.searchPlaceholder')}
             />
           </div>
           {filteredFactors.length > 0 && (
-            <Button variant="ghost" onClick={toggleAll} className="h-7 px-2 text-12">
+            <Button variant="ghost" onClick={toggleAll} className="h-7 px-2 text-14">
               {allAreExpanded ? t('about.collapseAll') : t('about.expandAll')}
             </Button>
           )}
@@ -161,7 +161,7 @@ export function FactorsTable({ factors }: { factors: ScoringFactor[] }) {
       </div>
 
       {filteredFactors.length === 0 ? (
-        <div className="border border-dashed border-rule p-6 text-13 text-ink-2">
+        <div className="border border-dashed border-rule p-6 text-15 text-ink-2">
           {t('about.noMatchingFactors')}
         </div>
       ) : (
@@ -179,10 +179,10 @@ export function FactorsTable({ factors }: { factors: ScoringFactor[] }) {
               const groupTitle = t(`about.group_${g}`, { defaultValue: g.charAt(0).toUpperCase() + g.slice(1) });
               return [
                 <Tr key={`g-${g}`} className="bg-chrome/70">
-                  <Td colSpan={2} className="h-8 text-12 font-semibold text-ink-2">
+                  <Td colSpan={2} className="h-8 text-14 font-semibold text-ink-2">
                     <span className="flex items-center gap-2">
                       <span>{groupTitle}</span>
-                      <span className="text-12 font-normal tnum text-ink-2">{rows.length}</span>
+                      <span className="text-14 font-normal tnum text-ink-2">{rows.length}</span>
                     </span>
                   </Td>
                 </Tr>,
@@ -197,7 +197,7 @@ export function FactorsTable({ factors }: { factors: ScoringFactor[] }) {
                     <Tr key={f.name} className="align-top">
                       <Td className="whitespace-normal py-2.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <code className="bg-chrome px-1.5 py-0.5 font-mono text-12 font-semibold text-ink">
+                          <code className="bg-chrome px-1.5 py-0.5 font-mono text-14 font-semibold text-ink">
                             {f.name}
                           </code>
                         </div>
@@ -209,10 +209,10 @@ export function FactorsTable({ factors }: { factors: ScoringFactor[] }) {
                             isThreat && t('about.badgeThreatIntel'),
                             f.points < 0 && t('about.badgeMitigation'),
                           ].filter(Boolean);
-                          return traits.length > 0 ? <p className="m-0 mt-0.5 text-12 text-ink-2 first-letter:uppercase">{traits.join(', ')}</p> : null;
+                          return traits.length > 0 ? <p className="m-0 mt-0.5 text-14 text-ink-2 first-letter:uppercase">{traits.join(', ')}</p> : null;
                         })()}
 
-                        <p className="mt-1 text-13 font-medium text-ink">{f.reason || f.name}</p>
+                        <p className="mt-1 text-15 font-medium text-ink">{f.reason || f.name}</p>
 
                         <div className="mt-1 flex items-center gap-3">
                           <button
@@ -224,15 +224,15 @@ export function FactorsTable({ factors }: { factors: ScoringFactor[] }) {
                                 [f.name]: !prev[f.name],
                               }))
                             }
-                            className="text-12 font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline"
+                            className="text-14 font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline"
                           >
                             {isOpen ? t('about.collapseAll') : t('about.showRule')}
                           </button>
                         </div>
 
                         {isOpen && (
-                          <div className="mt-2 border border-rule bg-surface p-2.5 font-mono text-12 text-ink">
-                            <div className="mb-1.5 flex items-center justify-between text-12 text-ink-2">
+                          <div className="mt-2 border border-rule bg-surface p-2.5 font-mono text-14 text-ink">
+                            <div className="mb-1.5 flex items-center justify-between text-14 text-ink-2">
                               <span className="font-sans font-medium text-ink-2">
                                 {t('about.celRuleTitle')}
                               </span>
@@ -255,14 +255,14 @@ export function FactorsTable({ factors }: { factors: ScoringFactor[] }) {
                                 )}
                               </button>
                             </div>
-                            <pre className="overflow-x-auto whitespace-pre-wrap break-all bg-chrome p-2 text-12 leading-relaxed text-ink">
+                            <pre className="overflow-x-auto whitespace-pre-wrap break-all bg-chrome p-2 text-14 leading-relaxed text-ink">
                               <code>{f.when}</code>
                             </pre>
                           </div>
                         )}
                       </Td>
                       <Td align="end" className="py-2.5">
-                        <span className={cn('text-13 font-semibold tnum', f.points < 0 ? 'text-resolved' : 'text-ink')}>
+                        <span className={cn('text-15 font-semibold tnum', f.points < 0 ? 'text-resolved' : 'text-ink')}>
                           {signed(f.points)}
                         </span>
                       </Td>
@@ -283,11 +283,11 @@ function DecisionRows({ decisions }: { decisions: NonNullable<ScoringResponse['s
   const { t } = useTranslation();
   return (
     <div className="mb-5">
-      <p className="mb-2 mt-1 text-13 text-ink-2">{t('decision.intro')}</p>
-      {decisions.when && <p className="m-0 mb-2 text-13 text-ink-2">{t('decision.about')} <code className="font-mono text-12 text-ink [overflow-wrap:anywhere]">{decisions.when}</code></p>}
+      <p className="mb-2 mt-1 text-15 text-ink-2">{t('decision.intro')}</p>
+      {decisions.when && <p className="m-0 mb-2 text-15 text-ink-2">{t('decision.about')} <code className="font-mono text-14 text-ink [overflow-wrap:anywhere]">{decisions.when}</code></p>}
       <div className="overflow-x-auto">
-        <Table aria-label={t('decision.table')} className="min-w-[620px]">
-          <colgroup><col className="w-[170px]" /><col className="w-[130px]" /><col /></colgroup>
+        <Table aria-label={t('decision.table')} className="min-w-[709px]">
+          <colgroup><col className="w-[194px]" /><col className="w-[149px]" /><col /></colgroup>
           <THead>
             <tr><Th>{t('decision.colDecision')}</Th><Th>{t('decision.colDays')}</Th><Th>{t('decision.colWhen')}</Th></tr>
           </THead>
@@ -296,14 +296,14 @@ function DecisionRows({ decisions }: { decisions: NonNullable<ScoringResponse['s
               <Tr key={d.name} className="align-top">
                 <Td className="whitespace-normal py-2">
                   <span className="block font-medium">{d.title || d.name}</span>
-                  <Link to="/findings" search={{ q: `decision:${d.name} state:open,under_investigation,affected` }} className="text-12">{t('decision.see')}</Link>
+                  <Link to="/findings" search={{ q: `decision:${d.name} state:open,under_investigation,affected` }} className="text-14">{t('decision.see')}</Link>
                 </Td>
                 <Td className="whitespace-normal py-2">{d.noDeadline ? t('decision.noDeadline') : d.days ? t('decision.dayCount', { count: d.days }) : t('decision.asMatrix')}</Td>
                 <Td className="whitespace-normal py-2">
                   {d.reason && <span className="block">{d.reason}</span>}
                   {d.when === 'true'
-                    ? <span className="block text-12 text-ink-2">{t('decision.rest')}</span>
-                    : <code className="block whitespace-pre-wrap font-mono text-12 text-ink-2 [overflow-wrap:anywhere]">{d.when}</code>}
+                    ? <span className="block text-14 text-ink-2">{t('decision.rest')}</span>
+                    : <code className="block whitespace-pre-wrap font-mono text-14 text-ink-2 [overflow-wrap:anywhere]">{d.when}</code>}
                 </Td>
               </Tr>
             ))}
@@ -321,7 +321,7 @@ export function SlaMatrix({ scoring }: { scoring: ScoringResponse }) {
   return (
     <>
       {scoring.sla.decisions && <DecisionRows decisions={scoring.sla.decisions} />}
-      <p className="mb-2 mt-1 text-13 text-ink-2">{scoring.sla.decisions && `${t('decision.thenMatrix')} `}{t('about.slaBody')}</p>
+      <p className="mb-2 mt-1 text-15 text-ink-2">{scoring.sla.decisions && `${t('decision.thenMatrix')} `}{t('about.slaBody')}</p>
       <Table aria-label={t('about.slaTitle')} className="max-w-xl">
         <THead>
           <tr>
@@ -348,7 +348,7 @@ export function SlaMatrix({ scoring }: { scoring: ScoringResponse }) {
           ))}
         </TBody>
       </Table>
-      <ul className="m-0 mt-2 list-none p-0 text-13 text-ink-2">
+      <ul className="m-0 mt-2 list-none p-0 text-15 text-ink-2">
         {scoring.sla.kevDueDate && <li>{t('about.slaKev')}</li>}
         {scoring.sla.maxDays > 0 && <li>{t('about.slaMax', { count: scoring.sla.maxDays })}</li>}
         {scoring.sla.pauseDuringRiskAcceptance && <li>{t('about.slaPause')}</li>}

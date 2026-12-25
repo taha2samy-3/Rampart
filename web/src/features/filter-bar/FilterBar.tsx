@@ -55,7 +55,7 @@ export function FilterBar({
   const parsed = parseQuery(draft);
   return (
     <div className="border-b border-rule">
-      <div className="flex min-h-11 items-center gap-2 px-3 py-1.5">
+      <div className="flex min-h-11 flex-wrap items-center gap-2 px-3 py-1.5">
         {onOpenFilters && (
           <IconButton label={t('findings.filters')} variant="secondary" onClick={onOpenFilters}>
             <IconFilter />
@@ -73,10 +73,10 @@ export function FilterBar({
           invalid={!!parsed.error}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && commit(draft)}
-          className="min-w-0 flex-1"
+          className="min-w-0 flex-1 basis-48"
         />
         <SavedViewsBar q={draft} onQueryChange={commit} sort={sort} onSortChange={onSortChange} />
-        <p className="shrink-0 text-13 text-ink-2 tnum" aria-live="polite">
+        <p className="shrink-0 text-15 text-ink-2 tnum" aria-live="polite">
           {total === undefined ? '' : t(totalMore ? 'findings.countMore' : 'findings.count', { count: total })}
         </p>
       </div>
@@ -84,14 +84,14 @@ export function FilterBar({
         {t('findings.queryHelp')}
       </p>
       {parsed.error && (
-        <p role="alert" className="px-3 pb-1.5 text-12 text-critical">
+        <p role="alert" className="px-3 pb-1.5 text-14 text-critical">
           {t('findings.queryError', { message: parsed.error })}
         </p>
       )}
       {parsed.terms.length > 0 && (
         <ul className="m-0 flex list-none flex-wrap gap-1.5 px-3 pb-2">
           {parsed.terms.map((term, i) => (
-            <li key={term.source + i} className="inline-flex h-6 items-center rounded-ctl border border-rule text-12">
+            <li key={term.source + i} className="inline-flex h-6 items-center rounded-ctl border border-rule text-14">
               <span className="ps-2 pe-1">{describeTerm(term)}</span>
               <button
                 type="button"
@@ -99,7 +99,7 @@ export function FilterBar({
                 className="grid size-6 place-items-center text-ink-2 hover:text-ink"
                 onClick={() => commit(removeTerm(draft, i))}
               >
-                <IconX width={10} height={10} />
+                <IconX width={12} height={12} />
               </button>
             </li>
           ))}

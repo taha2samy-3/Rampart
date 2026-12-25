@@ -102,7 +102,7 @@ export function BandTrendPanels({ points, days }: { points: BandTrendPoint[]; da
       }}
       onBlur={() => setHover(null)}
     >
-      <figcaption id={captionId} aria-live="polite" className="mb-2 min-h-5 text-13 text-ink tnum">
+      <figcaption id={captionId} aria-live="polite" className="mb-2 min-h-5 text-15 text-ink tnum">
         {caption}
       </figcaption>
       <div className="grid grid-cols-1 gap-x-6 gap-y-4 tablet:grid-cols-2">
@@ -110,14 +110,14 @@ export function BandTrendPanels({ points, days }: { points: BandTrendPoint[]; da
           <TrendPanel key={b} band={b} points={points} hover={hover} onMove={move} onLeave={() => setHover(null)} from={first[b]} to={last[b]} />
         ))}
       </div>
-      <div className="mt-1 flex justify-between text-12 text-ink-2 tnum" aria-hidden="true">
+      <div className="mt-1 flex justify-between text-14 text-ink-2 tnum" aria-hidden="true">
         <span>{dayLabel(first.day)}</span>
         <span>{dayLabel(last.day)}</span>
       </div>
-      <details className="mt-2 text-12">
+      <details className="mt-2 text-14">
         <summary className="cursor-pointer text-ink-2">Show the numbers</summary>
         <div className="max-h-64 overflow-auto">
-          <table className="mt-1 text-12 tnum">
+          <table className="mt-1 text-14 tnum">
             <thead>
               <tr>
                 <th className="pe-4 text-start font-medium">Day</th>
@@ -165,7 +165,7 @@ function TrendPanel({
     <LinePanel
       heading={
         <>
-          <BandShape band={band as Band} size={10} />
+          <BandShape band={band as Band} size={12} />
           <span className="font-medium">{BAND_LABEL[band as Band]}</span>
         </>
       }
@@ -221,11 +221,11 @@ function LinePanel({
   const value = at !== null ? values[at] : undefined;
   return (
     <div>
-      <div className="flex items-baseline gap-2 text-13">
+      <div className="flex items-baseline gap-2 text-15">
         {heading}
-        <span className="text-14 font-semibold tnum">{today ?? 'not counted'}</span>
-        <span className="text-12 text-ink-2">{change}</span>
-        <span className="ms-auto text-12 text-ink-2 tnum">peak {peak}</span>
+        <span className="text-16 font-semibold tnum">{today ?? 'not counted'}</span>
+        <span className="text-14 text-ink-2">{change}</span>
+        <span className="ms-auto text-14 text-ink-2 tnum">peak {peak}</span>
       </div>
       <div className="relative mt-1">
         <svg
@@ -297,7 +297,7 @@ export function CountTrendPanels({ days, series, label }: { days: string[]; seri
       }}
       onBlur={() => setHover(null)}
     >
-      <figcaption id={captionId} aria-live="polite" className="mb-2 min-h-5 text-13 text-ink tnum">
+      <figcaption id={captionId} aria-live="polite" className="mb-2 min-h-5 text-15 text-ink tnum">
         {caption}
       </figcaption>
       <div className={`grid grid-cols-1 gap-x-6 gap-y-4 ${series.length > 1 ? 'tablet:grid-cols-2' : ''}`}>
@@ -319,15 +319,15 @@ export function CountTrendPanels({ days, series, label }: { days: string[]; seri
         })}
       </div>
       {n > 1 && (
-        <div className="mt-1 flex justify-between text-12 text-ink-2 tnum" aria-hidden="true">
+        <div className="mt-1 flex justify-between text-14 text-ink-2 tnum" aria-hidden="true">
           <span>{dayLabel(days[0]!)}</span>
           <span>{dayLabel(days[n - 1]!)}</span>
         </div>
       )}
-      <details className="mt-2 text-12">
+      <details className="mt-2 text-14">
         <summary className="cursor-pointer text-ink-2">Show the numbers</summary>
         <div className="max-h-64 overflow-auto" tabIndex={0} role="region" aria-label={`${label}: the numbers`}>
-          <table className="mt-1 text-12 tnum">
+          <table className="mt-1 text-14 tnum">
             <thead>
               <tr>
                 <th scope="col" className="pe-4 text-start font-medium">Day</th>
@@ -368,11 +368,11 @@ export function BandBars({
 }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
-    <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-13">
+    <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-15">
       {rows.map((r) => (
-        <li key={r.band} className="grid grid-cols-[88px_1fr] items-center gap-3 tablet:grid-cols-[88px_1fr_13rem]">
+        <li key={r.band} className="grid grid-cols-[101px_1fr] items-center gap-3 tablet:grid-cols-[101px_1fr_13rem]">
           <span className="flex items-center gap-2">
-            <BandShape band={r.band as Band} size={10} />
+            <BandShape band={r.band as Band} size={12} />
             {BAND_LABEL[r.band as Band]}
           </span>
           <span className="block h-2" aria-hidden="true">
@@ -403,7 +403,7 @@ export function DeadlineBar({ within, late, breached }: { within: number; late: 
   ].filter((p) => p.n > 0);
   return (
     <div>
-      <div className="flex h-2 w-full max-w-[560px] gap-[2px]" aria-hidden="true">
+      <div className="flex h-2 w-full max-w-[640px] gap-[2px]" aria-hidden="true">
         {parts.map((p, i) => (
           <span
             key={p.key}
@@ -413,7 +413,7 @@ export function DeadlineBar({ within, late, breached }: { within: number; late: 
           />
         ))}
       </div>
-      <ul className="m-0 mt-1.5 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-12 text-ink-2">
+      <ul className="m-0 mt-1.5 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-14 text-ink-2">
         {parts.map((p) => (
           <li key={p.key} className="flex items-center gap-1.5">
             <span className={`${p.cls} inline-block size-2`} aria-hidden="true" />
@@ -472,15 +472,15 @@ export function VelocityBars({ weeks }: { weeks: { end: string; new: number; fix
       }}
       onBlur={() => setHover(null)}
     >
-      <figcaption id={captionId} aria-live="polite" className="mb-2 text-13 tnum">
+      <figcaption id={captionId} aria-live="polite" className="mb-2 text-15 tnum">
         {caption}
       </figcaption>
-      <div className="flex gap-3 text-12 text-ink-2" aria-hidden="true">
+      <div className="flex gap-3 text-14 text-ink-2" aria-hidden="true">
         <span className="flex items-center gap-1.5"><span className="inline-block size-2 bg-ink" />New, above the line</span>
         <span className="flex items-center gap-1.5"><span className="inline-block size-2" style={{ background: 'var(--resolved)' }} />Fixed, below</span>
         <span className="ms-auto tnum">peak {max} a week</span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="mt-1 block h-[120px] w-full" aria-hidden="true" onPointerLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="mt-1 block h-[137px] w-full" aria-hidden="true" onPointerLeave={() => setHover(null)}>
         {weeks.map((w, i) => {
           const cx = i * slot + slot / 2;
           return (
@@ -493,7 +493,7 @@ export function VelocityBars({ weeks }: { weeks: { end: string; new: number; fix
         })}
         <line x1="0" y1={mid} x2={W} y2={mid} stroke="var(--rule)" strokeWidth="1" />
       </svg>
-      <div className="mt-1 flex justify-between text-12 text-ink-2 tnum" aria-hidden="true">
+      <div className="mt-1 flex justify-between text-14 text-ink-2 tnum" aria-hidden="true">
         <span>{dayLabel(weeks[0]!.end)}</span>
         <span>{dayLabel(weeks[weeks.length - 1]!.end)}</span>
       </div>
@@ -516,7 +516,7 @@ export function CountBars({ rows, wide }: { rows: CountRow[]; wide?: boolean }) 
   const max = Math.max(1, ...rows.map((r) => r.n));
   return (
     // the rows take their columns from the list: a longer number would shorten the bar of its own row alone
-    <ul className={`m-0 grid list-none gap-x-3 gap-y-1.5 p-0 text-13 ${wide ? 'grid-cols-[minmax(0,10rem)_1fr_auto]' : 'grid-cols-[120px_1fr_auto]'}`}>
+    <ul className={`m-0 grid list-none gap-x-3 gap-y-1.5 p-0 text-15 ${wide ? 'grid-cols-[minmax(0,10rem)_1fr_auto]' : 'grid-cols-[137px_1fr_auto]'}`}>
       {rows.map((r) => (
         <li key={r.key} className="col-span-3 grid grid-cols-subgrid items-center">
           <span className={`min-w-0 truncate ${r.strong ? 'font-medium' : 'text-ink-2'}`}>{r.label}</span>
@@ -571,11 +571,11 @@ export function Gauge({ value, max, of, parts, label }: { value: number; max: nu
           ))}
         </svg>
         <p className="absolute inset-x-0 bottom-0 m-0 text-center leading-none" aria-hidden="true">
-          <span className="block text-28 font-semibold tnum">{value}</span>
-          <span className="mt-1 block text-12 text-ink-2">{of}</span>
+          <span className="block text-32 font-semibold tnum">{value}</span>
+          <span className="mt-1 block text-14 text-ink-2">{of}</span>
         </p>
       </div>
-      <ul className="m-0 grid min-w-52 flex-1 list-none grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 gap-y-1.5 p-0 text-13">
+      <ul className="m-0 grid min-w-52 flex-1 list-none grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 gap-y-1.5 p-0 text-15">
         {parts.map((p) => (
           <li key={p.key} className="col-span-3 grid grid-cols-subgrid items-center">
             <span className="inline-block size-2.5" style={{ background: p.color }} aria-hidden="true" />

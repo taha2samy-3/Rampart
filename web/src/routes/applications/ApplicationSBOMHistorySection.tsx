@@ -48,10 +48,10 @@ export function ApplicationSBOMHistorySection({ appId }: { appId: string }) {
     <section aria-labelledby="sbom-history-heading" className="mt-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h3 id="sbom-history-heading" className="m-0 text-13 font-semibold text-ink">
+          <h3 id="sbom-history-heading" className="m-0 text-15 font-semibold text-ink">
             Upload history
           </h3>
-          <p className="m-0 text-12 text-ink-2">
+          <p className="m-0 text-14 text-ink-2">
             Every SBOM upload is kept until retention removes it. The newest upload of each track is always kept.
           </p>
         </div>
@@ -98,45 +98,45 @@ export function ApplicationSBOMHistorySection({ appId }: { appId: string }) {
                 <TBody>
                   {items.map((s) => (
                     <Tr key={s.id} className="h-10">
-                      <Td className="text-12 text-ink" title={absoluteDateTime(s.created_at)}>
+                      <Td className="text-14 text-ink" title={absoluteDateTime(s.created_at)}>
                         {absoluteDateTime(s.created_at)}
                       </Td>
-                      <Td className="font-mono text-12 text-ink-2">{s.track}</Td>
-                      {manyAssets && <Td className="text-12 text-ink-2">{s.asset}</Td>}
-                      <Td align="end" className="font-mono text-12 text-ink">
+                      <Td className="font-mono text-14 text-ink-2">{s.track}</Td>
+                      {manyAssets && <Td className="text-14 text-ink-2">{s.asset}</Td>}
+                      <Td align="end" className="font-mono text-14 text-ink">
                         {s.component_count}
                       </Td>
-                      <Td className="text-12 text-ink-2">
+                      <Td className="text-14 text-ink-2">
                         {s.format}
                         {s.spec_version ? ` ${s.spec_version}` : ''}
                       </Td>
-                      <Td className="font-mono text-12 text-ink-2">{s.ingest_run_id ? shortId(s.ingest_run_id) : 'Removed'}</Td>
-                      <Td className="text-12 text-ink-2">{s.newest ? 'Current' : 'Earlier upload'}</Td>
+                      <Td className="font-mono text-14 text-ink-2">{s.ingest_run_id ? shortId(s.ingest_run_id) : 'Removed'}</Td>
+                      <Td className="text-14 text-ink-2">{s.newest ? 'Current' : 'Earlier upload'}</Td>
                     </Tr>
                   ))}
                 </TBody>
               </Table>
             </div>
             {sboms.data?.truncated && (
-              <p className="m-0 mt-2 text-12 text-ink-2">Only the newest {items.length} uploads are listed.</p>
+              <p className="m-0 mt-2 text-14 text-ink-2">Only the newest {items.length} uploads are listed.</p>
             )}
 
             <div className="mt-5 border-t border-rule pt-4">
-              <h3 className="m-0 text-13 font-semibold text-ink">Compare two uploads</h3>
+              <h3 className="m-0 text-15 font-semibold text-ink">Compare two uploads</h3>
               {items.length < 2 ? (
-                <p className="m-0 mt-1 text-12 text-ink-2">
+                <p className="m-0 mt-1 text-14 text-ink-2">
                   Only one SBOM is held{track ? ` on track ${track}` : ''}, so there is nothing to compare yet.
                 </p>
               ) : (
                 <>
                   <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <span className="text-12 text-ink-2">From</span>
+                    <span className="text-14 text-ink-2">From</span>
                     <Select label="Compare from upload" value={fromId} onValueChange={setFrom} options={options} className="sm:w-96" />
-                    <span className="text-12 text-ink-2">to</span>
+                    <span className="text-14 text-ink-2">to</span>
                     <Select label="Compare to upload" value={toId} onValueChange={setTo} options={options} className="sm:w-96" />
                   </div>
                   {!comparable ? (
-                    <p className="m-0 mt-2 text-12 text-ink-2">Choose two different uploads.</p>
+                    <p className="m-0 mt-2 text-14 text-ink-2">Choose two different uploads.</p>
                   ) : diff.isLoading ? (
                     <div className="flex h-16 items-center justify-center">
                       <Spinner />
@@ -169,7 +169,7 @@ function SBOMDiffView({
   const nothing = added.length + removed.length + versions.length + licences.length === 0;
   return (
     <div className="mt-3">
-      <p className="m-0 text-12 text-ink" data-testid="sbom-diff-summary">
+      <p className="m-0 text-14 text-ink" data-testid="sbom-diff-summary">
         {nothing
           ? `No package changed: ${unchanged} package${unchanged === 1 ? ' is' : 's are'} the same in both uploads.`
           : `${added.length} added, ${removed.length} removed, ${versions.length} changed version, ${licences.length} changed licence, ${unchanged} unchanged.`}
@@ -188,12 +188,12 @@ function PackageCell({ name, purlBase, onInspect }: { name: string; purlBase: st
       <button
         type="button"
         onClick={() => onInspect(purlBase)}
-        className="text-left font-mono text-12 text-accent hover:underline"
+        className="text-left font-mono text-14 text-accent hover:underline"
         aria-label={`History of ${name}`}
       >
         {name}
       </button>
-      <span className="max-w-xs truncate text-12 text-ink-2" title={purlBase}>
+      <span className="max-w-xs truncate text-14 text-ink-2" title={purlBase}>
         {purlBase}
       </span>
     </div>
@@ -203,7 +203,7 @@ function PackageCell({ name, purlBase, onInspect }: { name: string; purlBase: st
 function ComponentTable({ title, rows, onInspect }: { title: string; rows: DiffComponent[]; onInspect: (purlBase: string) => void }) {
   return (
     <div className="mt-4">
-      <h4 className="m-0 text-12 font-semibold text-ink">
+      <h4 className="m-0 text-14 font-semibold text-ink">
         {title} ({rows.length})
       </h4>
       <div className="mt-1 overflow-x-auto">
@@ -221,8 +221,8 @@ function ComponentTable({ title, rows, onInspect }: { title: string; rows: DiffC
                 <Td>
                   <PackageCell name={c.name} purlBase={c.purl_base} onInspect={onInspect} />
                 </Td>
-                <Td className="font-mono text-12 text-ink-2">{list(c.versions)}</Td>
-                <Td className="font-mono text-12 text-ink-2">{list(c.licenses)}</Td>
+                <Td className="font-mono text-14 text-ink-2">{list(c.versions)}</Td>
+                <Td className="font-mono text-14 text-ink-2">{list(c.licenses)}</Td>
               </Tr>
             ))}
           </TBody>
@@ -245,7 +245,7 @@ function ChangeTable({
 }) {
   return (
     <div className="mt-4">
-      <h4 className="m-0 text-12 font-semibold text-ink">
+      <h4 className="m-0 text-14 font-semibold text-ink">
         {title} ({rows.length})
       </h4>
       <div className="mt-1 overflow-x-auto">
@@ -263,8 +263,8 @@ function ChangeTable({
                 <Td>
                   <PackageCell name={c.name} purlBase={c.purl_base} onInspect={onInspect} />
                 </Td>
-                <Td className="font-mono text-12 text-ink-2">{list(what === 'versions' ? c.from_versions : c.from_licenses)}</Td>
-                <Td className="font-mono text-12 text-ink">{list(what === 'versions' ? c.to_versions : c.to_licenses)}</Td>
+                <Td className="font-mono text-14 text-ink-2">{list(what === 'versions' ? c.from_versions : c.from_licenses)}</Td>
+                <Td className="font-mono text-14 text-ink">{list(what === 'versions' ? c.to_versions : c.to_licenses)}</Td>
               </Tr>
             ))}
           </TBody>
@@ -281,9 +281,9 @@ export function PackageSeen({ appId, purlBase }: { appId: string; purlBase: stri
     queryFn: ({ signal }) => getComponentHistory(appId, purlBase, signal),
     retry: false,
   });
-  if (h.isLoading) return <p className="m-0 text-12 text-ink-2">Reading the package's history…</p>;
-  if (h.isError || !h.data) return <p className="m-0 text-12 text-ink-2">The package's history could not be read.</p>;
-  return <p className="m-0 text-12 text-ink-2" data-testid="package-seen">{seenSentence(h.data)}</p>;
+  if (h.isLoading) return <p className="m-0 text-14 text-ink-2">Reading the package's history…</p>;
+  if (h.isError || !h.data) return <p className="m-0 text-14 text-ink-2">The package's history could not be read.</p>;
+  return <p className="m-0 text-14 text-ink-2" data-testid="package-seen">{seenSentence(h.data)}</p>;
 }
 
 function seenSentence(h: { first_seen: string | null; last_seen: string | null; present: boolean; oldest_held: string | null }): string {
@@ -303,14 +303,14 @@ function PackageHistoryPanel({ appId, purlBase, onClose }: { appId: string; purl
   return (
     <section aria-labelledby="package-history-heading" className="mt-5 border-t border-rule pt-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 id="package-history-heading" className="m-0 text-13 font-semibold text-ink">
+        <h3 id="package-history-heading" className="m-0 text-15 font-semibold text-ink">
           History of <span className="font-mono">{h.data?.name || purlBase}</span>
         </h3>
-        <Button variant="secondary" className="h-7 px-2 text-12" onClick={onClose}>
+        <Button variant="secondary" className="h-7 px-2 text-14" onClick={onClose}>
           Close history
         </Button>
       </div>
-      <p className="m-0 font-mono text-12 text-ink-2">{purlBase}</p>
+      <p className="m-0 font-mono text-14 text-ink-2">{purlBase}</p>
       {h.isLoading ? (
         <div className="flex h-16 items-center justify-center">
           <Spinner />
@@ -319,8 +319,8 @@ function PackageHistoryPanel({ appId, purlBase, onClose }: { appId: string; purl
         <ProblemMessage problem={toProblem(h.error)} title="Could not read the history of the package" onRetry={() => void h.refetch()} />
       ) : (
         <>
-          <p className="m-0 mt-2 text-12 text-ink">{seenSentence(h.data)}</p>
-          <p className="m-0 text-12 text-ink-2">
+          <p className="m-0 mt-2 text-14 text-ink">{seenSentence(h.data)}</p>
+          <p className="m-0 text-14 text-ink-2">
             Read from {h.data.sboms_held} SBOM{h.data.sboms_held === 1 ? '' : 's'} held
             {h.data.oldest_held ? `, the oldest from ${absoluteDate(h.data.oldest_held)}` : ''}.
           </p>
@@ -339,13 +339,13 @@ function PackageHistoryPanel({ appId, purlBase, onClose }: { appId: string; purl
                 <TBody>
                   {h.data.versions.map((v) => (
                     <Tr key={v.version}>
-                      <Td className="font-mono text-12 text-ink">{v.version || 'No version given'}</Td>
-                      <Td className="text-12 text-ink-2">{absoluteDate(v.first_seen)}</Td>
-                      <Td className="text-12 text-ink-2">{absoluteDate(v.last_seen)}</Td>
-                      <Td align="end" className="font-mono text-12 text-ink-2">
+                      <Td className="font-mono text-14 text-ink">{v.version || 'No version given'}</Td>
+                      <Td className="text-14 text-ink-2">{absoluteDate(v.first_seen)}</Td>
+                      <Td className="text-14 text-ink-2">{absoluteDate(v.last_seen)}</Td>
+                      <Td align="end" className="font-mono text-14 text-ink-2">
                         {v.sboms}
                       </Td>
-                      <Td className="font-mono text-12 text-ink-2">{v.tracks.join(', ')}</Td>
+                      <Td className="font-mono text-14 text-ink-2">{v.tracks.join(', ')}</Td>
                     </Tr>
                   ))}
                 </TBody>

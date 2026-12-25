@@ -14,7 +14,7 @@ export function Facets({ q, onQueryChange }: { q: string; onQueryChange: (q: str
   const risk = fieldValues(q, 'risk');
   const state = fieldValues(q, 'state');
   return (
-    <div className="flex flex-col gap-4 px-3 py-3 text-13">
+    <div className="flex flex-col gap-4 px-3 py-3 text-15">
       <fieldset className="m-0 border-0 p-0">
         <legend className="mb-1 p-0 font-semibold">{t('findings.facetRisk')}</legend>
         {BANDS.map((b) => (
@@ -25,7 +25,7 @@ export function Facets({ q, onQueryChange }: { q: string; onQueryChange: (q: str
               checked={risk.includes(b)}
               onChange={() => onQueryChange(toggleFieldValue(q, 'risk', b))}
             />
-            <BandShape band={b} size={11} />
+            <BandShape band={b} size={13} />
             <span>{BAND_LABEL[b]}</span>
           </label>
         ))}
@@ -44,7 +44,7 @@ export function Facets({ q, onQueryChange }: { q: string; onQueryChange: (q: str
           </label>
         ))}
       </fieldset>
-      <p className="text-12 text-ink-2">{t('findings.facetsLater')}</p>
+      <p className="text-14 text-ink-2">{t('findings.facetsLater')}</p>
     </div>
   );
 }

@@ -25,13 +25,13 @@ export class ErrorBoundary extends Component<{ children: ReactNode; scope?: stri
 export function ErrorView({ error }: { error: unknown }) {
   const message = error instanceof Error ? error.message : String(error);
   return (
-    <div role="alert" className="max-w-[56ch] p-6 text-13">
-      <h2 className="flex items-center gap-1.5 text-16 font-semibold">
+    <div role="alert" className="max-w-[56ch] p-6 text-15">
+      <h2 className="flex items-center gap-1.5 text-18 font-semibold">
         <IconWarning className="text-critical" />
         {i18n.t('error.boundaryTitle')}
       </h2>
       <p className="mt-1 text-ink-2">{i18n.t('error.boundaryNext')}</p>
-      <pre className="mt-2 overflow-x-auto border border-rule bg-chrome p-2 font-mono text-12">{message}</pre>
+      <pre className="mt-2 overflow-x-auto border border-rule bg-chrome p-2 font-mono text-14">{message}</pre>
       <Button className="mt-3" onClick={() => window.location.reload()}>
         {i18n.t('error.reload')}
       </Button>

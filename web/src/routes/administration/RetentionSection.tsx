@@ -14,22 +14,22 @@ export function RetentionSection() {
   };
   return (
     <section className="mt-8" aria-labelledby="retention-h">
-      <h2 id="retention-h" className="text-13 font-semibold">{t('retention.title')}</h2>
-      <p className="m-0 mt-1 max-w-[72ch] text-13 text-ink-2">{t('retention.intro')}</p>
-      {q.isPending && <div className="mt-3" aria-busy="true" aria-label={t('common.loading')}><Skeleton className="h-24 max-w-[640px]" /></div>}
+      <h2 id="retention-h" className="text-15 font-semibold">{t('retention.title')}</h2>
+      <p className="m-0 mt-1 max-w-[72ch] text-15 text-ink-2">{t('retention.intro')}</p>
+      {q.isPending && <div className="mt-3" aria-busy="true" aria-label={t('common.loading')}><Skeleton className="h-24 max-w-[731px]" /></div>}
       {q.isError && <div className="mt-3"><ProblemMessage problem={toProblem(q.error)} title={t('retention.failed')} onRetry={() => void q.refetch()} /></div>}
       {q.data && (
         <>
-          {!q.data.enabled && <p className="m-0 mt-3 max-w-[72ch] text-13 font-semibold">{t('retention.off')}</p>}
-          {q.data.stopped && <p className="m-0 mt-3 max-w-[72ch] text-13"><strong>{t('retention.stopped')}</strong> {q.data.stopped}</p>}
+          {!q.data.enabled && <p className="m-0 mt-3 max-w-[72ch] text-15 font-semibold">{t('retention.off')}</p>}
+          {q.data.stopped && <p className="m-0 mt-3 max-w-[72ch] text-15"><strong>{t('retention.stopped')}</strong> {q.data.stopped}</p>}
           {q.data.problems.map((p) => (
-            <p key={p.resource} className="m-0 mt-3 max-w-[72ch] text-13"><strong>{t('retention.refused', { resource: p.resource })}</strong> {p.error}</p>
+            <p key={p.resource} className="m-0 mt-3 max-w-[72ch] text-15"><strong>{t('retention.refused', { resource: p.resource })}</strong> {p.error}</p>
           ))}
           {q.data.periods.length > 0 && (
-            <div className="mt-3 max-w-[760px]">
+            <div className="mt-3 max-w-[869px]">
               <div className="overflow-x-auto">
-                <Table aria-label={t('retention.title')} className="min-w-[620px]">
-                  <colgroup><col /><col className="w-[140px]" /><col className="w-[230px]" /></colgroup>
+                <Table aria-label={t('retention.title')} className="min-w-[709px]">
+                  <colgroup><col /><col className="w-[160px]" /><col className="w-[263px]" /></colgroup>
                   <THead>
                     <tr>
                       <Th>{t('retention.kind')}</Th>
@@ -50,7 +50,7 @@ export function RetentionSection() {
               </div>
             </div>
           )}
-          {q.data.resources.length > 0 && <p className="m-0 mt-2 text-12 text-ink-2">{t('retention.inForce', { resources: q.data.resources.join(', ') })}</p>}
+          {q.data.resources.length > 0 && <p className="m-0 mt-2 text-14 text-ink-2">{t('retention.inForce', { resources: q.data.resources.join(', ') })}</p>}
         </>
       )}
     </section>

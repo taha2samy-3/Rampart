@@ -47,8 +47,8 @@ export function ComplianceRoute({ search }: { search?: ComplianceSearch } = {}) 
   const mayAttest = !at && can(app || undefined, 'compliance.attest');
 
   return (
-    <div className="mx-auto max-w-[1080px] px-6 py-5">
-      <h1 className="display text-28">{t('compliance.title')}</h1>
+    <div className="mx-auto max-w-[1234px] px-6 py-5">
+      <h1 className="display text-32">{t('compliance.title')}</h1>
       {frameworks.data?.length === 0 && <EmptyState className="p-0 text-left" title={t('compliance.emptyTitle')} />}
       {fw && (
         <>
@@ -58,16 +58,16 @@ export function ComplianceRoute({ search }: { search?: ComplianceSearch } = {}) 
             {!app && (history.data?.length ?? 0) > 0 && (
               <Select label={t('compliance.asOf')} value={day} onValueChange={setDay} options={[{ value: '', label: t('compliance.today') }, ...(history.data ?? []).map((d) => ({ value: d, label: d }))]} />
             )}
-            <a className="ms-auto text-13" href={taxonomyCsvUrl(fw, app || undefined, at || undefined)} download>{t('compliance.export')}</a>
+            <a className="ms-auto text-15" href={taxonomyCsvUrl(fw, app || undefined, at || undefined)} download>{t('compliance.export')}</a>
           </div>
           {fwInfo && (
             <div className="mt-4 flex items-center gap-3">
               <FrameworkMark id={fwInfo.id} name={fwInfo.name} origin={fwInfo.origin} logo={fwInfo.logo} size={36} />
-              <h2 className="display m-0 text-16">{fwInfo.name} <span className="font-normal text-ink-2">{fwInfo.version}</span></h2>
+              <h2 className="display m-0 text-18">{fwInfo.name} <span className="font-normal text-ink-2">{fwInfo.version}</span></h2>
             </div>
           )}
           {st && (
-            <div className="mt-2 max-w-[80ch] text-12 text-ink-2">
+            <div className="mt-2 max-w-[80ch] text-14 text-ink-2">
               {st.note && <p className="m-0">{st.note}</p>}
               {st.scope && <p className="m-0 mt-1">{t('compliance.scopeNote', { scope: st.scope })}</p>}
               <p className="m-0 mt-1">{t('compliance.meaning')}</p>
@@ -82,8 +82,8 @@ export function ComplianceRoute({ search }: { search?: ComplianceSearch } = {}) 
             </div>
           )}
           {broken.length > 0 && (
-            <section aria-labelledby="fw-broken" className="mt-3 max-w-[80ch] text-12">
-              <h2 id="fw-broken" className="m-0 text-13 font-semibold">{t('compliance.broken')}</h2>
+            <section aria-labelledby="fw-broken" className="mt-3 max-w-[80ch] text-14">
+              <h2 id="fw-broken" className="m-0 text-15 font-semibold">{t('compliance.broken')}</h2>
               <p className="m-0 text-ink-2">{t('compliance.brokenHelp')}</p>
               <ul className="m-0 mt-1 ps-5">
                 {broken.map((b) => <li key={`${b.origin}-${b.id}`}><span className="font-medium">{b.name}</span>: {b.error}</li>)}
@@ -93,14 +93,14 @@ export function ComplianceRoute({ search }: { search?: ComplianceSearch } = {}) 
           <div className="mt-3">
             {status.isPending && (
               <div aria-busy="true" aria-label={t('common.loading')}>
-                {Array.from({ length: 6 }, (_, i) => <div key={i} className="flex h-[46px] items-center border-b border-rule"><Skeleton className="h-3 flex-1" /></div>)}
+                {Array.from({ length: 6 }, (_, i) => <div key={i} className="flex h-[53px] items-center border-b border-rule"><Skeleton className="h-3 flex-1" /></div>)}
               </div>
             )}
             {status.isError && <StatusError problem={toProblem(status.error)} onRetry={() => void status.refetch()} />}
             {st && (
               <div className="overflow-x-auto">
-                <Table aria-label={t('compliance.tableLabel')} className="min-w-[680px]">
-                  <colgroup><col className="w-[100px]" /><col /><col className="w-[300px]" /><col className="w-[230px]" /></colgroup>
+                <Table aria-label={t('compliance.tableLabel')} className="min-w-[777px]">
+                  <colgroup><col className="w-[114px]" /><col /><col className="w-[343px]" /><col className="w-[263px]" /></colgroup>
                   <THead>
                     <tr>
                       <Th>{t('compliance.colControl')}</Th>
@@ -132,18 +132,18 @@ function ControlRow({ c, onAttest }: { c: ControlStatus; onAttest?: () => void }
   const acceptedQuery = c.query ? c.query.replace(ACTIVE, 'state:risk_accepted') : '';
   return (
     <Tr className="align-top">
-      <Td className="py-2 font-mono text-12">{c.id}</Td>
+      <Td className="py-2 font-mono text-14">{c.id}</Td>
       <Td className="!whitespace-normal py-2">
         {c.name}
-        {c.description && <span className="block text-12 text-ink-2">{c.description}</span>}
+        {c.description && <span className="block text-14 text-ink-2">{c.description}</span>}
       </Td>
       <Td className="!whitespace-normal py-2">
         {/* plain words, no pill: colour is for risk (docs/13 §6); "not met" is the one that is bold */}
         <span className={c.status === 'open' ? 'font-semibold' : c.status === 'not_assessed' ? 'text-ink-2' : ''}>{t(`compliance.status.${c.status}`)}</span>
-        {c.reason && <span className="block text-12 text-ink-2">{c.reason}</span>}
-        {!c.manual && c.evidence && c.evidence.length > 0 && <span className="block text-12 text-ink-2">{t('compliance.evidence', { tools: c.evidence.join(', ') })}</span>}
+        {c.reason && <span className="block text-14 text-ink-2">{c.reason}</span>}
+        {!c.manual && c.evidence && c.evidence.length > 0 && <span className="block text-14 text-ink-2">{t('compliance.evidence', { tools: c.evidence.join(', ') })}</span>}
         {c.attestation?.evidence_url && (
-          <a className="block text-12" href={c.attestation.evidence_url} rel="noreferrer noopener" target="_blank">{t('compliance.evidenceLink')}</a>
+          <a className="block text-14" href={c.attestation.evidence_url} rel="noreferrer noopener" target="_blank">{t('compliance.evidenceLink')}</a>
         )}
         {onAttest && <Button className="mt-1" onClick={onAttest}>{t('compliance.attest')}</Button>}
       </Td>
@@ -157,7 +157,7 @@ function ControlRow({ c, onAttest }: { c: ControlStatus; onAttest?: () => void }
               {c.open}: {openText(c.bands, t)}
             </span>
             {c.query && (
-              <Link to="/findings" search={{ q: c.query }} className="block text-12" title={c.query_exact === false ? t('compliance.partialLinkHelp') : undefined}>
+              <Link to="/findings" search={{ q: c.query }} className="block text-14" title={c.query_exact === false ? t('compliance.partialLinkHelp') : undefined}>
                 {c.query_exact === false ? t('compliance.partialLink') : t('compliance.seeFindings')}
               </Link>
             )}
@@ -167,9 +167,9 @@ function ControlRow({ c, onAttest }: { c: ControlStatus; onAttest?: () => void }
         )}
         {accepted > 0 && (
           acceptedQuery ? (
-            <Link to="/findings" search={{ q: acceptedQuery }} className="block text-12">{t('compliance.accepted', { count: accepted })}</Link>
+            <Link to="/findings" search={{ q: acceptedQuery }} className="block text-14">{t('compliance.accepted', { count: accepted })}</Link>
           ) : (
-            <span className="block text-12 text-ink-2">{t('compliance.accepted', { count: accepted })}</span>
+            <span className="block text-14 text-ink-2">{t('compliance.accepted', { count: accepted })}</span>
           )
         )}
       </Td>
@@ -222,7 +222,7 @@ export function AttestDialog({ framework, control, application, onClose }: { fra
       onClose();
     },
   });
-  const field = 'rounded-ctl border border-rule bg-surface px-3 py-1.5 text-13 text-ink focus:outline-none focus:ring-1 focus:ring-accent';
+  const field = 'rounded-ctl border border-rule bg-surface px-3 py-1.5 text-15 text-ink focus:outline-none focus:ring-1 focus:ring-accent';
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent title={t('compliance.attestTitle', { id: control.id })} description={t('compliance.attestDescription')}>
@@ -233,34 +233,34 @@ export function AttestDialog({ framework, control, application, onClose }: { fra
             if (note.trim()) mutation.mutate();
           }}
         >
-          <p className="m-0 text-13">{control.name}</p>
+          <p className="m-0 text-15">{control.name}</p>
           <fieldset className="m-0 flex gap-4 border-0 p-0">
-            <legend className="mb-1.5 text-13 font-medium">{t('compliance.colStatus')}</legend>
+            <legend className="mb-1.5 text-15 font-medium">{t('compliance.colStatus')}</legend>
             {(['passed', 'failed'] as const).map((v) => (
-              <label key={v} className="inline-flex items-center gap-1.5 text-13">
+              <label key={v} className="inline-flex items-center gap-1.5 text-15">
                 <input type="radio" name="met" value={v} checked={met === v} onChange={() => setMet(v)} />
                 {v === 'passed' ? t('compliance.attestMet') : t('compliance.attestNotMet')}
               </label>
             ))}
           </fieldset>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={noteId} className="text-13 font-medium">{t('compliance.attestNote')}</label>
+            <label htmlFor={noteId} className="text-15 font-medium">{t('compliance.attestNote')}</label>
             <textarea id={noteId} rows={3} required maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)}
               placeholder={t('compliance.attestNotePlaceholder')} className={`resize-y ${field}`} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={linkId} className="text-13 font-medium">{t('compliance.attestEvidence')}</label>
+            <label htmlFor={linkId} className="text-15 font-medium">{t('compliance.attestEvidence')}</label>
             <input id={linkId} type="url" pattern="https://.*" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" className={field} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={ownerId} className="text-13 font-medium">{t('compliance.attestOwner')}</label>
+            <label htmlFor={ownerId} className="text-15 font-medium">{t('compliance.attestOwner')}</label>
             <input id={ownerId} type="text" maxLength={200} value={owner} onChange={(e) => setOwner(e.target.value)} aria-describedby={`${ownerId}-help`} className={`w-full ${field}`} />
-            <span id={`${ownerId}-help`} className="text-12 text-ink-2">{t('compliance.attestOwnerHelp')}</span>
+            <span id={`${ownerId}-help`} className="text-14 text-ink-2">{t('compliance.attestOwnerHelp')}</span>
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={untilId} className="text-13 font-medium">{t('compliance.attestExpires')}</label>
+            <label htmlFor={untilId} className="text-15 font-medium">{t('compliance.attestExpires')}</label>
             <input id={untilId} type="date" required min={utcDay(1)} max={utcDay(3 * 365 - 1)} value={until} onChange={(e) => setUntil(e.target.value)} aria-describedby={untilHelp} className={`w-fit ${field}`} />
-            <span id={untilHelp} className="text-12 text-ink-2">{t('compliance.attestExpiresHelp')}</span>
+            <span id={untilHelp} className="text-14 text-ink-2">{t('compliance.attestExpiresHelp')}</span>
           </div>
           {mutation.isError && <ProblemMessage problem={toProblem(mutation.error)} title={t('compliance.attestFailed')} />}
           <div className="flex justify-end gap-2 pt-2">
@@ -282,7 +282,7 @@ function StatusError({ problem, onRetry }: { problem: ReturnType<typeof toProble
   const { t } = useTranslation();
   if (problem.status === 404 && problem.detail) {
     return (
-      <div role="status" data-testid="compliance-refusal" className="border-s-2 border-rule ps-3 text-13">
+      <div role="status" data-testid="compliance-refusal" className="border-s-2 border-rule ps-3 text-15">
         <p className="m-0 font-semibold text-ink">{t('compliance.refusedTitle')}</p>
         <p className="m-0 mt-0.5 max-w-[80ch] text-ink-2">{problem.detail}</p>
       </div>

@@ -51,8 +51,8 @@ export function ApplicationAttestSection({ app }: { app: ApplicationPage }) {
 
   return (
     <section className="mt-8 border-t border-rule pt-6" aria-labelledby="app-attest-section">
-      <h2 id="app-attest-section" className="text-16 font-semibold text-ink">Manual controls</h2>
-      <p className="m-0 text-12 text-ink-2">
+      <h2 id="app-attest-section" className="text-18 font-semibold text-ink">Manual controls</h2>
+      <p className="m-0 text-14 text-ink-2">
         Controls that no scan can read, such as a threat-model sign-off. A maintainer records whether each is met for this
         application, with what was checked and when the reading ends.
       </p>
@@ -87,32 +87,32 @@ export function ApplicationAttestSection({ app }: { app: ApplicationPage }) {
             <TBody>
               {rows.map(({ fw, control }) => (
                 <Tr key={`${fw.id}/${control.id}`} className="h-11">
-                  <Td className="text-12 text-ink-2">{fw.name}</Td>
+                  <Td className="text-14 text-ink-2">{fw.name}</Td>
                   <Td>
                     <div className="flex flex-col">
                       <span className="font-medium text-ink">{control.name}</span>
-                      <span className="font-mono text-12 text-ink-2">{control.id}</span>
+                      <span className="font-mono text-14 text-ink-2">{control.id}</span>
                     </div>
                   </Td>
                   <Td>
-                    <span className="text-12 text-ink" title={control.reason}>{READING[control.status] ?? control.status}</span>
+                    <span className="text-14 text-ink" title={control.reason}>{READING[control.status] ?? control.status}</span>
                   </Td>
-                  <Td className="text-12 text-ink-2">
+                  <Td className="text-14 text-ink-2">
                     {control.attestation ? (control.attestation.owner || control.attestation.attested_by).replace(/^(user|team):/, '') : '—'}
                   </Td>
-                  <Td className="text-12 text-ink-2">
+                  <Td className="text-14 text-ink-2">
                     {control.attestation && control.status !== 'not_assessed' ? absoluteDate(control.attestation.expires_at) : '—'}
                   </Td>
-                  <Td className="text-12 text-ink-2">
+                  <Td className="text-14 text-ink-2">
                     <TicketCell control={control} mayRetry={mayRetry} busy={retry.isPending} onRetry={(id) => retry.mutate(id)} />
                   </Td>
                   <Td align="end">
                     {mayAttest ? (
-                      <Button variant="ghost" onClick={() => setAttesting({ framework: fw.id, control })} className="h-7 px-2.5 text-12 text-accent hover:bg-accent/10 hover:text-accent">
+                      <Button variant="ghost" onClick={() => setAttesting({ framework: fw.id, control })} className="h-7 px-2.5 text-14 text-accent hover:bg-accent/10 hover:text-accent">
                         {control.attestation ? 'Attest again' : 'Attest'}
                       </Button>
                     ) : (
-                      <span className="text-12 text-ink-2" title="Recording an attestation needs the maintainer role on this application">Needs maintainer</span>
+                      <span className="text-14 text-ink-2" title="Recording an attestation needs the maintainer role on this application">Needs maintainer</span>
                     )}
                   </Td>
                 </Tr>
@@ -142,8 +142,8 @@ function TicketCell({ control, mayRetry, busy, onRetry }: { control: ControlStat
   return (
     <span className="flex flex-col items-start gap-1">
       <span className="text-critical dark:text-critical">Could not be opened</span>
-      {t.error && <span className="max-w-[16rem] break-words text-12" title={t.error}>{t.error}</span>}
-      {mayRetry && <Button variant="ghost" disabled={busy} onClick={() => onRetry(a.id)} className="h-6 px-2 text-12 text-accent">Try again</Button>}
+      {t.error && <span className="max-w-[16rem] break-words text-14" title={t.error}>{t.error}</span>}
+      {mayRetry && <Button variant="ghost" disabled={busy} onClick={() => onRetry(a.id)} className="h-6 px-2 text-14 text-accent">Try again</Button>}
     </span>
   );
 }

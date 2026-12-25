@@ -48,7 +48,7 @@ interface ComponentRow {
 function LatestCell({ c }: { c: ComponentRow }) {
   if (!c.latest_version) {
     return (
-      <span className="text-12 text-ink-2" title={c.latest_error || 'No package registry is declared for this ecosystem, or none has answered yet.'}>
+      <span className="text-14 text-ink-2" title={c.latest_error || 'No package registry is declared for this ecosystem, or none has answered yet.'}>
         {c.latest_error ? 'Not found' : 'Not checked'}
       </span>
     );
@@ -61,8 +61,8 @@ function LatestCell({ c }: { c: ComponentRow }) {
   ].filter(Boolean).join(', ');
   return (
     <span className="flex flex-col" title={detail || undefined}>
-      <span className="font-mono text-12 text-ink">{c.latest_version}</span>
-      <span className={`text-12 ${behind ? 'text-medium' : 'text-ink-2'}`}>
+      <span className="font-mono text-14 text-ink">{c.latest_version}</span>
+      <span className={`text-14 ${behind ? 'text-medium' : 'text-ink-2'}`}>
         {c.outdated === 'current' ? 'Up to date' : c.outdated ? `Behind (${c.outdated})` : 'Not comparable'}
       </span>
     </span>
@@ -120,10 +120,10 @@ export function InventoryRoute() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto p-6">
       <div className="mb-6 flex flex-col gap-1">
-        <h1 className="display text-20 font-semibold text-ink">
+        <h1 className="display text-22 font-semibold text-ink">
           {t('nav.inventory', { defaultValue: 'Software & Asset Inventory' })}
         </h1>
-        <p className="text-13 text-ink-2">
+        <p className="text-15 text-ink-2">
           {t('inventory.subtitle', { defaultValue: 'Explore scanned repositories, container images, hosts, and third-party software bill of materials (SBOM) packages.' })}
         </p>
       </div>
@@ -159,7 +159,10 @@ export function InventoryRoute() {
               Assets automatically populate when SARIF, CycloneDX, or container scanner reports are ingested.
             </EmptyState>
           ) : (
-            <Table aria-label="Assets table">
+            <Table aria-label="Assets table" className="min-w-[720px]">
+              <colgroup>
+                <col /><col className="w-[116px]" /><col className="w-[183px]" /><col className="w-[91px]" /><col className="w-[76px]" /><col className="w-[142px]" />
+              </colgroup>
               <THead>
                 <tr>
                   <Th>Asset / Target</Th>
@@ -177,20 +180,20 @@ export function InventoryRoute() {
                       <Link
                         to="/findings"
                         search={{ q: `asset:${ast.id}` }}
-                        className="text-accent no-underline hover:underline font-mono text-12"
+                        className="text-accent no-underline hover:underline font-mono text-14"
                       >
                         {ast.name}
                       </Link>
                     </Td>
-                    <Td className="text-12 text-ink-2 capitalize">{ast.kind}</Td>
-                    <Td className="text-12 text-ink">{ast.application_name || '—'}</Td>
-                    <Td align="end" className="text-12 font-medium text-critical">
+                    <Td className="text-14 text-ink-2 capitalize">{ast.kind}</Td>
+                    <Td className="text-14 text-ink">{ast.application_name || '—'}</Td>
+                    <Td align="end" className="text-14 font-medium text-critical">
                       {ast.critical_findings}
                     </Td>
-                    <Td align="end" className="text-12 font-medium text-high">
+                    <Td align="end" className="text-14 font-medium text-high">
                       {ast.high_findings}
                     </Td>
-                    <Td align="end" className="text-12 font-medium text-ink">
+                    <Td align="end" className="text-14 font-medium text-ink">
                       {ast.total_findings}
                     </Td>
                   </Tr>
@@ -216,7 +219,7 @@ export function InventoryRoute() {
           ) : (
             <>
             {componentsQuery.data?.truncated && (
-              <p className="m-0 text-12 text-ink-2">{t('inventory.truncated', { shown: components.length, total: componentsQuery.data.total })}</p>
+              <p className="m-0 text-14 text-ink-2">{t('inventory.truncated', { shown: components.length, total: componentsQuery.data.total })}</p>
             )}
             <Table aria-label="Components table">
               <THead>
@@ -237,29 +240,29 @@ export function InventoryRoute() {
                   <Tr key={`${c.asset_id ?? ''}|${c.track ?? ''}|${c.purl}`} className="h-12">
                     <Td className="font-medium text-ink">
                       <div className="flex flex-col">
-                        <span className="font-mono text-12">{c.name}</span>
-                        <span className="text-12 text-ink-2 truncate max-w-sm">{c.purl}</span>
+                        <span className="font-mono text-14">{c.name}</span>
+                        <span className="text-14 text-ink-2 truncate max-w-sm">{c.purl}</span>
                       </div>
                     </Td>
                     <Td>
                       <span className="flex flex-col" title={c.published_at ? `Published ${absoluteDate(c.published_at)}` : undefined}>
-                        <span className="font-mono text-12 text-ink-2">{c.version}</span>
-                        {c.published_at && <span className="text-12 text-ink-2">{ageInWords(c.published_at)}</span>}
+                        <span className="font-mono text-14 text-ink-2">{c.version}</span>
+                        {c.published_at && <span className="text-14 text-ink-2">{ageInWords(c.published_at)}</span>}
                       </span>
                     </Td>
                     <Td><LatestCell c={c} /></Td>
-                    <Td className="text-12 text-ink-2 uppercase">{c.type}</Td>
-                    <Td className="text-12 text-ink">{c.application_name || '—'}</Td>
-                    <Td className="text-12 text-ink-2">
+                    <Td className="text-14 text-ink-2 uppercase">{c.type}</Td>
+                    <Td className="text-14 text-ink">{c.application_name || '—'}</Td>
+                    <Td className="text-14 text-ink-2">
                       <span className="block max-w-[14rem] truncate" title={c.asset_name}>{c.asset_name || '—'}</span>
                     </Td>
-                    <Td className="font-mono text-12 text-ink-2">{c.track || '—'}</Td>
-                    <Td className="text-12 text-ink-2">{c.license || 'Unknown'}</Td>
+                    <Td className="font-mono text-14 text-ink-2">{c.track || '—'}</Td>
+                    <Td className="text-14 text-ink-2">{c.license || 'Unknown'}</Td>
                     <Td align="end">
                       <Link
                         to="/findings"
                         search={{ q: `purl:"${purlBase(c.purl)}"` }}
-                        className="text-12 font-medium text-accent hover:underline"
+                        className="text-14 font-medium text-accent hover:underline"
                       >
                         {c.vulnerabilities > 0 ? `${c.vulnerabilities} open` : 'Clean'}
                       </Link>

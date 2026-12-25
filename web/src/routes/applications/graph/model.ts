@@ -231,8 +231,8 @@ export function visibleTree(index: GraphIndex, expanded: Set<string>, onlyRisk: 
   return { root, items, truncated };
 }
 
-export const COL_WIDTH = 264;
-export const ROW_HEIGHT = 28;
+export const COL_WIDTH = 302;
+export const ROW_HEIGHT = 32;
 
 /** Left to right, a level to a column; a leaf takes the next row and a parent sits at the middle of its first and last child. */
 export function layoutTree(tree: VisibleTree): { width: number; height: number } {

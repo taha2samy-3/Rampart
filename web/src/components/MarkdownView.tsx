@@ -37,7 +37,7 @@ function renderInline(text: string): React.ReactNode[] {
       nodes.push(
         <code
           key={`code-${match.index}`}
-          className="rounded border border-rule bg-chrome px-1 py-0.5 font-mono text-12 text-ink"
+          className="rounded border border-rule bg-chrome px-1 py-0.5 font-mono text-14 text-ink"
         >
           {inlineCode}
         </code>
@@ -235,34 +235,34 @@ export function MarkdownView({ content, className }: MarkdownViewProps) {
   const blocks = parseBlocks(content);
 
   return (
-    <div className={cn('markdown-body space-y-2.5 text-13 text-ink [overflow-wrap:anywhere]', className)}>
+    <div className={cn('markdown-body space-y-2.5 text-15 text-ink [overflow-wrap:anywhere]', className)}>
       {blocks.map((block, idx) => {
         switch (block.type) {
           case 'heading': {
             const headingContent = renderInline(block.text);
             if (block.level === 1) {
               return (
-                <h2 key={idx} className="mt-4 mb-2 text-16 font-bold tracking-tight text-ink">
+                <h2 key={idx} className="mt-4 mb-2 text-18 font-bold tracking-tight text-ink">
                   {headingContent}
                 </h2>
               );
             }
             if (block.level === 2) {
               return (
-                <h3 key={idx} className="mt-3.5 mb-1.5 text-14 font-semibold tracking-tight text-ink">
+                <h3 key={idx} className="mt-3.5 mb-1.5 text-16 font-semibold tracking-tight text-ink">
                   {headingContent}
                 </h3>
               );
             }
             if (block.level === 3) {
               return (
-                <h4 key={idx} className="mt-3 mb-1 text-13 font-semibold tracking-tight text-ink">
+                <h4 key={idx} className="mt-3 mb-1 text-15 font-semibold tracking-tight text-ink">
                   {headingContent}
                 </h4>
               );
             }
             return (
-              <h5 key={idx} className="mt-2.5 mb-1 text-12 font-semibold uppercase tracking-wider text-ink-2">
+              <h5 key={idx} className="mt-2.5 mb-1 text-14 font-semibold uppercase tracking-wider text-ink-2">
                 {headingContent}
               </h5>
             );
@@ -271,7 +271,7 @@ export function MarkdownView({ content, className }: MarkdownViewProps) {
             return (
               <pre
                 key={idx}
-                className="my-2 max-h-80 overflow-x-auto rounded border border-rule bg-chrome p-3 font-mono text-12 leading-relaxed text-ink"
+                className="my-2 max-h-80 overflow-x-auto rounded border border-rule bg-chrome p-3 font-mono text-14 leading-relaxed text-ink"
               >
                 <code>{block.code}</code>
               </pre>
@@ -280,7 +280,7 @@ export function MarkdownView({ content, className }: MarkdownViewProps) {
             return (
               <blockquote
                 key={idx}
-                className="my-2 border-l-2 border-accent pl-3 text-13 italic text-ink-2"
+                className="my-2 border-l-2 border-accent pl-3 text-15 italic text-ink-2"
               >
                 {block.lines.map((l, li) => (
                   <p key={li} className="m-0 leading-relaxed">
@@ -291,7 +291,7 @@ export function MarkdownView({ content, className }: MarkdownViewProps) {
             );
           case 'ul':
             return (
-              <ul key={idx} className="my-1.5 list-disc space-y-1 pl-5 text-13 leading-relaxed text-ink">
+              <ul key={idx} className="my-1.5 list-disc space-y-1 pl-5 text-15 leading-relaxed text-ink">
                 {block.items.map((it, itemIdx) => (
                   <li key={itemIdx}>{renderInline(it)}</li>
                 ))}
@@ -299,7 +299,7 @@ export function MarkdownView({ content, className }: MarkdownViewProps) {
             );
           case 'ol':
             return (
-              <ol key={idx} className="my-1.5 list-decimal space-y-1 pl-5 text-13 leading-relaxed text-ink">
+              <ol key={idx} className="my-1.5 list-decimal space-y-1 pl-5 text-15 leading-relaxed text-ink">
                 {block.items.map((it, itemIdx) => (
                   <li key={itemIdx}>{renderInline(it)}</li>
                 ))}

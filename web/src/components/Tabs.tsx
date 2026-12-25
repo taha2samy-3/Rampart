@@ -17,7 +17,7 @@ export function TabsTrigger({ value, children }: { value: string; children: Reac
     <T.Trigger
       value={value}
       className={cn(
-        'h-9 shrink-0 whitespace-nowrap border-b-2 border-transparent text-13 text-ink-2 hover:text-ink',
+        'h-9 shrink-0 whitespace-nowrap border-b-2 border-transparent text-15 text-ink-2 hover:text-ink',
         'data-[state=active]:border-accent data-[state=active]:font-semibold data-[state=active]:text-ink',
       )}
     >

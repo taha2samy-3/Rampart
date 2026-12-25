@@ -15,7 +15,7 @@ export function NodeInspector({
   onSelect: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  if (!node) return <p className="p-4 text-13 text-ink-2">{t('apps.graph.inspectorEmpty')}</p>;
+  if (!node) return <p className="p-4 text-15 text-ink-2">{t('apps.graph.inspectorEmpty')}</p>;
 
   const usedBy = index.parents.get(node.id) ?? [];
   const dependsOn = index.children.get(node.id) ?? [];
@@ -23,11 +23,11 @@ export function NodeInspector({
   const name = (id: string) => index.byId.get(id)?.name ?? id;
 
   return (
-    <div className="space-y-5 p-4 text-13">
+    <div className="space-y-5 p-4 text-15">
       <header>
-        <h3 className="break-words text-14 font-semibold">{node.name}{node.version && <span className="ms-2 font-normal text-ink-2">{node.version}</span>}</h3>
+        <h3 className="break-words text-16 font-semibold">{node.name}{node.version && <span className="ms-2 font-normal text-ink-2">{node.version}</span>}</h3>
         <p className="mt-0.5 text-ink-2">{t(`apps.graph.${role}`, { depth: node.depth })}</p>
-        {node.purl && <p className="mt-2 break-all font-mono text-12 text-ink-2">{node.purl}</p>}
+        {node.purl && <p className="mt-2 break-all font-mono text-14 text-ink-2">{node.purl}</p>}
       </header>
 
       <section aria-labelledby="g-find">

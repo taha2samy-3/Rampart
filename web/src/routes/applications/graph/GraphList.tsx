@@ -46,7 +46,7 @@ export function GraphList({
             onFocus={() => setFocusKey(item.key)}
             style={{ paddingInlineStart: item.depth * 20 + 10 }}
             className={cn(
-              'flex h-8 cursor-pointer items-center gap-2 border-s-[3px] pe-3 text-13 outline-none',
+              'flex h-8 cursor-pointer items-center gap-2 border-s-[3px] pe-3 text-15 outline-none',
               'hover:bg-chrome focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
               selected ? 'border-accent bg-chrome' : 'border-transparent',
               matchIds.has(item.id) && !selected && 'bg-chrome/60',
@@ -64,7 +64,7 @@ export function GraphList({
               {n.name}
             </span>
             {n.version && <span className="shrink-0 text-ink-2">{n.version}</span>}
-            {item.again && <span className="shrink-0 text-12 text-ink-2">{t('apps.graph.shownAbove')}</span>}
+            {item.again && <span className="shrink-0 text-14 text-ink-2">{t('apps.graph.shownAbove')}</span>}
             {total > 0 && <span className="ms-auto shrink-0 font-semibold tabular-nums">{total}</span>}
           </li>
         );

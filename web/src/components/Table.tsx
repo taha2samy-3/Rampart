@@ -4,7 +4,7 @@ import { IconChevronDown } from './icons';
 
 /** Dense, rule-divided, no zebra. Rows are 46 px (two lines) or 32 px (compact). */
 export const Table = forwardRef<HTMLTableElement, HTMLAttributes<HTMLTableElement>>(function Table({ className, ...p }, ref) {
-  return <table ref={ref} className={cn('w-full table-fixed border-collapse text-13', className)} {...p} />;
+  return <table ref={ref} className={cn('w-full table-fixed border-collapse text-15', className)} {...p} />;
 });
 export const THead = (p: HTMLAttributes<HTMLTableSectionElement>) => <thead {...p} />;
 export const TBody = (p: HTMLAttributes<HTMLTableSectionElement>) => <tbody {...p} />;
@@ -36,13 +36,13 @@ export function Th({
     <th
       scope="col"
       aria-sort={sort}
-      className={cn('relative h-8 border-b border-rule bg-surface px-3 text-12 font-medium text-ink-2', align === 'end' ? 'text-end' : 'text-start', className)}
+      className={cn('relative h-8 border-b border-rule bg-surface px-3 text-14 font-medium text-ink-2', align === 'end' ? 'text-end' : 'text-start', className)}
       {...p}
     >
       {onSort ? (
         <button type="button" onClick={onSort} className="inline-flex items-center gap-1 font-medium hover:text-ink">
           {children}
-          {sort && sort !== 'none' && <IconChevronDown width={12} height={12} className={sort === 'ascending' ? 'rotate-180' : ''} />}
+          {sort && sort !== 'none' && <IconChevronDown width={14} height={14} className={sort === 'ascending' ? 'rotate-180' : ''} />}
         </button>
       ) : (
         children

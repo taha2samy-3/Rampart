@@ -30,9 +30,9 @@ export function ProblemMessage({
   const { t } = useTranslation();
   const copy = () => void navigator.clipboard?.writeText(problem.request_id ?? '');
   return (
-    <div role="alert" className={cn('border-s-2 border-critical ps-3 text-13', className)}>
+    <div role="alert" className={cn('border-s-2 border-critical ps-3 text-15', className)}>
       <p className="flex items-center gap-1.5 font-semibold text-ink">
-        <IconWarning width={14} height={14} className="text-critical" />
+        <IconWarning width={16} height={16} className="text-critical" />
         {title ?? problem.title}
       </p>
       {problem.detail && <p className="mt-0.5 text-ink-2">{problem.detail}</p>}
@@ -47,10 +47,10 @@ export function ProblemMessage({
         </ul>
       ) : null}
       {problem.request_id && (
-        <p className="mt-1 flex items-center gap-2 text-12 text-ink-2">
+        <p className="mt-1 flex items-center gap-2 text-14 text-ink-2">
           <span>{t('common.requestId')}</span>
           <code className="text-ink">{problem.request_id}</code>
-          <Button variant="ghost" className="h-6 px-1.5 text-12" onClick={copy}>
+          <Button variant="ghost" className="h-6 px-1.5 text-14" onClick={copy}>
             {t('common.copy')}
           </Button>
         </p>

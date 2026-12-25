@@ -14,14 +14,14 @@ import { absoluteDate, dueShort, shortAge, shortId } from '@/lib/format';
 const col = createColumnHelper<FindingRow>();
 
 /** Column visibility by list-pane width (container query on the pane). */
-const HIDE_NARROW = '@max-[640px]/list:hidden';
-const HIDE_NARROWER = '@max-[520px]/list:hidden';
+const HIDE_NARROW = '@max-[731px]/list:hidden';
+const HIDE_NARROWER = '@max-[594px]/list:hidden';
 
 function locationText(r: FindingRow): string {
   return whereText(locationOf(r.finding.location)) || (r.finding.vulnerability_id ?? r.finding.rule_id ?? '');
 }
 
-export const ROW_HEIGHT = { comfortable: 46, compact: 32 } as const;
+export const ROW_HEIGHT = { comfortable: 52, compact: 36 } as const;
 
 export function FindingsTable({
   rows,
@@ -138,13 +138,13 @@ export function FindingsTable({
     <div ref={scrollRef} className="@container/list min-h-0 flex-1 overflow-auto">
       <Table role="grid" aria-label={t('findings.tableLabel')} aria-rowcount={modelRows.length} onKeyDown={onKeyDown}>
         <colgroup>
-          {onToggleChecked && <col className="w-[32px]" />}
-          <col className="w-[150px]" />
+          {onToggleChecked && <col className="w-[37px]" />}
+          <col className="w-[171px] @max-[594px]/list:w-[98px]" />
           <col />
-          <col className={cn('w-[88px]', HIDE_NARROW)} />
-          <col className="w-[116px] @max-[520px]/list:hidden" />
-          <col className="w-[72px]" />
-          <col className={cn('w-[88px]', HIDE_NARROWER)} />
+          <col className={cn('w-[101px]', HIDE_NARROW)} />
+          <col className="w-[157px] @max-[594px]/list:hidden" />
+          <col className="w-[82px]" />
+          <col className={cn('w-[101px]', HIDE_NARROWER)} />
         </colgroup>
         <THead className="sticky top-0 z-10">
           <tr role="row">
@@ -158,9 +158,10 @@ export function FindingsTable({
           </tr>
         </THead>
         <TBody>
+          {/* One cell, not a colSpan: it would bring back the columns hidden on a narrow list, as empty space. */}
           {padTop > 0 && (
             <tr aria-hidden="true">
-              <td colSpan={onToggleChecked ? 7 : 6} className="p-0" style={{ blockSize: padTop }} />
+              <td className="p-0" style={{ blockSize: padTop }} />
             </tr>
           )}
           {items.map((vi) => {
@@ -197,24 +198,24 @@ export function FindingsTable({
                 )}
                 <Td className={cn('py-0', selected && !onToggleChecked && 'shadow-[inset_3px_0_0_var(--accent)]')}>
                   <span className="flex items-center gap-2">
-                    <BandShape band={band} size={12} />
-                    <span className="w-9 text-end text-14 font-semibold tnum">{r.risk?.total_score ?? f.risk_score}</span>
-                    <ScoreBar breakdown={r.risk} score={r.risk?.total_score ?? f.risk_score} />
+                    <BandShape band={band} size={14} />
+                    <span className="w-9 text-end text-16 font-semibold tnum">{r.risk?.total_score ?? f.risk_score}</span>
+                    <ScoreBar breakdown={r.risk} score={r.risk?.total_score ?? f.risk_score} className={HIDE_NARROWER} />
                   </span>
                 </Td>
                 <Td className="py-0">
                   <span className="block truncate font-medium">{f.title}</span>
                   {density === 'comfortable' && (
-                    <span className="block truncate font-mono text-[11.5px] leading-4 text-ink-2">{locationText(r)}</span>
+                    <span className="block truncate font-mono text-13 leading-4 text-ink-2">{locationText(r)}</span>
                   )}
                 </Td>
-                <Td className={cn('text-12 text-ink-2', HIDE_NARROW, !appName.has(f.application_id ?? '') && 'font-mono')} title={appName.get(f.application_id ?? '') ?? f.application_id}>
+                <Td className={cn('text-14 text-ink-2', HIDE_NARROW, !appName.has(f.application_id ?? '') && 'font-mono')} title={appName.get(f.application_id ?? '') ?? f.application_id}>
                   <span className="block max-w-[11rem] truncate">{appName.get(f.application_id ?? '') ?? shortId(f.application_id)}</span>
                 </Td>
                 <Td className={HIDE_NARROWER}>
                   <span
                     className={cn(
-                      'inline-flex items-center rounded px-1.5 py-0.5 text-12 font-medium capitalize',
+                      'inline-flex items-center rounded px-1.5 py-0.5 text-14 font-medium capitalize',
                       f.state === 'not_affected' && 'border border-resolved/30 bg-resolved/15 text-resolved',
                       f.state === 'fixed' && 'bg-resolved/10 text-resolved',
                       f.state === 'under_investigation' && 'bg-medium/10 text-medium',
@@ -238,12 +239,12 @@ export function FindingsTable({
           })}
           {padBottom > 0 && (
             <tr aria-hidden="true">
-              <td colSpan={onToggleChecked ? 7 : 6} className="p-0" style={{ blockSize: padBottom }} />
+              <td className="p-0" style={{ blockSize: padBottom }} />
             </tr>
           )}
         </TBody>
       </Table>
-      <p className="px-3 py-3 text-12 text-ink-2" aria-live="polite">
+      <p className="px-3 py-3 text-14 text-ink-2" aria-live="polite">
         {loadingMore ? t('findings.loadingMore') : hasMore ? '' : t('findings.reachedEnd')}
       </p>
     </div>

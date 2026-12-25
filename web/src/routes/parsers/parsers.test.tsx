@@ -77,6 +77,18 @@ describe('the Parsers page', () => {
     expect(screen.getByText('3 installed: 2 ready, 1 with a problem.')).toBeInTheDocument();
   });
 
+  it('the details are there only while a parser is picked, and closing them goes back to its row', async () => {
+    mockFetch({ loggedIn: true, parsers: PARSERS });
+    renderApp('/parsers');
+    const row = await screen.findByRole('button', { name: /semgrep Parser/ });
+    expect(screen.queryByRole('complementary', { name: 'Parser details' })).toBeNull();
+    await userEvent.click(row);
+    await userEvent.click(within(screen.getByRole('complementary', { name: 'Parser details' })).getByRole('button', { name: 'Close the details' }));
+    expect(screen.queryByRole('complementary', { name: 'Parser details' })).toBeNull();
+    expect(row).toHaveFocus();
+    expect(row).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('the inspector says what is wrong, and when it last worked, with a link to the run', async () => {
     mockFetch({ loggedIn: true, parsers: PARSERS });
     renderApp('/parsers');

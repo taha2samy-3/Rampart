@@ -66,12 +66,12 @@ function EditForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
         e.preventDefault();
         if (changed && !needsReason) mutation.mutate();
       }}
-      className="flex flex-col gap-3 text-13"
+      className="flex flex-col gap-3 text-15"
     >
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.owner} className="font-medium">{t('edit.owner')}</label>
         <Input id={ids.owner} type="email" autoComplete="off" value={owner} onChange={(e) => setOwner(e.target.value)} />
-        <p className="m-0 text-12 text-ink-2">{t('edit.ownerHelp')}</p>
+        <p className="m-0 text-14 text-ink-2">{t('edit.ownerHelp')}</p>
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.sev} className="font-medium">{t('edit.severity')}</label>
@@ -86,13 +86,13 @@ function EditForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
         <div className="flex flex-col gap-1">
           <label htmlFor={ids.reason} className="font-medium">{t('edit.severityReason')}</label>
           <Input id={ids.reason} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={needsReason || undefined} />
-          <p className="m-0 text-12 text-ink-2">{t('edit.severityReasonHelp')}</p>
+          <p className="m-0 text-14 text-ink-2">{t('edit.severityReasonHelp')}</p>
         </div>
       )}
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.tags} className="font-medium">{t('edit.tags')}</label>
         <Input id={ids.tags} value={tags} onChange={(e) => setTags(e.target.value)} />
-        <p className="m-0 text-12 text-ink-2">{t('edit.tagsHelp')}</p>
+        <p className="m-0 text-14 text-ink-2">{t('edit.tagsHelp')}</p>
       </div>
 
       {problem && (

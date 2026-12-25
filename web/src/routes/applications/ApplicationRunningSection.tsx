@@ -13,18 +13,18 @@ export function ApplicationRunningSection({ app }: { app: ApplicationPage }) {
   const q = useQuery({ queryKey: qk.applications.running(app.id), queryFn: ({ signal }) => listApplicationRunning(app.id, signal), retry: false });
   return (
     <section aria-labelledby="app-running" className="mt-6">
-      <h2 id="app-running" className="mb-1 text-14 font-semibold">{t('running.title')}</h2>
+      <h2 id="app-running" className="mb-1 text-16 font-semibold">{t('running.title')}</h2>
       {q.isPending ? (
         <Skeleton className="h-16 w-full" />
       ) : q.isError ? (
         <ProblemMessage problem={toProblem(q.error)} title={t('running.loadFailed')} onRetry={() => void q.refetch()} />
       ) : q.data.items.length === 0 ? (
-        <p className="m-0 max-w-[72ch] text-13 text-ink-2">{q.data.configured ? t('running.empty', { slug: app.slug }) : t('running.notConfigured')}</p>
+        <p className="m-0 max-w-[72ch] text-15 text-ink-2">{q.data.configured ? t('running.empty', { slug: app.slug }) : t('running.notConfigured')}</p>
       ) : (
         <>
           <div className="overflow-x-auto">
-            <Table aria-label={t('running.title')} className="min-w-[760px]">
-              <colgroup><col className="w-[27%]" /><col className="w-[34%]" /><col /><col className="w-[90px]" /></colgroup>
+            <Table aria-label={t('running.title')} className="min-w-[869px]">
+              <colgroup><col className="w-[27%]" /><col className="w-[34%]" /><col /><col className="w-[103px]" /></colgroup>
               <THead>
                 <tr>
                   <Th>{t('running.colWorkload')}</Th>
@@ -38,7 +38,7 @@ export function ApplicationRunningSection({ app }: { app: ApplicationPage }) {
               </TBody>
             </Table>
           </div>
-          {q.data.more && <p className="m-0 mt-1 text-12 text-ink-2">{t('running.more', { count: q.data.items.length })}</p>}
+          {q.data.more && <p className="m-0 mt-1 text-14 text-ink-2">{t('running.more', { count: q.data.items.length })}</p>}
         </>
       )}
     </section>
@@ -51,11 +51,11 @@ function Row({ r }: { r: RunningImage }) {
     <Tr className="align-top">
       <Td className="whitespace-normal py-1.5">
         <span className="block [overflow-wrap:anywhere]">{r.workload.name}</span>
-        <span className="block text-12 text-ink-2">{t('running.where', { kind: r.workload.kind, namespace: r.workload.namespace, cluster: r.workload.cluster })}</span>
+        <span className="block text-14 text-ink-2">{t('running.where', { kind: r.workload.kind, namespace: r.workload.namespace, cluster: r.workload.cluster })}</span>
       </Td>
       <Td className="whitespace-normal py-1.5">
-        <span className="block font-mono text-12 [overflow-wrap:anywhere]">{r.reference}</span>
-        <span className="block text-12 text-ink-2">
+        <span className="block font-mono text-14 [overflow-wrap:anywhere]">{r.reference}</span>
+        <span className="block text-14 text-ink-2">
           {r.digest ? <span className="font-mono" title={r.digest}>{shortDigest(r.digest)}</span> : t('running.noDigest')}, {t('running.pods', { count: r.pods })}
         </span>
       </Td>

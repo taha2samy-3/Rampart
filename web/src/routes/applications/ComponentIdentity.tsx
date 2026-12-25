@@ -46,8 +46,8 @@ export function ComponentIdentity({ pkg, id }: { pkg: ComponentIdentityFields & 
       term: 'CPE',
       value: (
         <span>
-          <span className="break-all font-mono text-12 text-ink">{pkg.cpe}</span>
-          <span className="block text-12 text-ink-2">Shown as stated. Rampart does not match vulnerabilities by CPE.</span>
+          <span className="break-all font-mono text-14 text-ink">{pkg.cpe}</span>
+          <span className="block text-14 text-ink-2">Shown as stated. Rampart does not match vulnerabilities by CPE.</span>
         </span>
       ),
     });
@@ -58,14 +58,14 @@ export function ComponentIdentity({ pkg, id }: { pkg: ComponentIdentityFields & 
       value: (
         <ul className="m-0 list-none p-0">
           {pkg.external_refs.map((r) => (
-            <li key={`${r.type}|${r.url}`} className="text-12">
+            <li key={`${r.type}|${r.url}`} className="text-14">
               <span className="text-ink-2">{typeLabel(r.type)}: </span>
               {isWebURL(r.url) ? (
-                <a href={r.url} target="_blank" rel="noopener noreferrer" className="break-all font-mono text-12 text-accent hover:underline">
+                <a href={r.url} target="_blank" rel="noopener noreferrer" className="break-all font-mono text-14 text-accent hover:underline">
                   {r.url}
                 </a>
               ) : (
-                <span className="break-all font-mono text-12 text-ink">{r.url}</span>
+                <span className="break-all font-mono text-14 text-ink">{r.url}</span>
               )}
             </li>
           ))}
@@ -76,13 +76,13 @@ export function ComponentIdentity({ pkg, id }: { pkg: ComponentIdentityFields & 
 
   return (
     <div id={id} className="border-s-2 border-rule ps-3">
-      <p className="m-0 mb-2 text-12 font-semibold text-ink">
+      <p className="m-0 mb-2 text-14 font-semibold text-ink">
         Identity of <span className="font-mono">{pkg.name}</span>, as its SBOM states it
       </p>
       {rows.length === 0 ? (
-        <p className="m-0 text-12 text-ink-2">The SBOM states no supplier, author, type, CPE or reference for this package.</p>
+        <p className="m-0 text-14 text-ink-2">The SBOM states no supplier, author, type, CPE or reference for this package.</p>
       ) : (
-        <dl className="m-0 grid grid-cols-[8rem_1fr] gap-x-4 gap-y-1 text-12">
+        <dl className="m-0 grid grid-cols-[8rem_1fr] gap-x-4 gap-y-1 text-14">
           {rows.map((r) => (
             <div key={r.term} className="contents">
               <dt className="text-ink-2">{r.term}</dt>

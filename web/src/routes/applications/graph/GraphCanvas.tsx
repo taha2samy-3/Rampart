@@ -9,10 +9,10 @@ const MIN_K = 0.3;
 const MAX_K = 2.5;
 const READABLE_K = 0.85; // the first view is never drawn smaller than this: small text is no help
 // Inside a column (see COL_WIDTH): marker, name and version, the finding count right-aligned, the open/close box, the link out.
-const TEXT_X = 18;
-const COUNT_X = 216;
-const BOX_X = 224;
-const LINK_X = 244;
+const TEXT_X = 20;
+const COUNT_X = 247;
+const BOX_X = 256;
+const LINK_X = 279;
 
 export interface CanvasProps {
   tree: VisibleTree;
@@ -119,7 +119,7 @@ export function GraphCanvas({ tree, size, nodes, selectedId, pathIds, matchIds, 
       >
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
           <rect x={0} y={0} width={W} height={H} fill="transparent" />
-          <g transform={`translate(${PAD} ${PAD})`} fontSize={13}>
+          <g transform={`translate(${PAD} ${PAD})`} fontSize={15}>
             {items.map((item) => item.children.map((ch) => {
               const startX = item.x + LINK_X;
               const midX = ch.x - 12;
@@ -170,17 +170,17 @@ export function GraphCanvas({ tree, size, nodes, selectedId, pathIds, matchIds, 
                     onFocus={() => setFocusKey(item.key)}
                   >
                     <title>{n.purl ?? n.name}</title>
-                    <rect x={item.x - 5} y={item.y - 12} width={LINK_X - 4} height={24} rx={2}
+                    <rect x={item.x - 5} y={item.y - 14} width={LINK_X - 4} height={28} rx={2}
                       fill={selected ? 'var(--chrome)' : 'transparent'} stroke={selected ? 'var(--accent)' : 'none'} strokeWidth={1} />
                     <g transform={`translate(${item.x} ${item.y - 6})`} className={band ? BAND_TEXT_CLASS[band] : 'text-ink-2'}>
                       {band ? <BandGlyph band={band} /> : n.root ? <rect x="1.5" y="1.5" width="9" height="9" fill="var(--accent)" /> : <circle cx="6" cy="6" r="2.5" fill="currentColor" opacity="0.7" />}
                     </g>
-                    <text x={tx} y={item.y + 4.5} fill={onPath && dim ? 'var(--accent)' : 'var(--ink)'} fontWeight={n.root || (onPath && dim) ? 600 : 400} fontStyle={item.again ? 'italic' : undefined}>
+                    <text x={tx} y={item.y + 5} fill={onPath && dim ? 'var(--accent)' : 'var(--ink)'} fontWeight={n.root || (onPath && dim) ? 600 : 400} fontStyle={item.again ? 'italic' : undefined}>
                       {name}
                       {version && <tspan fill="var(--ink-2)" fontWeight={400} dx={5}>{version}</tspan>}
                     </text>
                     {total > 0 && (
-                      <text x={item.x + COUNT_X} y={item.y + 4.5} fontSize={12} textAnchor="end" className={band ? BAND_TEXT_CLASS[band] : ''} fill="currentColor" fontWeight={600}>{total}</text>
+                      <text x={item.x + COUNT_X} y={item.y + 5} fontSize={14} textAnchor="end" className={band ? BAND_TEXT_CLASS[band] : ''} fill="currentColor" fontWeight={600}>{total}</text>
                     )}
                     {item.expandable && (
                       <g
@@ -201,9 +201,9 @@ export function GraphCanvas({ tree, size, nodes, selectedId, pathIds, matchIds, 
         </g>
       </svg>
       <div className="absolute bottom-3 end-3 flex overflow-hidden rounded-ctl border border-rule bg-surface">
-        <button type="button" className="size-8 text-16 hover:bg-chrome" aria-label={t('apps.graph.zoomIn')} onClick={() => zoom(1.25)}>+</button>
-        <button type="button" className="size-8 border-s border-rule text-16 hover:bg-chrome" aria-label={t('apps.graph.zoomOut')} onClick={() => zoom(0.8)}>−</button>
-        <button type="button" className="h-8 border-s border-rule px-3 text-13 hover:bg-chrome" onClick={fit}>{t('apps.graph.fit')}</button>
+        <button type="button" className="size-8 text-18 hover:bg-chrome" aria-label={t('apps.graph.zoomIn')} onClick={() => zoom(1.25)}>+</button>
+        <button type="button" className="size-8 border-s border-rule text-18 hover:bg-chrome" aria-label={t('apps.graph.zoomOut')} onClick={() => zoom(0.8)}>−</button>
+        <button type="button" className="h-8 border-s border-rule px-3 text-15 hover:bg-chrome" onClick={fit}>{t('apps.graph.fit')}</button>
       </div>
     </div>
   );

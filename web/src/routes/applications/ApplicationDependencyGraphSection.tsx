@@ -92,12 +92,12 @@ function GraphWorkbench({ data }: { data: GraphResponse }) {
 
   return (
     <div className="space-y-3 pt-2">
-      <p className="max-w-[80ch] text-13 text-ink-2">
+      <p className="max-w-[80ch] text-15 text-ink-2">
         {t('apps.graph.summary', { total: data.total_components, direct: data.direct_components, transitive: data.transitive_components })}{' '}
         {withFindings > 0 ? t('apps.graph.summaryFindings', { count: withFindings }) : t('apps.graph.summaryClean')}
       </p>
-      {data.inferred_root && <p className="max-w-[80ch] text-13 text-ink-2">{t('apps.graph.inferredNote')}</p>}
-      {data.unreachable_components > 0 && <p className="max-w-[80ch] text-13 text-ink-2">{t('apps.graph.unreachableNote', { count: data.unreachable_components })}</p>}
+      {data.inferred_root && <p className="max-w-[80ch] text-15 text-ink-2">{t('apps.graph.inferredNote')}</p>}
+      {data.unreachable_components > 0 && <p className="max-w-[80ch] text-15 text-ink-2">{t('apps.graph.unreachableNote', { count: data.unreachable_components })}</p>}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-rule py-2">
         <div className="relative w-64">
@@ -106,7 +106,7 @@ function GraphWorkbench({ data }: { data: GraphResponse }) {
             <ul className="absolute inset-x-0 top-9 z-10 max-h-64 overflow-auto border border-rule bg-surface">
               {matches.map((m) => (
                 <li key={m.id}>
-                  <button type="button" className="flex w-full items-center gap-2 px-2.5 py-1.5 text-start text-13 hover:bg-chrome" onClick={() => { goTo(m.id); setQuery(''); }}>
+                  <button type="button" className="flex w-full items-center gap-2 px-2.5 py-1.5 text-start text-15 hover:bg-chrome" onClick={() => { goTo(m.id); setQuery(''); }}>
                     <span className="truncate">{m.name}</span><span className="text-ink-2">{m.version}</span>
                   </button>
                 </li>
@@ -114,7 +114,7 @@ function GraphWorkbench({ data }: { data: GraphResponse }) {
             </ul>
           )}
         </div>
-        <label className="inline-flex items-center gap-2 text-13">
+        <label className="inline-flex items-center gap-2 text-15">
           <input type="checkbox" checked={onlyRisk} onChange={(e) => setOnlyRisk(e.target.checked)} className="size-4 accent-[var(--accent)]" />
           {t('apps.graph.onlyFindings')}
         </label>
@@ -125,14 +125,14 @@ function GraphWorkbench({ data }: { data: GraphResponse }) {
         <div role="group" aria-label={t('apps.graph.viewLabel')} className="ms-auto flex overflow-hidden rounded-ctl border border-rule">
           {(['graph', 'list'] as const).map((m) => (
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
-              className={cn('h-8 px-3 text-13', m === 'list' && 'border-s border-rule', mode === m ? 'bg-chrome font-semibold' : 'hover:bg-chrome')}>
+              className={cn('h-8 px-3 text-15', m === 'list' && 'border-s border-rule', mode === m ? 'bg-chrome font-semibold' : 'hover:bg-chrome')}>
               {t(`apps.graph.view_${m}`)}
             </button>
           ))}
         </div>
       </div>
 
-      <ul aria-label={t('apps.graph.legendLabel')} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-12 text-ink-2">
+      <ul aria-label={t('apps.graph.legendLabel')} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-14 text-ink-2">
         {(['critical', 'high', 'medium', 'low'] as const).map((b) => (
           <li key={b} className="inline-flex items-center gap-1.5"><BandShape band={b} />{t(`apps.graph.band.${b}`)}</li>
         ))}
@@ -149,7 +149,7 @@ function GraphWorkbench({ data }: { data: GraphResponse }) {
           <NodeInspector node={selected} index={index} path={path} onSelect={goTo} />
         </aside>
       </div>
-      {tree.truncated && <p className="text-13 text-ink-2" role="status">{t('apps.graph.truncated', { count: MAX_ITEMS })}</p>}
+      {tree.truncated && <p className="text-15 text-ink-2" role="status">{t('apps.graph.truncated', { count: MAX_ITEMS })}</p>}
     </div>
   );
 }

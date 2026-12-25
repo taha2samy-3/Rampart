@@ -18,30 +18,30 @@ export function DedupPolicies() {
   const q = useQuery({ queryKey: qk.dedupPolicies.list(), queryFn: ({ signal }) => listDedupPolicies(signal), staleTime: 60_000 });
   return (
     <section aria-labelledby="pol-dedup">
-      <h2 id="pol-dedup" className="text-16 font-semibold">{t('policies.dedup.title')}</h2>
-      <p className="mt-1 text-13 text-ink-2">{t('policies.dedup.body')}</p>
+      <h2 id="pol-dedup" className="text-18 font-semibold">{t('policies.dedup.title')}</h2>
+      <p className="mt-1 text-15 text-ink-2">{t('policies.dedup.body')}</p>
       {q.isPending && <Spinner size={16} />}
       {q.isError && <ProblemMessage problem={toProblem(q.error)} title={t('policies.loadFailed')} onRetry={() => void q.refetch()} className="mt-2" />}
-      {q.data?.items.length === 0 && <p className="mt-1 text-13 text-ink-2">{t('policies.dedup.empty')}</p>}
+      {q.data?.items.length === 0 && <p className="mt-1 text-15 text-ink-2">{t('policies.dedup.empty')}</p>}
       {q.data && q.data.items.length > 0 && (
-        <ul className="mt-2 divide-y divide-rule border-y border-rule text-13">
+        <ul className="mt-2 divide-y divide-rule border-y border-rule text-15">
           {q.data.items.map((p) => (
             <li key={p.ref} className="py-3">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <span className="min-w-0 break-words">
                   <span className="font-medium">{p.name}</span>
-                  <span className="ms-2 text-12 text-ink-2">{p.origin === 'cluster' ? t('policies.automation.cluster') : p.namespace}</span>
+                  <span className="ms-2 text-14 text-ink-2">{p.origin === 'cluster' ? t('policies.automation.cluster') : p.namespace}</span>
                 </span>
-                <span className="text-12 text-ink-2">{t(p.error && !p.decides ? 'policies.automation.notInForce' : !p.decides ? 'policies.dedup.notUsed' : p.cross_tool.enabled ? 'policies.dedup.on' : 'policies.automation.off')}</span>
+                <span className="text-14 text-ink-2">{t(p.error && !p.decides ? 'policies.automation.notInForce' : !p.decides ? 'policies.dedup.notUsed' : p.cross_tool.enabled ? 'policies.dedup.on' : 'policies.automation.off')}</span>
               </div>
               {p.cross_tool.enabled && compares(p, t).map((line) => <p key={line} className="m-0 mt-1">{line}</p>)}
-              {p.error && <p role="alert" className="mt-1 text-12 text-critical">{p.error}</p>}
+              {p.error && <p role="alert" className="mt-1 text-14 text-critical">{p.error}</p>}
             </li>
           ))}
         </ul>
       )}
       {q.data && q.data.set_aside > 0 && (
-        <p className="mt-2 text-13">
+        <p className="mt-2 text-15">
           {t('policies.dedup.setAside', { count: q.data.set_aside })}{' '}
           <Link to="/findings" search={{ q: 'state:duplicate' }}>{t('policies.dedup.show')}</Link>
         </p>

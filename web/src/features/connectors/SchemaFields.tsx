@@ -12,7 +12,7 @@ import {
 } from './schemaForm';
 
 const textarea =
-  'resize-y rounded-ctl border border-rule bg-surface px-2.5 py-1.5 font-mono text-12 text-ink focus:outline-none focus:ring-1 focus:ring-accent';
+  'resize-y rounded-ctl border border-rule bg-surface px-2.5 py-1.5 font-mono text-14 text-ink focus:outline-none focus:ring-1 focus:ring-accent';
 
 /**
  * The fields of one object schema (D190). Each field writes its value at its path in the config; the parent turns
@@ -51,7 +51,7 @@ export function SchemaFields({
 
 function Label({ htmlFor, name, required, description }: { htmlFor: string; name: string; required: boolean; description?: string }) {
   return (
-    <label htmlFor={htmlFor} className="flex flex-col gap-0.5 text-12 font-medium text-ink">
+    <label htmlFor={htmlFor} className="flex flex-col gap-0.5 text-14 font-medium text-ink">
       <span>
         {name}
         {required && <span className="text-ink-2"> (required)</span>}
@@ -96,17 +96,17 @@ function SchemaField({
     case 'object':
       return (
         <fieldset className="flex flex-col gap-2 rounded-ctl border border-rule px-3 pb-3 pt-1">
-          <legend className="px-1 text-12 font-medium text-ink">
+          <legend className="px-1 text-14 font-medium text-ink">
             {name}
             {required && <span className="text-ink-2"> (required)</span>}
           </legend>
-          {schema.description && <p className="text-12 text-ink-2">{schema.description}</p>}
+          {schema.description && <p className="text-14 text-ink-2">{schema.description}</p>}
           <SchemaFields schema={schema} value={root} path={path} onChange={onChange} />
         </fieldset>
       );
     case 'boolean':
       return (
-        <label className="flex items-center gap-2 text-12 font-medium text-ink">
+        <label className="flex items-center gap-2 text-14 font-medium text-ink">
           <input type="checkbox" checked={value === true} onChange={(e) => onChange(path, e.target.checked ? true : undefined)} />
           {name}
           {schema.description && <span className="font-normal text-ink-2">{schema.description}</span>}
@@ -122,7 +122,7 @@ function SchemaField({
             id={id}
             value={current}
             onChange={(e) => onChange(path, e.target.value === '' ? undefined : e.target.value)}
-            className="h-8 rounded-ctl border border-rule bg-surface px-2.5 text-13 text-ink"
+            className="h-8 rounded-ctl border border-rule bg-surface px-2.5 text-15 text-ink"
           >
             <option value="">{required ? 'Choose one' : 'Default'}</option>
             {current !== '' && !options.includes(current) && <option value={current}>{current} (not allowed)</option>}
@@ -192,7 +192,7 @@ function SchemaField({
             className={textarea}
           />
           {error && (
-            <p id={errId} role="alert" className="text-12 text-critical">
+            <p id={errId} role="alert" className="text-14 text-critical">
               {error}
             </p>
           )}

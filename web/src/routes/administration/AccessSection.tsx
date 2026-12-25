@@ -75,8 +75,8 @@ export function AccessSection() {
   const rows = bindings.data ?? [];
   return (
     <section className="mt-8" aria-labelledby="access-h">
-      <h2 id="access-h" className="text-13 font-semibold">{t('admin.accessTitle')}</h2>
-      <p className="m-0 mt-1 text-13 text-ink-2">{t('admin.accessIntro')}</p>
+      <h2 id="access-h" className="text-15 font-semibold">{t('admin.accessTitle')}</h2>
+      <p className="m-0 mt-1 text-15 text-ink-2">{t('admin.accessIntro')}</p>
       <form
         className="mt-3 flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
@@ -85,7 +85,7 @@ export function AccessSection() {
         }}
       >
         <Select label={t('admin.accessKind')} value={kind} onValueChange={(v) => setKind(v as 'user' | 'group')} options={(['user', 'group'] as const).map((k) => ({ value: k, label: t(`admin.kinds.${k}`) }))} />
-        <Input aria-label={subjectLabel} aria-describedby={kind === 'group' ? 'access-group-note' : undefined} placeholder={subjectLabel} value={subject} onChange={(e) => setSubject(e.target.value)} className="w-[240px]" />
+        <Input aria-label={subjectLabel} aria-describedby={kind === 'group' ? 'access-group-note' : undefined} placeholder={subjectLabel} value={subject} onChange={(e) => setSubject(e.target.value)} className="w-[274px]" />
         {(idps.data?.items.length ?? 0) > 0 && (
           <Select label={t('admin.accessIdp')} value={idp} onValueChange={setIdp} options={[{ value: '', label: t('admin.anyIdp') }, ...(idps.data?.items ?? []).map((p) => ({ value: p.name, label: p.display_name || p.name }))]} />
         )}
@@ -93,14 +93,14 @@ export function AccessSection() {
         <Select label={t('admin.accessWhere')} value={place} onValueChange={choosePlace} options={places} />
         <Button type="submit" loading={add.isPending} disabled={!ready}>{t('admin.giveAccess')}</Button>
       </form>
-      {kind === 'group' && <p id="access-group-note" className="m-0 mt-2 text-13 text-ink-2">{t('admin.groupNote')}</p>}
+      {kind === 'group' && <p id="access-group-note" className="m-0 mt-2 text-15 text-ink-2">{t('admin.groupNote')}</p>}
       <div className="mt-3">
         {bindings.isError && <ProblemMessage problem={toProblem(bindings.error)} title={t('admin.accessFailed')} onRetry={() => void bindings.refetch()} />}
         {bindings.data && rows.length === 0 && <EmptyState className="p-0 text-left" title={t('admin.accessEmpty')} />}
         {rows.length > 0 && (
           <div className="overflow-x-auto">
-            <Table aria-label={t('admin.accessTable')} className="min-w-[760px]">
-              <colgroup><col /><col className="w-[140px]" /><col className="w-[170px]" /><col className="w-[240px]" /><col className="w-[180px]" /></colgroup>
+            <Table aria-label={t('admin.accessTable')} className="min-w-[869px]">
+              <colgroup><col /><col className="w-[160px]" /><col className="w-[194px]" /><col className="w-[274px]" /><col className="w-[206px]" /></colgroup>
               <THead>
                 <tr>
                   <Th>{t('admin.accessWho')}</Th>
@@ -120,7 +120,7 @@ export function AccessSection() {
                     <Td>{t(`admin.kinds.${b.subject_kind || 'user'}`)}</Td>
                     <Td className="truncate" title={b.problem ? t('admin.bindingBroken', { problem: b.problem }) : b.role}>
                       {roleName(b.role)}
-                      {b.problem && <span className="block whitespace-normal text-12 font-semibold">{t('admin.bindingBroken', { problem: b.problem })}</span>}
+                      {b.problem && <span className="block whitespace-normal text-14 font-semibold">{t('admin.bindingBroken', { problem: b.problem })}</span>}
                     </Td>
                     <Td className="truncate" title={where(b)}>{where(b)}</Td>
                     <Td align="end" className="truncate">

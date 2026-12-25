@@ -31,8 +31,8 @@ function Nav({ collapsed }: { collapsed: boolean }) {
                 aria-current={current ? 'page' : undefined}
                 aria-label={collapsed ? label : undefined}
                 className={cn(
-                  'flex h-8 items-center gap-2.5 border-s-[3px] text-13 text-ink no-underline hover:bg-surface/70',
-                  collapsed ? 'justify-center px-0' : 'ps-[13px] pe-3',
+                  'flex h-8 items-center gap-2.5 border-s-[3px] text-15 text-ink no-underline hover:bg-surface/70',
+                  collapsed ? 'justify-center px-0' : 'ps-[15px] pe-3',
                   current ? 'border-s-accent font-semibold' : 'border-s-transparent',
                 )}
               >
@@ -56,10 +56,10 @@ export function Shell() {
   const collapsed = narrow || (userCollapsed ?? false);
   // The column is as wide as the screen, not as its widest table: a wide table scrolls inside the page.
   return (
-    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[44px_minmax(0,1fr)]">
+    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[50px_minmax(0,1fr)]">
       <a
         href="#main"
-        className="absolute start-2 top-2 z-[70] -translate-y-16 rounded-ctl border border-rule bg-surface px-3 py-1.5 text-13 focus:translate-y-0"
+        className="absolute start-2 top-2 z-[70] -translate-y-16 rounded-ctl border border-rule bg-surface px-3 py-1.5 text-15 focus:translate-y-0"
       >
         {t('common.skipToContent')}
       </a>
@@ -68,7 +68,7 @@ export function Shell() {
         <aside
           className={cn(
             'pane-anim flex shrink-0 flex-col justify-between border-e border-rule bg-chrome',
-            collapsed ? 'w-12' : 'w-[170px]',
+            collapsed ? 'w-12' : 'w-[194px]',
           )}
         >
           <Nav collapsed={collapsed} />

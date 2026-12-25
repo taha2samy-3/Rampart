@@ -32,7 +32,7 @@ export function RiskCharts({
     <>
       <section className="mt-6" aria-labelledby="charts-trend">
         <div className="mb-2 flex items-baseline gap-3">
-          <h2 id="charts-trend" className="text-14 font-semibold">{t('charts.trend')}</h2>
+          <h2 id="charts-trend" className="text-16 font-semibold">{t('charts.trend')}</h2>
           <Select
             label={t('charts.period')}
             className="ms-auto"
@@ -46,11 +46,11 @@ export function RiskCharts({
         ) : q.isError ? (
           <ProblemMessage problem={toProblem(q.error)} title={t('charts.failed')} onRetry={() => void q.refetch()} />
         ) : empty ? (
-          <p className="m-0 text-13 text-ink-2">{t('charts.nothing')}</p>
+          <p className="m-0 text-15 text-ink-2">{t('charts.nothing')}</p>
         ) : (
           <>
             <BandTrendPanels points={q.data.points} days={q.data.days} />
-            <p className="m-0 mt-1 text-12 text-ink-2">{t('charts.trendNote')}</p>
+            <p className="m-0 mt-1 text-14 text-ink-2">{t('charts.trendNote')}</p>
           </>
         )}
       </section>
@@ -58,15 +58,15 @@ export function RiskCharts({
         {q.isSuccess && !empty && (
           <>
             <section aria-labelledby="charts-velocity">
-              <h2 id="charts-velocity" className="mb-1 text-14 font-semibold">{t('charts.velocity')}</h2>
+              <h2 id="charts-velocity" className="mb-1 text-16 font-semibold">{t('charts.velocity')}</h2>
               <VelocityBars weeks={toWeeks(q.data.points)} />
             </section>
             <section aria-labelledby="charts-due">
-              <h2 id="charts-due" className="mb-2 text-14 font-semibold">{t('charts.due')}</h2>
+              <h2 id="charts-due" className="mb-2 text-16 font-semibold">{t('charts.due')}</h2>
               <Due due={q.data.due} scope={scope} />
             </section>
             <section aria-labelledby="charts-age">
-              <h2 id="charts-age" className="mb-2 text-14 font-semibold">{t('charts.age')}</h2>
+              <h2 id="charts-age" className="mb-2 text-16 font-semibold">{t('charts.age')}</h2>
               <Ages aging={q.data.aging} />
             </section>
           </>
@@ -113,7 +113,7 @@ function Due({ due, scope }: { due: DueBuckets; scope: string }) {
 /** One bar per band that had a fix in the last 90 days. */
 export function TimeToFix({ rows }: { rows: MeanTimeToFix[] }) {
   const { t } = useTranslation();
-  if (rows.length === 0) return <p className="m-0 text-13 text-ink-2">{t('charts.mttrEmpty')}</p>;
+  if (rows.length === 0) return <p className="m-0 text-15 text-ink-2">{t('charts.mttrEmpty')}</p>;
   return (
     <BandBars
       rows={rows.map((m) => ({ band: m.band, value: m.days }))}
@@ -138,7 +138,7 @@ export function PostureGauge({ appId, score, loss }: { appId?: string; score: nu
   const by = before ? score - before.posture_score : 0;
   return (
     <section aria-labelledby="posture">
-      <h2 id="posture" className="mb-2 text-14 font-semibold">{t('charts.posture')}</h2>
+      <h2 id="posture" className="mb-2 text-16 font-semibold">{t('charts.posture')}</h2>
       <Gauge
         value={score}
         max={1000}
@@ -151,7 +151,7 @@ export function PostureGauge({ appId, score, loss }: { appId?: string; score: nu
           { key: 'scans', label: t('charts.lossScans'), n: loss.not_scanned, color: 'color-mix(in srgb, var(--ink-2) 45%, transparent)' },
         ].filter((p) => !(appId && p.key !== 'left' && p.key !== 'open'))}
       />
-      <p className="m-0 mt-2 text-12 text-ink-2">
+      <p className="m-0 mt-2 text-14 text-ink-2">
         {t('charts.postureHelp')}{' '}
         {before && t(by === 0 ? 'charts.postureSame' : by > 0 ? 'charts.postureUp' : 'charts.postureDown', { by: Math.abs(by), day: absoluteDate(`${before.snapshot_date}T12:00:00Z`) })}
       </p>
@@ -166,16 +166,16 @@ export function PostureOverTime({ appId, days }: { appId?: string; days: number 
   const rows = q.isSuccess ? [...q.data.items].reverse() : [];
   return (
     <section aria-labelledby="charts-score">
-      <h2 id="charts-score" className="mb-1 text-14 font-semibold">{t('charts.score')}</h2>
+      <h2 id="charts-score" className="mb-1 text-16 font-semibold">{t('charts.score')}</h2>
       {q.isPending ? (
         <Skeleton className="h-24 w-full" />
       ) : q.isError ? (
         <ProblemMessage problem={toProblem(q.error)} title={t('charts.scoreFailed')} onRetry={() => void q.refetch()} />
       ) : rows.length === 0 ? (
-        <p className="m-0 text-13 text-ink-2">{t('charts.scoreEmpty')}</p>
+        <p className="m-0 text-15 text-ink-2">{t('charts.scoreEmpty')}</p>
       ) : (
         <>
-          <p className="m-0 mb-1 text-12 text-ink-2">{t('charts.scoreHelp')}</p>
+          <p className="m-0 mb-1 text-14 text-ink-2">{t('charts.scoreHelp')}</p>
           <CountTrendPanels label={t('charts.score')} days={rows.map((r) => r.snapshot_date)} series={[{ key: 'score', label: t('charts.scoreSeries'), values: rows.map((r) => r.posture_score) }]} />
         </>
       )}

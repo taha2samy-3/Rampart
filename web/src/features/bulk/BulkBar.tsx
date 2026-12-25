@@ -45,7 +45,7 @@ export function BulkBar({
   const [starting, setStarting] = useState(false);
   const count = all ? (total ?? ids.length) : ids.length;
   return (
-    <div role="region" aria-label={t('bulk.action')} className="flex flex-wrap items-center gap-2 border-t border-rule bg-chrome px-3 py-2 text-13">
+    <div role="region" aria-label={t('bulk.action')} className="flex flex-wrap items-center gap-2 border-t border-rule bg-chrome px-3 py-2 text-15">
       <span aria-live="polite" className="font-medium">
         {all ? t(totalMore ? 'bulk.allMatchingMore' : 'bulk.allMatching', { count }) : t('bulk.selected', { count })}
       </span>
@@ -112,15 +112,15 @@ function BulkForm({ target, onDone }: { target: { ids: string[] } | { q: string 
   if (result) {
     const failed = result.failed ?? [];
     return (
-      <div className="flex flex-col gap-3 text-13">
+      <div className="flex flex-col gap-3 text-15">
         <p className="m-0" role="status">{t('bulk.result', { updated: result.updated, unchanged: result.unchanged, failed: failed.length })}</p>
         {failed.length > 0 && (
           <section aria-label={t('bulk.failedList')}>
-            <h3 className="m-0 mb-1 text-13 font-semibold">{t('bulk.failedList')}</h3>
+            <h3 className="m-0 mb-1 text-15 font-semibold">{t('bulk.failedList')}</h3>
             <ul className="m-0 list-none p-0">
               {failed.map((x) => (
                 <li key={x.id} className="border-b border-rule py-1">
-                  <span className="font-mono text-12">{x.id.slice(0, 8)}</span> {x.error}
+                  <span className="font-mono text-14">{x.id.slice(0, 8)}</span> {x.error}
                 </li>
               ))}
             </ul>
@@ -139,7 +139,7 @@ function BulkForm({ target, onDone }: { target: { ids: string[] } | { q: string 
         e.preventDefault();
         if (changed) mutation.mutate();
       }}
-      className="flex flex-col gap-3 text-13"
+      className="flex flex-col gap-3 text-15"
     >
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.state} className="font-medium">{t('bulk.state')}</label>
@@ -164,7 +164,7 @@ function BulkForm({ target, onDone }: { target: { ids: string[] } | { q: string 
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.owner} className="font-medium">{t('bulk.owner')}</label>
         <Input id={ids.owner} autoComplete="off" value={owner} onChange={(e) => setOwner(e.target.value)} />
-        <p className="m-0 text-12 text-ink-2">{t('bulk.ownerHelp')}</p>
+        <p className="m-0 text-14 text-ink-2">{t('bulk.ownerHelp')}</p>
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.add} className="font-medium">{t('bulk.addTags')}</label>
@@ -173,7 +173,7 @@ function BulkForm({ target, onDone }: { target: { ids: string[] } | { q: string 
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.remove} className="font-medium">{t('bulk.removeTags')}</label>
         <Input id={ids.remove} value={removeTags} onChange={(e) => setRemoveTags(e.target.value)} />
-        <p className="m-0 text-12 text-ink-2">{t('edit.tagsHelp')}</p>
+        <p className="m-0 text-14 text-ink-2">{t('edit.tagsHelp')}</p>
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.note} className="font-medium">{t('triage.note')}</label>

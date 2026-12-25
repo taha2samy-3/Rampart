@@ -70,7 +70,7 @@ function AcceptanceForm({ row, onDone }: { row: FindingRow; onDone: () => void }
         e.preventDefault();
         if (canSubmit) mutation.mutate();
       }}
-      className="flex flex-col gap-3 text-13"
+      className="flex flex-col gap-3 text-15"
     >
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.why} className="font-medium">{t('acceptance.justification')}</label>
@@ -80,23 +80,23 @@ function AcceptanceForm({ row, onDone }: { row: FindingRow; onDone: () => void }
           required
           value={why}
           onChange={(e) => setWhy(e.target.value)}
-          className="w-full resize-y rounded-ctl border border-rule bg-surface px-2.5 py-1.5 text-13 text-ink"
+          className="w-full resize-y rounded-ctl border border-rule bg-surface px-2.5 py-1.5 text-15 text-ink"
         />
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.impact} className="font-medium">{t('acceptance.impact')}</label>
         <Input id={ids.impact} value={impact} onChange={(e) => setImpact(e.target.value)} />
-        <p className="m-0 text-12 text-ink-2">{t('acceptance.impactHelp')}</p>
+        <p className="m-0 text-14 text-ink-2">{t('acceptance.impactHelp')}</p>
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.until} className="font-medium">{t('acceptance.expires')}</label>
         <Input id={ids.until} type="date" required value={until} min={isoDay(now + DAY)} max={isoDay(now + maxDays * DAY)} onChange={(e) => setUntil(e.target.value)} />
-        <p className="m-0 text-12 text-ink-2">{t('acceptance.expiresHelp', { days: maxDays })}</p>
+        <p className="m-0 text-14 text-ink-2">{t('acceptance.expiresHelp', { days: maxDays })}</p>
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.owner} className="font-medium">{t('acceptance.owner')}</label>
         <Input id={ids.owner} placeholder={session.user.email} value={owner} onChange={(e) => setOwner(e.target.value)} />
-        <p className="m-0 text-12 text-ink-2">{t('acceptance.ownerHelp')}</p>
+        <p className="m-0 text-14 text-ink-2">{t('acceptance.ownerHelp')}</p>
       </div>
       <div className="flex flex-col gap-1">
         <span className="font-medium">{t('acceptance.onExpiry')}</span>

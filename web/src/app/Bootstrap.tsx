@@ -8,7 +8,7 @@ import { AppCtx } from './session';
 export function Splash({ label }: { label: string }) {
   return (
     <div className="grid min-h-dvh place-items-center">
-      <div className="flex items-center gap-3 text-13 text-ink-2" role="status">
+      <div className="flex items-center gap-3 text-15 text-ink-2" role="status">
         <LogoMark size={28} />
         <Spinner size={14} />
         <span>{label}</span>
@@ -46,7 +46,7 @@ export function Bootstrap({ children }: { children: ReactNode }) {
     const retry = () => void (config.error ? config.refetch() : session.error ? session.refetch() : perms.refetch());
     return (
       <div className="grid min-h-dvh place-items-center p-6">
-        <div className="w-full max-w-[460px]">
+        <div className="w-full max-w-[526px]">
           <ProblemMessage problem={toProblem(failed)} title={t('boot.failedTitle')} next={t('boot.failedNext')} onRetry={retry} />
         </div>
       </div>
@@ -55,7 +55,7 @@ export function Bootstrap({ children }: { children: ReactNode }) {
   if (failed && signedIn && !perms.data) {
     return (
       <div className="grid min-h-dvh place-items-center p-6">
-        <div className="w-full max-w-[460px]">
+        <div className="w-full max-w-[526px]">
           <ProblemMessage problem={toProblem(failed)} title={t('boot.failedTitle')} onRetry={() => void perms.refetch()} />
         </div>
       </div>

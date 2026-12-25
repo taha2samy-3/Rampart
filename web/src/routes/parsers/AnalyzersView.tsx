@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { analyzeWithAnalyzer, listAnalyzers, qk, testAnalyzer, toProblem } from '@/api';
 import type { AnalyzerItem, AnalyzerTestResult } from '@/api/types';
-import { EmptyState, ProblemMessage, SearchField, Select, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
+import { EmptyState, ProblemMessage, SearchField, Select, SidePane, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { useAccess } from '@/app/useAccess';
 import { absoluteDateTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
@@ -88,9 +88,9 @@ export function AnalyzersView() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto p-4 tablet:p-6">
       <header className="max-w-[80ch]">
-        <h2 className="display text-16 font-semibold">{t('analyzers.title')}</h2>
-        <p className="mt-1 text-13 text-ink-2">{t('analyzers.subtitle')}</p>
-        <p role="note" className="mt-2 text-13 text-ink-2">{t('analyzers.analysisNote')}</p>
+        <h2 className="display text-18 font-semibold">{t('analyzers.title')}</h2>
+        <p className="mt-1 text-15 text-ink-2">{t('analyzers.subtitle')}</p>
+        <p role="note" className="mt-2 text-15 text-ink-2">{t('analyzers.analysisNote')}</p>
       </header>
 
       {q.isError ? (
@@ -99,7 +99,7 @@ export function AnalyzersView() {
         <div className="flex h-48 items-center justify-center" aria-busy="true" aria-label={t('common.loading')}><Spinner size={24} /></div>
       ) : (
         <>
-          <p className="mt-4 max-w-[80ch] text-13 text-ink-2">
+          <p className="mt-4 max-w-[80ch] text-15 text-ink-2">
             {t('analyzers.summary', { count: items.length, external, sbom: items.length - external, failed })}
           </p>
 
@@ -119,7 +119,7 @@ export function AnalyzersView() {
 
           {/* shrink-0: in a column that scrolls, a grid that may shrink squeezes its first row to nothing (a scroll container has no minimum height)
                 and the inspector then covers the table, on a phone. */}
-          <div className="grid shrink-0 grid-cols-1 border-b border-rule lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className={cn('grid shrink-0 grid-cols-1 border-b border-rule', selectedItem && 'lg:grid-cols-[minmax(0,1fr)_22rem]')}>
             <div className="min-w-0 overflow-x-auto">
               {items.length === 0 ? (
                 <EmptyState title={t('analyzers.noneConfigured')}>{t('analyzers.noneConfiguredHint')}</EmptyState>
@@ -129,10 +129,10 @@ export function AnalyzersView() {
                 <Table aria-label={t('analyzers.tableLabel')} className="md:min-w-[44rem]">
                   <THead>
                     <tr>
-                      <Th className="md:w-[28%]">{t('analyzers.colAnalyzer')}</Th>
+                      <Th className="md:w-[26%]">{t('analyzers.colAnalyzer')}</Th>
                       <Th className="hidden md:table-cell md:w-[16%]">{t('analyzers.colKind')}</Th>
-                      <Th className="hidden md:table-cell md:w-[22%]">{t('analyzers.colWhere')}</Th>
-                      <Th className="md:w-[12%]">{t('analyzers.colStatus')}</Th>
+                      <Th className="hidden md:table-cell md:w-[20%]">{t('analyzers.colWhere')}</Th>
+                      <Th className="md:w-[16%]">{t('analyzers.colStatus')}</Th>
                       <Th className="md:w-[22%]">{t('analyzers.colLastEvent')}</Th>
                     </tr>
                   </THead>
@@ -144,20 +144,22 @@ export function AnalyzersView() {
                 </Table>
               )}
             </div>
-            <aside aria-label={t('analyzers.inspectorLabel')} className="border-t border-rule lg:border-s lg:border-t-0">
-              <AnalyzerInspector
-                analyzer={selectedItem}
-                mayManage={mayManage}
-                testing={testingKey !== null && selectedItem !== null && testingKey === keyOf(selectedItem)}
-                result={selectedItem ? results[keyOf(selectedItem)] : undefined}
-                testError={selectedItem ? errors[keyOf(selectedItem)] : undefined}
-                onTest={(a) => test.mutate(a)}
-                analyzing={analyzingKey !== null && selectedItem !== null && analyzingKey === keyOf(selectedItem)}
-                queued={selectedItem ? queued[keyOf(selectedItem)] : undefined}
-                analyzeError={selectedItem ? analyzeErrors[keyOf(selectedItem)] : undefined}
-                onAnalyze={(a) => analyze.mutate(a)}
-              />
-            </aside>
+            {selectedItem && (
+              <SidePane flow label={t('analyzers.inspectorLabel')} rowId={keyOf(selectedItem)} onClose={() => setSelected(null)}>
+                <AnalyzerInspector
+                  analyzer={selectedItem}
+                  mayManage={mayManage}
+                  testing={testingKey === keyOf(selectedItem)}
+                  result={results[keyOf(selectedItem)]}
+                  testError={errors[keyOf(selectedItem)]}
+                  onTest={(a) => test.mutate(a)}
+                  analyzing={analyzingKey === keyOf(selectedItem)}
+                  queued={queued[keyOf(selectedItem)]}
+                  analyzeError={analyzeErrors[keyOf(selectedItem)]}
+                  onAnalyze={(a) => analyze.mutate(a)}
+                />
+              </SidePane>
+            )}
           </div>
         </>
       )}
@@ -172,9 +174,9 @@ function AnalyzerRow({ a, selected, onSelect }: { a: AnalyzerItem; selected: boo
   return (
     <Tr selected={selected} className="h-12 align-middle">
       <Td className="whitespace-normal">
-        <button type="button" onClick={onSelect} aria-pressed={selected} className="block max-w-full text-start hover:text-accent">
+        <button type="button" data-row-id={keyOf(a)} onClick={onSelect} aria-pressed={selected} className="block max-w-full text-start hover:text-accent">
           <span className="block break-words font-medium md:truncate">{a.name}</span>
-          <span className="block break-words text-12 text-ink-2 md:truncate">
+          <span className="block break-words text-14 text-ink-2 md:truncate">
             <span className="md:hidden">{t(`analyzers.kind_${a.kind}`)}, </span>
             {t(`analyzers.scope_${a.scope}`)}
             {a.namespace ? `, ${a.namespace}` : ''}
@@ -182,7 +184,7 @@ function AnalyzerRow({ a, selected, onSelect }: { a: AnalyzerItem; selected: boo
         </button>
       </Td>
       <Td className="hidden whitespace-normal md:table-cell">{t(`analyzers.kind_${a.kind}`)}</Td>
-      <Td className="hidden whitespace-normal md:table-cell"><span className="block truncate font-mono text-12" title={whereOf(a)}>{whereOf(a)}</span></Td>
+      <Td className="hidden whitespace-normal md:table-cell"><span className="block truncate font-mono text-14" title={whereOf(a)}>{whereOf(a)}</span></Td>
       <Td className="whitespace-normal">
         <span className={cn('inline-flex items-center gap-1.5', status === 'refused' && 'text-critical')}>
           <StatusMark health={status === 'refused' ? 'problem' : status === 'ready' ? 'ok' : 'idle'} />
@@ -195,7 +197,7 @@ function AnalyzerRow({ a, selected, onSelect }: { a: AnalyzerItem; selected: boo
             <StatusMark health={lastBad ? 'problem' : 'ok'} className="mt-0.5" />
             <span>
               <span className={cn('block', lastBad && 'text-critical')}>{eventPhrase(t, a.last_event)}</span>
-              <span className="block font-mono text-12 text-ink-2">{absoluteDateTime(a.last_event.created_at)}</span>
+              <span className="block font-mono text-14 text-ink-2">{absoluteDateTime(a.last_event.created_at)}</span>
             </span>
           </span>
         ) : (

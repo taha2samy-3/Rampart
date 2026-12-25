@@ -51,29 +51,29 @@ function Body({ ov, coverage }: { ov: Overview; coverage: CoverageState }) {
   const overdueShown = Math.min(OVERDUE_ROWS, ov.overdue.length);
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1080px] px-6 py-5">
-        <h1 className="display text-28 leading-tight">{t('overview.title')}</h1>
+      <div className="mx-auto max-w-[1234px] px-6 py-5">
+        <h1 className="display text-32 leading-tight">{t('overview.title')}</h1>
 
         <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-6 tablet:grid-cols-[repeat(2,minmax(0,1fr))]">
         <section aria-labelledby="ov-changed">
-          <h2 id="ov-changed" className="mb-1 text-14 font-semibold">{t('overview.changed')}</h2>
-          <p className="m-0 text-16">{t('overview.changedLine', { new: ch.new, reopened: ch.reopened, fixed: ch.fixed })}</p>
-          {ch.new > 0 && <Link to="/findings" search={{ q: 'age:<1d' }} className="mt-1 inline-block text-13">{t('overview.seeNew')}</Link>}
-          <p className="m-0 mt-3 text-13 text-ink-2">{open ? t('overview.byBand', { parts: open }) : t('overview.nothingOpen')}</p>
+          <h2 id="ov-changed" className="mb-1 text-16 font-semibold">{t('overview.changed')}</h2>
+          <p className="m-0 text-18">{t('overview.changedLine', { new: ch.new, reopened: ch.reopened, fixed: ch.fixed })}</p>
+          {ch.new > 0 && <Link to="/findings" search={{ q: 'age:<1d' }} className="mt-1 inline-block text-15">{t('overview.seeNew')}</Link>}
+          <p className="m-0 mt-3 text-15 text-ink-2">{open ? t('overview.byBand', { parts: open }) : t('overview.nothingOpen')}</p>
         </section>
         <PostureGauge score={ov.posture_score} loss={ov.posture_loss} />
         </div>
 
         <section className="mt-6" aria-labelledby="ov-overdue">
-          <h2 id="ov-overdue" className="mb-1 text-14 font-semibold">{t('overview.overdue')}</h2>
+          <h2 id="ov-overdue" className="mb-1 text-16 font-semibold">{t('overview.overdue')}</h2>
           {ov.overdue.length === 0 ? (
-            <p className="m-0 text-13 text-ink-2">{t('overview.overdueEmpty')}</p>
+            <p className="m-0 text-15 text-ink-2">{t('overview.overdueEmpty')}</p>
           ) : (
             <>
               {ov.overdue_total > overdueShown && (
-                <p className="m-0 mb-1 text-12 text-ink-2">{t('overview.overdueMore', { count: ov.overdue_total, shown: overdueShown })} <Link to="/findings" search={{ q: 'sla:breached' }}>{t('overview.overdueAll')}</Link></p>
+                <p className="m-0 mb-1 text-14 text-ink-2">{t('overview.overdueMore', { count: ov.overdue_total, shown: overdueShown })} <Link to="/findings" search={{ q: 'sla:breached' }}>{t('overview.overdueAll')}</Link></p>
               )}
-              <ol className="m-0 list-none border-t border-rule p-0 text-13">
+              <ol className="m-0 list-none border-t border-rule p-0 text-15">
                 {ov.overdue.slice(0, OVERDUE_ROWS).map((f) => {
                   const fApp = f.app_slug || (f.app_name ? `"${f.app_name}"` : '');
                   const targetQ = f.vulnerability_id
@@ -81,7 +81,7 @@ function Body({ ov, coverage }: { ov: Overview; coverage: CoverageState }) {
                     : (f.rule_id ? `rule:${f.rule_id}` : (fApp ? `app:${fApp}` : undefined));
                   return (
                     <li key={f.id} className="flex items-center gap-3 border-b border-rule py-2">
-                      <BandShape band={toBand(f.band)} size={12} />
+                      <BandShape band={toBand(f.band)} size={14} />
                       <Link
                         to="/findings"
                         search={{ q: targetQ, sel: f.id }}
@@ -102,14 +102,14 @@ function Body({ ov, coverage }: { ov: Overview; coverage: CoverageState }) {
         <TenantRisk ov={ov} />
 
         <section className="mt-6" aria-labelledby="ov-apps">
-          <h2 id="ov-apps" className="mb-1 text-14 font-semibold">{t('overview.apps')}</h2>
+          <h2 id="ov-apps" className="mb-1 text-16 font-semibold">{t('overview.apps')}</h2>
           {ov.top_apps.length === 0 ? (
-            <p className="m-0 text-13 text-ink-2">{t('overview.appsEmpty')}</p>
+            <p className="m-0 text-15 text-ink-2">{t('overview.appsEmpty')}</p>
           ) : (
-            <ol className="m-0 list-none border-t border-rule p-0 text-13">
+            <ol className="m-0 list-none border-t border-rule p-0 text-15">
               {ov.top_apps.map((a) => (
                 <li key={a.id} className="flex items-center gap-3 border-b border-rule py-2">
-                  <span className="w-9 text-end text-14 font-semibold tnum">{a.risk_score}</span>
+                  <span className="w-9 text-end text-16 font-semibold tnum">{a.risk_score}</span>
                   <Link to="/applications/$id" params={{ id: a.id }} className="min-w-0 flex-1 truncate font-medium text-ink no-underline hover:underline">{a.name}</Link>
                   <span className="text-ink-2">{openText(a.open, t)}</span>
                 </li>
@@ -119,12 +119,12 @@ function Body({ ov, coverage }: { ov: Overview; coverage: CoverageState }) {
         </section>
 
         <section className="mt-6" aria-labelledby="ov-gaps">
-          <h2 id="ov-gaps" className="mb-1 text-14 font-semibold">{t('overview.gaps')}</h2>
-          <p className="m-0 mb-1 text-12 text-ink-2">{t('overview.gapsHelp')}</p>
+          <h2 id="ov-gaps" className="mb-1 text-16 font-semibold">{t('overview.gaps')}</h2>
+          <p className="m-0 mb-1 text-14 text-ink-2">{t('overview.gapsHelp')}</p>
           {ov.coverage_gaps.length === 0 ? (
-            <p className="m-0 text-13 text-ink-2">{t('overview.gapsEmpty')}</p>
+            <p className="m-0 text-15 text-ink-2">{t('overview.gapsEmpty')}</p>
           ) : (
-            <ul className="m-0 list-none border-t border-rule p-0 text-13">
+            <ul className="m-0 list-none border-t border-rule p-0 text-15">
               {ov.coverage_gaps.map((a) => (
                 <li key={a.id} className="flex items-center gap-3 border-b border-rule py-2">
                   <Link to="/applications/$id" params={{ id: a.id }} className="min-w-0 flex-1 truncate font-medium text-ink no-underline hover:underline">{a.name}</Link>
@@ -136,25 +136,25 @@ function Body({ ov, coverage }: { ov: Overview; coverage: CoverageState }) {
         </section>
 
         <section className="mt-6 pb-8" aria-labelledby="ov-coverage">
-          <h2 id="ov-coverage" className="mb-1 text-14 font-semibold">{t('overview.coverageTitle')}</h2>
+          <h2 id="ov-coverage" className="mb-1 text-16 font-semibold">{t('overview.coverageTitle')}</h2>
           {coverage === 'loading' ? (
             <Skeleton className="h-3 w-72" />
           ) : coverage === 'unavailable' || coverage === 'failed' ? (
-            <p className="m-0 text-13 text-ink-2">{t(coverage === 'unavailable' ? 'overview.coverageUnavailable' : 'overview.coverageFailed')}</p>
+            <p className="m-0 text-15 text-ink-2">{t(coverage === 'unavailable' ? 'overview.coverageUnavailable' : 'overview.coverageFailed')}</p>
           ) : coverage.length === 0 ? (
-            <p className="m-0 text-13 text-ink-2">{t('overview.coverageNoApps')}</p>
+            <p className="m-0 text-15 text-ink-2">{t('overview.coverageNoApps')}</p>
           ) : coverage.every((c) => c.missing_categories.length === 0) ? (
-            <p className="m-0 text-13 text-ink-2">{t('overview.coverageEmpty')}</p>
+            <p className="m-0 text-15 text-ink-2">{t('overview.coverageEmpty')}</p>
           ) : (
-            <ul className="m-0 list-none border-t border-rule p-0 text-13">
+            <ul className="m-0 list-none border-t border-rule p-0 text-15">
               {coverage.filter((c) => c.missing_categories.length > 0).slice(0, 10).map((c) => (
                 <li key={c.application_id} className="flex items-center justify-between gap-3 border-b border-rule py-1.5">
                   <div className="min-w-0 flex-1 truncate">
                     <Link to="/applications/$id" params={{ id: c.application_id }} className="font-medium text-ink no-underline hover:underline">{c.name}</Link>
-                    {c.team && <span className="ms-2 text-12 text-ink-2">{c.team}</span>}
-                    {c.team && c.team_source === 'backstage' && <span className="ms-1 text-12 text-ink-2">({t('overview.coverageTeamBackstage')})</span>}
+                    {c.team && <span className="ms-2 text-14 text-ink-2">{c.team}</span>}
+                    {c.team && c.team_source === 'backstage' && <span className="ms-1 text-14 text-ink-2">({t('overview.coverageTeamBackstage')})</span>}
                   </div>
-                  <span className="font-mono text-12 text-ink-2">{t('overview.coverageMissing', { cats: c.missing_categories.join(', ') })}</span>
+                  <span className="font-mono text-14 text-ink-2">{t('overview.coverageMissing', { cats: c.missing_categories.join(', ') })}</span>
                 </li>
               ))}
             </ul>
@@ -174,8 +174,8 @@ function TenantRisk({ ov }: { ov: Overview }) {
     <RiskCharts query={q} days={days} onDays={setDays} scope="">
       <PostureOverTime days={days} />
       <section aria-labelledby="ov-deadlines">
-        <h2 id="ov-deadlines" className="mb-1 text-14 font-semibold">{t('overview.deadlines')}</h2>
-        <p className="m-0 mb-2 text-13">
+        <h2 id="ov-deadlines" className="mb-1 text-16 font-semibold">{t('overview.deadlines')}</h2>
+        <p className="m-0 mb-2 text-15">
           {ov.sla.adherence === undefined ? t('apps.noDeadlines') : t('apps.adherence', { percent: Math.round(ov.sla.adherence * 100) })}
         </p>
         <DeadlineBar within={ov.sla.within} late={ov.sla.late} breached={ov.sla.breached} />
@@ -183,7 +183,7 @@ function TenantRisk({ ov }: { ov: Overview }) {
       {q.isSuccess && (
         <>
           <section aria-labelledby="ov-mttr">
-            <h2 id="ov-mttr" className="mb-2 text-14 font-semibold">{t('charts.mttr')}</h2>
+            <h2 id="ov-mttr" className="mb-2 text-16 font-semibold">{t('charts.mttr')}</h2>
             <TimeToFix rows={q.data.mttr} />
           </section>
           <Late id="ov-late-apps" title={t('charts.lateApps')} rows={q.data.late_applications} />
@@ -198,9 +198,9 @@ function Late({ id, title, rows }: { id: string; title: string; rows: LateGroup[
   const { t } = useTranslation();
   return (
     <section aria-labelledby={id}>
-      <h2 id={id} className="mb-2 text-14 font-semibold">{title}</h2>
+      <h2 id={id} className="mb-2 text-16 font-semibold">{title}</h2>
       {rows.length === 0 ? (
-        <p className="m-0 text-13 text-ink-2">{t('charts.lateNone')}</p>
+        <p className="m-0 text-15 text-ink-2">{t('charts.lateNone')}</p>
       ) : (
         <CountBars
           wide

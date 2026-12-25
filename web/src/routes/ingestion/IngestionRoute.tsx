@@ -9,6 +9,7 @@ import {
   CommandLine,
   EmptyState,
   ProblemMessage,
+  SidePane,
   Skeleton,
   Table,
   TBody,
@@ -22,6 +23,10 @@ import { ClusterSourcesView } from './ClusterSourcesView';
 import { UploadDialog } from './UploadDialog';
 import { cn } from '@/lib/cn';
 import { absoluteDateTime, shortId, workloadText } from '@/lib/format';
+
+// What a narrow list leaves out; the details of a run say all of it.
+const HIDE_NARROW = '@max-[731px]/list:hidden';
+const HIDE_NARROWER = '@max-[594px]/list:hidden';
 
 export interface IngestionSearch {
   sel?: string;
@@ -71,14 +76,14 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
     retry: false,
   });
   const selected = inList ?? direct.data;
-  const select = (id: string) => void navigate({ to: '/ingestion', search: { sel: id }, replace: true });
+  const select = (id: string | undefined) => void navigate({ to: '/ingestion', search: { sel: id }, replace: true });
 
   let list: React.ReactNode;
   if (query.isPending) {
     list = (
       <div className="flex-1 overflow-hidden" aria-busy="true" aria-label={t('common.loading')}>
         {Array.from({ length: 8 }, (_, i) => (
-          <div key={i} className="flex h-[46px] items-center gap-3 border-b border-rule px-3">
+          <div key={i} className="flex h-[53px] items-center gap-3 border-b border-rule px-3">
             <Skeleton className="h-2.5 w-24" />
             <Skeleton className="h-3 flex-1" />
           </div>
@@ -113,19 +118,19 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
       <div className="min-h-0 flex-1 overflow-auto">
         <Table role="grid" aria-label={t('ingestion.tableLabel')} aria-rowcount={rows.length}>
           <colgroup>
-            <col className="w-[96px]" />
+            <col className={cn('w-[110px]', HIDE_NARROW)} />
             <col />
-            <col className="w-[150px]" />
-            <col className="w-[132px] @max-[520px]/list:hidden" />
-            <col className="w-[180px]" />
+            <col className="w-[194px]" />
+            <col className={cn('w-[151px]', HIDE_NARROW)} />
+            <col className={cn('w-[206px]', HIDE_NARROWER)} />
           </colgroup>
           <THead className="sticky top-0 z-10">
             <tr role="row">
-              <Th>{t('ingestion.colRun')}</Th>
+              <Th className={HIDE_NARROW}>{t('ingestion.colRun')}</Th>
               <Th>{t('ingestion.colSource')}</Th>
               <Th>{t('ingestion.colStatus')}</Th>
-              <Th>{t('ingestion.colFound')}</Th>
-              <Th align="end">{t('ingestion.colWhen')}</Th>
+              <Th className={HIDE_NARROW}>{t('ingestion.colFound')}</Th>
+              <Th align="end" className={HIDE_NARROWER}>{t('ingestion.colWhen')}</Th>
             </tr>
           </THead>
           <TBody>
@@ -138,7 +143,7 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
                   aria-rowindex={i + 2}
                   selected={selectedRow}
                   tabIndex={r.id === tabbable ? 0 : -1}
-                  className="h-[46px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
+                  className="h-[53px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
                   onClick={() => select(r.id)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -147,20 +152,20 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
                     }
                   }}
                 >
-                  <Td className={cn('py-0 font-mono text-12', selectedRow && 'shadow-[inset_3px_0_0_var(--accent)]')} title={r.id}>
+                  <Td className={cn('py-0 font-mono text-14', HIDE_NARROW, selectedRow && 'shadow-[inset_3px_0_0_var(--accent)]')} title={r.id}>
                     {shortId(r.id)}
                   </Td>
-                  <Td className="py-0">
+                  <Td className={cn('py-0', selectedRow && '@max-[731px]/list:shadow-[inset_3px_0_0_var(--accent)]')}>
                     <span className="block truncate font-medium">{sourceText(r)}</span>
-                    <span className="block truncate text-[11.5px] leading-4 text-ink-2">
+                    <span className="block truncate text-13 leading-4 text-ink-2">
                       {[r.scanners.join(', '), r.context.commit?.slice(0, 7), r.ephemeral ? t('ingestion.pullRequest') : '']
                         .filter(Boolean)
                         .join(', ')}
                     </span>
                   </Td>
                   <Td className={cn(r.status === 'failed' && 'font-semibold')}>{t(`ingestion.status.${r.status}`)}</Td>
-                  <Td className="text-ink-2">{foundText(r)}</Td>
-                  <Td align="end" className="text-ink-2 whitespace-nowrap font-mono text-12" title={r.created_at ? new Date(r.created_at).toISOString() : ''}>
+                  <Td className={cn('text-ink-2', HIDE_NARROW)}>{foundText(r)}</Td>
+                  <Td align="end" className={cn('text-ink-2 whitespace-nowrap font-mono text-14', HIDE_NARROWER)} title={r.created_at ? new Date(r.created_at).toISOString() : ''}>
                     {absoluteDateTime(r.created_at)}
                   </Td>
                 </Tr>
@@ -168,7 +173,7 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
             })}
           </TBody>
         </Table>
-        <div className="px-3 py-3 text-12 text-ink-2" aria-live="polite">
+        <div className="px-3 py-3 text-14 text-ink-2" aria-live="polite">
           {query.hasNextPage ? (
             <Button onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
               {query.isFetchingNextPage ? t('ingestion.loadingMore') : t('ingestion.loadMore')}
@@ -183,9 +188,9 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between border-b border-rule px-4 py-2">
-        <div className="flex items-baseline gap-6">
-          <h1 className="display text-16">{t('ingestion.title')}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-4 py-2">
+        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+          <h1 className="display text-18">{t('ingestion.title')}</h1>
           <div role="tablist" aria-label={t('ingestion.title')} className="flex gap-4">
             {(['runs', 'cluster'] as const).map((k) => (
               <button
@@ -194,7 +199,7 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
                 role="tab"
                 aria-selected={tab === k}
                 onClick={() => setTab(k)}
-                className={cn('border-b-2 pb-1 text-13 font-medium', tab === k ? 'border-ink text-ink' : 'border-transparent text-ink-2')}
+                className={cn('border-b-2 pb-1 text-15 font-medium', tab === k ? 'border-ink text-ink' : 'border-transparent text-ink-2')}
               >
                 {t(k === 'runs' ? 'ingestion.tabRuns' : 'ingestion.tabCluster')}
               </button>
@@ -211,11 +216,11 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
         <section aria-label={t('ingestion.title')} className="@container/list flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
           {list}
         </section>
-        <div className="relative min-h-[200px] shrink-0 basis-2/5 border-t border-rule bg-chrome tablet:min-h-0 tablet:w-[360px] tablet:basis-auto tablet:border-s tablet:border-t-0">
-          <aside aria-label={t('ingestion.inspector')} className="h-full overflow-y-auto">
-            <RunInspector run={selected} selectedId={selectedId} />
-          </aside>
-        </div>
+        {selectedId && tab === 'runs' && (
+          <SidePane label={t('ingestion.inspector')} rowId={selectedId} onClose={() => select(undefined)}>
+            <RunInspector run={selected} loading={query.isPending || direct.isFetching} />
+          </SidePane>
+        )}
       </div>
       <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} />
     </div>

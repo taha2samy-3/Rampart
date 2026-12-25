@@ -179,14 +179,14 @@ describe('local administrator sign-in (break-glass)', () => {
 });
 
 describe('findings route', () => {
-  it('empty workbench: shell, three panes and the upload command', async () => {
+  it('empty workbench: shell, list and the upload command, and no details pane while nothing is picked', async () => {
     mockFetch({ loggedIn: true, findings: [] });
     const { container } = renderApp('/findings');
     expect(await screen.findByText('No findings yet')).toBeInTheDocument();
     expect(screen.getByText('rampart upload --source default semgrep.sarif')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
-    expect(screen.getByRole('complementary', { name: 'Finding details' })).toHaveTextContent('Select a finding');
+    expect(screen.queryByRole('complementary', { name: 'Finding details' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Filter findings' })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -202,12 +202,48 @@ describe('findings route', () => {
     expect(within(rows[0]!).getByText('700')).toBeInTheDocument();
     expect(within(rows[0]!).getByRole('img', { name: /^Score 700 of 1000/ })).toBeInTheDocument();
     expect(screen.getByText('3 findings')).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Finding details' })).toBeNull();
     await userEvent.click(rows[1]!);
-    const insp = screen.getByRole('complementary', { name: 'Finding details' });
+    const insp = await screen.findByRole('complementary', { name: 'Finding details' });
     await waitFor(() => expect(within(insp).getByRole('heading', { name: 'Finding 2' })).toBeInTheDocument());
     expect(within(insp).getByText('Why this score')).toBeInTheDocument();
     expect(within(insp).getAllByText('Known exploited').length).toBeGreaterThan(0);
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('the details close with the button and with Escape, and the focus goes back to the row', async () => {
+    mockFetch({ loggedIn: true, findings: [finding(1), finding(2)] });
+    const { history } = renderApp('/findings');
+    await screen.findByText('Finding 1');
+    const row = () => screen.getAllByRole('row').find((r) => r.dataset.rowId === 'f-2')!;
+
+    await userEvent.click(row());
+    const insp = await screen.findByRole('complementary', { name: 'Finding details' });
+    await userEvent.click(within(insp).getByRole('button', { name: 'Close the details' }));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Finding details' })).toBeNull());
+    expect(history.location.search).not.toContain('sel=');
+    expect(row()).toHaveFocus();
+
+    await userEvent.click(row());
+    await screen.findByRole('complementary', { name: 'Finding details' });
+    // Escape in a field belongs to the field.
+    screen.getByRole('textbox', { name: 'Filter findings' }).focus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('complementary', { name: 'Finding details' })).toBeInTheDocument();
+    row().focus();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Finding details' })).toBeNull());
+  });
+
+  it('Escape closes an open dialog and leaves the details behind it open', async () => {
+    mockFetch({ loggedIn: true, findings: [finding(1)] });
+    renderApp('/findings?sel=f-1');
+    const insp = await screen.findByRole('complementary', { name: 'Finding details' });
+    await userEvent.click(await within(insp).findByRole('button', { name: 'Change state' }));
+    await screen.findByRole('dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('complementary', { name: 'Finding details' })).toBeInTheDocument();
   });
 
   it('keyboard: j and k move the selection', async () => {

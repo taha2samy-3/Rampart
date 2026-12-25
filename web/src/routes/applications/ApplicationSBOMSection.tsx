@@ -149,10 +149,10 @@ export function ApplicationSBOMSection({
     <section aria-labelledby="app-sbom-section">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 id="app-sbom-section" className="text-16 font-semibold text-ink">
+          <h2 id="app-sbom-section" className="text-18 font-semibold text-ink">
             Software Bill of Materials (SBOM) & Packages
           </h2>
-          <p className="m-0 text-12 text-ink-2">
+          <p className="m-0 text-14 text-ink-2">
             Dependencies and packages ingested for this application. Review packages affected by CVEs or download standardized SBOM manifests.
           </p>
         </div>
@@ -163,7 +163,7 @@ export function ApplicationSBOMSection({
               loading={refreshing}
               disabled={refreshing}
               onClick={() => void handleRefresh()}
-              className="h-8 gap-1.5 px-3 text-12 font-medium"
+              className="h-8 gap-1.5 px-3 text-14 font-medium"
               title="Re-check this application against active vulnerability analyzers"
             >
               <IconRefresh className="size-3" />
@@ -172,9 +172,9 @@ export function ApplicationSBOMSection({
           )}
           <Menu>
             <MenuTrigger asChild>
-              <Button variant="secondary" className="h-8 gap-1.5 px-3 text-12 font-medium">
+              <Button variant="secondary" className="h-8 gap-1.5 px-3 text-14 font-medium">
                 <span>Export manifests</span>
-                <IconChevronDown width={12} height={12} className="opacity-70" />
+                <IconChevronDown width={14} height={14} className="opacity-70" />
               </Button>
             </MenuTrigger>
             <MenuContent align="end" className="w-56">
@@ -183,20 +183,20 @@ export function ApplicationSBOMSection({
                 <a
                   href={`/api/v1/applications/${encodeURIComponent(app.id)}/sbom?format=cyclonedx`}
                   download={`${app.slug || 'application'}-sbom-cyclonedx.json`}
-                  className="flex items-center justify-between text-12 text-ink no-underline hover:text-accent"
+                  className="flex items-center justify-between text-14 text-ink no-underline hover:text-accent"
                 >
                   <span>CycloneDX SBOM</span>
-                  <span className="font-mono text-12 text-ink-2">JSON</span>
+                  <span className="font-mono text-14 text-ink-2">JSON</span>
                 </a>
               </MenuItem>
               <MenuItem asChild>
                 <a
                   href={`/api/v1/applications/${encodeURIComponent(app.id)}/sbom?format=spdx`}
                   download={`${app.slug || 'application'}-sbom-spdx.json`}
-                  className="flex items-center justify-between text-12 text-ink no-underline hover:text-accent"
+                  className="flex items-center justify-between text-14 text-ink no-underline hover:text-accent"
                 >
                   <span>SPDX SBOM</span>
-                  <span className="font-mono text-12 text-ink-2">JSON</span>
+                  <span className="font-mono text-14 text-ink-2">JSON</span>
                 </a>
               </MenuItem>
               <MenuSeparator />
@@ -205,20 +205,20 @@ export function ApplicationSBOMSection({
                 <a
                   href={`/api/v1/applications/${encodeURIComponent(app.id)}/vex?format=cyclonedx`}
                   download={`${app.slug || 'application'}-vex-cyclonedx.json`}
-                  className="flex items-center justify-between text-12 text-ink no-underline hover:text-accent"
+                  className="flex items-center justify-between text-14 text-ink no-underline hover:text-accent"
                 >
                   <span>CycloneDX VEX</span>
-                  <span className="font-mono text-12 text-ink-2">JSON</span>
+                  <span className="font-mono text-14 text-ink-2">JSON</span>
                 </a>
               </MenuItem>
               <MenuItem asChild>
                 <a
                   href={`/api/v1/applications/${encodeURIComponent(app.id)}/vex?format=openvex`}
                   download={`${app.slug || 'application'}-openvex.json`}
-                  className="flex items-center justify-between text-12 text-ink no-underline hover:text-accent"
+                  className="flex items-center justify-between text-14 text-ink no-underline hover:text-accent"
                 >
                   <span>OpenVEX</span>
-                  <span className="font-mono text-12 text-ink-2">JSON</span>
+                  <span className="font-mono text-14 text-ink-2">JSON</span>
                 </a>
               </MenuItem>
             </MenuContent>
@@ -229,7 +229,7 @@ export function ApplicationSBOMSection({
       {scanStatus && (
         <div
           role="status"
-          className={`mt-3 flex items-center justify-between rounded-ctl border px-3 py-2 text-12 font-medium ${
+          className={`mt-3 flex items-center justify-between rounded-ctl border px-3 py-2 text-14 font-medium ${
             scanStatus.ok
               ? 'border-resolved/20 bg-resolved/10 text-resolved'
               : 'border-critical/20 bg-critical/10 text-critical'
@@ -239,7 +239,7 @@ export function ApplicationSBOMSection({
           <button
             type="button"
             onClick={() => setScanStatus(null)}
-            className="ml-2 text-12 opacity-70 hover:opacity-100"
+            className="ml-2 text-14 opacity-70 hover:opacity-100"
             aria-label="Dismiss scan status"
           >
             ✕
@@ -261,7 +261,7 @@ export function ApplicationSBOMSection({
         </TabsContent>
         <TabsContent value="packages" className="focus-visible:outline-none">
           {vulnPackages.length > 0 && (
-            <div className="mt-3 flex items-center justify-between border-b border-rule pb-2 text-13">
+            <div className="mt-3 flex items-center justify-between border-b border-rule pb-2 text-15">
               <p className="m-0 text-ink">
                 <span className="font-semibold text-critical">
                   {vulnPackages.length} package{vulnPackages.length > 1 ? 's' : ''} in this application {vulnPackages.length > 1 ? 'have' : 'has'} active CVEs.
@@ -270,7 +270,7 @@ export function ApplicationSBOMSection({
               <Link
                 to="/findings"
                 search={{ q: `app:${appQuerySlug} state:open,under_investigation,affected` }}
-                className="text-12 font-medium text-accent hover:underline"
+                className="text-14 font-medium text-accent hover:underline"
               >
                 View all application CVEs →
               </Link>
@@ -285,7 +285,7 @@ export function ApplicationSBOMSection({
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <span className="text-12 text-ink-2">
+            <span className="text-14 text-ink-2">
               {packages.length} package{packages.length === 1 ? '' : 's'} total
               {vulnPackages.length > 0 && ` • ${vulnPackages.length} vulnerable`}
             </span>
@@ -375,43 +375,43 @@ function PackageRowGroup({
         <Td className="font-medium text-ink">
           <div className="flex flex-col">
             <span className="flex items-center gap-2">
-              <span className="font-mono text-12">{pkg.name}</span>
-              {pkg.internal && <span className="text-12 font-normal text-ink-2">Internal</span>}
+              <span className="font-mono text-14">{pkg.name}</span>
+              {pkg.internal && <span className="text-14 font-normal text-ink-2">Internal</span>}
               {showIdentity && (
                 <button
                   type="button"
                   onClick={() => setIdentityOpen((v) => !v)}
                   aria-expanded={identityOpen}
                   aria-controls={identityId}
-                  className="text-12 font-normal text-accent hover:underline"
+                  className="text-14 font-normal text-accent hover:underline"
                 >
                   {identityOpen ? `Hide identity of ${pkg.name}` : `Identity of ${pkg.name}`}
                 </button>
               )}
             </span>
-            <span className="max-w-xs truncate text-12 text-ink-2" title={pkg.purl}>
+            <span className="max-w-xs truncate text-14 text-ink-2" title={pkg.purl}>
               {pkg.purl}
             </span>
           </div>
         </Td>
-        <Td className="font-mono text-12 text-ink-2">{pkg.version}</Td>
-        <Td className="text-12 uppercase text-ink-2">{pkg.type}</Td>
+        <Td className="font-mono text-14 text-ink-2">{pkg.version}</Td>
+        <Td className="text-14 uppercase text-ink-2">{pkg.type}</Td>
         {manyAssets && (
-          <Td className="text-12 text-ink-2">
+          <Td className="text-14 text-ink-2">
             <span className="block max-w-[10rem] truncate" title={pkg.asset_name}>
               {pkg.asset_name || '—'}
             </span>
           </Td>
         )}
-        <Td className="text-12 text-ink-2">
+        <Td className="text-14 text-ink-2">
           {licenceLabel(pkg) === NO_LICENCE ? (
-            <span className="text-12 text-ink-2">{NO_LICENCE}</span>
+            <span className="text-14 text-ink-2">{NO_LICENCE}</span>
           ) : (
             <span className="block">
-              <span className="font-mono text-12 text-ink">{licenceLabel(pkg)}</span>
-              {isNotRecognised(pkg) && <span className="block text-12 text-ink-2">Not recognised as SPDX</span>}
+              <span className="font-mono text-14 text-ink">{licenceLabel(pkg)}</span>
+              {isNotRecognised(pkg) && <span className="block text-14 text-ink-2">Not recognised as SPDX</span>}
               {(pkg.license_groups ?? []).length > 0 && (
-                <span className="block text-12 text-ink-2">{(pkg.license_groups ?? []).join(', ')}</span>
+                <span className="block text-14 text-ink-2">{(pkg.license_groups ?? []).join(', ')}</span>
               )}
             </span>
           )}
@@ -422,7 +422,7 @@ function PackageRowGroup({
               <Link
                 to="/findings"
                 search={{ q: `app:${app.slug || `"${app.name}"`} purl:"${purlBase(pkg.purl)}"` }}
-                className="inline-flex items-center gap-1 rounded border border-critical/20 bg-critical/10 px-2 py-0.5 text-12 font-medium text-critical no-underline hover:underline"
+                className="inline-flex items-center gap-1 rounded border border-critical/20 bg-critical/10 px-2 py-0.5 text-14 font-medium text-critical no-underline hover:underline"
                 title={`${pkg.vulnerabilities} open CVEs found in this package`}
               >
                 ⚠️ {pkg.vulnerabilities} open CVE{pkg.vulnerabilities > 1 ? 's' : ''}
@@ -432,7 +432,7 @@ function PackageRowGroup({
                 onClick={onToggleExpand}
                 aria-expanded={isExpanded}
                 aria-controls={`pkg-cves-${pkgKey}`}
-                className="inline-flex h-6 w-6 items-center justify-center rounded border border-critical/30 bg-critical/15 text-12 font-bold text-critical transition-colors hover:bg-critical/25"
+                className="inline-flex h-6 w-6 items-center justify-center rounded border border-critical/30 bg-critical/15 text-14 font-bold text-critical transition-colors hover:bg-critical/25"
                 title={isExpanded ? 'Collapse CVE list' : 'Expand CVE list'}
                 aria-label={isExpanded ? `Collapse CVEs for ${pkg.name}` : `Expand CVEs for ${pkg.name}`}
               >
@@ -440,7 +440,7 @@ function PackageRowGroup({
               </button>
             </div>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded border border-resolved/20 bg-resolved/10 px-2 py-0.5 text-12 font-medium text-resolved">
+            <span className="inline-flex items-center gap-1 rounded border border-resolved/20 bg-resolved/10 px-2 py-0.5 text-14 font-medium text-resolved">
               Clean
             </span>
           )}
@@ -490,17 +490,17 @@ function PackageCVEsDrawer({
     <div className="rounded-ctl border border-rule bg-surface p-3">
       <div className="mb-2 flex items-center justify-between border-b border-rule pb-2">
         <div className="flex items-center gap-2">
-          <span className="text-12 font-semibold text-ink">
+          <span className="text-14 font-semibold text-ink">
             Vulnerabilities in <span className="font-mono text-accent">{pkg.name}@{pkg.version}</span>
           </span>
-          <span className="rounded bg-chrome px-1.5 py-0.5 text-12 font-mono text-ink-2">
+          <span className="rounded bg-chrome px-1.5 py-0.5 text-14 font-mono text-ink-2">
             {pkg.vulnerabilities} reported
           </span>
         </div>
         <Link
           to="/findings"
           search={{ q: `app:${app.slug || `"${app.name}"`} purl:"${base}"` }}
-          className="text-12 font-medium text-accent hover:underline"
+          className="text-14 font-medium text-accent hover:underline"
         >
           View all in Findings Explorer →
         </Link>
@@ -510,30 +510,30 @@ function PackageCVEsDrawer({
       </div>
 
       {query.isLoading ? (
-        <div className="flex h-16 items-center justify-center gap-2 text-12 text-ink-2">
+        <div className="flex h-16 items-center justify-center gap-2 text-14 text-ink-2">
           <Spinner />
           <span>Loading package CVE details...</span>
         </div>
       ) : query.isError ? (
         <ProblemMessage problem={toProblem(query.error)} title="Failed to query CVE findings for package" />
       ) : findings.length === 0 ? (
-        <div className="flex flex-col gap-1 py-2 text-12 text-ink-2">
+        <div className="flex flex-col gap-1 py-2 text-14 text-ink-2">
           <p className="m-0">
             {pkg.vulnerabilities} vulnerability finding{pkg.vulnerabilities > 1 ? 's are' : ' is'} recorded for this package.
           </p>
           <Link
             to="/findings"
             search={{ q: `purl:"${base}"` }}
-            className="text-12 font-medium text-accent hover:underline"
+            className="text-14 font-medium text-accent hover:underline"
           >
             Search matching findings across all assets →
           </Link>
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-12">
+          <table className="w-full text-left text-14">
             <thead>
-              <tr className="border-b border-rule/60 text-12 text-ink-2">
+              <tr className="border-b border-rule/60 text-14 text-ink-2">
                 <th className="py-1 font-medium">CVE / Vulnerability ID</th>
                 <th className="py-1 font-medium">Severity</th>
                 <th className="py-1 font-medium">Title & Summary</th>
@@ -570,15 +570,15 @@ function PackageCVEsDrawer({
                       </button>
                     </td>
                     <td className="py-2 pr-3">
-                      <span className="inline-flex items-center gap-1.5 text-12">
-                        <BandShape band={toBand(f.severity)} size={10} />
+                      <span className="inline-flex items-center gap-1.5 text-14">
+                        <BandShape band={toBand(f.severity)} size={12} />
                         <span className="capitalize">{f.severity}</span>
                       </span>
                     </td>
                     <td className="max-w-xs truncate py-2 pr-3 text-ink-2" title={f.title}>
                       {f.title}
                     </td>
-                    <td className="py-2 pr-3 font-mono text-12 text-ink-2">
+                    <td className="py-2 pr-3 font-mono text-14 text-ink-2">
                       {locationOf(f.location).fixed_version || '—'}
                     </td>
                     <td className="py-2 text-right">
@@ -598,7 +598,7 @@ function PackageCVEsDrawer({
                               first_seen: f.first_seen,
                             })
                           }
-                          className="h-6 px-2 text-12"
+                          className="h-6 px-2 text-14"
                         >
                           Details
                         </Button>
@@ -608,7 +608,7 @@ function PackageCVEsDrawer({
                             q: searchQ || undefined,
                             sel: f.id,
                           }}
-                          className="text-12 font-medium text-accent hover:underline"
+                          className="text-14 font-medium text-accent hover:underline"
                           title="Open and filter directly in Findings Explorer"
                         >
                           Explorer →

@@ -88,7 +88,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
   if (q.isError) {
     return (
       <main className="mx-auto max-w-4xl p-8">
-        <Link to="/findings" className="mb-4 inline-flex items-center gap-1.5 text-13 font-medium text-accent hover:underline">
+        <Link to="/findings" className="mb-4 inline-flex items-center gap-1.5 text-15 font-medium text-accent hover:underline">
           ← {t('nav.findings', { defaultValue: 'Back to Findings' })}
         </Link>
         <ProblemMessage
@@ -103,7 +103,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
   if (!row || !f) {
     return (
       <main className="mx-auto max-w-4xl p-8">
-        <Link to="/findings" className="mb-4 inline-flex items-center gap-1.5 text-13 font-medium text-accent hover:underline">
+        <Link to="/findings" className="mb-4 inline-flex items-center gap-1.5 text-15 font-medium text-accent hover:underline">
           ← {t('nav.findings', { defaultValue: 'Back to Findings' })}
         </Link>
         <EmptyState title="Finding not found">
@@ -125,24 +125,24 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
   return (
     <main className="mx-auto max-w-6xl p-6 md:p-8">
       {/* Breadcrumb Navigation */}
-      <div className="mb-4 flex items-center justify-between text-13">
+      <div className="mb-4 flex items-center justify-between text-15">
         <Link
           to="/findings"
           className="inline-flex items-center gap-1.5 font-medium text-accent hover:underline"
         >
           ← {t('nav.findings', { defaultValue: 'Back to Findings' })}
         </Link>
-        <span className="font-mono text-12 text-ink-2">ID: {f.id}</span>
+        <span className="font-mono text-14 text-ink-2">ID: {f.id}</span>
       </div>
 
       {/* Header: the band and score from the server, the state and deadline said in words (docs/13). */}
       <div className="border-b border-rule pb-6">
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div className="min-w-0 flex-1">
-            <p data-testid="finding-status-line" className="m-0 mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-13 text-ink-2">
+            <p data-testid="finding-status-line" className="m-0 mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-15 text-ink-2">
               {risk ? (
                 <span className="inline-flex items-center gap-1.5">
-                  <BandShape band={band} size={12} />
+                  <BandShape band={band} size={14} />
                   <span className={cn('font-semibold tnum', BAND_TEXT_CLASS[band])}>{risk.total_score}</span>
                   <span className="text-ink">{BAND_LABEL[band]}</span>
                 </span>
@@ -157,12 +157,12 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
               </span>
             </p>
 
-            <h1 className="m-0 text-20 font-bold tracking-tight text-ink md:text-20">
+            <h1 className="m-0 text-22 font-bold tracking-tight text-ink md:text-22">
               {f.title}
             </h1>
 
             {f.description && (
-              <p className="mt-2.5 mb-0 text-13 leading-relaxed text-ink-2 whitespace-pre-wrap">
+              <p className="mt-2.5 mb-0 text-15 leading-relaxed text-ink-2 whitespace-pre-wrap">
                 {f.description}
               </p>
             )}
@@ -187,7 +187,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
         </div>
 
         {/* Fact Strip */}
-        <div className="mt-6 grid grid-cols-2 gap-4 border-t border-rule/60 pt-4 text-12 md:grid-cols-4">
+        <div className="mt-6 grid grid-cols-2 gap-4 border-t border-rule/60 pt-4 text-14 md:grid-cols-4">
           <div>
             <span className="text-ink-2">Scanner Family:</span>
             <div className="font-semibold text-ink">{f.rule_scanner_family || 'Generic'}</div>
@@ -217,11 +217,11 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
         {f.state === 'not_affected' && (
           <div className="mt-5 border-s-2 border-resolved ps-4">
             <div className="flex items-center gap-2">
-              <h3 className="m-0 text-14 font-semibold text-ink">
+              <h3 className="m-0 text-16 font-semibold text-ink">
                 VEX Exploitability Statement: Not Affected
               </h3>
             </div>
-            <div className="mt-2.5 grid grid-cols-[140px_1fr] gap-x-4 gap-y-1.5 text-13">
+            <div className="mt-2.5 grid grid-cols-[160px_1fr] gap-x-4 gap-y-1.5 text-15">
               {f.justification && (
                 <>
                   <span className="font-medium text-ink-2">Justification:</span>
@@ -275,10 +275,10 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
           <TabsContent value="evidence" className="pt-4">
             <div className="py-2">
               <div className="mb-4">
-                <h2 className="m-0 text-16 font-semibold text-ink">
+                <h2 className="m-0 text-18 font-semibold text-ink">
                   Concrete Scanner Occurrences & Dynamic Evidence
                 </h2>
-                <p className="mt-1 text-13 text-ink-2">
+                <p className="mt-1 text-15 text-ink-2">
                   Multi-scanner reports, dynamic key-value attributes (commits, URLs, tags, entropy), and raw tool outputs stored during ingestion.
                 </p>
               </div>
@@ -289,11 +289,11 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
           {/* Tab 2: Technical Details & Location */}
           <TabsContent value="technical" className="pt-4">
             <div className="py-2">
-              <h2 className="m-0 mb-4 text-16 font-semibold text-ink">
+              <h2 className="m-0 mb-4 text-18 font-semibold text-ink">
                 Technical Location & Code Context
               </h2>
 
-              <dl className="m-0 grid grid-cols-[140px_1fr] gap-x-4 gap-y-3 text-13">
+              <dl className="m-0 grid grid-cols-[160px_1fr] gap-x-4 gap-y-3 text-15">
                 <dt className="font-medium text-ink-2">Rule ID</dt>
                 <dd className="m-0 font-mono text-ink">{f.rule_id || 'N/A'}</dd>
 
@@ -351,7 +351,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
                           href={`https://cwe.mitre.org/data/definitions/${c}.html`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="rounded-ctl border border-rule bg-chrome px-2 py-0.5 font-mono text-12 text-accent hover:underline"
+                          className="rounded-ctl border border-rule bg-chrome px-2 py-0.5 font-mono text-14 text-accent hover:underline"
                         >
                           CWE-{c}
                         </a>
@@ -378,8 +378,8 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
 
               {loc.snippet && (
                 <div className="mt-6 border-t border-rule pt-4">
-                  <h3 className="mb-2 text-13 font-semibold text-ink">Code Snippet</h3>
-                  <pre className="m-0 overflow-auto rounded bg-chrome p-3 font-mono text-12 leading-relaxed text-ink">
+                  <h3 className="mb-2 text-15 font-semibold text-ink">Code Snippet</h3>
+                  <pre className="m-0 overflow-auto rounded bg-chrome p-3 font-mono text-14 leading-relaxed text-ink">
                     {loc.snippet}
                   </pre>
                 </div>
@@ -390,15 +390,15 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
           {/* Tab 3: Risk & Scoring Breakdown */}
           <TabsContent value="risk" className="pt-4">
             <div className="py-2">
-              <h2 className="m-0 mb-2 text-16 font-semibold text-ink">
+              <h2 className="m-0 mb-2 text-18 font-semibold text-ink">
                 Risk Score Calculation ({risk?.total_score ?? 'N/A'} / 1000)
               </h2>
-              <p className="mb-4 text-13 text-ink-2">
+              <p className="mb-4 text-15 text-ink-2">
                 Rampart calculates dynamic risk by combining scanner base severity, real-time threat intelligence (CISA KEV, EPSS), asset exposure, and compensating controls.
               </p>
 
               {risk?.factors && risk.factors.length > 0 ? (
-                <ul className="m-0 list-none p-0 divide-y divide-rule text-13">
+                <ul className="m-0 list-none p-0 divide-y divide-rule text-15">
                   <li className="flex items-center justify-between py-2.5">
                     <span className="font-medium text-ink">Base Scanner Severity ({risk.base_severity})</span>
                     <span className="font-mono font-semibold text-ink">+{risk.base_points} pts</span>
@@ -408,7 +408,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
                       <div>
                         <div className="font-medium text-ink">{factor.name}</div>
                         {factor.reason && (
-                          <div className="text-12 text-ink-2">{factor.reason}</div>
+                          <div className="text-14 text-ink-2">{factor.reason}</div>
                         )}
                       </div>
                       <span className={cn('font-mono font-semibold', factor.points >= 0 ? 'text-ink' : 'text-resolved')}>
@@ -418,11 +418,11 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
                   ))}
                   <li className="flex items-center justify-between pt-3 font-bold text-ink">
                     <span>Total Computed Risk Score</span>
-                    <span className={cn('text-16', BAND_TEXT_CLASS[band])}>{risk.total_score} pts</span>
+                    <span className={cn('text-18', BAND_TEXT_CLASS[band])}>{risk.total_score} pts</span>
                   </li>
                 </ul>
               ) : (
-                <p className="text-13 text-ink-2">No detailed scoring factors recorded for this finding.</p>
+                <p className="text-15 text-ink-2">No detailed scoring factors recorded for this finding.</p>
               )}
             </div>
           </TabsContent>
@@ -430,12 +430,12 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
           {/* Tab 4: Compliance Controls */}
           <TabsContent value="compliance" className="pt-4">
             <div className="py-2">
-              <h2 className="m-0 mb-4 text-16 font-semibold text-ink">
+              <h2 className="m-0 mb-4 text-18 font-semibold text-ink">
                 Applicable Security & Compliance Controls
               </h2>
 
               {controlsQuery.isPending && (
-                <div className="flex items-center gap-2 text-12 text-ink-2">
+                <div className="flex items-center gap-2 text-14 text-ink-2">
                   <Spinner size={14} />
                   <span>Loading compliance controls...</span>
                 </div>
@@ -443,8 +443,8 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
 
               {controlsQuery.data && controlsQuery.data.length > 0 ? (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-13">
-                    <thead className="border-b border-rule text-12 font-semibold text-ink-2">
+                  <table className="w-full text-left text-15">
+                    <thead className="border-b border-rule text-14 font-semibold text-ink-2">
                       <tr>
                         <th className="py-2 pr-4">Framework</th>
                         <th className="py-2 pr-4">Control ID</th>
@@ -473,7 +473,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
                   </table>
                 </div>
               ) : (
-                <p className="m-0 text-13 text-ink-2">
+                <p className="m-0 text-15 text-ink-2">
                   This finding does not breach any active framework compliance controls.
                 </p>
               )}
@@ -483,34 +483,34 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
           {/* Tab 5: Activity Timeline */}
           <TabsContent value="timeline" className="pt-4">
             <div className="py-2">
-              <h2 className="m-0 mb-4 text-16 font-semibold text-ink">
+              <h2 className="m-0 mb-4 text-18 font-semibold text-ink">
                 Finding History & Audit Timeline
               </h2>
 
               {eventsQuery.isPending && (
-                <div className="flex items-center gap-2 text-12 text-ink-2">
+                <div className="flex items-center gap-2 text-14 text-ink-2">
                   <Spinner size={14} />
                   <span>Loading event timeline...</span>
                 </div>
               )}
 
               {eventsQuery.data && eventsQuery.data.length > 0 ? (
-                <ul className="m-0 list-none p-0 divide-y divide-rule/60 text-13">
+                <ul className="m-0 list-none p-0 divide-y divide-rule/60 text-15">
                   {eventsQuery.data.map((evt) => (
                     <li key={evt.id} className="py-2.5">
-                      <div className="flex items-center justify-between text-12 text-ink-2">
+                      <div className="flex items-center justify-between text-14 text-ink-2">
                         <span className="font-semibold text-ink capitalize">{evt.type.replace(/_/g, ' ')}</span>
                         <span>{absoluteDateTime(evt.at)}</span>
                       </div>
-                      <div className="mt-0.5 text-12 text-ink-2">
+                      <div className="mt-0.5 text-14 text-ink-2">
                         Actor: <span className="font-mono text-ink">{evt.actor}</span>
                       </div>
-                      {evt.note && <div className="mt-1 text-13 text-ink">{evt.note}</div>}
+                      {evt.note && <div className="mt-1 text-15 text-ink">{evt.note}</div>}
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="m-0 text-13 text-ink-2">No activity events recorded yet.</p>
+                <p className="m-0 text-15 text-ink-2">No activity events recorded yet.</p>
               )}
             </div>
           </TabsContent>
@@ -520,8 +520,8 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
             <div className="py-2">
               <div className="mb-3 flex items-center justify-between">
                 <div>
-                  <h2 className="m-0 text-16 font-semibold text-ink">Raw API Payload</h2>
-                  <p className="mt-0.5 text-12 text-ink-2">The complete normalized record returned by GET /api/v1/findings/:id</p>
+                  <h2 className="m-0 text-18 font-semibold text-ink">Raw API Payload</h2>
+                  <p className="mt-0.5 text-14 text-ink-2">The complete normalized record returned by GET /api/v1/findings/:id</p>
                 </div>
                 <Button
                   variant="secondary"
@@ -534,7 +534,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
                   {copiedRaw ? 'Copied' : 'Copy Finding JSON'}
                 </Button>
               </div>
-              <pre className="m-0 max-h-96 overflow-auto rounded bg-chrome p-3 font-mono text-12 leading-relaxed text-ink">
+              <pre className="m-0 max-h-96 overflow-auto rounded bg-chrome p-3 font-mono text-14 leading-relaxed text-ink">
                 {rawFindingJson}
               </pre>
             </div>

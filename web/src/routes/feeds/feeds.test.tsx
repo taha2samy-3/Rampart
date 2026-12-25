@@ -112,7 +112,7 @@ describe('Test', () => {
     const table = await screen.findByRole('table', { name: 'Feeds' });
     expect(within(table).getByText(/429 Too Many Requests/)).toBeInTheDocument(); // not cut short
     await userEvent.click(within(table).getByRole('button', { name: /NVD/ }));
-    const inspector = screen.getByRole('complementary', { name: 'Selected feed' });
+    const inspector = screen.getByRole('complementary', { name: 'Feed details' });
     await userEvent.click(within(inspector).getByRole('button', { name: 'Test' }));
     expect(await within(table).findByText(/The address answers \(HTTP 200\); the failure is in the sync itself/)).toBeInTheDocument();
   });
@@ -121,7 +121,7 @@ describe('Test', () => {
     withFeeds(() => [feed({ name: 'nvd', display_name: 'NVD', enabled: false, status: 'disabled', records: 0 })]);
     renderApp('/feeds');
     await userEvent.click(await screen.findByRole('button', { name: /NVD/ }));
-    const inspector = screen.getByRole('complementary', { name: 'Selected feed' });
+    const inspector = screen.getByRole('complementary', { name: 'Feed details' });
     expect(within(inspector).getByRole('button', { name: 'Test' })).toBeDisabled();
     expect(within(inspector).getByRole('button', { name: 'Sync' })).toBeDisabled();
     expect(within(inspector).getByText(/It is switched off/)).toBeInTheDocument();
@@ -134,7 +134,7 @@ describe('Test', () => {
       feed({ name: 'first_epss', display_name: 'FIRST EPSS', enabled: false, status: 'disabled', disabled_reason: 'egress_denied', records: 0 }),
     ]);
     renderApp('/feeds');
-    const inspector = () => screen.getByRole('complementary', { name: 'Selected feed' });
+    const inspector = () => screen.getByRole('complementary', { name: 'Feed details' });
     await userEvent.click(await screen.findByRole('button', { name: /^NVD/ }));
     expect(within(inspector()).getByText(/switched off in the ClusterFeed \(enabled: false\)/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /^OSV/ }));
@@ -180,7 +180,7 @@ describe('Sync', () => {
     const posts = withFeeds(() => [feed({})]);
     renderApp('/feeds');
     await userEvent.click(await screen.findByRole('button', { name: /CISA KEV/ }));
-    await userEvent.click(within(screen.getByRole('complementary', { name: 'Selected feed' })).getByRole('button', { name: 'Sync' }));
+    await userEvent.click(within(screen.getByRole('complementary', { name: 'Feed details' })).getByRole('button', { name: 'Sync' }));
     expect(posts).toEqual(['/api/v1/feeds/sync?feed=cisa_kev']);
   });
 
@@ -197,7 +197,7 @@ describe('Sync', () => {
     renderApp('/feeds');
     await userEvent.click(await screen.findByRole('button', { name: /CISA KEV/ }));
     expect(screen.queryByRole('button', { name: 'Sync all' })).toBeNull();
-    const inspector = screen.getByRole('complementary', { name: 'Selected feed' });
+    const inspector = screen.getByRole('complementary', { name: 'Feed details' });
     expect(within(inspector).queryByRole('button', { name: 'Sync' })).toBeNull();
     expect(within(inspector).getByRole('button', { name: 'Test' })).toBeInTheDocument(); // testing is read-only
     expect(within(inspector).getByText('Only an administrator can start a sync.')).toBeInTheDocument();

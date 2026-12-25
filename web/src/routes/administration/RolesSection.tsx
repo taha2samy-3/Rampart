@@ -13,16 +13,16 @@ export function RolesSection() {
   const rows = roleRows(q.data?.items ?? []);
   return (
     <section className="mt-8" aria-labelledby="roles-h">
-      <h2 id="roles-h" className="text-13 font-semibold">{t('admin.rolesTitle')}</h2>
-      <p className="m-0 mt-1 max-w-[72ch] text-13 text-ink-2">{t('admin.rolesIntro')}</p>
-      {q.isPending && <div className="mt-3" aria-busy="true" aria-label={t('common.loading')}><Skeleton className="h-24 max-w-[640px]" /></div>}
+      <h2 id="roles-h" className="text-15 font-semibold">{t('admin.rolesTitle')}</h2>
+      <p className="m-0 mt-1 max-w-[72ch] text-15 text-ink-2">{t('admin.rolesIntro')}</p>
+      {q.isPending && <div className="mt-3" aria-busy="true" aria-label={t('common.loading')}><Skeleton className="h-24 max-w-[731px]" /></div>}
       {q.isError && <div className="mt-3"><ProblemMessage problem={toProblem(q.error)} title={t('admin.rolesFailed')} onRetry={() => void q.refetch()} /></div>}
       {q.data && (
         <>
           <ul aria-label={t('admin.rolesList')} className="m-0 mt-3 list-none border-t border-rule p-0">
             {rows.map((r) => <Role key={r.item.resource ?? r.item.role} row={r} permissions={q.data.permissions} />)}
           </ul>
-          {!rows.some((r) => r.item.custom) && <p className="m-0 mt-3 text-13 text-ink-2">{t('admin.rolesNone')}</p>}
+          {!rows.some((r) => r.item.custom) && <p className="m-0 mt-3 text-15 text-ink-2">{t('admin.rolesNone')}</p>}
         </>
       )}
     </section>
@@ -34,11 +34,11 @@ function Role({ row: { item, base, adds }, permissions }: { row: RoleRow; permis
   const name = useRoleName();
   const also = base && name(base);
   return (
-    <li className="grid gap-x-6 gap-y-1 border-b border-rule py-3 text-13 tablet:grid-cols-[200px_minmax(0,1fr)]">
+    <li className="grid gap-x-6 gap-y-1 border-b border-rule py-3 text-15 tablet:grid-cols-[229px_minmax(0,1fr)]">
       <div className="min-w-0">
-        <h3 className="m-0 text-13 font-semibold [overflow-wrap:anywhere]">{item.display_name || name(item.role)}</h3>
-        {item.custom && <div className="font-mono text-12 text-ink-2 [overflow-wrap:anywhere]">{item.role}</div>}
-        {item.resource && <div className="text-12 text-ink-2 [overflow-wrap:anywhere]">{t('admin.fromResource', { resource: item.resource })}</div>}
+        <h3 className="m-0 text-15 font-semibold [overflow-wrap:anywhere]">{item.display_name || name(item.role)}</h3>
+        {item.custom && <div className="font-mono text-14 text-ink-2 [overflow-wrap:anywhere]">{item.role}</div>}
+        {item.resource && <div className="text-14 text-ink-2 [overflow-wrap:anywhere]">{t('admin.fromResource', { resource: item.resource })}</div>}
       </div>
       <div className="min-w-0">
         {item.description && <p className="m-0 mb-1 max-w-[72ch] text-ink-2">{item.description}</p>}

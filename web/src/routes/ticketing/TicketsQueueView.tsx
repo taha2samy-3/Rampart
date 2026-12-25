@@ -34,7 +34,7 @@ export function TicketsQueueView() {
 
   if (q.isPending) {
     return (
-      <div className="flex items-center gap-2 py-8 text-13 text-ink-2">
+      <div className="flex items-center gap-2 py-8 text-15 text-ink-2">
         <Spinner size={16} /> Loading tickets & outbox…
       </div>
     );
@@ -56,10 +56,10 @@ export function TicketsQueueView() {
     <div className="mt-4 space-y-8">
       <section aria-labelledby="tq-outbox-heading">
         <div className="mb-2">
-          <h2 id="tq-outbox-heading" className="text-14 font-semibold text-ink">Outbox Queue</h2>
+          <h2 id="tq-outbox-heading" className="text-16 font-semibold text-ink">Outbox Queue</h2>
         </div>
         {retryError && (
-          <p role="alert" className="mb-2 text-13 text-critical">{retryError}</p>
+          <p role="alert" className="mb-2 text-15 text-critical">{retryError}</p>
         )}
         {data.outbox.length === 0 ? (
           <EmptyState title="Outbox is clear">No pending or failed ticket creations in the queue.</EmptyState>
@@ -80,15 +80,15 @@ export function TicketsQueueView() {
               {data.outbox.map((row) => (
                 <Tr key={row.finding_id}>
                   <Td className="font-medium text-ink">{row.finding_title || row.finding_id}</Td>
-                  <Td className="text-12 text-ink-2">{row.severity || '—'}</Td>
-                  <Td className="text-12">
+                  <Td className="text-14 text-ink-2">{row.severity || '—'}</Td>
+                  <Td className="text-14">
                     <span className={row.status === 'failed' ? 'font-medium text-critical' : 'text-ink-2'}>{row.status}</span>
                   </Td>
                   <Td className="text-right font-mono tabular-nums">{row.attempts}</Td>
-                  <Td className="max-w-xs truncate font-mono text-12 text-critical" title={row.last_error || ''}>
+                  <Td className="max-w-xs truncate font-mono text-14 text-critical" title={row.last_error || ''}>
                     {row.last_error || '—'}
                   </Td>
-                  <Td className="font-mono text-12 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
+                  <Td className="font-mono text-14 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
                   {mayManage && (
                     <Td>
                       {row.status === 'failed' && (
@@ -111,7 +111,7 @@ export function TicketsQueueView() {
       </section>
 
       <section aria-labelledby="tq-opened-heading">
-        <h2 id="tq-opened-heading" className="mb-2 text-14 font-semibold text-ink">Opened Tickets</h2>
+        <h2 id="tq-opened-heading" className="mb-2 text-16 font-semibold text-ink">Opened Tickets</h2>
         {data.tickets.length === 0 ? (
           <EmptyState title="No tickets opened yet">Tickets created for critical findings, groups, or attestation renewals will appear here.</EmptyState>
         ) : (
@@ -128,7 +128,7 @@ export function TicketsQueueView() {
             <TBody>
               {data.tickets.map((row) => (
                 <Tr key={row.id}>
-                  <Td className="font-mono text-12">
+                  <Td className="font-mono text-14">
                     {row.url ? (
                       <a href={row.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
                         {row.external_ref}
@@ -138,9 +138,9 @@ export function TicketsQueueView() {
                     )}
                   </Td>
                   <Td className="font-medium text-ink">{row.connector}</Td>
-                  <Td className="text-12 text-ink-2">{row.state}</Td>
+                  <Td className="text-14 text-ink-2">{row.state}</Td>
                   <Td className="text-right font-mono tabular-nums">{row.finding_count}</Td>
-                  <Td className="font-mono text-12 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
+                  <Td className="font-mono text-14 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
                 </Tr>
               ))}
             </TBody>

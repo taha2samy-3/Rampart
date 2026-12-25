@@ -13,7 +13,7 @@ export function NotBuilt({ item }: { item: NavItem }) {
   }, [section]);
   return (
     <div className="p-6">
-      <h1 className="display mb-3 text-28">{section}</h1>
+      <h1 className="display mb-3 text-32">{section}</h1>
       <EmptyState className="p-0" title={t('notBuilt.title')} action={<Link to="/findings">{t('notBuilt.back')}</Link>}>
         {t('notBuilt.body', { section, phase: item.phase, what: item.what })}
       </EmptyState>

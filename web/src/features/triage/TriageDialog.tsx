@@ -64,7 +64,7 @@ function TriageForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
         e.preventDefault();
         if (canSubmit) mutation.mutate();
       }}
-      className="flex flex-col gap-3 text-13"
+      className="flex flex-col gap-3 text-15"
     >
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.state} className="font-medium">{t('triage.newState')}</label>
@@ -86,12 +86,12 @@ function TriageForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
               onValueChange={setJustification}
               options={JUSTIFICATIONS.map((j) => ({ value: j, label: t(`triage.justifications.${j}`) }))}
             />
-            <p className="m-0 text-12 text-ink-2">{t('triage.justificationHelp')}</p>
+            <p className="m-0 text-14 text-ink-2">{t('triage.justificationHelp')}</p>
           </div>
           <div className="flex flex-col gap-1">
             <label htmlFor={ids.impact} className="font-medium">{t('triage.impact')}</label>
             <Input id={ids.impact} value={impact} onChange={(e) => setImpact(e.target.value)} />
-            <p className="m-0 text-12 text-ink-2">{t('triage.impactHelp')}</p>
+            <p className="m-0 text-14 text-ink-2">{t('triage.impactHelp')}</p>
           </div>
         </>
       )}
@@ -100,7 +100,7 @@ function TriageForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
         <div className="flex flex-col gap-1">
           <label htmlFor={ids.dup} className="font-medium">{t('triage.duplicateOf')}</label>
           <Input id={ids.dup} mono value={duplicateOf} onChange={(e) => setDuplicateOf(e.target.value)} />
-          <p className="m-0 text-12 text-ink-2">{t('triage.duplicateHelp')}</p>
+          <p className="m-0 text-14 text-ink-2">{t('triage.duplicateHelp')}</p>
         </div>
       )}
 
@@ -111,9 +111,9 @@ function TriageForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
           rows={3}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          className="w-full resize-y rounded-ctl border border-rule bg-surface px-2.5 py-1.5 text-13 text-ink"
+          className="w-full resize-y rounded-ctl border border-rule bg-surface px-2.5 py-1.5 text-15 text-ink"
         />
-        <p className="m-0 text-12 text-ink-2">{t('triage.noteHelp')}</p>
+        <p className="m-0 text-14 text-ink-2">{t('triage.noteHelp')}</p>
       </div>
 
       {problem && (

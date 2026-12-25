@@ -31,7 +31,7 @@ export function Select({
         aria-label={label}
         value={value}
         onChange={(e) => onValueChange(e.target.value)}
-        className="h-8 w-full cursor-pointer appearance-none rounded-ctl border border-rule bg-surface ps-2.5 pe-8 text-13 hover:bg-chrome"
+        className="h-8 w-full cursor-pointer appearance-none rounded-ctl border border-rule bg-surface ps-2.5 pe-8 text-15 hover:bg-chrome"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -39,7 +39,7 @@ export function Select({
           </option>
         ))}
       </select>
-      <IconChevronDown width={14} height={14} className="pointer-events-none absolute end-2.5 top-[9px] text-ink-2" />
+      <IconChevronDown width={16} height={16} className="pointer-events-none absolute end-2.5 top-[10px] text-ink-2" />
     </span>
   );
 }
