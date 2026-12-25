@@ -49,7 +49,7 @@ create the Secret and the chart reads it.
 | `autoscaling.enabled` | `false` | As many servers as the requests need, by processor time, instead of `replicaCount` (D243). It needs the Kubernetes metrics server, and `resources.requests.cpu`. |
 | `autoscaling.minReplicas`, `maxReplicas` | `2`, `5` | The least and the most. The chart refuses a least that is more than the most. |
 | `autoscaling.targetCPUUtilizationPercentage` | `70` | Percent of `resources.requests.cpu`. |
-| `image.repository` | `ghcr.io/rampart-aspm/rampart` | The image of the server, of the migrate Job and of the maintenance CronJob. |
+| `image.repository` | `ghcr.io/taha2samy-3/rampart` | The image of the server, of the migrate Job and of the maintenance CronJob. |
 | `image.tag` | `""` | The tag. Empty means the chart's `appVersion`: a release packages the chart with its version as `appVersion` and publishes the image under that version (D181). |
 | `image.pullPolicy` | `IfNotPresent` | Pull policy of the same three. |
 | `imagePullSecrets` | `[]` | Secrets for a private registry, on the pod. |

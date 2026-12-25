@@ -5562,3 +5562,22 @@ The address in the commands is the one the reader has open.
 **Words.** Ticketing speaks of trackers, connections and tickets, not of containers, bindings and an outbox. Its details open when a tracker is picked, as on the other screens. The licences say their counts in a sentence instead of four boxes. A failed run says that nothing was read, not "0 new, 0 closed". A feed that was not tested says so. The baseline branch left the Sources tab: it is the application's, and it was repeated on every source.
 
 **Tests.** `web/src/components/tableStack.test.tsx`, `web/src/routes/findings/ownerFacet.test.tsx`, `web/src/routes/overview/overview.test.tsx` (mine), and `web/src/routes/applications/application_sources.test.tsx` (what is copied).
+
+## D254: a chart names an image that exists, and main never replaces a released chart (2026-12-25)
+
+**Context.** Preparing v0.4.0 showed two faults of the release path, which no tag had gone through since D181.
+
+- The chart's default image was `ghcr.io/rampart-aspm/rampart`. Nothing is published there. CI publishes `ghcr.io/taha2samy-3/rampart`, so an install with the defaults could not pull its image. The end-to-end tests load an image of their own and did not see it.
+- Every push to main that touched the chart published it again under the number in `Chart.yaml`. After a release that would replace the released chart with another one of the same number. Its `appVersion` was the chart's number, for which there is no image.
+
+**Decision.**
+
+- The default is the repository that CI publishes to. If the project moves to an organisation, the default moves in the same change.
+- A push to main publishes `<version>-main.<run>`, with the commit as `appVersion`: CI publishes the image of a commit under its SHA. A pre-release sorts below the release, and Helm installs one only when asked for by its number or with `--devel`.
+- Only a tag publishes a plain number, for the chart and for the image.
+
+- `hack/helm-tests/release.sh` runs in CI: it fails when the chart's image is not the repository CI publishes to, or when a tag differs from `version` or `appVersion` in `Chart.yaml`.
+
+**Checked.** The registry was read without signing in: the image has the tags of v0.3.26, the old address has none, and the three charts this one depends on are there.
+
+**Limits.** The image of a commit is published when the whole CI has passed, which is later than its chart.

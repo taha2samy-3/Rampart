@@ -223,6 +223,8 @@ jobs:
         run: helm dependency update deploy/helm/rampart
       - name: helm lint
         run: helm lint deploy/helm/rampart
+      - name: The chart installs the image that CI publishes, under the number of the tag (D254)
+        run: hack/helm-tests/release.sh "$GITHUB_REPOSITORY" "$GITHUB_REF"
       - name: CloudNativePG backup and recovery render tests (D183)
         run: hack/helm-tests/cnpg-backup.sh
       - name: NetworkPolicy and air-gapped profile render tests (D196)
