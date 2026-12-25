@@ -5393,3 +5393,34 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Tests.** `internal/store/vulnerability_list_test.go` (250 findings of one vulnerability, two tenants, pages with equal scores, `%` and `_` in a search, refusals), `web/src/routes/vulnerabilities/vulnerabilities.test.tsx`, `web/src/app/tenantSwitch.test.tsx` (fails with the old code).
 
 **Not measured.** The time of this query on millions of findings. It reads all active findings that name a vulnerability, for each page.
+
+## D247: the whole tenant is drawn as an application is (2026-12-25)
+
+**Context.** The owner asked for charts of the tenant and of the application like those of ArmorCode. ArmorCode names the parts of its default dashboard in public ([August 2023](https://www.armorcode.com/blog/security-at-the-speed-of-devops)): an overall risk score, the five riskiest applications, findings over time, due dates (late, and due in the next weeks), resolved within the SLA or not, late findings by application and by team. A [second page](https://www.armorcode.com/blog/6-essential-appsec-metrics-to-track-for-actionable-insights) (June 2024) adds the time to fix. The article has a picture of the dashboard; the product itself was not used. The application page had most of these. The overview had one line of open findings and a table of daily counts.
+
+**Decision.** One set of charts, used by both pages (`web/src/features/risk/RiskCharts.tsx`), read from one calculation (`internal/store/risk_history.go`):
+
+| Chart | Overview | Application |
+|---|---|---|
+| Posture score as a half circle, with what takes points off | was not shown | was not shown |
+| Open findings by band, per day | new | was there |
+| Arriving and fixed, per week | new | was there |
+| When open findings are due: late, in 7 days, in 8 to 30 days, later, clock paused, no deadline | new | new |
+| How long open findings have waited | new | was there |
+| Posture score of each day | was a table | new |
+| Resolved in time, late, still open past the deadline | was a sentence | was there |
+| Time to fix | new | was there |
+| Late findings by application and by team | new | does not apply |
+
+- **The half circle** stands where ArmorCode has its dial of the overall risk score. The arc is the 1000 points of docs/06 section 2: the points that are left, and those lost to open findings, to missed deadlines and to applications that were not scanned. Every part is named with its number. The dial of ArmorCode says "Poor", "Fair" or "Good"; docs/06 has no such grades, so none are written here. The change is against the oldest daily count of the last 30 days. The server sends the lost points as `posture_loss`, from the same function that gives the score.
+- `GET /api/v1/dashboards/charts?days=` answers for the tenant. `GET /applications/{id}/trend` gains `due`.
+- "Late" has one meaning everywhere: open, past the deadline, and the clock not paused. The chart, the overdue list and `sla:breached` count the same findings. `sla:due:7d` also listed closed findings and paused ones; it no longer does.
+- A team is the application's team, or the owner in its Backstage entity when the application names none (D193). Applications with neither are one row, "No team named".
+- The days are added up from what arrived and what left, in one read of the findings. Before, each day of the period counted all findings again.
+- A tenant with no finding in the period gets a sentence and not empty axes.
+
+**Not built.** A dashboard that each person puts together, and the matrix of likelihood and impact: Rampart does not record a likelihood.
+
+**Limits.** The nightly speed run reports the time of the charts and of the vulnerability list (D246) on 5 million findings; neither has a budget yet. A finding is counted in the band it has today, as before (D93), and the page says so. Days are UTC days.
+
+**Tests.** `internal/store/risk_history_test.go` compares every day of the charts with a count of 300 findings one by one, and the numbers with what their links list. It also covers deadlines, teams, the period, and another tenant. `internal/risk` checks that the score and the lost points are always 1000. `web/src/routes/overview/overview.test.tsx` covers the page.

@@ -1,19 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { getOverview, getTrend, listSnapshots, listTenantCoverage, qk, toProblem } from '@/api';
-import type { Overview, TenantCoverageRow, TenantSnapshotItem, TrendPoint } from '@/api/types';
-import { BandShape, EmptyState, ProblemMessage, Skeleton } from '@/components';
+import { getOverview, getTenantCharts, listTenantCoverage, qk, toProblem } from '@/api';
+import type { LateGroup, Overview, TenantCoverageRow } from '@/api/types';
+import { BandShape, CountBars, DeadlineBar, ProblemMessage, Skeleton } from '@/components';
+import { PostureGauge, PostureOverTime, RiskCharts, TimeToFix } from '@/features/risk/RiskCharts';
 import { openText } from '@/lib/apps';
 import { toBand } from '@/lib/band';
 import { absoluteDate, shortAge } from '@/lib/format';
 
 const DAY = 86_400_000;
+const OVERDUE_ROWS = 5;
 
 /**
- * It opens with what changed and what is overdue (docs/13), not with a row of numbers. Below: the trend of open
- * findings, how the deadlines are going, the applications ranked by risk, and those that were not scanned lately.
+ * It opens with what changed and what is overdue (docs/13), not with a row of numbers. Beside it: the posture score. Below: the charts of the whole
+ * tenant (D247), the applications ranked by risk, and those that were not scanned lately.
  */
 export function OverviewRoute() {
   const { t } = useTranslation();
@@ -21,8 +23,6 @@ export function OverviewRoute() {
     document.title = `${t('overview.title')} - Rampart`;
   }, [t]);
   const ov = useQuery({ queryKey: qk.overview(), queryFn: ({ signal }) => getOverview(signal) }); // refreshed by the `findings` and `ingests` stream events
-  const trend = useQuery({ queryKey: qk.trend('open', 30), queryFn: ({ signal }) => getTrend('open', 30, signal) });
-  const snapshots = useQuery({ queryKey: qk.snapshots.list(), queryFn: ({ signal }) => listSnapshots(undefined, 14, signal) });
   const coverage = useQuery({ queryKey: qk.coverage.list(30), queryFn: ({ signal }) => listTenantCoverage(30, signal) });
 
   if (ov.isPending) {
@@ -38,26 +38,31 @@ export function OverviewRoute() {
   }
   // Coverage that could not be read is said to be unavailable, never shown as "everything is covered".
   const cov: CoverageState = coverage.isPending ? 'loading' : coverage.isError ? (toProblem(coverage.error).status === 501 ? 'unavailable' : 'failed') : coverage.data.items;
-  return <Body ov={ov.data} trend={trend.data ?? []} snapshots={snapshots.data?.items ?? []} coverage={cov} />;
+  return <Body ov={ov.data} coverage={cov} />;
 }
 
 type CoverageState = 'loading' | 'unavailable' | 'failed' | TenantCoverageRow[];
 
-function Body({ ov, trend, snapshots, coverage }: { ov: Overview; trend: TrendPoint[]; snapshots: TenantSnapshotItem[]; coverage: CoverageState }) {
+function Body({ ov, coverage }: { ov: Overview; coverage: CoverageState }) {
   const { t } = useTranslation();
   const open = openText(ov.open, t);
   const [now] = useState(() => Date.now()); // the clock the page was opened at
   const ch = ov.changes;
+  const overdueShown = Math.min(OVERDUE_ROWS, ov.overdue.length);
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[900px] px-6 py-5">
+      <div className="mx-auto max-w-[1080px] px-6 py-5">
         <h1 className="display text-28 leading-tight">{t('overview.title')}</h1>
 
-        <section className="mt-5" aria-labelledby="ov-changed">
+        <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-6 tablet:grid-cols-[repeat(2,minmax(0,1fr))]">
+        <section aria-labelledby="ov-changed">
           <h2 id="ov-changed" className="mb-1 text-14 font-semibold">{t('overview.changed')}</h2>
           <p className="m-0 text-16">{t('overview.changedLine', { new: ch.new, reopened: ch.reopened, fixed: ch.fixed })}</p>
           {ch.new > 0 && <Link to="/findings" search={{ q: 'age:<1d' }} className="mt-1 inline-block text-13">{t('overview.seeNew')}</Link>}
+          <p className="m-0 mt-3 text-13 text-ink-2">{open ? t('overview.byBand', { parts: open }) : t('overview.nothingOpen')}</p>
         </section>
+        <PostureGauge score={ov.posture_score} loss={ov.posture_loss} />
+        </div>
 
         <section className="mt-6" aria-labelledby="ov-overdue">
           <h2 id="ov-overdue" className="mb-1 text-14 font-semibold">{t('overview.overdue')}</h2>
@@ -65,11 +70,11 @@ function Body({ ov, trend, snapshots, coverage }: { ov: Overview; trend: TrendPo
             <p className="m-0 text-13 text-ink-2">{t('overview.overdueEmpty')}</p>
           ) : (
             <>
-              {ov.overdue_total > ov.overdue.length && (
-                <p className="m-0 mb-1 text-12 text-ink-2">{t('overview.overdueMore', { count: ov.overdue_total, shown: ov.overdue.length })}</p>
+              {ov.overdue_total > overdueShown && (
+                <p className="m-0 mb-1 text-12 text-ink-2">{t('overview.overdueMore', { count: ov.overdue_total, shown: overdueShown })} <Link to="/findings" search={{ q: 'sla:breached' }}>{t('overview.overdueAll')}</Link></p>
               )}
               <ol className="m-0 list-none border-t border-rule p-0 text-13">
-                {ov.overdue.map((f) => {
+                {ov.overdue.slice(0, OVERDUE_ROWS).map((f) => {
                   const fApp = f.app_slug || (f.app_name ? `"${f.app_name}"` : '');
                   const targetQ = f.vulnerability_id
                     ? `cve:${f.vulnerability_id}`
@@ -94,18 +99,7 @@ function Body({ ov, trend, snapshots, coverage }: { ov: Overview; trend: TrendPo
           )}
         </section>
 
-        <section className="mt-6" aria-labelledby="ov-trend">
-          <h2 id="ov-trend" className="mb-1 text-14 font-semibold">{t('overview.trend')}</h2>
-          <TrendChart points={trend} />
-        </section>
-
-        <section className="mt-6" aria-labelledby="ov-deadlines">
-          <h2 id="ov-deadlines" className="mb-1 text-14 font-semibold">{t('overview.deadlines')}</h2>
-          <p className="m-0 text-13">
-            {ov.sla.adherence === undefined ? t('apps.noDeadlines') : t('apps.adherence', { percent: Math.round(ov.sla.adherence * 100) })}
-          </p>
-          <p className="m-0 mt-1 text-13 text-ink-2">{open ? t('overview.byBand', { parts: open }) : t('overview.nothingOpen')}</p>
-        </section>
+        <TenantRisk ov={ov} />
 
         <section className="mt-6" aria-labelledby="ov-apps">
           <h2 id="ov-apps" className="mb-1 text-14 font-semibold">{t('overview.apps')}</h2>
@@ -124,7 +118,7 @@ function Body({ ov, trend, snapshots, coverage }: { ov: Overview; trend: TrendPo
           )}
         </section>
 
-        <section className="mt-6 pb-8" aria-labelledby="ov-gaps">
+        <section className="mt-6" aria-labelledby="ov-gaps">
           <h2 id="ov-gaps" className="mb-1 text-14 font-semibold">{t('overview.gaps')}</h2>
           <p className="m-0 mb-1 text-12 text-ink-2">{t('overview.gapsHelp')}</p>
           {ov.coverage_gaps.length === 0 ? (
@@ -141,25 +135,7 @@ function Body({ ov, trend, snapshots, coverage }: { ov: Overview; trend: TrendPo
           )}
         </section>
 
-        <section className="mt-6" aria-labelledby="ov-snapshots">
-          <h2 id="ov-snapshots" className="mb-1 text-14 font-semibold">{t('overview.snapshotsTitle')}</h2>
-          {snapshots.length === 0 ? (
-            <p className="m-0 text-13 text-ink-2">{t('overview.snapshotsEmpty')}</p>
-          ) : (
-            <ul className="m-0 list-none border-t border-rule p-0 text-13">
-              {snapshots.slice(0, 7).map((s) => (
-                <li key={s.id} className="flex items-center justify-between gap-3 border-b border-rule py-1.5">
-                  <span className="font-mono text-12">{s.snapshot_date}</span>
-                  <span className="text-ink-2">C:{s.critical} H:{s.high} M:{s.medium} L:{s.low}</span>
-                  <span className="text-12 text-ink-2">{t('overview.snapshotOutdated')}: {s.components_outdated}/{s.components_total}</span>
-                  <span className="font-semibold tnum">{t('overview.snapshotScore')}: {s.posture_score}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="mt-6" aria-labelledby="ov-coverage">
+        <section className="mt-6 pb-8" aria-labelledby="ov-coverage">
           <h2 id="ov-coverage" className="mb-1 text-14 font-semibold">{t('overview.coverageTitle')}</h2>
           {coverage === 'loading' ? (
             <Skeleton className="h-3 w-72" />
@@ -189,38 +165,54 @@ function Body({ ov, trend, snapshots, coverage }: { ov: Overview; trend: TrendPo
   );
 }
 
-/** A plain line over the days, with the numbers one click away. Not coloured: colour is for risk. */
-function TrendChart({ points }: { points: TrendPoint[] }) {
+/** The charts of the whole tenant: the same as an application's, and where the late findings are. */
+function TenantRisk({ ov }: { ov: Overview }) {
   const { t } = useTranslation();
-  const W = 840;
-  const H = 120;
-  const path = useMemo(() => {
-    if (points.length < 2) return '';
-    const max = Math.max(1, ...points.map((p) => p.value));
-    return points.map((p, i) => `${i === 0 ? 'M' : 'L'}${((i / (points.length - 1)) * W).toFixed(1)} ${(H - 6 - (p.value / max) * (H - 12)).toFixed(1)}`).join(' ');
-  }, [points]);
-  if (points.length === 0) return <EmptyState className="p-0 text-left" title={t('overview.nothingOpen')} />;
-  const first = points[0]!;
-  const last = points[points.length - 1]!;
+  const [days, setDays] = useState(90);
+  const q = useQuery({ queryKey: qk.charts(days), queryFn: ({ signal }) => getTenantCharts(days, signal), retry: false });
   return (
-    <div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-[120px] w-full text-ink" role="img" aria-label={t('overview.trendLabel', { from: first.value, start: first.day, to: last.value, end: last.day })}>
-        <line x1="0" y1={H - 0.5} x2={W} y2={H - 0.5} stroke="var(--rule)" strokeWidth="1" />
-        <path d={path} fill="none" stroke="currentColor" strokeWidth="1.75" vectorEffect="non-scaling-stroke" />
-      </svg>
-      <details className="mt-1 text-12">
-        <summary className="cursor-pointer text-ink-2">{t('overview.trendTable')}</summary>
-        <table className="mt-1 text-12">
-          <thead>
-            <tr><th className="pe-4 text-start font-medium">{t('overview.colDay')}</th><th className="text-end font-medium">{t('overview.colOpen')}</th></tr>
-          </thead>
-          <tbody>
-            {points.map((p) => (
-              <tr key={p.day}><td className="pe-4">{p.day}</td><td className="text-end tnum">{p.value}</td></tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
-    </div>
+    <RiskCharts query={q} days={days} onDays={setDays} scope="">
+      <PostureOverTime days={days} />
+      <section aria-labelledby="ov-deadlines">
+        <h2 id="ov-deadlines" className="mb-1 text-14 font-semibold">{t('overview.deadlines')}</h2>
+        <p className="m-0 mb-2 text-13">
+          {ov.sla.adherence === undefined ? t('apps.noDeadlines') : t('apps.adherence', { percent: Math.round(ov.sla.adherence * 100) })}
+        </p>
+        <DeadlineBar within={ov.sla.within} late={ov.sla.late} breached={ov.sla.breached} />
+      </section>
+      {q.isSuccess && (
+        <>
+          <section aria-labelledby="ov-mttr">
+            <h2 id="ov-mttr" className="mb-2 text-14 font-semibold">{t('charts.mttr')}</h2>
+            <TimeToFix rows={q.data.mttr} />
+          </section>
+          <Late id="ov-late-apps" title={t('charts.lateApps')} rows={q.data.late_applications} />
+          <Late id="ov-late-teams" title={t('charts.lateTeams')} rows={q.data.late_teams} />
+        </>
+      )}
+    </RiskCharts>
+  );
+}
+
+function Late({ id, title, rows }: { id: string; title: string; rows: LateGroup[] }) {
+  const { t } = useTranslation();
+  return (
+    <section aria-labelledby={id}>
+      <h2 id={id} className="mb-2 text-14 font-semibold">{title}</h2>
+      {rows.length === 0 ? (
+        <p className="m-0 text-13 text-ink-2">{t('charts.lateNone')}</p>
+      ) : (
+        <CountBars
+          wide
+          rows={rows.map((g) => ({
+            key: g.id ?? g.name,
+            label: g.slug ? <Link to="/findings" search={{ q: `app:${g.slug} sla:breached` }} title={g.name}>{g.name}</Link> : <span title={g.name}>{g.name || t('charts.noTeam')}</span>,
+            n: g.late,
+            strong: true,
+            note: t('charts.lateOf', { open: g.open }),
+          }))}
+        />
+      )}
+    </section>
   );
 }

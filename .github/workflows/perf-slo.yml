@@ -20,6 +20,8 @@ on:
     paths:
       - internal/query/**
       - internal/store/postgres.go
+      - internal/store/risk_history.go
+      - internal/store/vulnerability_list.go
       - internal/store/migrations/**
       - internal/store/query_slo_perf_test.go
       - .github/workflows/perf-slo.yml

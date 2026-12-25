@@ -193,6 +193,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/applications/{id}/trend", a.handleApplicationTrend)
 	routes.HandleFunc("GET /api/v1/hierarchy", a.handleListHierarchy)
 	routes.HandleFunc("GET /api/v1/dashboards/overview", a.handleOverview)
+	routes.HandleFunc("GET /api/v1/dashboards/charts", a.handleTenantCharts) // D247
 	routes.HandleFunc("GET /api/v1/notifications", a.handleListNotifications)
 	routes.HandleFunc("POST /api/v1/notifications/read", a.handleReadNotifications)
 	routes.HandleFunc("GET /api/v1/audit", a.handleListAudit)

@@ -3091,11 +3091,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The application's open findings per day and per band, for the charts of the application page */
+        /** The application's open findings per day and band, their ages and their deadlines, for the charts of the application page */
         get: {
             parameters: {
                 query?: {
-                    days?: string;
+                    /** @description How many days to look back, 7 to 180. Anything else is 90. */
+                    days?: number;
                 };
                 header?: never;
                 path: {
@@ -3111,11 +3112,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            aging: components["schemas"]["AgeBuckets"];
-                            days: number;
-                            points: components["schemas"]["Point"][];
-                        };
+                        "application/json": components["schemas"]["RiskHistory"] | null;
                     };
                 };
                 /** @description Problem (RFC 9457) */
@@ -5284,7 +5281,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             metric: string;
-                            points: components["schemas"]["QueryPoint"][];
+                            points: components["schemas"]["Point"][];
                         };
                     };
                 };
@@ -7857,6 +7854,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboards/charts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The charts of the whole tenant: open findings per day and band, new and fixed, ages, deadlines, time to fix, and the applications and teams with late findings */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description How many days to look back, 7 to 180. Anything else is 90. */
+                    days?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TenantCharts"] | null;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -9059,13 +9104,8 @@ export interface components {
             };
         };
         Point: {
-            critical: number;
             day: string;
-            fixed: number;
-            high: number;
-            low: number;
-            medium: number;
-            new: number;
+            value: number;
         };
         PropertySchema: {
             description?: string;
@@ -9678,6 +9718,7 @@ export interface components {
             top_findings: components["schemas"]["TopFinding"][];
             type?: string;
             version?: string;
+            posture_loss: components["schemas"]["PostureLoss"];
         };
         BuildProvenance: {
             /** Format: uuid */
@@ -9882,6 +9923,7 @@ export interface components {
             posture_score: number;
             sla: components["schemas"]["SLAStanding"];
             top_apps: components["schemas"]["AppSummary"][];
+            posture_loss: components["schemas"]["PostureLoss"];
         };
         ProvenanceList: {
             configured: boolean;
@@ -9955,10 +9997,6 @@ export interface components {
             namespace?: string;
             origin: string;
             spec: components["schemas"]["PackageRegistrySpec"];
-        };
-        QueryPoint: {
-            day: string;
-            value: number;
         };
         DirectReportResponse: {
             application?: string;
@@ -10362,6 +10400,51 @@ export interface components {
             risk_score: number;
             severity: string;
             title: string;
+        };
+        BandTrendPoint: {
+            critical: number;
+            day: string;
+            fixed: number;
+            high: number;
+            low: number;
+            medium: number;
+            new: number;
+        };
+        DueBuckets: {
+            in_30_days: number;
+            in_7_days: number;
+            later: number;
+            none: number;
+            overdue: number;
+            paused: number;
+        };
+        LateGroup: {
+            /** Format: uuid */
+            id?: string;
+            late: number;
+            name: string;
+            open: number;
+            slug?: string;
+        };
+        RiskHistory: {
+            aging: components["schemas"]["AgeBuckets"];
+            days: number;
+            due: components["schemas"]["DueBuckets"];
+            points: components["schemas"]["BandTrendPoint"][];
+        };
+        TenantCharts: {
+            aging: components["schemas"]["AgeBuckets"];
+            days: number;
+            due: components["schemas"]["DueBuckets"];
+            late_applications: components["schemas"]["LateGroup"][];
+            late_teams: components["schemas"]["LateGroup"][];
+            mttr: components["schemas"]["MTTR"][];
+            points: components["schemas"]["BandTrendPoint"][];
+        };
+        PostureLoss: {
+            deadlines: number;
+            not_scanned: number;
+            open_findings: number;
         };
     };
     responses: never;

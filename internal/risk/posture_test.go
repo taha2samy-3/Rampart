@@ -41,3 +41,23 @@ func TestCalculatePostureScore(t *testing.T) {
 		t.Fatalf("floor clamped: got %d, want 0", got)
 	}
 }
+
+// The points taken off and the score are always 1000 together, whatever is open: the gauge draws them as one arc.
+func TestPostureLoss_AndTheScoreAreAThousand(t *testing.T) {
+	half, none, all := 0.5, 0.0, 1.0
+	for _, open := range []map[string]int{nil, {}, {"low": 1}, {"critical": 1, "medium": 3}, {"critical": 9999}} {
+		for _, assets := range []int{0, 1, 7, 100000} {
+			for _, sla := range []*float64{nil, &none, &half, &all} {
+				for _, gaps := range []int{0, 2, 50} {
+					l, score := risk.PostureLoss(open, assets, sla, gaps), risk.CalculatePostureScore(open, assets, sla, gaps)
+					if l.OpenFindings < 0 || l.Deadlines < 0 || l.NotScanned < 0 || score < 0 || score+l.OpenFindings+l.Deadlines+l.NotScanned != 1000 {
+						t.Fatalf("open %v, %d assets, %d gaps: %+v and %d", open, assets, gaps, l, score)
+					}
+				}
+			}
+		}
+	}
+	if l := risk.PostureLoss(map[string]int{"critical": 1, "high": 1}, 2, &half, 2); l.OpenFindings != 175 || l.Deadlines != 75 || l.NotScanned != 40 {
+		t.Fatalf("one critical and one high on two assets, half in time, two not scanned: %+v", l)
+	}
+}

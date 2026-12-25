@@ -596,11 +596,19 @@ export interface ApplicationScanSourcesResponse {
 
 export interface ApplicationPage extends AppSummary {
   context?: ApplicationContext;
+  posture_score: number;
+  posture_loss: PostureLoss;
   sla: SlaStanding;
-  mttr: { band: OpenBand; days: number; fixed: number }[];
+  mttr: MeanTimeToFix[];
   coverage: CoverageRow[];
   top_findings: TopFinding[];
   scan_coverage?: CategoryCoverage[];
+}
+/** The mean days from first seen to fixed, over the last 90 days. */
+export interface MeanTimeToFix {
+  band: OpenBand;
+  days: number;
+  fixed: number;
 }
 /** One kind of testing on the application page (D101). */
 export interface CategoryCoverage {
@@ -625,11 +633,19 @@ export interface Overview {
   overdue: OverdueFinding[];
   overdue_total: number;
   sla: SlaStanding;
+  posture_score: number;
+  posture_loss: PostureLoss;
   top_apps: AppSummary[];
   coverage_gaps: AppSummary[];
 }
-/** One day of an application (GET /api/v1/applications/{id}/trend). */
-export interface AppTrendPoint {
+/** The points taken off the posture score, and for what; with the score they are 1000. */
+export interface PostureLoss {
+  open_findings: number;
+  deadlines: number;
+  not_scanned: number;
+}
+/** One day of a tenant or of an application. */
+export interface BandTrendPoint {
   day: string;
   critical: number;
   high: number;
@@ -644,9 +660,35 @@ export interface AgeBuckets {
   d90_180: number;
   over_180: number;
 }
-export interface TrendPoint {
-  day: string;
-  value: number;
+/** The open findings by when they have to be fixed; each is in exactly one. */
+export interface DueBuckets {
+  overdue: number;
+  in_7_days: number;
+  in_30_days: number;
+  later: number;
+  paused: number;
+  none: number;
+}
+/** What the charts of an application are drawn from (GET /api/v1/applications/{id}/trend). */
+export interface RiskHistory {
+  days: number;
+  points: BandTrendPoint[];
+  aging: AgeBuckets;
+  due: DueBuckets;
+}
+/** An application or a team with late findings; the team without a name stands for the applications that name none. */
+export interface LateGroup {
+  id?: string;
+  slug?: string;
+  name: string;
+  late: number;
+  open: number;
+}
+/** What the charts of the overview are drawn from (GET /api/v1/dashboards/charts). */
+export interface TenantCharts extends RiskHistory {
+  mttr: MeanTimeToFix[];
+  late_applications: LateGroup[];
+  late_teams: LateGroup[];
 }
 
 /** One tool's view of a finding (internal/query Reporter). */

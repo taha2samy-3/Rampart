@@ -1,10 +1,10 @@
 import { useId, useState } from 'react';
 import { BandShape, BAND_LABEL } from './BandShape';
 import type { Band } from '@/lib/band';
-import type { AgeBuckets } from '@/api/types';
+import type { BandTrendPoint } from '@/api/types';
 
 /*
- * Charts of the application pages (docs/13 §6, docs/16 D93). Colour is risk: a mark is coloured only by its risk
+ * Charts of the overview and the application pages (docs/13 §6, docs/16 D93, D247). Colour is risk: a mark is coloured only by its risk
  * band, and the band is always named next to it with its shape, because the band colours are too close to tell
  * apart by colour alone (critical/high in dark mode). Everything else is ink. Each chart has its numbers as text
  * or in a table, so nothing depends on seeing the marks.
@@ -49,14 +49,6 @@ export function BandMixBar({ open, max, label }: { open: Record<ChartBand, numbe
       })}
     </svg>
   );
-}
-
-export interface BandTrendPoint {
-  day: string;
-  critical: number;
-  high: number;
-  medium: number;
-  low: number;
 }
 
 function dayLabel(day: string): string {
@@ -308,7 +300,7 @@ export function CountTrendPanels({ days, series, label }: { days: string[]; seri
       <figcaption id={captionId} aria-live="polite" className="mb-2 min-h-5 text-13 text-ink tnum">
         {caption}
       </figcaption>
-      <div className="grid grid-cols-1 gap-x-6 gap-y-4 tablet:grid-cols-2">
+      <div className={`grid grid-cols-1 gap-x-6 gap-y-4 ${series.length > 1 ? 'tablet:grid-cols-2' : ''}`}>
         {series.map((s) => {
           const known = s.values.filter((v) => v !== null);
           return (
@@ -378,7 +370,7 @@ export function BandBars({
   return (
     <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-13">
       {rows.map((r) => (
-        <li key={r.band} className="grid grid-cols-[88px_1fr] items-center gap-3 tablet:grid-cols-[88px_1fr_minmax(0,22rem)]">
+        <li key={r.band} className="grid grid-cols-[88px_1fr] items-center gap-3 tablet:grid-cols-[88px_1fr_13rem]">
           <span className="flex items-center gap-2">
             <BandShape band={r.band as Band} size={10} />
             {BAND_LABEL[r.band as Band]}
@@ -509,28 +501,89 @@ export function VelocityBars({ weeks }: { weeks: { end: string; new: number; fix
   );
 }
 
-/** How long the open findings have been open. Past 90 days is set darker: those are the backlog, not the flow. */
-export function AgeBars({ aging }: { aging: AgeBuckets }) {
-  const rows = [
-    { key: 'under_30', label: 'Under 30 days', n: aging.under_30, old: false },
-    { key: 'd30_90', label: '30 to 90 days', n: aging.d30_90, old: false },
-    { key: 'd90_180', label: '90 to 180 days', n: aging.d90_180, old: true },
-    { key: 'over_180', label: 'Over 180 days', n: aging.over_180, old: true },
-  ];
+export interface CountRow {
+  key: string;
+  label: React.ReactNode;
+  n: number;
+  /** Set darker: what asks for attention. */
+  strong?: boolean;
+  /** Said after the number. */
+  note?: string;
+}
+
+/** Counts as bars on one scale, in ink: they are amounts and not risk. The label may be a link; the number is text. */
+export function CountBars({ rows, wide }: { rows: CountRow[]; wide?: boolean }) {
   const max = Math.max(1, ...rows.map((r) => r.n));
   return (
-    <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-13">
+    // the rows take their columns from the list: a longer number would shorten the bar of its own row alone
+    <ul className={`m-0 grid list-none gap-x-3 gap-y-1.5 p-0 text-13 ${wide ? 'grid-cols-[minmax(0,10rem)_1fr_auto]' : 'grid-cols-[120px_1fr_auto]'}`}>
       {rows.map((r) => (
-        <li key={r.key} className="grid grid-cols-[120px_1fr_48px] items-center gap-3">
-          <span className={r.old ? 'font-medium' : 'text-ink-2'}>{r.label}</span>
+        <li key={r.key} className="col-span-3 grid grid-cols-subgrid items-center">
+          <span className={`min-w-0 truncate ${r.strong ? 'font-medium' : 'text-ink-2'}`}>{r.label}</span>
           <span className="block h-2" aria-hidden="true">
             {r.n > 0 && (
-              <span className={`block h-2 rounded-e-[3px] ${r.old ? 'bg-ink' : 'bg-ink-2/45'}`} style={{ width: `${(r.n / max) * 100}%` }} />
+              <span className={`block h-2 rounded-e-[3px] ${r.strong ? 'bg-ink' : 'bg-ink-2/45'}`} style={{ width: `${Math.max(1, (r.n / max) * 100)}%` }} />
             )}
           </span>
-          <span className="text-end tnum">{r.n}</span>
+          <span className="min-w-12 text-end tnum">
+            {r.n}
+            {r.note && <span className="text-ink-2"> {r.note}</span>}
+          </span>
         </li>
       ))}
     </ul>
+  );
+}
+
+export interface GaugePart {
+  key: string;
+  label: string;
+  n: number;
+  /** A CSS colour. */
+  color: string;
+}
+
+/**
+ * A half circle that is a whole number of points: the first part is what is left, the others are what was taken off.
+ * The number stands in the middle, and every part is named with its points beside it, so nothing is read from colour.
+ */
+export function Gauge({ value, max, of, parts, label }: { value: number; max: number; of: string; parts: GaugePart[]; label: string }) {
+  const GAP = max / 125; // two pixels of the arc
+  const shown = parts.filter((p) => p.n > 0);
+  const from = shown.map((_, i) => shown.slice(0, i).reduce((n, p) => n + p.n, 0));
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <div className="relative w-52 shrink-0">
+        <svg viewBox="0 0 200 108" className="block w-full" role="img" aria-label={label}>
+          {shown.map((p, i) => (
+            <path
+              key={p.key}
+              d="M14 100A86 86 0 0 1 186 100"
+              pathLength={max}
+              fill="none"
+              stroke={p.color}
+              strokeWidth="20"
+              strokeDasharray={`${Math.max(p.n - (i < shown.length - 1 ? GAP : 0), 1)} ${max * 2}`}
+              strokeDashoffset={-from[i]!}
+            >
+              <title>{`${p.n} ${p.label}`}</title>
+            </path>
+          ))}
+        </svg>
+        <p className="absolute inset-x-0 bottom-0 m-0 text-center leading-none" aria-hidden="true">
+          <span className="block text-28 font-semibold tnum">{value}</span>
+          <span className="mt-1 block text-12 text-ink-2">{of}</span>
+        </p>
+      </div>
+      <ul className="m-0 grid min-w-52 flex-1 list-none grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 gap-y-1.5 p-0 text-13">
+        {parts.map((p) => (
+          <li key={p.key} className="col-span-3 grid grid-cols-subgrid items-center">
+            <span className="inline-block size-2.5" style={{ background: p.color }} aria-hidden="true" />
+            <span className="text-ink-2">{p.label}</span>
+            <span className="text-end tnum">{p.n}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

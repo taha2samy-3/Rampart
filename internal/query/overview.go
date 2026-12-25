@@ -152,21 +152,36 @@ func (a *API) handleApplicationSummary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, page)
 }
 
-type bandTrender interface {
-	AppBandTrend(ctx context.Context, tenantID, appID uuid.UUID, days int) ([]store.BandTrendPoint, error)
-	AppAging(ctx context.Context, tenantID, appID uuid.UUID) (store.AgeBuckets, error)
+type historian interface {
+	ApplicationHistory(ctx context.Context, tenantID, appID uuid.UUID, days int) (*domain.RiskHistory, error)
+	TenantCharts(ctx context.Context, tenantID uuid.UUID, days int) (*domain.TenantCharts, error)
+}
+
+func (a *API) historian(w http.ResponseWriter) (historian, bool) {
+	h, ok := a.store.(historian)
+	if !ok {
+		problem(w, http.StatusNotImplemented, "unsupported", "Aggregates need PostgreSQL")
+	}
+	return h, ok
+}
+
+// chartDays is the period the charts look back; what is not between 7 and 180 is 90.
+func chartDays(r *http.Request) int {
+	if v, err := strconv.Atoi(r.URL.Query().Get("days")); err == nil && v >= 7 && v <= 180 {
+		return v
+	}
+	return 90
 }
 
 // handleApplicationTrend is GET /api/v1/applications/{id}/trend?days=90: the application's open findings per day
-// and per band, for the charts of the application page.
+// and per band, their ages and their deadlines, for the charts of the application page.
 func (a *API) handleApplicationTrend(w http.ResponseWriter, r *http.Request) {
 	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
-	bt, ok := a.store.(bandTrender)
+	hs, ok := a.historian(w)
 	if !ok {
-		problem(w, http.StatusNotImplemented, "unsupported", "Aggregates need PostgreSQL")
 		return
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
@@ -178,34 +193,31 @@ func (a *API) handleApplicationTrend(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "not-found", "Application not found")
 		return
 	}
-	days := 90
-	if v, err := strconv.Atoi(r.URL.Query().Get("days")); err == nil && v >= 7 && v <= 180 {
-		days = v
-	}
-	pts, err := bt.AppBandTrend(r.Context(), tenantID, id, days)
+	h, err := hs.ApplicationHistory(r.Context(), tenantID, id, chartDays(r))
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "internal", "Failed to compute the trend")
 		return
 	}
-	type point struct {
-		Day      string `json:"day"`
-		Critical int    `json:"critical"`
-		High     int    `json:"high"`
-		Medium   int    `json:"medium"`
-		Low      int    `json:"low"`
-		New      int    `json:"new"`
-		Fixed    int    `json:"fixed"`
-	}
-	out := make([]point, 0, len(pts))
-	for _, p := range pts {
-		out = append(out, point{Day: p.Day.UTC().Format("2006-01-02"), Critical: p.Bands["critical"], High: p.Bands["high"], Medium: p.Bands["medium"], Low: p.Bands["low"], New: p.New, Fixed: p.Fixed})
-	}
-	aging, err := bt.AppAging(r.Context(), tenantID, id)
-	if err != nil {
-		problem(w, http.StatusInternalServerError, "internal", "Failed to compute the ages")
+	writeJSON(w, http.StatusOK, h)
+}
+
+// handleTenantCharts is GET /api/v1/dashboards/charts?days=90: the same for the whole tenant, with the time to fix and
+// the applications and teams that have late findings (D247).
+func (a *API) handleTenantCharts(w http.ResponseWriter, r *http.Request) {
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
+	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"days": days, "points": out, "aging": aging})
+	hs, ok := a.historian(w)
+	if !ok {
+		return
+	}
+	c, err := hs.TenantCharts(r.Context(), tenantID, chartDays(r))
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "Failed to compute the charts")
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
 }
 
 func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {

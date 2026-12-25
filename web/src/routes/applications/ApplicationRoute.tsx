@@ -4,8 +4,8 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { getApplication, getApplicationTrend, getScoring, qk, toProblem } from '@/api';
 import type { ApplicationPage } from '@/api/types';
-import { AgeBars, ApplicationScoreCard, BandBars, BandShape, BAND_LABEL, BAND_TEXT_CLASS, BandTrendPanels, DeadlineBar, EmptyState, ProblemMessage, Select, Skeleton, Table, TBody, Td, Th, THead, Tr, VelocityBars, toWeeks, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components';
-import type { ChartBand } from '@/components';
+import { ApplicationScoreCard, BandShape, BAND_LABEL, BAND_TEXT_CLASS, DeadlineBar, EmptyState, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components';
+import { PostureGauge, PostureOverTime, RiskCharts, TimeToFix } from '@/features/risk/RiskCharts';
 import { openText, whereText, worstBand } from '@/lib/apps';
 import { ChangesSection, FindingDetailModal, type FindingDetailTarget } from './ChangesSection';
 import { ComponentsOverTime } from './ComponentsOverTime';
@@ -154,7 +154,8 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
             <TabsContent value="overview" forceMount className="mt-4 data-[state=inactive]:hidden focus-visible:outline-none">
               <ApplicationScoreCard app={app} appQuerySlug={appQuerySlug} thresholds={thresholds} className="mb-6" />
 
-              <section className="mt-2" aria-labelledby="app-summary">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-6 tablet:grid-cols-[repeat(2,minmax(0,1fr))]">
+              <section aria-labelledby="app-summary">
                 <h2 id="app-summary" className="mb-1 text-14 font-semibold">{t('apps.summary')}</h2>
                 <p className="m-0 text-13">
                   <span className="font-medium">{t('apps.openFindings')}: </span>
@@ -163,42 +164,16 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
                 <p className="m-0 mt-1 text-13 text-ink-2">{t('apps.riskLine', { score: app.risk_score, exposure: app.exposure_count })}</p>
                 <Link to="/findings" search={{ q: `app:${appQuerySlug} state:open,under_investigation,affected` }} className="mt-1 inline-block text-13">{t('apps.seeAll')}</Link>
               </section>
+              <PostureGauge appId={app.id} score={app.posture_score} loss={app.posture_loss} />
+              </div>
+
+              <RiskOverTime app={app} slug={appQuerySlug} />
 
               <ApplicationReleasesSection app={app} />
 
               <ApplicationRunningSection app={app} />
 
               <ComplianceSummary appId={app.id} />
-
-              <RiskOverTime id={app.id} />
-
-              <section className="mt-6" aria-labelledby="app-deadlines">
-                <h2 id="app-deadlines" className="mb-1 text-14 font-semibold">{t('apps.deadlines')}</h2>
-                <p className="m-0 text-13">
-                  {app.sla.adherence === undefined ? t('apps.noDeadlines') : t('apps.adherence', { percent: Math.round(app.sla.adherence * 100) })}
-                </p>
-                {app.sla.adherence !== undefined && (
-                  <div className="mt-2">
-                    <DeadlineBar within={app.sla.within} late={app.sla.late} breached={app.sla.breached} />
-                  </div>
-                )}
-              </section>
-
-              <section className="mt-6" aria-labelledby="app-mttr">
-                <h2 id="app-mttr" className="mb-1 text-14 font-semibold">{t('apps.mttr')}</h2>
-                {app.mttr.length === 0 ? (
-                  <p className="m-0 text-13 text-ink-2">{t('apps.mttrEmpty')}</p>
-                ) : (
-                  <BandBars
-                    rows={app.mttr.map((m) => ({ band: m.band as ChartBand, value: m.days }))}
-                    unit="days"
-                    describe={(r) => {
-                      const m = app.mttr.find((x) => x.band === r.band)!;
-                      return `${m.days.toFixed(1)} days on average, ${m.fixed} fixed`;
-                    }}
-                  />
-                )}
-              </section>
 
               <section className="mt-6" aria-labelledby="app-top">
                 <h2 id="app-top" className="mb-1 text-14 font-semibold">{t('apps.top')}</h2>
@@ -299,53 +274,28 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
   );
 }
 
-/**
- * The application over time (D93): open findings by band, what arrived against what was fixed, and how long the
- * open ones have waited. The three answer whether the risk of this application is going down.
- */
-function RiskOverTime({ id }: { id: string }) {
+/** The application over time (D93), with its posture score and its components day by day. */
+function RiskOverTime({ app, slug }: { app: ApplicationPage; slug: string }) {
+  const { t } = useTranslation();
+  const id = app.id;
   const [days, setDays] = useState(90);
   const q = useQuery({ queryKey: qk.applications.trend(id, days), queryFn: ({ signal }) => getApplicationTrend(id, days, signal), retry: false });
   return (
     <>
-      <section className="mt-6" aria-labelledby="app-trend">
-        <div className="mb-2 flex items-baseline gap-3">
-          <h2 id="app-trend" className="text-14 font-semibold">Open findings over time</h2>
-          <Select
-            label="Period"
-            className="ms-auto"
-            value={String(days)}
-            onValueChange={(v) => setDays(Number(v))}
-            options={[
-              { value: '30', label: 'Last 30 days' },
-              { value: '90', label: 'Last 90 days' },
-              { value: '180', label: 'Last 180 days' },
-            ]}
-          />
-        </div>
-        {q.isPending ? (
-          <Skeleton className="h-40 w-full" />
-        ) : q.isError ? (
-          <ProblemMessage problem={toProblem(q.error)} title="The trend could not be read" onRetry={() => void q.refetch()} />
-        ) : (
-          <>
-            <BandTrendPanels points={q.data.points} days={q.data.days} />
-            <p className="m-0 mt-1 text-12 text-ink-2">Each finding is counted in the band it has today.</p>
-          </>
-        )}
-      </section>
-      {q.isSuccess && (
-        <>
-          <section className="mt-6" aria-labelledby="app-velocity">
-            <h2 id="app-velocity" className="mb-1 text-14 font-semibold">Arriving and fixed</h2>
-            <VelocityBars weeks={toWeeks(q.data.points)} />
-          </section>
-          <section className="mt-6" aria-labelledby="app-age">
-            <h2 id="app-age" className="mb-1 text-14 font-semibold">How long open findings have waited</h2>
-            <AgeBars aging={q.data.aging} />
-          </section>
-        </>
-      )}
+      <RiskCharts query={q} days={days} onDays={setDays} scope={`app:${slug} `}>
+        <PostureOverTime appId={id} days={days} />
+        <section aria-labelledby="app-deadlines">
+          <h2 id="app-deadlines" className="mb-1 text-14 font-semibold">{t('apps.deadlines')}</h2>
+          <p className="m-0 mb-2 text-13">
+            {app.sla.adherence === undefined ? t('apps.noDeadlines') : t('apps.adherence', { percent: Math.round(app.sla.adherence * 100) })}
+          </p>
+          <DeadlineBar within={app.sla.within} late={app.sla.late} breached={app.sla.breached} />
+        </section>
+        <section aria-labelledby="app-mttr">
+          <h2 id="app-mttr" className="mb-2 text-14 font-semibold">{t('charts.mttr')}</h2>
+          <TimeToFix rows={app.mttr} />
+        </section>
+      </RiskCharts>
       <ComponentsOverTime id={id} days={days} />
     </>
   );
