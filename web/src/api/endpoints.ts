@@ -1,5 +1,5 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, TenantLimits, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Person, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
+import type { AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Person, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
   GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
@@ -163,6 +163,7 @@ export const discardHeldClose = (id: string) =>
   post<{ id: string; decision: string }>(`/api/v1/held-closes/${encodeURIComponent(id)}/discard`, undefined);
 
 export const getLimits = (signal?: AbortSignal) => get<TenantLimits>('/api/v1/limits', { signal });
+export const getRetention = (signal?: AbortSignal) => get<TenantRetention>('/api/v1/retention', { signal });
 export const getSettings = (signal?: AbortSignal) => get<TenantSettings>('/api/v1/settings', { signal });
 
 export async function listApplications(signal?: AbortSignal): Promise<AppSummary[]> {
@@ -221,8 +222,8 @@ export async function listBindings(signal?: AbortSignal): Promise<AccessBinding[
 /** Where a role holds: one application, a node of the hierarchy, or the whole tenant. */
 export type BindingPlace = { applicationId: string } | { hierarchyPath: string } | { tenantScope: true };
 export const createBinding = (b: { subject: string; subjectKind: 'user' | 'group'; idp?: string; role: string } & BindingPlace) => post<AccessBinding>('/api/v1/access-bindings', b);
-export async function listHierarchy(signal?: AbortSignal): Promise<{ path: string; name: string }[]> {
-  const raw = await get<{ items?: { path: string; name: string }[] | null }>('/api/v1/hierarchy', { signal });
+export async function listHierarchy(signal?: AbortSignal): Promise<HierarchyUnit[]> {
+  const raw = await get<{ items?: HierarchyUnit[] | null }>('/api/v1/hierarchy', { signal });
   return raw.items ?? [];
 }
 export const deleteBinding = (id: string) => del<null>(`/api/v1/access-bindings/${encodeURIComponent(id)}`);

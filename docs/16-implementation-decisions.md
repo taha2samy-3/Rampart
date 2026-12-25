@@ -5325,3 +5325,32 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Sources.** KEDA 2.21: the `metrics-api` scaler, and the specification of `ScaledObject` with `fallback.behavior`. River v0.51.2, its source: `SoftStopTimeout`, a client without queues, and what a leader does. Kubernetes: pod termination, and HorizontalPodAutoscaler v2.
 
 **Tests.** `internal/store/workers_test.go` on PostgreSQL: what counts, a job added here and run there, a stop in time and too late, reports at once, and two whole processes side by side. `internal/jobs/backlog_test.go`, `internal/telemetry/jobs_metric_test.go`, the configuration and the start. `hack/helm-tests/workers.sh`. `hack/e2e/scaling.sh` in a job of its own, with KEDA in a kind cluster and the network policies on: no worker, a report, three workers, no worker.
+
+## D244: `RetentionPolicy`, `ClusterRetentionPolicy` and `HierarchyNode` (2026-12-25)
+
+**Context.** Two kinds of docs/04 were left. The periods of D53 were one set for the whole platform, in the configuration. The tree of the organisation grew by itself from `spec.hierarchy` of applications (D54), so nobody could give a unit a name, or declare one before its first application. The API gave roll-ups for each unit, and no page showed them.
+
+**Decision, retention.**
+- **Each period by itself:** the tenant's, else the cluster's, else the configuration's. A policy that says one thing changes one thing. For the other policies one object replaces another as a whole (D62); here that would delete data because somebody left out a line.
+- **What cannot be read deletes nothing.** A policy that fails to load, or holds a field this version does not know, stops the sweep of that tenant, and the page says so. The same holds for the months of the logs. Deleting is the one thing that cannot be done again.
+- **A refused change leaves the last good one in force** (D41), and the page shows the refusal.
+- **`eventsDays` and `auditDays` only for the cluster.** These logs are months that every tenant shares, dropped whole, and no role may delete a row of them (D46). A tenant that sets them is refused, and told where it is set. `rampart maintenance` reads the cluster policy itself.
+- **The minimums of D53 hold in both**, in the definition and in the server.
+- **A tenant may ask for less than the platform keeps.** The minimums protect what is evidence; who may write a `RetentionPolicy` in a namespace is a matter of Kubernetes RBAC.
+- **`Ready` is `False` for a policy that is not in force** because another of the same level comes first. Somebody who asked for ten years must not read that all is well.
+- **`retention.enabled: false` is the last word.** It is the switch to reach for when something is wrong.
+- **The audit entry of a deletion names the resources** it followed.
+
+**Decision, hierarchy.**
+- **A resource takes over the node an application made**, so both ways lead to one tree.
+- **A node does not move.** Its path is in the spec of applications, in access bindings and in saved filters. A new parent would leave the first two naming a path that is gone, and could give people access to applications they never had. The definition refuses the change, and so does the server, for `rampart apply`.
+- **A node waits for its parent**, and looks again every half minute. The parent must be in the same namespace, as docs/04 has it.
+- **Two resources for one path:** the first has it, the second says `PathTaken`.
+- **Deleting keeps the node** and the applications under it (D49).
+- **The Applications page groups by business unit**, as a tree. A unit opens its findings.
+
+**Mistakes found on the way, and corrected.** The roll-ups and the filter `hierarchy:` compared paths with `LIKE`, where an underscore stands for any character: `data_platform` also counted what was under `dataxplatform`. The roll-ups asked the database twice for every unit and hid its errors as zeros; now it is one query, and an error is an error. On a narrow screen the table of applications hid the widths of two columns and not their cells.
+
+**Migration 107** lets the two policy tables hold the new kind and adds three columns to `hierarchy_node`. The old version reads none of it.
+
+**Tests.** `internal/store/retention_policy_test.go` on PostgreSQL: what the sweep removes under each level, a refused and an unreadable policy, the switch, the audit entry, the months of the logs, the API; a node before its parent, taken over, moved, taken, in another tenant, deleted. `internal/domain`, `internal/operator/retention_hierarchy_test.go`, `retention.test.tsx`, `units.test.tsx`, and the kind test.

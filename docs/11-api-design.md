@@ -116,6 +116,7 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 |---|---|
 | `GET /dashboards/overview` | Posture score, open by band, trend, MTTR, SLA (built as `GET /overview` and `GET /trends`, D43) |
 | `GET /metrics/trend?metric=open\|new\|closed\|mttr&interval=day` | Time series from read models |
+| `GET /retention` | How long each kind of data of the tenant is kept, and whether the configuration, a `ClusterRetentionPolicy` or a `RetentionPolicy` says so (D244) |
 | `GET /reports` | The schedules (`ScheduledReport`), when each comes next, and the reports that were made (D241) |
 | `GET /reports/{id}/pdf` | A report as it was sent |
 | `GET /reports/pdf?days=&application=` | A report about now, for 7 to 180 days, about one application or all of them. It is not kept. This takes the place of the planned `/report-jobs`: the file is made within the request |

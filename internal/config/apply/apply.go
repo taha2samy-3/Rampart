@@ -299,7 +299,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("parser.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
 
-	case "licensegroup", "packageregistry", "componentpolicy", "automationpolicy", "deduppolicy", "scheduledreport", "exception", "customrole", "reportingest", "accessbinding": // D158, D161, D163, A3, D213
+	case "licensegroup", "packageregistry", "componentpolicy", "automationpolicy", "deduppolicy", "scheduledreport", "retentionpolicy", "exception", "customrole", "reportingest", "accessbinding": // D158, D161, D163, A3, D213
 		namespace := defaultNamespace(header.Metadata.Namespace)
 		tenant, err := a.store.GetTenantByNamespace(ctx, namespace)
 		if err != nil || tenant == nil {
@@ -316,6 +316,8 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			kind, parse = crosstool.Kind, func(b []byte) error { _, err := crosstool.Parse(b); return err }
 		case "scheduledreport": // D241
 			kind, parse = report.Kind, func(b []byte) error { _, err := report.Parse(b); return err }
+		case "retentionpolicy": // D244
+			kind, parse = domain.RetentionPolicyKind, func(b []byte) error { _, err := domain.ParseRetentionSpec(b, false); return err }
 		case "customrole": // D234
 			kind, parse = domain.CustomRoleKind, func(b []byte) error { _, err := domain.ParseCustomRoleSpec(b); return err }
 		case "exception": // D231
@@ -370,6 +372,25 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("%s.rampart.aspm.dev/%s configured", lk, header.Metadata.Name), nil
 
+	case "hierarchynode": // D244
+		namespace := defaultNamespace(header.Metadata.Namespace)
+		tenant, err := a.store.GetTenantByNamespace(ctx, namespace)
+		if err != nil || tenant == nil {
+			return "", fmt.Errorf("apply: no tenant owns namespace %q (TenantNotFound)", namespace)
+		}
+		spec, err := domain.ParseHierarchyNodeSpec(header.Metadata.Name, header.Spec)
+		if err != nil {
+			return "", fmt.Errorf("apply: hierarchynode %q: %w", header.Metadata.Name, err)
+		}
+		hs, ok := a.store.(domain.HierarchyStore)
+		if !ok {
+			return "", fmt.Errorf("apply: store does not support HierarchyNode")
+		}
+		if _, err := hs.SaveHierarchyNode(ctx, tenant.ID, domain.HierarchyResource{Namespace: namespace, Name: header.Metadata.Name, Spec: *spec}); err != nil {
+			return "", fmt.Errorf("apply: hierarchynode %q: %w", header.Metadata.Name, err)
+		}
+		return fmt.Sprintf("hierarchynode.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
+
 	case "tickettracker":
 		namespace := defaultNamespace(header.Metadata.Namespace)
 		tenant, err := a.store.GetTenantByNamespace(ctx, namespace)
@@ -399,7 +420,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		return fmt.Sprintf("tickettracker.rampart.aspm.dev/%s configured", header.Metadata.Name), nil
 
-	case "clusterriskpolicy", "clusterslapolicy", "clusterfeedmirror", "clusterfeed", "clustercomplianceframework", "clusterparser", "clustersbomparser", "clusterexternalanalyzer", "clustersbomanalyzer", "clusterexternaltracker", "clusterlicensegroup", "clusteraccessbinding", "clusterpackageregistry", "clustercomponentpolicy", "clusterautomationpolicy", "clusterdeduppolicy", "clusterscansource":
+	case "clusterriskpolicy", "clusterslapolicy", "clusterfeedmirror", "clusterfeed", "clustercomplianceframework", "clusterparser", "clustersbomparser", "clusterexternalanalyzer", "clustersbomanalyzer", "clusterexternaltracker", "clusterlicensegroup", "clusteraccessbinding", "clusterpackageregistry", "clustercomponentpolicy", "clusterautomationpolicy", "clusterdeduppolicy", "clusterretentionpolicy", "clusterscansource":
 		kind, parse := "risk", func(b []byte) error { _, err := risk.ParseRiskPolicySpec(b); return err }
 		if lk == "clustercomplianceframework" { // D102: a framework every tenant sees
 			name := header.Metadata.Name
@@ -438,6 +459,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		}
 		if lk == "clusterautomationpolicy" { // D228
 			kind, parse = automation.Kind, func(b []byte) error { _, err := automation.Parse(b); return err }
+		}
+		if lk == "clusterretentionpolicy" { // D244
+			kind, parse = domain.RetentionPolicyKind, func(b []byte) error { _, err := domain.ParseRetentionSpec(b, true); return err }
 		}
 		if lk == "clusterdeduppolicy" { // D237
 			kind, parse = crosstool.Kind, func(b []byte) error { _, err := crosstool.Parse(b); return err }
@@ -1492,8 +1516,20 @@ func (m *MemoryConfigStore) GetTicketTracker(_ context.Context, tenantID uuid.UU
 	return nil, nil
 }
 
-// ListPoliciesByKind lists cluster and tenant policy objects of a given kind.
+// ListClusterPolicies lists the cluster policy objects of a given kind.
+func (m *MemoryConfigStore) ListClusterPolicies(_ context.Context, kind string) ([]domain.StoredPolicyObject, error) {
+	return m.listPolicies(uuid.Nil, kind), nil
+}
+
+// ListPoliciesByKind lists cluster and tenant policy objects of a given kind. Without a tenant it refuses, as PostgreSQL does.
 func (m *MemoryConfigStore) ListPoliciesByKind(_ context.Context, tenantID uuid.UUID, kind string) ([]domain.StoredPolicyObject, error) {
+	if tenantID == uuid.Nil {
+		return nil, domain.ErrInvalidTenantID
+	}
+	return m.listPolicies(tenantID, kind), nil
+}
+
+func (m *MemoryConfigStore) listPolicies(tenantID uuid.UUID, kind string) []domain.StoredPolicyObject {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []domain.StoredPolicyObject
@@ -1514,5 +1550,5 @@ func (m *MemoryConfigStore) ListPoliciesByKind(_ context.Context, tenantID uuid.
 		}
 		return out[i].Name < out[j].Name
 	})
-	return out, nil
+	return out
 }

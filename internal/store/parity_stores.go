@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"rampart/internal/domain"
 )
@@ -120,4 +121,24 @@ func (s *PostgresStore) ListPoliciesByKind(ctx context.Context, tenantID uuid.UU
 		return rows.Err()
 	})
 	return out, err
+}
+
+// ListClusterPolicies lists the cluster policies of a kind, which belong to no tenant.
+func (s *PostgresStore) ListClusterPolicies(ctx context.Context, kind string) ([]domain.StoredPolicyObject, error) {
+	return ClusterPolicies(ctx, s.pool, kind)
+}
+
+// ClusterPolicies lists the cluster policies of a kind through a pool of any role that may read them: `rampart maintenance`
+// has only the owner's.
+func ClusterPolicies(ctx context.Context, pool *pgxpool.Pool, kind string) ([]domain.StoredPolicyObject, error) {
+	rows, err := pool.Query(ctx, `SELECT name, COALESCE(applied_spec, spec), applied_spec IS NOT NULL,
+		CASE WHEN compiled_ok THEN '' ELSE coalesce(compile_error, '') END, updated_at
+		FROM cluster_policy WHERE kind = $1 ORDER BY name`, kind)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.StoredPolicyObject, error) {
+		g := domain.StoredPolicyObject{Origin: "cluster"}
+		return g, row.Scan(&g.Name, &g.Spec, &g.InForce, &g.Error, &g.UpdatedAt)
+	})
 }

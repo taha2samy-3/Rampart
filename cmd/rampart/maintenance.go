@@ -43,11 +43,8 @@ func runMaintenance(args []string) error {
 	}
 	defer pool.Close()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	policy := cfg.Retention.RetentionPolicy
-	if !cfg.Retention.Enabled {
-		policy.EventsDays, policy.AuditDays = 0, 0 // retention off: partitions are still created, nothing is dropped
-	}
-	if err := retention.MaintainLogs(ctx, pool, policy, time.Now().UTC(), log); err != nil {
+	// With retention off the partitions are still created, and nothing is dropped.
+	if err := retention.MaintainLogs(ctx, pool, cfg.Retention.RetentionPolicy, cfg.Retention.Enabled, time.Now().UTC(), log); err != nil {
 		return fmt.Errorf("maintenance: %w", err)
 	}
 	fmt.Println("Event and audit partitions are in place; months past retention were dropped.")

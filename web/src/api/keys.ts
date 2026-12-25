@@ -13,6 +13,7 @@ export const qk = {
   },
   settings: () => ['settings'] as const,
   limits: () => ['limits'] as const,
+  retention: () => ['retention'] as const,
   roles: () => ['roles'] as const,
   assistants: ['assistants'] as const,
   people: (search: string) => ['people', search] as const,

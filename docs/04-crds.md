@@ -83,11 +83,14 @@ CEL rules: `environments` names unique; `businessCriticality` immutable only if 
 kind: HierarchyNode
 spec:
   parent: fintech          # name of another HierarchyNode in the namespace, or empty for root
+  slug: payments           # this node's part of the path; the name of the resource when left out
   displayName: Payments
   tags: [bu:fintech]
-status: { path: /fintech/payments, applications: 7, riskScore: 610 }
+status: { path: fintech.payments, applications: 7, riskScore: 610 }
 ```
-Applications may also create nodes implicitly through `spec.hierarchy`.
+Applications may also create nodes implicitly through `spec.hierarchy`. A resource takes such a node over and gives it a name and tags. A dash in a name becomes an underscore in the path, in both.
+
+`parent` and `slug` do not change: applications and access bindings name the path. `Ready` is `False` with `ParentNotFound` (it is tried again), `PathTaken` or `Moved`. The status counts the applications under the node and gives the highest risk score of their open findings, at most five minutes late (D244).
 
 ## 2. Sources and ingestion
 
@@ -501,9 +504,17 @@ status: {evaluations24h: 1032, matched24h: 12, lastError: ""}
 
 ### `RetentionPolicy` / `ClusterRetentionPolicy`
 ```yaml
-spec: {occurrencesDays: 180, rawReportsDays: 90, secretReportsDays: 7, resolvedFindingsDays: 730, eventsDays: 730, auditDays: 2555, runResultsDays: 30}
+kind: RetentionPolicy
+metadata: {name: default, namespace: team-payments}
+spec: {occurrencesDays: 180, rawReportsDays: 90, secretReportsDays: 7, resolvedFindingsDays: 730, runResultsDays: 30, sboms: {keepPerTrack: 50, maxAgeDays: 400}}
+---
+kind: ClusterRetentionPolicy
+metadata: {name: default}
+spec: {eventsDays: 730, auditDays: 2555}   # and any of the above, for every tenant
 ```
-Minimums and the reasons for them are in [16](16-implementation-decisions.md) D53. Until this resource exists the same values come from the configuration (`retention.*`).
+Each period is the tenant's if its policy sets it, else the cluster policy's, else the configuration's (`retention.*`). `0` keeps for ever. `eventsDays` and `auditDays` are refused in a `RetentionPolicy`: these logs are dropped by months that all tenants share. Minimums and the reasons for them are in [16](16-implementation-decisions.md) D53, the rest in D244.
+
+Of several policies at one level the one named `default` is in force, else the first by name; the others say `Ready=False`, `NotInForce`. `retention.enabled: false` in the configuration deletes nothing, whatever a resource says. **Deleting a policy brings the shorter periods of the level above back at the next sweep.**
 
 ### `Exception`
 
@@ -756,12 +767,14 @@ Allowed in `status`: conditions, ids, timestamps, counters by severity/band (fix
 | CRD | Reconcile does | Status writes | Finalizer |
 |---|---|---|---|
 | Tenant | ensure namespace + labels, upsert tenant row, apply quotas | counts, tenantId | yes: refused while it has data unless `deletionPolicy: Purge` (D49) |
-| Application / HierarchyNode | upsert rows, evaluate selectors against known assets, link workloads from connected clusters | counts, risk | yes: the row is kept and orphaned (D49) |
+| Application | upsert rows, evaluate selectors against known assets, link workloads from connected clusters | counts, risk | yes: the row is kept and orphaned (D49) |
+| HierarchyNode | create the node under its parent, or take over the one an application made (D244) | path, applications, risk | yes: the node is kept, with what is under it (D49) |
 | ScanSource | upsert row, mint ingest token Secret, schedule pulls (apiPull) | last ingest, counters, Connected | yes: disabled, tokens revoked, secret material removed (D49) |
 | ClusterScanSource | upsert the config row; the `collector` target reads the cluster | Ready: `Reading`, `PartlyRead`, or why nothing is read | no: the row is removed and the findings stay (D236) |
 | ReportIngest | enqueue parse job once per uid, mirror job state, GC on TTL | phase, stats | no |
 | DedupPolicy / ClusterDedupPolicy | upsert policy row; a sweep brings the findings in line within a minute | Ready, or why it is refused | no: the row is removed and what it set aside comes back (D237) |
-| RiskPolicy / SLAPolicy / RetentionPolicy | upsert policy row; enqueue recompute job when changed | evaluation counters | SLAPolicy yes: removed and due dates recomputed (D49); others no |
+| RiskPolicy / SLAPolicy | upsert policy row; enqueue recompute job when changed | evaluation counters | yes: removed, and due dates and scores recomputed (D49) |
+| RetentionPolicy / ClusterRetentionPolicy | upsert policy row; the next retention sweep reads it (D244) | Ready, or that another is in force | yes: the row is removed, and the periods of the level above hold |
 | Exception | upsert policy row; the server makes, changes or revokes its risk acceptance (D231) | how many findings it holds, or why it accepts nothing | no: the server revokes the acceptance within half a minute after the row is gone |
 | Policy | compile CEL (report compile errors as `Ready=False`), upsert | match counters | no |
 | Connector | validate credentials (test call), register webhooks, upsert | Connected, webhook URL | yes (deregister webhook) |

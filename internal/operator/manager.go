@@ -80,6 +80,9 @@ var (
 	gvkException               = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "Exception"}
 	gvkAutomationPolicy        = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "AutomationPolicy"}
 	gvkScheduledReport         = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ScheduledReport"}
+	gvkRetentionPolicy         = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "RetentionPolicy"} // D244
+	gvkClusterRetentionPolicy  = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterRetentionPolicy"}
+	gvkHierarchyNode           = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "HierarchyNode"}
 	gvkDedupPolicy             = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "DedupPolicy"}
 	gvkClusterDedupPolicy      = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterDedupPolicy"}
 	gvkClusterAutomationPolicy = schema.GroupVersionKind{Group: Group, Version: Version, Kind: "ClusterAutomationPolicy"}
@@ -236,6 +239,14 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	exceptions.periodicRequeue = 5 * time.Minute // how many findings it holds, and that it ended, are not changes of the resource
 	automationPolicies := policyCR(gvkAutomationPolicy, NewAutomationPolicyReconciler(cfg.Store))
 	scheduledReports := policyCR(gvkScheduledReport, NewScheduledReportReconciler(cfg.Store))
+	retentionPolicies := policyCR(gvkRetentionPolicy, NewRetentionPolicyReconciler(cfg.Store))
+	clusterRetentionPolicies := policyCR(gvkClusterRetentionPolicy, NewClusterRetentionPolicyReconciler(cfg.Store))
+	for _, c := range []*cr[PolicyCR, PolicyStatus]{retentionPolicies, clusterRetentionPolicies} {
+		c.periodicRequeue = 5 * time.Minute // another policy of the level may come before it, or go
+	}
+	hierarchyNodes := &cr[HierarchyNodeCR, HierarchyNodeStatus]{k: k, gvk: gvkHierarchyNode, reconcile: op.ReconcileHierarchyNode,
+		status: func(c *HierarchyNodeCR) *HierarchyNodeStatus { return &c.Status }, finalize: op.FinalizeHierarchyNode,
+		periodicRequeue: 5 * time.Minute} // its applications and their risk are no change of the resource
 	dedupPolicies := policyCR(gvkDedupPolicy, NewDedupPolicyReconciler(cfg.Store))
 	clusterDedupPolicies := policyCR(gvkClusterDedupPolicy, NewClusterDedupPolicyReconciler(cfg.Store))
 	clusterAutomationPolicies := policyCR(gvkClusterAutomationPolicy, NewClusterAutomationPolicyReconciler(cfg.Store))
@@ -262,6 +273,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"clusterlicensegroup":     {gvkClusterLicenseGroup, clusterLicenseGroups},
 		"clusterpackageregistry":  {gvkClusterPackageRegistry, clusterPackageRegistries},
 		"clusterdeduppolicy":      {gvkClusterDedupPolicy, clusterDedupPolicies},
+		"clusterretentionpolicy":  {gvkClusterRetentionPolicy, clusterRetentionPolicies},
 		"clusterautomationpolicy": {gvkClusterAutomationPolicy, clusterAutomationPolicies},
 		"clusterscansource":       {gvkClusterScanSource, clusterScanSources},
 		"clustercomponentpolicy":  {gvkClusterComponentPolicy, clusterComponentPolicies},
@@ -282,7 +294,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		"complianceframework": {gvkComplianceFramework, frameworks}, "parser": {gvkParser, parsers},
 		"externalanalyzer": {gvkExternalAnalyzer, externalAnalyzers}, "sbomanalyzer": {gvkSBOMAnalyzer, sbomAnalyzers},
 		"externaltracker": {gvkExternalTracker, externalTrackers}, "tickettracker": {gvkTicketTracker, ticketTrackers}, "licensegroup": {gvkLicenseGroup, licenseGroups},
-		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "automationpolicy": {gvkAutomationPolicy, automationPolicies}, "deduppolicy": {gvkDedupPolicy, dedupPolicies}, "scheduledreport": {gvkScheduledReport, scheduledReports}, "exception": {gvkException, exceptions}, "customrole": {gvkCustomRole, customRoles}, "reportingest": {gvkReportIngest, reportIngests},
+		"packageregistry": {gvkPackageRegistry, packageRegistries}, "componentpolicy": {gvkComponentPolicy, componentPolicies}, "automationpolicy": {gvkAutomationPolicy, automationPolicies}, "deduppolicy": {gvkDedupPolicy, dedupPolicies}, "scheduledreport": {gvkScheduledReport, scheduledReports}, "retentionpolicy": {gvkRetentionPolicy, retentionPolicies}, "hierarchynode": {gvkHierarchyNode, hierarchyNodes}, "exception": {gvkException, exceptions}, "customrole": {gvkCustomRole, customRoles}, "reportingest": {gvkReportIngest, reportIngests},
 		"identityprovider": {gvkIdentityProvider, idps}, "accessbinding": {gvkAccessBinding, accessBindings}} {
 		gvk, when := c.gvk, gen
 		if name == "identityprovider" { // a platform admin approves a domain in the status (D227)

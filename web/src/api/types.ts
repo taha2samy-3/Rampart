@@ -331,6 +331,33 @@ export interface TenantLimits {
   report_bytes: { limit: number; set_by: 'platform' | 'tenant' };
   requests_per_second: number;
 }
+export type RetentionField =
+  | 'resolvedFindingsDays' | 'occurrencesDays' | 'rawReportsDays' | 'secretReportsDays' | 'runResultsDays'
+  | 'sboms.maxAgeDays' | 'sboms.keepPerTrack' | 'eventsDays' | 'auditDays';
+/** How long the data of the tenant is kept (docs/16 D244). A value of 0 keeps for ever. */
+export interface TenantRetention {
+  enabled: boolean;
+  /** why nothing is deleted although retention is on */
+  stopped?: string;
+  periods: { name: RetentionField; value: number; set_by: 'configuration' | 'cluster' | 'tenant' }[];
+  resources: string[];
+  problems: { resource: string; error: string }[];
+}
+/** A unit of the organisation with what is under it. */
+export interface HierarchyUnit {
+  id: string;
+  parent_id?: string;
+  name: string;
+  path: string;
+  tags?: string[];
+  /** the HierarchyNode that declares it; absent when an application named the path */
+  resource?: string;
+  app_count: number;
+  children_count: number;
+  open: Record<OpenBand, number>;
+  risk_score: number;
+  sla_breached: number;
+}
 export interface TenantSettings {
   riskAcceptanceApproval: boolean;
   riskAcceptanceMaxDays: number;

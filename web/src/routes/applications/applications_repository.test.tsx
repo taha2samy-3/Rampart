@@ -33,7 +33,8 @@ describe('applications of a repository (AB5, D205)', () => {
   it('groups the branches of a repository, sums what is open, and keeps the choice in the address', async () => {
     mockFetch({ loggedIn: true, apps });
     const { history, container } = renderApp('/applications');
-    await userEvent.click(await screen.findByRole('checkbox', { name: 'Group by repository' }));
+    await screen.findByRole('option', { name: 'Repository' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Group by' }), 'Repository');
     await waitFor(() => expect(history.location.search).toContain('group=repository'));
     const heads = [...container.querySelectorAll('th[scope="rowgroup"]')].map((h) => h.textContent);
     // the repository of the riskiest application first; what is not a branch of a repository last
@@ -41,22 +42,22 @@ describe('applications of a repository (AB5, D205)', () => {
     const names = within(screen.getByRole('grid', { name: 'Applications' })).getAllByRole('link').map((l) => l.textContent);
     expect(names).toEqual(['Shop main', 'Shop next', 'Billing', 'Legacy']);
     expect(await axe(container)).toHaveNoViolations();
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Group by repository' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Group by' }), 'Nothing');
     await waitFor(() => expect(container.querySelector('th[scope="rowgroup"]')).toBeNull());
   });
 
   it('opens grouped from a link, and a value it does not know is not a group', async () => {
     mockFetch({ loggedIn: true, apps });
     const { container } = renderApp('/applications?group=repository');
-    expect(await screen.findByRole('checkbox', { name: 'Group by repository' })).toBeChecked();
-    expect(container.querySelectorAll('th[scope="rowgroup"]')).toHaveLength(3);
+    expect(await screen.findByRole('combobox', { name: 'Group by' })).toHaveValue('repository');
+    await waitFor(() => expect(container.querySelectorAll('th[scope="rowgroup"]')).toHaveLength(3));
   });
 
   it('offers no grouping when no application has a repository', async () => {
     mockFetch({ loggedIn: true, apps: [app(1)] });
     renderApp('/applications?group=other');
     expect(await screen.findByText('Application 1')).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: 'Group by repository' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Repository' })).not.toBeInTheDocument();
   });
 
   const page = (over: Record<string, unknown> = {}) => ({ 'app-2': appPage(2, { type: 'repo', repository: SHOP, branch: 'main', ...over }) });

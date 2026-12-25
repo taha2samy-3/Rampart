@@ -6,8 +6,8 @@ import (
 )
 
 // RetentionPolicy says how long each kind of data is kept, in days (docs/04 RetentionPolicy, docs/03, docs/16 D53).
-// Zero means "keep for ever". Until the RetentionPolicy resource exists (Phase 5), one policy from the
-// configuration applies to every tenant.
+// Zero means "keep for ever". The configuration gives every period; a ClusterRetentionPolicy and a RetentionPolicy change the ones
+// they name (ResolveRetention, D244).
 type RetentionPolicy struct {
 	// OccurrencesDays: an occurrence no scanner reports any more (present = false) is deleted this long after it
 	// was last seen (D12). The finding stays; only the stale evidence goes.

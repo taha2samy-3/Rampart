@@ -99,7 +99,7 @@ func TestBuildFindingQueryWithHierarchy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(sqlStr, "hierarchy_path = $") || !strings.Contains(sqlStr, "hierarchy_path LIKE $") {
+	if !strings.Contains(sqlStr, "hierarchy_path = $") || !strings.Contains(sqlStr, "starts_with(hierarchy_path, $") || strings.Contains(sqlStr, "hierarchy_path LIKE") {
 		t.Fatalf("expected hierarchy filter in sql, got: %s", sqlStr)
 	}
 	if len(args) != 3 { // tenant_id + 2 args for hierarchy

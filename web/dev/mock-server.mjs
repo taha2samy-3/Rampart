@@ -1459,7 +1459,16 @@ const server = http.createServer((req, res) => {
     }
     // Nothing configured, as on a fresh install: the screens show their empty state.
     if (req.method === 'GET') {
-      if (p === '/api/v1/hierarchy') return json(res, { items: [] });
+      if (p === '/api/v1/hierarchy') {
+        const unit = (id, parent_id, path, name, app_count, open, risk_score, sla_breached, more = {}) => ({ id, parent_id, path, name, app_count, children_count: 0, open, risk_score, sla_breached, ...more });
+        return json(res, { items: dataMode === 'empty' ? [] : [
+          unit('u1', undefined, 'fintech', 'Financial services', 4, { critical: 3, high: 11, medium: 24, low: 9 }, 910, 4, { resource: 'acme/fintech', tags: ['cost-centre:4100'], children_count: 2 }),
+          unit('u2', 'u1', 'fintech.cards', 'Cards', 1, { critical: 0, high: 2, medium: 5, low: 4 }, 640, 0, { resource: 'acme/cards' }),
+          unit('u3', 'u1', 'fintech.payments', 'Payments', 3, { critical: 3, high: 9, medium: 19, low: 5 }, 910, 4, { resource: 'acme/payments', tags: ['pci'] }),
+          unit('u4', undefined, 'platform', 'Platform', 2, { critical: 0, high: 1, medium: 7, low: 12 }, 520, 1),
+          unit('u5', undefined, 'research', 'Research', 0, { critical: 0, high: 0, medium: 0, low: 0 }, 0, 0, { resource: 'acme/research' }),
+        ] });
+      }
       if (p === '/api/v1/snapshots') return json(res, { configured: true, items: snapshots(url.searchParams) });
       if (/^\/api\/v1\/(applications|findings)\/[^/]+\/running$/.test(p)) return json(res, scenario === 'populated' ? { items: p.includes('/findings/') ? RUNNING.slice(0, 1) : RUNNING, configured: true } : { items: [], configured: false });
       if (p === '/api/v1/cluster-sources') return json(res, { items: scenario === 'populated' ? CLUSTER_SOURCES : [], configured: true });
@@ -1537,6 +1546,12 @@ const server = http.createServer((req, res) => {
         { role: 'custom:auditor', display_name: 'Auditor', description: 'Reads everything, the audit log and the raw reports, and changes nothing.', custom: true, extends: 'viewer', permissions: [...of('viewer'), 'reports.download', 'audit.read'], resource: 'acme/auditor' },
         { role: 'custom:release-manager', display_name: 'Release manager', custom: true, extends: 'triager', permissions: [...of('triager'), 'acceptances.decide', 'closes.decide'], resource: 'acme/release-manager', error: 'permissions[2]: there is no permission "release.approve"' },
       ])] });
+    }
+    if (p === '/api/v1/retention') {
+      const row = (name, value, set_by = 'configuration') => ({ name, value, set_by });
+      return json(res, { enabled: true, resources: ['cluster/default', 'acme/default'], problems: dataMode === 'empty' ? [] : [{ resource: 'acme/default', error: 'retention.resolvedFindingsDays is 90 days; the minimum is 180 (trends look back 180 days), or 0 to keep for ever' }], periods: [
+        row('resolvedFindingsDays', 0, 'tenant'), row('occurrencesDays', 180), row('rawReportsDays', 30, 'tenant'), row('secretReportsDays', 7), row('runResultsDays', 30),
+        row('sboms.maxAgeDays', 400), row('sboms.keepPerTrack', 50), row('eventsDays', 1095, 'cluster'), row('auditDays', 2555, 'cluster')] });
     }
     if (p === '/api/v1/limits') {
       const resets = new Date(Math.ceil((Date.now() + 1) / 3_600_000) * 3_600_000).toISOString();

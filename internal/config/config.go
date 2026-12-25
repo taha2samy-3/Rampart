@@ -54,8 +54,8 @@ type LimitsConfig struct {
 	WebhookPerMinute int   `json:"webhook_per_minute" yaml:"webhookPerMinute"`
 }
 
-// RetentionConfig is how long data is kept and how often the sweep runs (docs/16 D53). The days apply to every
-// tenant until the RetentionPolicy resource exists. Zero days keeps that kind of data for ever.
+// RetentionConfig is how long data is kept and how often the sweep runs (docs/16 D53). The days apply where
+// no ClusterRetentionPolicy or RetentionPolicy says otherwise (D244). Zero days keeps that kind of data for ever.
 type RetentionConfig struct {
 	Enabled                bool          `json:"enabled" yaml:"enabled"`
 	Interval               time.Duration `json:"interval" yaml:"interval"`

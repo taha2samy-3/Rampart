@@ -68,8 +68,9 @@ type API struct {
 	inFlight interface {
 		CountAnalysesInFlight(context.Context, time.Duration) (int, error)
 	}
-	limits         PlatformLimits // the platform's limits, shown with the tenant's own (D233)
-	manualCooldown time.Duration  // minimum cooldown between manual analyses of an application (docs/39 Slice D)
+	limits         PlatformLimits  // the platform's limits, shown with the tenant's own (D233)
+	retention      RetentionConfig // D244
+	manualCooldown time.Duration   // minimum cooldown between manual analyses of an application (docs/39 Slice D)
 }
 
 // FindingQuerier is implemented by stores that run the filter grammar as SQL (PostgreSQL). Other
@@ -182,9 +183,10 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/risk-acceptances/{id}/proofs", a.handleListProofs)
 	routes.HandleFunc("GET /api/v1/risk-acceptances/{id}/proofs/{proof}", a.handleGetProof)
 	routes.HandleFunc("GET /api/v1/settings", a.handleGetSettings)
-	routes.HandleFunc("GET /api/v1/limits", a.handleGetLimits)  // D233
-	routes.HandleFunc("GET /api/v1/roles", a.handleListRoles)   // D234
-	routes.HandleFunc("GET /api/v1/people", a.handleListPeople) // D235
+	routes.HandleFunc("GET /api/v1/limits", a.handleGetLimits)       // D233
+	routes.HandleFunc("GET /api/v1/retention", a.handleGetRetention) // D244
+	routes.HandleFunc("GET /api/v1/roles", a.handleListRoles)        // D234
+	routes.HandleFunc("GET /api/v1/people", a.handleListPeople)      // D235
 	routes.HandleFunc("PATCH /api/v1/settings", a.handlePatchSettings)
 	routes.HandleFunc("GET /api/v1/applications", a.handleListApplications)
 	routes.HandleFunc("GET /api/v1/applications/{id}/summary", a.handleApplicationSummary)

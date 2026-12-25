@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
+import type { Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -109,7 +109,7 @@ export interface Scenario {
   assistants?: Assistants | 'error';
   /** The hierarchy nodes the caller holds a role on, and the nodes GET /api/v1/hierarchy lists. */
   hierarchyAccess?: Record<string, string>;
-  hierarchy?: { path: string; name: string }[];
+  hierarchy?: ({ path: string; name: string } & Partial<HierarchyUnit>)[] | 'error';
   /** The access bindings GET /api/v1/access-bindings returns; POST and DELETE are recorded in the calls. */
   bindings?: Record<string, unknown>[] | 'error';
   /** GET /api/v1/notifications; POSTs to /read are recorded in the calls. */
@@ -155,6 +155,7 @@ export interface Scenario {
   running?: Partial<RunningImages> | 'error'; // GET /api/v1/applications/{id}/running and /api/v1/findings/{id}/running (D238)
   exceptionsFail?: boolean;
   limits?: TenantLimits | 'error';
+  retention?: TenantRetention | 'error';
   /** The pages of matches by the ref of the policy. */
   automationMatches?: Record<string, AutomationMatch[][]>;
   automationMatchesFail?: boolean;
@@ -379,7 +380,10 @@ export function mockFetch(sc: Scenario): Calls {
       if (sc.customRoles === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
       return json({ items: [...builtinRoles.items, ...(sc.customRoles ?? [])], permissions: builtinRoles.permissions });
     };
-    if (path === '/api/v1/hierarchy') return json({ items: sc.hierarchy ?? [] });
+    if (path === '/api/v1/hierarchy') {
+      if (sc.hierarchy === 'error') return json({ title: 'Failed to list hierarchy rollups', status: 500 }, 500);
+      return json({ items: sc.hierarchy ?? [] });
+    }
     if (path === '/api/v1/access-bindings') {
       if (sc.bindings === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
       if ((init?.method ?? 'GET') === 'POST') return json({ id: 'bn-new' }, 201);
@@ -467,6 +471,10 @@ export function mockFetch(sc: Scenario): Calls {
       return json({ group: grp, finding_ids: fIds, applications: sc.groupApps ?? [] });
     }
     if (path === '/api/v1/metrics/trend') return json({ metric: 'open', points: sc.trend ?? [] });
+    if (path === '/api/v1/retention') {
+      if (sc.retention === 'error') return json({ title: 'Could not read the retention policies', status: 500 }, 500);
+      return json(sc.retention ?? { enabled: true, periods: [], resources: [], problems: [] });
+    }
     if (path === '/api/v1/limits') {
       if (sc.limits === 'error') return json({ title: 'Could not read the limits of the tenant', status: 500 }, 500);
       return json(sc.limits ?? { uploads_per_hour: { limit: 1000, used: 0, set_by: 'platform', resets_at: '2026-12-23T11:00:00Z' }, report_bytes: { limit: 536870912, set_by: 'platform' }, requests_per_second: 50 });
