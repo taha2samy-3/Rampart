@@ -21,6 +21,7 @@ import (
 	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/objectstore"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 )
 
@@ -169,11 +170,13 @@ func (s *Sweeper) Sweep(ctx context.Context) {
 	if s.owner != nil {
 		if err := MaintainLogs(ctx, s.owner, s.policy, !s.off, s.now(), s.log); err != nil {
 			s.log.Warn("retention: maintaining the event and audit partitions failed", "error", err)
+			schedule.Fail(ctx, err)
 		}
 	}
 	tenants, err := s.tenants(ctx)
 	if err != nil {
 		s.log.Warn("retention: listing tenants failed", "error", err)
+		schedule.Fail(ctx, err)
 		return
 	}
 	for _, t := range tenants {
@@ -185,6 +188,7 @@ func (s *Sweeper) Sweep(ctx context.Context) {
 		}
 		if err != nil {
 			s.log.Warn("retention failed for a tenant", "tenant", t, "error", err)
+			schedule.FailFor(ctx, t, err)
 		}
 	}
 }
@@ -228,37 +232,17 @@ func MaintainLogs(ctx context.Context, owner *pgxpool.Pool, policy domain.Retent
 // Run sweeps now and then every interval. Only one replica sweeps at a time: lockPool (rampart_system) holds a
 // session advisory lock for the length of a sweep.
 func Run(ctx context.Context, s *Sweeper, lockPool *pgxpool.Pool, interval time.Duration) {
-	const lockKey = int64(0x52414d50_52455445) // "RAMPRETE"
-	sweep := func() {
+	t := schedule.Task{ID: schedule.Retention, Lock: 0x52414d50_52455445, Every: interval, Pool: lockPool, Log: s.log} // "RAMPRETE"
+	t.Loop(ctx, func(ctx context.Context) {
 		if lockPool != nil {
-			conn, err := lockPool.Acquire(ctx)
-			if err != nil {
-				return
-			}
-			defer conn.Release()
-			var got bool
-			if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&got); err != nil || !got {
-				return
-			}
-			defer func() { _, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, lockKey) }()
 			// Bookkeeping rows nothing else removes (docs/23 R1, D99), as rampart_system.
 			if res, err := store.Housekeeping(ctx, lockPool, s.now()); err != nil {
 				s.log.Warn("housekeeping failed", "error", err)
+				schedule.Fail(ctx, err)
 			} else if len(res) > 0 {
 				s.log.Info("housekeeping removed spent rows", "rows", res)
 			}
 		}
 		s.Sweep(ctx)
-	}
-	sweep()
-	tick := time.NewTicker(interval)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			sweep()
-		}
-	}
+	})
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"rampart/internal/domain"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 )
 
@@ -48,6 +49,7 @@ func ProcessTickets(ctx context.Context, st TicketStore, tr domain.TrackerResolv
 	pending, err := st.ListPendingTickets(ctx, now, ticketBatch)
 	if err != nil {
 		log.Warn("tickets: listing the pending ones failed", "error", err)
+		schedule.Fail(ctx, err)
 		return 0, 0
 	}
 
@@ -268,20 +270,8 @@ func giveUpOrRetryTicket(ctx context.Context, st TicketStore, p pendingTicket, n
 
 // RunTicketSweeper opens due tickets every interval. One replica works at a time (an advisory lock).
 func RunTicketSweeper(ctx context.Context, st TicketStore, tr domain.TrackerResolver, pool *pgxpool.Pool, interval time.Duration, log *slog.Logger) {
-	const lockKey = int64(0x52414d50_5449434b) // "RAMPTICK"
-	pass := func() {
-		if pool != nil {
-			conn, err := pool.Acquire(ctx)
-			if err != nil {
-				return
-			}
-			defer conn.Release()
-			var got bool
-			if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&got); err != nil || !got {
-				return
-			}
-			defer func() { _, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, lockKey) }()
-		}
+	t := schedule.Task{ID: schedule.Tickets, Lock: 0x52414d50_5449434b, Every: interval, Pool: pool, Log: log} // "RAMPTICK"
+	t.Loop(ctx, func(ctx context.Context) {
 		if o, f := ProcessTickets(ctx, st, tr, time.Now().UTC(), log); o+f > 0 {
 			log.Info("tickets processed", "opened", o, "failed", f)
 		}
@@ -295,18 +285,7 @@ func RunTicketSweeper(ctx context.Context, st TicketStore, tr domain.TrackerReso
 				log.Info("attestation tickets processed", "opened", o, "closed", c, "failed", f)
 			}
 		}
-	}
-	pass()
-	t := time.NewTicker(interval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			pass()
-		}
-	}
+	})
 }
 
 type notificationCreator interface {

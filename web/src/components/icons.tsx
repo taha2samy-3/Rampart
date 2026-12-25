@@ -93,6 +93,10 @@ export const IconParsers = (p: P) => (
 export const IconFeeds = (p: P) => (
   <svg {...base(p)}><path d="M3 4.5C3 3.4 5.2 2.5 8 2.5s5 .9 5 2-2.2 2-5 2-5-.9-5-2ZM3 4.5v7c0 1.1 2.2 2 5 2s5-.9 5-2v-7M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" /></svg>
 );
+/** Jobs: the one that runs, and the ones behind it. */
+export const IconJobs = (p: P) => (
+  <svg {...base(p)}><rect x="1.75" y="4" width="3" height="8" fill="currentColor" /><rect x="6.75" y="4" width="3" height="8" /><rect x="11.75" y="4" width="3" height="8" /></svg>
+);
 /** Notifiers: a message sent out. Not the bell, which is the person's own inbox in the top bar. */
 export const IconNotifiers = (p: P) => (
   <svg {...base(p)}><path d="M13.5 2.5 2.5 7l4.25 2.25L9 13.5Z" /><path d="m6.75 9.25 6.75-6.75" /></svg>

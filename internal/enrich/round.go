@@ -3,10 +3,14 @@ package enrich
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"rampart/internal/schedule"
 	"rampart/internal/telemetry"
 )
 
@@ -169,4 +173,24 @@ func (s *FeedSyncer) recordFreshness(ctx context.Context) {
 			telemetry.RecordFeedLastSuccess(ctx, feed, at)
 		}
 	}
+}
+
+// FeedLock is the advisory lock a round holds.
+var FeedLock = fnvKey("rampart/feed-sync")
+
+// RecordRound keeps a round among the runs of the scheduled tasks (D261). A round reads one feed after the other, so it took
+// as long as they did together.
+func RecordRound(ctx context.Context, pool *pgxpool.Pool, every time.Duration, rs []FeedResult, log *slog.Logger) {
+	if len(rs) == 0 {
+		return
+	}
+	res := schedule.Result{}
+	for _, r := range rs {
+		res.Took += r.Duration
+		if r.Err != nil && !res.Failed {
+			res.Failed, res.Reason = true, schedule.Reason(r.Err)
+		}
+	}
+	res.Started = time.Now().Add(-res.Took)
+	schedule.Task{ID: schedule.Feeds, Lock: FeedLock, Every: every, Pool: pool, Log: log}.Record(ctx, res)
 }

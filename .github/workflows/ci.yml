@@ -34,6 +34,8 @@ jobs:
       - run: go vet ./...
       - name: The API document says what the handlers send (D209)
         run: go run ./hack/openapi-schemas -check
+      - name: The reference documents name every route, migration and kind of resource (D262)
+        run: python3 hack/docs-index.py --check
       - name: go.mod is tidy
         run: |
           go mod tidy
@@ -119,13 +121,13 @@ jobs:
         with: {name: "coverage-ingest-${{ matrix.shard }}", path: coverage-ingest.out}
 
   test-store:
-    # Five jobs in parallel, each with its own PostgreSQL: hack/test-shard.sh deals the top-level tests out by name.
-    name: Tests - PostgreSQL ${{ matrix.shard }}/5 (RLS, merge, sessions, River)
+    # Eight jobs in parallel, each with its own PostgreSQL: hack/test-shard.sh deals the top-level tests out by name.
+    name: Tests - PostgreSQL ${{ matrix.shard }}/8 (RLS, merge, sessions, River)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     services:
       postgres:
         image: postgres:16-alpine
@@ -168,7 +170,7 @@ jobs:
         run: |
           set -o pipefail
           GO_TEST_FLAGS="-race -timeout 35m -count=1 -v -covermode=atomic" \
-            hack/test-shard.sh ${{ matrix.shard }} 5 coverage-store.out ./internal/store/ ./internal/objectstore/ ./internal/analysis/ 2>&1 | tee /tmp/store.txt
+            hack/test-shard.sh ${{ matrix.shard }} 8 coverage-store.out ./internal/store/ ./internal/objectstore/ ./internal/analysis/ 2>&1 | tee /tmp/store.txt
       - name: A skipped suite is a failure in CI
         run: "! grep -q -- '--- SKIP' /tmp/store.txt"
       - uses: actions/upload-artifact@v4
@@ -382,9 +384,15 @@ jobs:
   e2e:
     # Installs the Helm chart and exercises the operator on a throwaway kind cluster that exists only
     # inside this job. hack/e2e/kind.sh refuses to run against anything that is not a local kind cluster.
-    name: Helm and operator on kind
+    # Two parts side by side, each on a cluster of its own: the reports of the cluster (D236) wait for the collector's
+    # intervals, which takes as long as everything else together.
+    name: Helm and operator on kind (${{ matrix.part }})
     needs: [helm, web-dist]
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core, cluster-reports]
     timeout-minutes: 40
     env:
       KO_DOCKER_REPO: kind.local
@@ -413,6 +421,7 @@ jobs:
         env:
           IMAGE_REPO: ko.local
           IMAGE_TAG: e2e
+          E2E_PART: ${{ matrix.part }}
         run: hack/e2e/kind.sh
       - name: ShellCheck the e2e script
         if: always()

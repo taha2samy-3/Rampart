@@ -26,12 +26,14 @@ export function invalidateTopic(qc: QueryClient, topic: string) {
       inv(qk.runs.all());
       inv(qk.overview());
       inv(qk.limits());
+      inv(qk.jobs());
       break;
     case 'operations':
       inv(qk.acceptances.all());
       inv(qk.exceptions.all());
       inv(qk.heldCloses.all());
       inv(qk.notifications());
+      inv(qk.jobs());
       inv(qk.groups.all());
       inv(qk.feeds.all());
       inv(qk.applications.all());
@@ -39,6 +41,7 @@ export function invalidateTopic(qc: QueryClient, topic: string) {
       inv(qk.tickets.all());
       break;
     case 'analysis':
+      inv(qk.jobs());
       inv(qk.feeds.all());
       inv(qk.applications.all());
       inv(qk.trackers.all());

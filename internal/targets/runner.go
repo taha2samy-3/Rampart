@@ -13,6 +13,7 @@ import (
 	"os"
 	"rampart/internal/objectstore"
 	"rampart/internal/operator"
+	"rampart/internal/schedule"
 	"rampart/internal/scim"
 	"rampart/internal/scoring"
 	"rampart/internal/secrets"
@@ -289,6 +290,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	// Analyzers on SBOMs (docs/16 D143): the worker that runs one analysis, and the service that queues them.
 	analysisWorker := &jobs.AnalyzeSBOMWorker{}
 	var analysisSvc *analysis.Service
+	var scheduled []string // the tasks this process repeats (D261)
 	if pgStore != nil {
 		directURL := firstNonEmpty(r.cfg.Database.DirectURL, r.cfg.Database.URL)
 		queueOpts := []jobs.Option{jobs.StopTimeout(r.cfg.Jobs.StopTimeout), jobs.ParallelReports(r.cfg.Jobs.ParallelReports)}
@@ -310,6 +312,7 @@ func (r *Runner) Run(ctx context.Context) error {
 				r.logger.Debug("analysis: the scheduled sweep runs in the other processes")
 			} else if sysStore != nil {
 				go analysis.RunSweeper(ctx, analysis.New(sysStore, processor, riverQ, pgStore, acfg, r.logger), sysStore.Pool(), analysis.SweepInterval, r.logger)
+				scheduled = append(scheduled, schedule.Analyses)
 			} else {
 				r.logger.Warn("analysis: the scheduled sweep needs the system database role (database.systemUrl); SBOMs are analysed when uploaded or asked for, not on a schedule")
 			}
@@ -373,6 +376,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	switch {
 	case sysStore != nil && objects != nil:
 		go ingest.RunReportIngestLoop(ctx, gw, sysStore, sysStore.Pool(), 30*time.Second, r.logger)
+		scheduled = append(scheduled, schedule.ReportIngest)
 	case sysStore == nil:
 		r.logger.Warn("report ingest: ReportIngest needs the system database role (database.systemUrl); no run is started from one")
 	default:
@@ -380,9 +384,15 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 
 	if isAll || contains(targetList, "collector") {
-		if err := r.startCollector(ctx, gw, sysStore, objects != nil); err != nil {
+		started, err := r.startCollector(ctx, gw, sysStore, objects != nil)
+		if err != nil {
 			return err
 		}
+		if started {
+			scheduled = append(scheduled, schedule.ClusterReports)
+		}
+	} else {
+		scheduled = append(scheduled, schedule.ClusterReports) // a process with the target collector may run it
 	}
 
 	queryAPI := query.NewAPIWithAuth(storeBackend, feeds, authn)
@@ -430,6 +440,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	if pgStore != nil {
 		if sysStore != nil {
 			go connectors.RunTicketSweeper(ctx, sysStore, trackerResolver, sysStore.Pool(), time.Minute, r.logger)
+			scheduled = append(scheduled, schedule.Tickets)
 		} else {
 			r.logger.Warn("tickets: the ticket sweeper needs the system database role (database.systemUrl); critical findings are reserved but no ticket will be opened")
 		}
@@ -444,6 +455,7 @@ func (r *Runner) Run(ctx context.Context) error {
 				return safeClient.HTTPClient(tenantID, domain.ConnectorTypePackageRegistry)
 			}}
 		go regsweep.Run(ctx, regSweeper, sysStore.Pool(), regsweep.Interval)
+		scheduled = append(scheduled, schedule.PackageVersions)
 	} else {
 		r.logger.Warn("package registries: the latest-version sweep needs the system database role (database.systemUrl); latest versions are not looked up")
 	}
@@ -491,6 +503,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			sys, sysPool = sysStore, sysStore.Pool()
 		}
 		go scoring.RunSweeper(ctx, scorer, sys, sysPool, 15*time.Minute, r.logger)
+		scheduled = append(scheduled, schedule.Deadlines)
 	}
 	// Risk acceptances that run out are ended as their onExpiry says (docs/16 D39). Every 15 minutes is plenty:
 	// an acceptance is measured in days.
@@ -508,9 +521,11 @@ func (r *Runner) Run(ctx context.Context) error {
 		go workflow.RunExceptionSync(ctx, expiry, sys, sysPool, 30*time.Second, r.logger)
 		// So does a DedupPolicy, and a person's decision about a finding that stands for others (D237).
 		go workflow.RunCrossToolSync(ctx, expiry, sys, sysPool, 30*time.Second, r.logger)
+		scheduled = append(scheduled, schedule.Acceptances, schedule.Exceptions, schedule.Dedup)
 		// The reports that a ScheduledReport asks for, within a minute of their time (D241).
 		if rst, ok := storeBackend.(workflow.ReportStore); ok {
 			go workflow.RunReports(ctx, workflow.NewReports(rst, notifRouter, r.cfg.Server.PublicURL, r.logger), sys, sysPool, time.Minute, r.logger)
+			scheduled = append(scheduled, schedule.Reports)
 		}
 	}
 	// Retention (docs/16 D53): expired tenant data every interval, and, when this process holds the owner URL
@@ -540,6 +555,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			// One compliance reading per framework per day, kept for audits (D102). It runs whether retention is on
 			// or not: the readings are evidence, kept 400 days by housekeeping (D99).
 			go queryAPI.RunComplianceSnapshots(ctx, sysStore.ListTenantIDs, sysStore.Pool(), 6*time.Hour, r.logger)
+			scheduled = append(scheduled, schedule.Retention, schedule.Compliance)
 			r.logger.Info("retention started", "enabled", r.cfg.Retention.Enabled, "interval", interval, "policy", policy, "partitions", owner != nil)
 		}
 	}
@@ -561,15 +577,24 @@ func (r *Runner) Run(ctx context.Context) error {
 					r.logger.Warn("feeds.nvdApiKeyFile could not be read; NVD is synced at the keyless rate", "err", kerr)
 				}
 			}
-			fc.OnRound = func(c context.Context, rs []enrich.FeedResult) { r.announceFeedRound(c, sysStore, notifRouter, rs) }
+			fc.OnRound = func(c context.Context, rs []enrich.FeedResult) {
+				enrich.RecordRound(c, sysStore.Pool(), r.cfg.Feeds.Interval, rs, r.logger)
+				r.announceFeedRound(c, sysStore, notifRouter, rs)
+			}
 			fc.OnSynced = func(c context.Context) {
 				// New aliases first: a finding keyed by a GHSA id moves to its CVE's key, then everything is re-scored (D50).
 				ingest.RekeyAll(c, sysStore, sysStore.ListTenantIDs, r.logger)
 				scoring.RescoreAll(c, scorer, sysStore, r.logger)
 			}
 			go enrich.RunScheduler(ctx, sysStore.Pool(), fc, r.logger)
+			scheduled = append(scheduled, schedule.Feeds)
 			queryAPI.SetFeedSyncer(enrich.NewOnDemand(ctx, sysStore.Pool(), fc, r.logger)) // the sync buttons run as the system role, like the scheduler
 			r.logger.Info("feed sync started", "interval", r.cfg.Feeds.Interval, "osv_ecosystems", r.cfg.Feeds.OSVEcosystems)
+		}
+	}
+	if sysStore != nil {
+		if err := schedule.Keep(ctx, sysStore.Pool(), scheduled); err != nil {
+			r.logger.Warn("the scheduled tasks that are switched off are still listed", "err", err)
 		}
 	}
 	// Cursors are signed with a key derived from the session key, which every replica shares, so a cursor
@@ -1042,24 +1067,24 @@ func (r *Runner) operatorRESTConfig() (*rest.Config, string, error) {
 }
 
 // startCollector reads the reports that tools keep in the cluster (D236), as the ClusterScanSources say; without one it reads nothing.
-func (r *Runner) startCollector(ctx context.Context, gw *ingest.Gateway, sys *store.PostgresStore, objects bool) error {
+func (r *Runner) startCollector(ctx context.Context, gw *ingest.Gateway, sys *store.PostgresStore, objects bool) (started bool, err error) {
 	rc, source, err := r.operatorRESTConfig()
 	switch {
 	case err != nil:
-		return fmt.Errorf("collector: loading cluster configuration from %s: %w", source, err)
+		return false, fmt.Errorf("collector: loading cluster configuration from %s: %w", source, err)
 	case rc == nil:
-		return nil // no cluster: the operator has said so
+		return false, nil // no cluster: the operator has said so
 	case sys == nil || !objects:
 		r.logger.Warn("collector: a ClusterScanSource needs the system database role (database.systemUrl) and object storage; no report of the cluster is read")
-		return nil
+		return false, nil
 	}
 	cluster, err := kube.New(rc)
 	if err != nil {
-		return fmt.Errorf("collector: %w", err)
+		return false, fmt.Errorf("collector: %w", err)
 	}
 	c := &collector.Collector{Cluster: cluster, Ingest: gw.ClusterReports(), Store: sys, Log: r.logger, Now: time.Now}
 	go c.Run(ctx, sys, sys.Pool(), 30*time.Second)
-	return nil
+	return true, nil
 }
 
 func (r *Runner) startOperator(ctx context.Context, st store.Store, sys *store.PostgresStore, errCh chan<- error) error {

@@ -14,6 +14,7 @@ import (
 	"rampart/internal/domain"
 	"rampart/internal/exception"
 	"rampart/internal/risk"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 )
 
@@ -476,15 +477,18 @@ func RunExceptionSync(ctx context.Context, svc *Service, sys store.Store, pool *
 	if !ok {
 		return
 	}
-	repeat(ctx, pool, 0x52414d50_45584350, interval, func() { // "RAMPEXCP"
+	task := schedule.Task{ID: schedule.Exceptions, Lock: 0x52414d50_45584350, Every: interval, Pool: pool, Log: log} // "RAMPEXCP"
+	task.Loop(ctx, func(ctx context.Context) {
 		tenants, err := lister.TenantsWithExceptions(ctx)
 		if err != nil {
 			log.Warn("exceptions: listing tenants failed", "error", err)
+			schedule.Fail(ctx, err)
 			return
 		}
 		for _, t := range tenants {
 			if err := svc.SyncExceptions(ctx, t); err != nil {
 				log.Warn("the exceptions of a tenant were not all brought up to date; the next round tries again", "tenant", t, "error", err)
+				schedule.FailFor(ctx, t, err)
 			}
 		}
 	})

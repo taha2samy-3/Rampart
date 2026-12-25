@@ -7,6 +7,15 @@ describe('live updates (D91)', () => {
     expect(STREAM_URL).toBe('/api/v1/stream?topics=ingests,findings,operations,analysis');
   });
 
+  it('refetches the jobs when a report, an analysis or a notification changed something', () => {
+    for (const topic of ['ingests', 'operations', 'analysis']) {
+      const qc = new QueryClient();
+      const spy = vi.spyOn(qc, 'invalidateQueries');
+      invalidateTopic(qc, topic);
+      expect(spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey)), topic).toContain(JSON.stringify(['jobs']));
+    }
+  });
+
   it('invalidates what each topic changes, and everything on reset', () => {
     const qc = new QueryClient();
     const spy = vi.spyOn(qc, 'invalidateQueries');

@@ -5748,3 +5748,50 @@ Code: `internal/analyzer/matcher/gap.go`, `internal/query/inventory.go` (`markNo
 **Limits.** SonarQube sends no CWE numbers in these answers. No SonarQube Server was run: its behaviour is from its source. SonarQube Cloud gave no hotspots for the five projects that were tried; it has issues with the tag `former-hotspot`, which seems to be the reason. So the reading of hotspots is still checked against the examples only.
 
 Code: `wasm/sonarqube` in the parsers repository (parsers #7), `internal/store/scan_coverage_test.go` (`TestSonarQube_EndToEnd_OnPostgreSQL`), `internal/testdata/reports/sonarqube/`.
+
+## D261: everyone sees what works in the background (2026-12-25)
+
+**Context.** Uploads, SBOM analyses and notifications go through a queue, and thirteen tasks repeat by themselves. Whether a report still waits, whether an analyzer fails, or whether the deadlines were worked out today was only in the server's log and in Prometheus, which a member does not have. The owner asked for a place that everyone sees.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| A page **Jobs** for every member, and an icon in the top bar of every screen with how many jobs run. | It is asked in passing ("is my report in yet?"), from wherever one is. |
+| The queue and the schedule are two tabs. | One holds what somebody started, and it ends. The other is what Rampart does by itself, and it comes again. |
+| The queue is read from River's tables, for one tenant, and nothing about it is stored a second time. | River's tables have no row-level security, so each query names the tenant. The names of the run and the application come from tables that have it. |
+| A job shows its kind, tool, application, result and the error of its run or analysis. A notification shows no error. | The payload of a notification and the answer of its address can hold what not every member may read. The server's log has them. |
+| A scheduled task has a record: `scheduled_task`, and its runs of one day in `scheduled_task_run`. | Before, nothing was written down when a task failed or did not run at all. |
+| All tasks run through one package, `internal/schedule`. | There were nine copies of the same code around an advisory lock. The connection that holds the lock also writes the record, so no task needs a second one. |
+| A task *runs* while its lock is held, and is *late* two minutes after it was due. | A server that is killed leaves no lock behind, so nothing says "running" for ever. |
+| A failure for one tenant is shown to that tenant only. The page gives the reason as "the database did not answer in time" or "the server log has the reason". | One run works for every tenant, and an error can hold another tenant's name or an address. |
+| Of a task that runs every five minutes or more often only the failures are kept one by one, with the time since when it has come round without a gap. | It would be 2,880 rows a day for one task, all the same. The page draws a band from that time, and never further back. |
+| The row of the feeds takes its state and its next time from the feeds themselves. | Each feed has its own time (D257); six hours after the last round would be wrong. |
+| A new report, analysis or change refreshes the page through the live stream; the open page also asks once a minute. | Notifications and scheduled tasks send nothing to the stream. |
+
+**Found while building it.** The queue `advisory_refresh` has a worker, and nothing adds jobs to it: the refresh of an advisory happens within the request. It is not on the page. The worker is left for a later clean-up.
+
+**Limits.**
+- A job that ended is on the page for a day, and one that was given up for a week, because River deletes it then.
+- What a member may see is not limited by application here, as it is nowhere yet. A read restriction has to cover this page too.
+- A process without the system database role runs none of these tasks, and the schedule is empty. The page says so.
+- With about 86,000 jobs in the table, a tenant's page took 0.12 to 0.17 seconds on a laptop.
+
+**CI.** The test on a kind cluster is two jobs, `core` and `cluster-reports`: the second waits for the collector's intervals for 210 of its 530 seconds. The PostgreSQL tests are dealt to eight jobs, not five.
+
+Code: `internal/schedule`, `internal/store/background_jobs.go`, `internal/query/jobs.go`, `web/src/features/jobs`, `web/src/routes/jobs`. Tests: `TestJobs_*` and `TestScheduled*` in `internal/store` and `internal/query`, `web/src/routes/jobs/jobs.test.tsx`, `web/e2e/background.spec.ts`, and "Everyone sees what works in the background" in `hack/e2e/kind.sh`.
+
+## D262: the reference documents are complete, and CI keeps them so (2026-12-25)
+
+**Context.** The decisions were written down as they were made, and three reference documents fell behind. docs/11 did not name 63 of the 132 paths of the API, and listed 33 routes of the first design that the server does not have. docs/12 stopped at migration 68 of 109. docs/04 did not have 12 kinds of resources.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| docs/11 has a table of every route, written by `hack/docs-index.py` from `openapi.json`. | A test already holds `openapi.json` against the server (D182), so the table cannot be wrong about what exists. |
+| The routes that were designed and not built left the tables. A list at the end says what takes their place. | Somebody who reads the tables would call them. |
+| docs/12 names each migration, and docs/04 each kind. These two are written by hand. | What a table is for is not in its DDL. |
+| CI fails when a route, a migration or a kind is missing. | The gap came from nobody being told. |
+
+**Limits.** The check sees that a thing is named, not that what is said about it is right. The first schema in docs/12 is still the design, with the notes at the top saying what changed.

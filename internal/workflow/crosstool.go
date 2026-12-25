@@ -19,6 +19,7 @@ import (
 	"rampart/internal/automation"
 	"rampart/internal/crosstool"
 	"rampart/internal/domain"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 )
 
@@ -191,15 +192,18 @@ func RunCrossToolSync(ctx context.Context, svc *Service, sys store.Store, pool *
 	if !ok {
 		return
 	}
-	repeat(ctx, pool, 0x52414d50_44454455, interval, func() { // "RAMPDEDU"
+	task := schedule.Task{ID: schedule.Dedup, Lock: 0x52414d50_44454455, Every: interval, Pool: pool, Log: log} // "RAMPDEDU"
+	task.Loop(ctx, func(ctx context.Context) {
 		tenants, err := lister.TenantsWithDedup(ctx)
 		if err != nil {
 			log.Warn("dedup policies: listing tenants failed", "error", err)
+			schedule.Fail(ctx, err)
 			return
 		}
 		for _, t := range tenants {
 			if err := svc.SyncCrossTool(ctx, t); err != nil {
 				log.Warn("what several tools report was not all brought in line with the dedup policy; the next round tries again", "tenant", t, "error", err)
+				schedule.FailFor(ctx, t, err)
 			}
 		}
 	})

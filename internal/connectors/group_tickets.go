@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/domain"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 )
 
@@ -67,6 +68,7 @@ func ProcessGroupTickets(ctx context.Context, st GroupTicketStore, tr domain.Tra
 	pending, err := st.ListPendingGroupTickets(ctx, now, ticketBatch)
 	if err != nil {
 		log.Warn("group tickets: listing the pending ones failed", "error", err)
+		schedule.Fail(ctx, err)
 		return 0, 0
 	}
 	for _, p := range pending {

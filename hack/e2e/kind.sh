@@ -5,9 +5,13 @@
 # touch a real cluster even if someone starts it on a laptop by mistake.
 #
 # Required: IMAGE_REPO and IMAGE_TAG (the image already loaded into kind).
+# E2E_PART: "core" is everything but the reports of the cluster, "cluster-reports" is those alone on their own installation, and
+# "all" (the default) is both on one. CI runs the two parts side by side: the reports take as long as the rest together.
 set -euo pipefail
 
 : "${IMAGE_REPO:?set IMAGE_REPO}" "${IMAGE_TAG:?set IMAGE_TAG}"
+PART="${E2E_PART:-all}"
+case "$PART" in all|core|cluster-reports) ;; *) echo "E2E_PART is all, core or cluster-reports, not '$PART'" >&2; exit 2 ;; esac
 NS=rampart-system
 REL=rampart
 CHART="$(cd "$(dirname "$0")/../.." && pwd)/deploy/helm/rampart"
@@ -21,6 +25,8 @@ server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server
 case "$ctx" in kind-*) ;; *) echo "refusing to run on context '$ctx': this test only runs on a kind cluster" >&2; exit 2 ;; esac
 case "$server" in https://127.0.0.1:*|https://localhost:*|https://\[::1\]:*) ;; *) echo "refusing to run against '$server': not a local API server" >&2; exit 2 ;; esac
 
+db() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
+as="--as=system:serviceaccount:$NS:$SA"
 log() { printf '\n=== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 assert_eq() { [ "$1" = "$2" ] || fail "$3: got '$1', want '$2'"; }
@@ -105,7 +111,6 @@ assert_eq "$(curl -s -o /dev/null -w '%{http_code}' -c "$jar" -H 'Content-Type: 
 assert_eq "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/x-www-form-urlencoded' -d "username=admin&password=$admin_pw" http://127.0.0.1:18080/auth/local/login)" "415" "a form post (cross-site forms cannot send JSON)"
 assert_contains "$(curl -fsS -b "$jar" http://127.0.0.1:18080/auth/session)" '"name":"Local administrator"' "the session belongs to the local administrator"
 assert_contains "$(curl -fsS -b "$jar" http://127.0.0.1:18080/api/v1/me/permissions)" '"role":"admin"' "the local administrator is an admin"
-rm -f "$jar"
 
 log "The operator started in-cluster and has no errors"
 logs="$(kubectl -n "$NS" logs "deploy/$REL" -c rampart --tail=500)"
@@ -165,6 +170,24 @@ YAML
 kubectl -n "$TEAM_NS" wait --for=condition=Ready application/written-as-beta --timeout=120s
 assert_eq "$(kubectl -n "$TEAM_NS" get applications.v1alpha1.rampart.aspm.dev written-as-beta -o jsonpath='{.apiVersion}/{.spec.displayName}')" "rampart.aspm.dev/v1alpha1/Written as v1beta1" "the older version shows it too"
 
+if [ "$PART" != cluster-reports ]; then
+
+log "Everyone sees what works in the background: the queue, and every scheduled task with how it went (D261)" # with the session of the first administrator
+assert_eq "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/v1/jobs)" "401" "the jobs without credentials"
+jobs_state() { # what is not well: a task that never ran, failed or is late, or a kind of job that is missing
+  curl -fsS -b "$jar" http://127.0.0.1:18080/api/v1/jobs | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+want = set("deadlines acceptances exceptions dedup tickets reports analyses package_versions report_ingest cluster_reports retention compliance".split())
+ran = {t["id"]: t for t in d["schedule"] if "last_ok" in t}
+bad = ["%s: not run" % i for i in sorted(want - set(ran))] + ["%s: %s %s" % (i, t["state"], t.get("reason", "")) for i, t in ran.items() if i in want and (not t["last_ok"] or t["state"] == "late")]
+bad += [] if [l["kind"] for l in d["lanes"]] == ["report", "analysis", "notification"] else ["lanes: %s" % d["lanes"]]
+print("; ".join(bad) or "all well")'
+}
+for _ in $(seq 1 30); do [ "$(jobs_state)" = "all well" ] && break; sleep 3; done
+assert_eq "$(jobs_state)" "all well" "the scheduled tasks of a new installation"
+rm -f "$jar"
+
 log "A ScanSource bound to an application with categories becomes Ready=True (D140)"
 kubectl apply -f - <<YAML
 apiVersion: rampart.aspm.dev/v1alpha1
@@ -221,7 +244,6 @@ YAML
 wait_until 60 "TenantNotFound" bash -c "[ \"\$(kubectl -n orphan-ns get application lost -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].reason}')\" = TenantNotFound ]"
 
 log "RBAC: Secrets are readable only inside tenant namespaces (D1)"
-as="--as=system:serviceaccount:$NS:$SA"
 assert_eq "$(kubectl auth can-i get secrets -n "$TEAM_NS" "$as")" "yes" "operator reads Secrets in a tenant namespace"
 assert_eq "$(kubectl auth can-i get secrets -n kube-system "$as")" "no" "operator must not read kube-system Secrets"
 assert_eq "$(kubectl auth can-i get secrets -n "$NS" "$as")" "no" "operator must not read its own namespace's Secrets"
@@ -281,7 +303,6 @@ reason_of() { kubectl get "$@" -o jsonpath='{.status.conditions[?(@.type=="Ready
 wait_until 60 "SecretNotFound for a missing Secret" bash -c "[ \"\$(kubectl -n $TEAM_NS get identityprovider no-secret -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].reason}')\" = SecretNotFound ]"
 wait_until 60 "SecretNotFound for a Secret the values do not list" bash -c "[ \"\$(kubectl get clusteridentityprovider e2e-cluster-unlisted -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].reason}')\" = SecretNotFound ]"
 assert_eq "$(reason_of -n "$TEAM_NS" identityprovider corp-oidc)" "Reconciled" "the OIDC provider's reason"
-as="--as=system:serviceaccount:$NS:$SA"
 assert_eq "$(kubectl auth can-i get secret/e2e-cluster-oidc -n "$NS" "$as")" "yes" "the operator reads a Secret the values list"
 assert_eq "$(kubectl auth can-i get secret/e2e-cluster-unlisted -n "$NS" "$as")" "no" "the operator must not read an unlisted Secret in its namespace"
 assert_eq "$(kubectl auth can-i get "secret/$REL-session" -n "$NS" "$as")" "no" "the operator must not read the session key"
@@ -371,7 +392,6 @@ kubectl wait --for=condition=Ready clusterdeduppolicy/e2e-one-issue --timeout=12
 if kubectl -n "$TEAM_NS" patch deduppolicy one-issue --type merge -p '{"spec":{"crossTool":{"categories":["secret"]}}}' 2>/dev/null; then fail "a category that no tool can be compared in was accepted"; fi
 
 log "An exception becomes a risk acceptance, and one that cannot says why (D231)"
-db() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }
 db "with u as (insert into app_user (id, issuer, subject, email) values (gen_random_uuid(), 'e2e', 'risk-owner', 'risk-owner@example.com') returning id)
   insert into tenant_member (tenant_id, user_id, role) select n.tenant_id, u.id, 'triager' from u, tenant_namespace n where n.namespace = '$TEAM_NS'" >/dev/null
 ends=$(date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ)
@@ -501,6 +521,10 @@ refused "an audit log of a month" "{apiVersion: rampart.aspm.dev/v1alpha1, kind:
 kubectl -n "$TEAM_NS" delete hierarchynode cards --timeout=60s
 assert_eq "$(db "select managed_by from hierarchy_node where path = 'retail_banking.cards'")" "none" "a node outlives its resource"
 
+fi # not cluster-reports
+
+if [ "$PART" != core ]; then
+
 log "Reports that a tool keeps in the cluster become findings, and end with their workload (D236)"
 kubectl apply -f - <<YAML
 apiVersion: apiextensions.k8s.io/v1
@@ -593,6 +617,15 @@ assert_eq "$(in_cluster "f.state = 'fixed' and f.resolution = 'deleted_asset'")"
 for _ in $(seq 1 40); do [ "$(running "count(*)")" = 0 ] && break; sleep 3; done
 assert_eq "$(running "count(*)")" "0" "what does not run any more is forgotten"
 kubectl delete clusterscansource e2e-reports --timeout=60s
+
+fi # not core
+
+if [ "$PART" = cluster-reports ]; then
+  kill "$pf" 2>/dev/null || true
+  trap - ERR
+  log "OK"
+  exit 0
+fi
 
 log "Database: roles, bindings and encrypted secret material"
 pg() { kubectl -n "$NS" exec "$REL-postgres-1" -c postgres -- psql -U postgres -d rampart -Atc "$1"; }

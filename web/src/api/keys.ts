@@ -47,6 +47,7 @@ export const qk = {
   },
   scoring: () => ['scoring'] as const,
   overview: () => ['overview'] as const,
+  jobs: () => ['jobs'] as const,
   charts: (days?: number) => (days === undefined ? (['charts'] as const) : (['charts', days] as const)),
   heldCloses: {
     all: () => ['held-closes'] as const,

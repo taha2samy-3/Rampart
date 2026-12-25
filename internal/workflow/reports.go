@@ -13,6 +13,7 @@ import (
 
 	"rampart/internal/domain"
 	"rampart/internal/report"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 )
 
@@ -165,15 +166,18 @@ func RunReports(ctx context.Context, rs *Reports, sys store.Store, pool *pgxpool
 	if !ok {
 		return
 	}
-	repeat(ctx, pool, 0x52414d50_5245504f, interval, func() { // "RAMPREPO"
+	task := schedule.Task{ID: schedule.Reports, Lock: 0x52414d50_5245504f, Every: interval, Pool: pool, Log: log} // "RAMPREPO"
+	task.Loop(ctx, func(ctx context.Context) {
 		all, err := lister.ScheduledReports(ctx)
 		if err != nil {
 			log.Warn("reports: listing the schedules failed", "error", err)
+			schedule.Fail(ctx, err)
 			return
 		}
 		for _, s := range all {
 			if made, err := rs.Run(ctx, s, time.Now().UTC()); err != nil {
 				log.Warn("a scheduled report was not made; the next round tries again", "tenant", s.TenantID, "report", s.Source, "error", err)
+				schedule.FailFor(ctx, s.TenantID, err)
 			} else if made {
 				log.Info("scheduled report made", "tenant", s.TenantID, "report", s.Source)
 			}

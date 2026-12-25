@@ -1382,6 +1382,46 @@ const server = http.createServer((req, res) => {
       const results = feedParam ? allResults.filter((r) => r.name === feedParam) : allResults;
       return json(res, { tested_at: new Date().toISOString(), results });
     }
+    if (p === '/api/v1/jobs') {
+      const at = (s) => new Date(Date.now() + s * 1000).toISOString();
+      const app = { shop: APP_ROWS[0], billing: APP_ROWS[1], store: APP_ROWS[2], platform: APP_ROWS[3] };
+      const j = (id, kind, name, of, state, when, ms, more = {}) => ({
+        id, kind, name, state, attempt: 1, max_attempts: 5, at: at(when), duration_ms: ms,
+        ...(of ? { application_id: app[of].id, application_name: app[of].name, application_slug: app[of].slug } : {}), ...(kind === 'report' ? { run_id: RUNS[id % RUNS.length].id } : {}), ...more,
+      });
+      const recent = [
+        j(41, 'report', 'trivy', 'shop', 'done', -40, 3200),
+        j(42, 'notification', 'security-alerts', '', 'done', -65, 420),
+        j(43, 'analysis', 'sonatype-oss-index', 'billing', 'retry', -190, undefined, { attempt: 2, next_try_at: at(170), error: 'The analyzer did not answer in 30 s.' }),
+        j(44, 'analysis', 'rampart', 'shop', 'done', -260, 5400),
+        j(45, 'report', 'sonarqube', 'store', 'done', -540, 1900),
+        j(46, 'notification', 'on-call', '', 'failed', -1500, 800, { attempt: 8, max_attempts: 8 }),
+        j(47, 'report', 'semgrep', 'billing', 'done', -2200, 2600),
+        j(48, 'report', 'sarif', 'platform', 'failed', -4100, 300, { error: 'The report ends in the middle of a value.' }),
+      ];
+      const task = (id, every, last, ms, more = {}) => ({
+        id, every_seconds: every, state: 'idle', last_at: at(-last), last_ok: true, duration_ms: ms, next_at: at(every - last), steady_since: at(-86400 * 3),
+        runs: every > 300 ? Array.from({ length: Math.floor((86400 - last) / every) + 1 }, (_, i) => ({ at: at(-last - i * every), ok: true })).reverse() : [], ...more,
+      });
+      const compliance = task('compliance', 21600, 5400, 2100, { last_ok: false, reason: 'database' });
+      compliance.runs[compliance.runs.length - 1].ok = false;
+      return json(res, {
+        lanes: [
+          { kind: 'report', running: 2, waiting: 9, retrying: 0, last: recent[0] },
+          { kind: 'analysis', running: 1, waiting: 31, retrying: 1, last: recent[2] },
+          { kind: 'notification', running: 0, waiting: 0, retrying: 0, last: recent[1] },
+        ],
+        running: [
+          j(31, 'analysis', 'trivy', 'store', 'running', -130), j(32, 'report', 'checkov', 'platform', 'running', -70), j(33, 'report', 'grype', 'shop', 'running', -8),
+        ],
+        recent,
+        schedule: [
+          task('acceptances', 900, 300, 300), task('analyses', 60, 20, 200), compliance, task('deadlines', 900, 420, 11000), task('dedup', 300, 130, 900), task('exceptions', 300, 130, 200),
+          task('feeds', 21600, 14400, 252000), task('package_versions', 600, 250, 74000), task('report_ingest', 30, 12, 60), task('reports', 60, 50, 100),
+          task('retention', 21600, 9000, 41000), task('tickets', 60, 35, 900),
+        ],
+      });
+    }
     if (p === '/api/v1/feeds') return json(res, withFeedRound({
       interval_seconds: 21_600,
       retry_seconds: 1_800,

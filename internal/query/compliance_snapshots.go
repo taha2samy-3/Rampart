@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 )
 
@@ -23,12 +24,14 @@ func (a *API) SnapshotCompliance(ctx context.Context, tenantIDs []uuid.UUID, now
 		fws, _, err := a.frameworks(ctx, t)
 		if err != nil {
 			log.Warn("compliance snapshot: listing frameworks failed", "tenant", t, "error", err)
+			schedule.FailFor(ctx, t, err)
 			continue
 		}
 		for _, fw := range fws {
 			res, err := a.evaluate(ctx, t, fw, nil, now)
 			if err != nil {
 				log.Warn("compliance snapshot: evaluation failed", "tenant", t, "framework", fw.ID, "error", err)
+				schedule.FailFor(ctx, t, err)
 				continue
 			}
 			raw, err := json.Marshal(res)
@@ -37,6 +40,7 @@ func (a *API) SnapshotCompliance(ctx context.Context, tenantIDs []uuid.UUID, now
 			}
 			if err := rd.SaveComplianceSnapshot(ctx, t, fw.ID, now, raw); err != nil {
 				log.Warn("compliance snapshot: saving failed", "tenant", t, "framework", fw.ID, "error", err)
+				schedule.FailFor(ctx, t, err)
 				continue
 			}
 			kept++
@@ -57,6 +61,7 @@ func (a *API) SnapshotPosture(ctx context.Context, tenantIDs []uuid.UUID, now ti
 		kept += n
 		if err != nil {
 			log.Warn("posture snapshot failed", "tenant", t, "error", err)
+			schedule.FailFor(ctx, t, err)
 		}
 	}
 	return kept
@@ -66,23 +71,12 @@ func (a *API) SnapshotPosture(ctx context.Context, tenantIDs []uuid.UUID, now ti
 // takes them at a time: lock (rampart_system) holds a session advisory lock for the length of a round. tenants lists
 // every tenant.
 func (a *API) RunComplianceSnapshots(ctx context.Context, tenants func(context.Context) ([]uuid.UUID, error), lock *pgxpool.Pool, interval time.Duration, log *slog.Logger) {
-	const lockKey = int64(0x52414d50_434f4d50) // "RAMPCOMP"
-	round := func() {
-		if lock != nil {
-			conn, err := lock.Acquire(ctx)
-			if err != nil {
-				return
-			}
-			defer conn.Release()
-			var got bool
-			if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&got); err != nil || !got {
-				return
-			}
-			defer func() { _, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, lockKey) }()
-		}
+	t := schedule.Task{ID: schedule.Compliance, Lock: 0x52414d50_434f4d50, Every: interval, Pool: lock, Log: log} // "RAMPCOMP"
+	t.Loop(ctx, func(ctx context.Context) {
 		ids, err := tenants(ctx)
 		if err != nil {
 			log.Warn("compliance snapshot: listing tenants failed", "error", err)
+			schedule.Fail(ctx, err)
 			return
 		}
 		if n := a.SnapshotCompliance(ctx, ids, time.Now().UTC(), log); n > 0 {
@@ -91,16 +85,5 @@ func (a *API) RunComplianceSnapshots(ctx context.Context, tenants func(context.C
 		if n := a.SnapshotPosture(ctx, ids, time.Now().UTC(), log); n > 0 {
 			log.Info("posture snapshots kept", "rows", n)
 		}
-	}
-	round()
-	tick := time.NewTicker(interval)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			round()
-		}
-	}
+	})
 }

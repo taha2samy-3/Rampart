@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"rampart/internal/domain"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 )
 
@@ -401,17 +402,20 @@ func firstNonEmpty(vals ...string) string {
 // a time (an advisory lock). sys must see every tenant (rampart_system); the steps themselves run as the
 // application role through svc, one tenant per transaction.
 func RunExpirySweeper(ctx context.Context, svc *Service, sys store.Store, pool *pgxpool.Pool, interval time.Duration, log *slog.Logger) {
-	repeat(ctx, pool, 0x52414d50_45585052, interval, func() { // "RAMPEXPR"
+	task := schedule.Task{ID: schedule.Acceptances, Lock: 0x52414d50_45585052, Every: interval, Pool: pool, Log: log} // "RAMPEXPR"
+	task.Loop(ctx, func(ctx context.Context) {
 		now := time.Now().UTC()
 		tenants, err := sys.TenantsWithDueAcceptances(ctx, now)
 		if err != nil {
 			log.Warn("risk acceptance expiry: listing tenants failed", "error", err)
+			schedule.Fail(ctx, err)
 			return
 		}
 		for _, t := range tenants {
 			n, err := svc.ExpireDue(ctx, t, now)
 			if err != nil {
 				log.Warn("risk acceptance expiry failed", "tenant", t, "error", err)
+				schedule.FailFor(ctx, t, err)
 				continue
 			}
 			if n > 0 {
@@ -419,34 +423,4 @@ func RunExpirySweeper(ctx context.Context, svc *Service, sys store.Store, pool *
 			}
 		}
 	})
-}
-
-// repeat runs f now and at every interval, on one replica at a time.
-func repeat(ctx context.Context, pool *pgxpool.Pool, lockKey int64, interval time.Duration, f func()) {
-	sweep := func() {
-		if pool != nil {
-			conn, err := pool.Acquire(ctx)
-			if err != nil {
-				return
-			}
-			defer conn.Release()
-			var got bool
-			if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&got); err != nil || !got {
-				return
-			}
-			defer func() { _, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, lockKey) }()
-		}
-		f()
-	}
-	sweep()
-	tick := time.NewTicker(interval)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			sweep()
-		}
-	}
 }
