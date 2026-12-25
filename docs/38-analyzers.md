@@ -10,7 +10,7 @@ An analyzer takes the components of an SBOM and answers with the vulnerabilities
 
 | Kind | Resources | What it is |
 |---|---|---|
-| **Service** (`external`) | `ClusterExternalAnalyzer`, `ExternalAnalyzer` | A service that Rampart calls over gRPC (contract `pkg/api/analyzer/v1`): Sonatype OSS Index (own repository `sonatype-analyzer`), a scanner, an in-house database. |
+| **Service** (`external`) | `ClusterExternalAnalyzer`, `ExternalAnalyzer` | A service that Rampart calls over gRPC (contract `pkg/api/analyzer/v1`): Trivy (own repository `Rampart-Aspm/trivy-analyzer`, D256), Sonatype OSS Index (own repository `Rampart-Aspm/sonatype-analyzer`, D142), another scanner, an in-house database. |
 | **Built-in matcher** (`sbom`) | `ClusterSBOMAnalyzer`, `SBOMAnalyzer` | The matcher inside the server (`internal/analyzer/matcher`). It compares each package URL and version with the affected ranges the OSV feed loaded. |
 
 A `Cluster…` resource is set by an administrator and seen by every tenant. The namespaced kind belongs to one tenant, and a tenant's `ExternalAnalyzer` may name only an in-cluster `service` (an `endpoint` would let a tenant point the server at any address).
@@ -73,12 +73,12 @@ The inspector shows how it is set up and:
 | `analysis.enabled` (`RAMPART_ANALYSIS_ENABLED`) | `true` | Off: analyzers are listed and testable; nothing runs them; the two analyze routes answer 409. |
 | `analysis.maxAge` (`RAMPART_ANALYSIS_MAX_AGE`) | `24h` | How old an analysis may be before the sweep asks again. At least a minute. |
 | `analysis.maxInFlight` (`RAMPART_ANALYSIS_MAX_IN_FLIGHT`) | `50` | Analyses queued or running at once, across tenants. |
-| `sbomAnalyzer.enabled` | `false` | The chart's built-in matcher resource. Off by default. |
+| `sbomAnalyzer.enabled` | `true` | The chart's built-in matcher resource. On by default since 0.4.1 (D257). |
 
-The sweep needs `database.systemUrl` (it reads every tenant). Schema version **53** (`database.minSchemaVersion`) is required.
+The sweep needs `database.systemUrl` (it reads every tenant). The chart sets the schema version it requires (`database.minSchemaVersion`).
 
-**Rolling out.** Enabling an analyzer on a cluster that already holds SBOMs analyses all of them, 50 at a time, and opens findings (and their notifications and tickets) for applications that had none. The built-in matcher is off by default so that nothing changes on upgrade.
-Set `analysis.enabled: false` first if that must wait.
+**Rolling out.** Enabling an analyzer on a cluster that already holds SBOMs analyses all of them, 50 at a time, and opens findings (and their notifications and tickets) for applications that had none. The built-in matcher is on by default since 0.4.1 (D257), so an upgrade from an older version that never set `sbomAnalyzer.enabled` does this.
+Set `sbomAnalyzer.enabled: false` (or `analysis.enabled: false`) first if that must wait.
 
 ## 7. What was built (files)
 
@@ -115,9 +115,9 @@ All of it passed when this was written (commands in section 10).
 ## 9. What was not checked, and the limits
 
 - **The page against the real server:** it was opened in a browser against the dev mock server, which answers in the real API's shape but is not the real server. Not done against a running Rampart.
-- **Not run end to end:** the Sonatype analyzer image called by a running Rampart in a cluster (no cluster was touched). Each part is tested; the whole is not.
+- **Not run end to end:** the Sonatype or the Trivy analyzer image called by a running Rampart in a cluster (no cluster was touched). Each part is tested; the whole is not.
 - **River.** The queue is exercised through a recording fake and through the real database for everything but River itself: the enqueue, the retry backoff and the priority were not run against a live River in a test. The settings used are River's documented ones.
-- **Linux distributions**: the matcher needs the release (`distro`) and the source package (`upstream`) in the package URL. It knows Debian, Ubuntu, Alpine, Wolfi, Chainguard, Red Hat, Rocky and AlmaLinux. Packages it cannot place are reported as not compared (D214).
+- **Linux distributions**: the matcher needs the release (`distro`) and the source package (`upstream`) in the package URL. It knows Debian, Ubuntu, Alpine, Wolfi, Chainguard, Red Hat, Rocky and AlmaLinux. Packages it cannot place are reported as not compared (D214). It does not look at the module stream of a RHEL 8 package, whose advisories are other ones (D256).
 - **Matcher settings read but not used:** `engine`, `rules.minConfidence`, `rules.includePreRelease` and `sources`. The page and the chart say so. `matchDirectOnly` and `schedule` are used.
 - **Severity.** The vulnerability table keeps a CVSS score, not a severity word, so severity comes from the score; an advisory with no score is `unknown`. A row of OSV data with no package URL cannot be found by the matcher.
 - **An external analyzer** cannot use a private CA or a credential on the call (`tls.caSecretRef`, `auth.secretRef` are refused with a reason), and `protocol: http` is refused.

@@ -199,7 +199,7 @@ func (a *API) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Finding not found")
+		notFound(w, err, "Finding not found")
 		return
 	}
 	var p PatchFindingRequest
@@ -444,11 +444,11 @@ func (a *API) handleFindingEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Finding not found")
+		notFound(w, err, "Finding not found")
 		return
 	}
 	if f, _, err := a.store.GetFinding(r.Context(), tenantID, id); err != nil || f == nil {
-		problem(w, http.StatusNotFound, "not-found", "Finding not found")
+		notFound(w, err, "Finding not found")
 		return
 	}
 	events, err := a.store.GetFindingEvents(r.Context(), tenantID, id)

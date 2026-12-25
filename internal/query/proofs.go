@@ -48,7 +48,7 @@ func (a *API) handleAddProof(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Risk acceptance not found")
+		notFound(w, err, "Risk acceptance not found")
 		return
 	}
 	ra, err := a.store.GetRiskAcceptance(r.Context(), tenantID, id)
@@ -117,7 +117,7 @@ func (a *API) handleListProofs(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Risk acceptance not found")
+		notFound(w, err, "Risk acceptance not found")
 		return
 	}
 	items, err := ps.ListProofs(r.Context(), tenantID, id)
@@ -148,12 +148,12 @@ func (a *API) handleGetProof(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := ps.GetProof(r.Context(), tenantID, id, pid)
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Proof file not found")
+		notFound(w, err, "Proof file not found")
 		return
 	}
 	rc, err := a.objects.Open(r.Context(), p.ObjectRef)
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "The proof file is no longer stored")
+		notFound(w, err, "The proof file is no longer stored")
 		return
 	}
 	defer func() { _ = rc.Close() }()

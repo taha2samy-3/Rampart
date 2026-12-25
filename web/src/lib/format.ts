@@ -103,6 +103,28 @@ export function sinceShort(iso: string | undefined | null, now = Date.now()): st
   return relativeDays(iso, now);
 }
 
+/** The same scale, ahead: "in 12 min", "in 3 h", then days; "now" when the time has come. */
+export function untilShort(iso: string | undefined | null, now = Date.now()): string {
+  const t = Date.parse(iso ?? '');
+  if (Number.isNaN(t)) return '';
+  const min = Math.ceil((t - now) / 60_000);
+  if (min <= 0) return 'now';
+  if (min < 60) return `in ${min} min`;
+  if (min < 24 * 60) return `in ${Math.round(min / 60)} h`;
+  return relativeDays(iso, now);
+}
+
+/** How long something took: "under 1 s", "12 s", "41 min", "1 h 5 min". */
+export function tookShort(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 1) return 'under 1 s';
+  if (s < 60) return `${s} s`;
+  const min = Math.round(s / 60);
+  if (min < 60) return `${min} min`;
+  const rest = min % 60;
+  return `${Math.floor(min / 60)} h${rest ? ` ${rest} min` : ''}`;
+}
+
 /** A size for a person: "900 B", "12 KB", "4.5 MB", "512 MB", "1 GB". */
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;

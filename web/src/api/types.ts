@@ -534,7 +534,7 @@ export interface FreshnessAnalyzer {
   name: string;
   kind: 'external' | 'sbom';
   scope?: string;
-  state: 'completed' | 'failed' | 'pending' | 'running' | 'timed_out' | 'cancelled' | 'not_applicable' | 'not_analysed';
+  state: 'completed' | 'failed' | 'pending' | 'running' | 'timed_out' | 'cancelled' | 'not_applicable' | 'not_analysed' | 'no_data';
   last_analysed_at?: string;
   findings: number;
   created: number;
@@ -1189,8 +1189,20 @@ export interface FeedItem {
   disabled_reason?: 'switched_off' | 'egress_denied' | 'no_ecosystem' | 'server_disabled';
   status: 'success' | 'syncing' | 'queued' | 'idle' | 'error' | 'disabled';
   records: number;
+  /** The last sync that ended well. */
   last_sync?: string | null;
+  /** Why the last sync failed; only while the status is `error`. */
   error?: string | null;
+  /** Its place among the feeds that wait in the round that runs: 1 is the next one. */
+  queue_position?: number;
+  /** When the sync that runs now began. */
+  started_at?: string;
+  /** When the newest sync ended, well or badly. */
+  last_attempt?: string;
+  /** How long the last sync that ended well took. */
+  duration_ms?: number;
+  /** When it is due again. */
+  next_sync?: string;
   license?: string;
   attribution?: string;
 }
@@ -1242,6 +1254,9 @@ export interface FeedSyncResponse {
 export interface FeedsResponse {
   mirror?: FeedMirrorSpec | null;
   items: FeedItem[];
+  /** How often a feed is synced, and how soon one that failed is tried again. */
+  interval_seconds?: number;
+  retry_seconds?: number;
 }
 
 /** Inventory asset summary (docs/13, docs/21) */

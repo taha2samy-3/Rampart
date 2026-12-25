@@ -9,6 +9,26 @@ import { readFileSync } from 'node:fs';
 // The roles and permissions of the server; a test in internal/query keeps the file equal to them.
 const ROLES = JSON.parse(readFileSync(new URL('../src/test/roles.json', import.meta.url), 'utf8'));
 
+// A sync asked for on the Feeds page: each feed runs for 20 s, one after another, NVD last, as the server does it.
+let feedRound = null;
+const FEED_TOOK = { cisa_kev: 2_000, first_epss: 14_000, osv: 540_000, nvd: 2_460_000 };
+function withFeedRound(body) {
+  const order = ['cisa_kev', 'first_epss', 'osv', 'nvd'].filter((n) => !feedRound?.only || feedRound.only === n);
+  const now = feedRound ? Math.floor((Date.now() - feedRound.at) / 20_000) : order.length;
+  for (const f of body.items) {
+    f.last_attempt = f.last_sync;
+    f.duration_ms = FEED_TOOK[f.name];
+    const i = order.indexOf(f.name);
+    if (!feedRound || i < 0) {
+      // not in a round
+    } else if (i < now) f.last_sync = f.last_attempt = new Date(feedRound.at + (i + 1) * 20_000).toISOString();
+    else if (i === now) Object.assign(f, { status: 'syncing', started_at: new Date(feedRound.at + i * 20_000).toISOString() });
+    else Object.assign(f, { status: 'queued', queue_position: i - now });
+    if (f.status === 'success') f.next_sync = new Date(Date.parse(f.last_sync) + 21_600_000).toISOString();
+  }
+  return body;
+}
+
 const PORT = Number(process.env.MOCK_PORT ?? 8099);
 let scenario = process.env.MOCK_SCENARIO ?? 'populated';
 let dataMode = scenario === 'loggedout' ? 'populated' : scenario;
@@ -1340,6 +1360,7 @@ const server = http.createServer((req, res) => {
     if (p === '/api/v1/parsers') return json(res, { parsers: PARSERS });
     if (p === '/api/v1/feeds/sync') {
       const feedParam = url.searchParams.get('feed') || 'all';
+      feedRound = { at: Date.now(), only: url.searchParams.get('feed') };
       return json(res, { status: 'started', feed: feedParam, message: 'Feed synchronization initiated successfully', started_at: new Date().toISOString() }, 202);
     }
     if (p === '/api/v1/feeds/test-connection') {
@@ -1355,7 +1376,9 @@ const server = http.createServer((req, res) => {
       const results = feedParam ? allResults.filter((r) => r.name === feedParam) : allResults;
       return json(res, { tested_at: new Date().toISOString(), results });
     }
-    if (p === '/api/v1/feeds') return json(res, {
+    if (p === '/api/v1/feeds') return json(res, withFeedRound({
+      interval_seconds: 21_600,
+      retry_seconds: 1_800,
       mirror: {
         egress: 'allow',
         storageMode: 'lightweight',
@@ -1418,7 +1441,7 @@ const server = http.createServer((req, res) => {
           error: null,
         },
       ],
-    });
+    }));
     // Each connector carries the catalogue's kind, as Go does (docs/50); a type the catalogue does not list has none.
     if (p === '/api/v1/connectors') return json(res, { items: [...CONNECTORS.map((c) => ({ ...c, kind: CONNECTOR_KIND[c.type] ?? '' })), { name: 'chat-sec', type: 'plugin', kind: 'notifier', direction: 'outbound', enabled: true, managed_by: 'resource',
       spec: { plugin: { name: 'google-chat' } }, status: { conditions: [{ type: 'Connected', status: 'Unknown', reason: 'NotProbed', message: 'A declarative notifier has no check request; the first delivery tests it' }] } }] });
@@ -1762,7 +1785,7 @@ const server = http.createServer((req, res) => {
         rescored_at: new Date(Date.now() - 3_600_000 * 3).toISOString(),
         analyzers: [
           {
-            name: 'osv',
+            name: 'native-matcher',
             kind: 'sbom',
             scope: 'ecosystems: npm, pypi, go',
             state: 'completed',
@@ -1800,6 +1823,12 @@ const server = http.createServer((req, res) => {
             display_name: 'CISA Known Exploited Vulnerabilities (KEV)',
             status: 'success',
             last_sync: new Date(Date.now() - 3_600_000 * 12).toISOString(),
+          },
+          {
+            name: 'osv',
+            display_name: 'OSV (Open Source Vulnerabilities)',
+            status: 'success',
+            last_sync: new Date(Date.now() - 3_600_000 * 4.5).toISOString(),
           },
         ],
       });

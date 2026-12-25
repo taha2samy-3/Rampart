@@ -23,12 +23,12 @@ func (a *API) handleApplicationReleases(w http.ResponseWriter, r *http.Request) 
 	}
 	appID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return
 	}
 	app, err := a.store.GetApplication(r.Context(), tenantID, appID)
 	if err != nil || app == nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return
 	}
 	rl, ok := a.store.(releaseLister)

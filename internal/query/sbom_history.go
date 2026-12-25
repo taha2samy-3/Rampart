@@ -31,12 +31,12 @@ func (a *API) historyApp(w http.ResponseWriter, r *http.Request) (uuid.UUID, *do
 	}
 	appID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return uuid.Nil, nil, nil, false
 	}
 	app, err := a.store.GetApplication(r.Context(), tenantID, appID)
 	if err != nil || app == nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return uuid.Nil, nil, nil, false
 	}
 	return tenantID, app, rd, true

@@ -80,8 +80,15 @@ describe('the packages of an application', () => {
     await userEvent.click(within(table).getByRole('button', { name: /bare/ }));
     const pane = await screen.findByRole('complementary', { name: 'Package' });
     expect(within(pane).queryByText('Use')).toBeNull();
-    expect(within(pane).getByText(/^None\. It has none/)).toBeInTheDocument();
+    expect(within(pane).getByText(/^Not known\. Nothing has compared this package/)).toBeInTheDocument(); // no analyzer here
     expect(calls.some((c) => c.url.includes('/findings') && c.url.includes('purl'))).toBe(false);
+  });
+
+  it('says that a package has none when something compared the packages', async () => {
+    const { table } = await show([lodash, bare]);
+    await userEvent.click(within(table).getByRole('button', { name: /bare/ }));
+    const pane = await screen.findByRole('complementary', { name: 'Package' });
+    expect(within(pane).getByText(/^None\. It has none/)).toBeInTheDocument();
   });
 
   it('names the asset and track only when there is more than one', async () => {

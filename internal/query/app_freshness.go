@@ -1,6 +1,7 @@
 package query
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"time"
@@ -8,6 +9,8 @@ import (
 	"github.com/google/uuid"
 
 	"rampart/internal/domain"
+	"rampart/internal/enrich"
+	"rampart/internal/store"
 )
 
 // FreshnessFeed represents the synchronization state of a threat intelligence feed.
@@ -24,7 +27,7 @@ type FreshnessAnalyzer struct {
 	Name            string     `json:"name"`
 	Kind            string     `json:"kind"` // external | sbom
 	Scope           string     `json:"scope,omitempty"`
-	State           string     `json:"state"` // completed | failed | pending | running | timed_out | cancelled | not_applicable | not_analysed
+	State           string     `json:"state"` // completed | failed | pending | running | timed_out | cancelled | not_applicable | not_analysed | no_data
 	LastAnalysedAt  *time.Time `json:"last_analysed_at,omitempty"`
 	Findings        int        `json:"findings"`
 	Created         int        `json:"created"`
@@ -57,13 +60,13 @@ func (a *API) handleApplicationFreshness(w http.ResponseWriter, r *http.Request)
 
 	appID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return
 	}
 
 	app, err := a.store.GetApplication(r.Context(), tenantID, appID)
 	if err != nil || app == nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return
 	}
 
@@ -74,7 +77,12 @@ func (a *API) handleApplicationFreshness(w http.ResponseWriter, r *http.Request)
 
 	// 1. Threat intelligence feeds (global) and rescored_at calculation.
 	var rescoredAt *time.Time
-	if _, feedItems, err := a.getFeedItemsAndMirror(r.Context()); err == nil {
+	mirror, feedItems, err := a.getFeedItemsAndMirror(r.Context())
+	if store.Unavailable(err) {
+		unavailable(w)
+		return
+	}
+	if err == nil {
 		for _, item := range feedItems {
 			ff := FreshnessFeed{
 				Name:        item.Name,
@@ -97,10 +105,13 @@ func (a *API) handleApplicationFreshness(w http.ResponseWriter, r *http.Request)
 	// 2. Locate assets of the application and find the newest SBOM across all assets.
 	var assetIDs []uuid.UUID
 	if lister, ok := a.store.(appAssetLister); ok {
-		if assets, err := lister.ListApplicationAssets(r.Context(), tenantID, appID); err == nil {
-			for _, as := range assets {
-				assetIDs = append(assetIDs, as.ID)
-			}
+		assets, err := lister.ListApplicationAssets(r.Context(), tenantID, appID)
+		if store.Unavailable(err) {
+			unavailable(w) // not "this application has no SBOM"
+			return
+		}
+		for _, as := range assets {
+			assetIDs = append(assetIDs, as.ID)
 		}
 	}
 	if len(assetIDs) == 0 {
@@ -112,7 +123,12 @@ func (a *API) handleApplicationFreshness(w http.ResponseWriter, r *http.Request)
 		newestComps int
 	)
 	for _, asID := range assetIDs {
-		if sbom, comps, err := a.store.GetSBOM(r.Context(), tenantID, asID); err == nil && sbom != nil {
+		sbom, comps, err := a.store.GetSBOM(r.Context(), tenantID, asID)
+		if store.Unavailable(err) {
+			unavailable(w)
+			return
+		}
+		if err == nil && sbom != nil {
 			if newestSBOM == nil || sbom.CreatedAt.After(newestSBOM.CreatedAt) {
 				newestSBOM = sbom
 				newestComps = sbom.ComponentCount
@@ -129,9 +145,36 @@ func (a *API) handleApplicationFreshness(w http.ResponseWriter, r *http.Request)
 			Components: newestComps,
 		}
 
+		// The matcher compares with what the OSV feed loaded. An analysis that ended before there was any found nothing
+		// because there was nothing to find it in: that is not "no known vulnerability" (D257). A custom feed in OSV's
+		// format is such data too.
+		advisories := map[string]bool{enrich.SourceOSV: true}
+		if mirror != nil {
+			for _, c := range mirror.Custom {
+				advisories[c.Name] = c.Format == domain.CustomFeedOSVZip
+			}
+		}
+		osvEmpty := len(resp.Feeds) > 0
+		for _, f := range resp.Feeds {
+			if advisories[f.Name] && f.LastSync != nil {
+				osvEmpty = false
+			}
+		}
+		var osvSince *time.Time
+		if fs, ok := a.store.(interface {
+			FeedFirstSync(ctx context.Context, feed string) (*time.Time, error)
+		}); ok && !osvEmpty {
+			osvSince, _ = fs.FeedFirstSync(r.Context(), enrich.SourceOSV)
+		}
+
 		seenAnalyzers := make(map[string]bool)
 		if anStore, ok := a.store.(domain.AnalysisStore); ok {
-			if analyses, err := anStore.ListSBOMAnalyses(r.Context(), tenantID, newestSBOM.ID); err == nil {
+			analyses, err := anStore.ListSBOMAnalyses(r.Context(), tenantID, newestSBOM.ID)
+			if store.Unavailable(err) {
+				unavailable(w) // not "nothing compares its packages"
+				return
+			}
+			if err == nil {
 				for _, rec := range analyses {
 					if rec.Analyzer.Kind == domain.AnalyzerKindPolicy {
 						continue // a component policy looks for no vulnerability (D202)
@@ -160,6 +203,10 @@ func (a *API) handleApplicationFreshness(w http.ResponseWriter, r *http.Request)
 							fa.InProgressSince = &rec.CreatedAt
 						}
 					}
+					if fa.Kind == analyzerKindName(domain.AnalyzerKindSBOM) && rec.State == domain.AnalysisCompleted && rec.Findings == 0 &&
+						(osvEmpty || (osvSince != nil && fa.LastAnalysedAt != nil && fa.LastAnalysedAt.Before(*osvSince))) {
+						fa.State = "no_data"
+					}
 					resp.Analyzers = append(resp.Analyzers, fa)
 				}
 			}
@@ -167,7 +214,12 @@ func (a *API) handleApplicationFreshness(w http.ResponseWriter, r *http.Request)
 
 		// Also surface enabled analyzers that have not analysed this SBOM yet.
 		if st, ok := a.store.(domain.AnalyzerStore); ok {
-			if list, err := st.ListAnalyzers(r.Context(), tenantID); err == nil {
+			list, err := st.ListAnalyzers(r.Context(), tenantID)
+			if store.Unavailable(err) {
+				unavailable(w)
+				return
+			}
+			if err == nil {
 				for _, o := range list {
 					if seenAnalyzers[o.Name] {
 						continue

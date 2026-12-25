@@ -77,7 +77,7 @@ func (a *API) handleApplicationCompliance(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if app, err := a.store.GetApplication(r.Context(), tenantID, appID); err != nil || app == nil {
-		problem(w, http.StatusNotFound, "not-found", "No such application")
+		notFound(w, err, "No such application")
 		return
 	}
 	fws, _, err := a.frameworks(r.Context(), tenantID)

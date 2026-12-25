@@ -138,7 +138,14 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 107
+  minSchemaVersion: 108
+  # How many connections one pod may hold open: as rampart_app, and as rampart_system (background work). Every pod may
+  # open both, so with N pods of the server and M workers the database must allow (N + M) x (maxConns + systemMaxConns).
+  # That matters when something in front of PostgreSQL allows fewer, such as a PgBouncer pool in session mode: requests
+  # then wait there until they fail, and pages do not load. systemMaxConns below 12 is refused: the background jobs would
+  # wait for each other.
+  maxConns: 15
+  systemMaxConns: 15
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -510,9 +517,10 @@ sbomParsers:
 
 # The native SBOM vulnerability matcher (ClusterSBOMAnalyzer, D128, D143): it matches the components of an SBOM (by package URL and version)
 # against the advisories the OSV feed loaded (feeds.defaultMirror.osv), and opens findings for them, in place of Dependency-Track.
-# OFF by default: turning it on analyses every SBOM the cluster already holds (50 at a time, see `analysis` above) and opens findings for
-# applications that had none. Turn it on when you want that. It needs the OSV feed to have synced; the Analyzers tab, Test, says how many
-# affected ranges are loaded.
+# ON by default (D257): without an analyzer the packages of an SBOM are listed and nothing compares them with known vulnerabilities. An upgrade
+# from 0.4.0 or older that never set it analyses every SBOM the cluster already holds (50 at a time, see `analysis` above) and opens findings for
+# applications that had none; set it to false first if that must wait. It needs the OSV feed to have synced; the Analyzers tab, Test, says how
+# many affected ranges are loaded. An SBOM that was compared before the feed was there is compared again when it is.
 # What changes the matching: `rules.matchDirectOnly`, and `schedule` (a cron expression, UTC: when the SBOMs are matched again; without one
 # the matcher follows analysis.maxAge). What is read and accepted but does not change what is matched yet: `engine`, `rules.minConfidence`,
 # `rules.includePreRelease` and `sources` (the matcher compares every package with all the advisories loaded). The page says so too.
@@ -520,7 +528,7 @@ sbomParsers:
 # chart installs none. Write the resource yourself (examples/external-analyzer/k8s-manifest.yaml) or install an analyzer's own chart, such as
 # rampart-analyzer-sonatype-oss-index. The operator reads these resources; the Analyzers tab lists them.
 sbomAnalyzer:
-  enabled: false
+  enabled: true
   # Which engine matches: hybrid | osv | in-process | advisory-db. Read, not used yet: there is one matcher.
   engine: hybrid
   rules:

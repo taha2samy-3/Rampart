@@ -80,6 +80,16 @@ type FeedConfig struct {
 	osvOff       bool // the ClusterFeed switches OSV off: storageMode full does not turn it back on
 	// OnSynced runs after a round that changed the feeds, so findings can be re-scored (docs/16 D28).
 	OnSynced func(ctx context.Context)
+	// AwaitMirror is how long the scheduler waits, before its first round, for a ClusterFeed to be there. On a new
+	// installation the operator stores it a moment after the server starts; a round that began before it would read the
+	// default addresses, and then be busy with NVD for the better part of an hour (D257). Zero does not wait.
+	AwaitMirror time.Duration
+	// WatchEvery is how often the scheduler looks whether the ClusterFeed changed; zero is 30 seconds. A feed whose part of
+	// the resource changed is synced then, not when its interval has passed.
+	WatchEvery time.Duration
+	// changed are the feeds whose part of the ClusterFeed changed, and since when: they are due although they are fresh.
+	changed   map[string]bool
+	changedAt time.Time
 }
 
 func (c *FeedConfig) secretsDir() string {
@@ -277,13 +287,36 @@ func (s *FeedSyncer) SyncAll(ctx context.Context, cfg FeedConfig, log *slog.Logg
 		}
 	}
 
-	if !cfg.wants("cisa_kev") {
-		// another feed was asked for
-	} else if skipKEV {
-		// egress deny without a KEV mirror: not read (D86)
-	} else if !s.due(ctx, cfg, "cisa_kev") {
-		// fresh: a scheduled round leaves it
-	} else {
+	// The round is planned before it starts, so the page can say what runs now and in which order the others follow.
+	// Not in the plan: a feed another one was asked for instead of, one that is off, one whose egress is denied and that
+	// has no mirror (D86), and, in a scheduled round, one that is fresh.
+	srcs, keep, serrs := optionalSources(mirror, cfg.secretsDir())
+	errs = append(errs, serrs...)
+	plan := map[string]bool{}
+	var order []string
+	add := func(feed string, on bool) {
+		if on && cfg.wants(feed) && s.due(ctx, cfg, feed) {
+			plan[feed] = true
+			order = append(order, feed)
+		}
+	}
+	add("cisa_kev", !skipKEV)
+	add("first_epss", !skipEPSS)
+	add("osv", len(cfg.OSVEcosystems) > 0)
+	for _, src := range srcs {
+		add(src.name, true)
+	}
+	add("nvd", !cfg.NVDDisabled)
+	if err := s.markSyncing(ctx, order); err != nil {
+		log.Warn("feeds: the queue of the round was not recorded; the page does not show it", "err", err)
+	}
+	s.mu.Lock()
+	s.planned = order
+	s.mu.Unlock()
+	// next is false for a feed that is not in the plan, and for all of them once the round was told to stop.
+	next := func(feed string) bool { return plan[feed] && ctx.Err() == nil }
+
+	if next("cisa_kev") {
 		s.begin("cisa_kev")
 		s.markRunning(ctx, "cisa_kev")
 		sctx, cancel := cfg.step(ctx)
@@ -291,13 +324,7 @@ func (s *FeedSyncer) SyncAll(ctx context.Context, cfg FeedConfig, log *slog.Logg
 		cancel()
 	}
 
-	if !cfg.wants("first_epss") {
-		// another feed was asked for
-	} else if skipEPSS {
-		// egress deny without an EPSS mirror: not read (D86)
-	} else if !s.due(ctx, cfg, "first_epss") {
-		// fresh
-	} else {
+	if next("first_epss") {
 		s.begin("first_epss")
 		s.markRunning(ctx, "first_epss")
 		sctx, cancel := cfg.step(ctx)
@@ -305,7 +332,7 @@ func (s *FeedSyncer) SyncAll(ctx context.Context, cfg FeedConfig, log *slog.Logg
 		cancel()
 	}
 
-	if len(cfg.OSVEcosystems) > 0 && cfg.wants("osv") && s.due(ctx, cfg, "osv") {
+	if next("osv") {
 		s.begin("osv")
 		s.markRunning(ctx, "osv")
 		total := 0
@@ -332,10 +359,10 @@ func (s *FeedSyncer) SyncAll(ctx context.Context, cfg FeedConfig, log *slog.Logg
 
 	// The optional sources (D88): exploitation evidence, SSVC, licensed feeds. Without a mirror, none is on, and the
 	// rows of any source switched off are removed.
-	errs = append(errs, s.syncOptionalAll(ctx, cfg, mirror, log)...)
+	errs = append(errs, s.syncOptionalAll(ctx, cfg, srcs, keep, next, log)...)
 
 	// NVD goes last: without an API key it is by far the slowest feed, and the others should not wait behind it.
-	if !cfg.NVDDisabled && cfg.wants("nvd") && s.due(ctx, cfg, "nvd") {
+	if next("nvd") {
 		started := time.Now()
 		s.begin("nvd")
 		s.markRunning(ctx, "nvd")
@@ -655,12 +682,20 @@ func (s *FeedSyncer) Lookup(ctx context.Context, ids []string) (*FeedStore, erro
 	return fs, erows.Err()
 }
 
+// checkEvery is how often the scheduler looks for a feed that is due.
+func (c FeedConfig) checkEvery() time.Duration {
+	if c.CheckEvery > 0 {
+		return c.CheckEvery
+	}
+	return min(c.Interval, feedCheckEvery)
+}
+
 // feedCheckEvery is how often the scheduler looks for a feed that is due, and so how soon a failed feed is tried again.
 const feedCheckEvery = 30 * time.Minute
 
-// RunScheduler keeps the feeds fresh until ctx ends. At start, and then every check (the interval or 30 minutes, whichever
+// RunScheduler keeps the feeds fresh until ctx ends. At start (once the ClusterFeed is there: AwaitMirror), and then every check (the interval or 30 minutes, whichever
 // is shorter), it syncs each feed that is due: one that never synced, one whose last round failed, one whose interval has
-// passed. A feed that is fresh is left alone, so a restart does not hit the upstream and a check that finds nothing costs one
+// passed, one whose part of the ClusterFeed changed. A feed that is fresh is left alone, so a restart does not hit the upstream and a check that finds nothing costs one
 // read of the state. Each feed is judged on its own state, so a feed switched on later, or one that failed while another
 // succeeded, is not held back by the others. Only one replica syncs at a time: the others skip the round when they
 // cannot take the advisory lock.
@@ -671,12 +706,10 @@ func RunScheduler(ctx context.Context, pool *pgxpool.Pool, cfg FeedConfig, log *
 	cfg.OnlyDue = true
 	syncer := NewFeedSyncer(pool)
 	lockKey := int64(fnvKey("rampart/feed-sync"))
-	every := cfg.CheckEvery
-	if every <= 0 {
-		every = min(cfg.Interval, feedCheckEvery)
-	}
+	every := cfg.checkEvery()
 
-	round := func() {
+	// round reports whether it ran: not when another replica is syncing.
+	round := func(cfg FeedConfig) (ran bool) {
 		defer func() {
 			if r := recover(); r != nil {
 				log.Error("feed sync: a round panicked; the next one runs on schedule", "panic", fmt.Sprint(r))
@@ -690,31 +723,65 @@ func RunScheduler(ctx context.Context, pool *pgxpool.Pool, cfg FeedConfig, log *
 		var got bool
 		if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&got); err != nil || !got {
 			conn.Release()
-			return // another replica is syncing
+			return false // another replica is syncing
 		}
 		defer unlockAndRelease(ctx, conn, lockKey)
+		ran = true // also when it panics: the same round again would do the same
 		syncer.clearStaleSyncing(ctx)
 		if err := syncer.SyncAll(ctx, cfg, log); err != nil {
 			log.Warn("feed sync finished with errors", "error", err)
 		}
+		if ctx.Err() != nil {
+			syncer.clearStaleSyncing(ctx) // the server stops: the feeds that were waiting are what they were
+			return ran
+		}
+		syncer.clearSyncing(ctx, syncer.plannedFeeds()) // none is left waiting for a round that is over
 		// Re-score when a feed was synced, even in a partial round: one feed may have changed. A check that found every
 		// feed fresh changes nothing and must not trigger a re-score of everything.
 		if cfg.OnSynced != nil && syncer.ranFeeds() > 0 {
 			cfg.OnSynced(ctx)
 		}
 		syncer.recordFreshness(ctx)
+		return ran
 	}
 
 	syncer.recordFreshness(ctx) // the gauge is there from the start, not only after the first sync of this process
-	round()
+	awaitMirror(ctx, cfg, log)
+	if ctx.Err() != nil {
+		return
+	}
+	// seen is the ClusterFeed the last round of this process read; known is false until there was one.
+	seen, known := readMirror(ctx, cfg)
+	round(cfg)
 	t := time.NewTicker(every)
 	defer t.Stop()
+	watch := time.NewTicker(cfg.watchEvery())
+	defer watch.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			round()
+			round(cfg)
+		case <-watch.C:
+			now, ok := readMirror(ctx, cfg)
+			if !ok {
+				continue
+			}
+			changed := map[string]bool{}
+			if known {
+				changed = changedFeeds(seen, now)
+			}
+			if len(changed) == 0 {
+				seen, known = now, true
+				continue
+			}
+			c := cfg
+			c.changed, c.changedAt = changed, time.Now()
+			log.Info("feeds: the ClusterFeed changed; the feeds it changes are synced now", "feeds", sortedKeys(changed))
+			if round(c) { // when another replica is syncing, the next look tries again
+				seen = now
+			}
 		}
 	}
 }

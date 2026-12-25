@@ -74,6 +74,9 @@ func (o *OnDemand) Why(ctx context.Context, feed string) string {
 	return ""
 }
 
+// Schedule says how often a feed is synced, and how soon one that failed is tried again: the scheduler's own times.
+func (o *OnDemand) Schedule() (every, retry time.Duration) { return o.cfg.Interval, o.cfg.checkEvery() }
+
 // The reasons a feed is not run, as the API and the Feeds page name them.
 const (
 	FeedOffSwitched     = "switched_off"    // the ClusterFeed says enabled: false
@@ -143,14 +146,35 @@ func (o *OnDemand) Start(ctx context.Context, feed string, names []string) error
 	return nil
 }
 
+// markSyncing puts the feeds in the queue of a round, in the order they run. The error of a feed's last sync stays until
+// this one ends: a round that is cut off before it reaches the feed has changed nothing about it.
 func (s *FeedSyncer) markSyncing(ctx context.Context, feeds []string) error {
-	for _, f := range feeds {
-		if _, err := s.pool.Exec(ctx, `INSERT INTO feed_state (feed, status) VALUES ($1, 'queued')
-			ON CONFLICT (feed) DO UPDATE SET status = 'queued', error = NULL`, f); err != nil {
-			return err
-		}
+	if len(feeds) == 0 {
+		return nil
 	}
-	return nil
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO feed_state (feed, status, queue_position)
+		SELECT f, 'queued', n FROM unnest($1::text[]) WITH ORDINALITY AS q(f, n)
+		ON CONFLICT (feed) DO UPDATE SET status = 'queued', queue_position = EXCLUDED.queue_position`, runOrder(feeds))
+	return err
+}
+
+// runOrder is the order a round runs these feeds in: as they are listed, and NVD last. Without an API key it is by far
+// the slowest, and the others should not wait behind it.
+func runOrder(feeds []string) []string {
+	out := make([]string, 0, len(feeds))
+	nvd := false
+	for _, f := range feeds {
+		if f == "nvd" {
+			nvd = true
+			continue
+		}
+		out = append(out, f)
+	}
+	if nvd {
+		out = append(out, "nvd")
+	}
+	return out
 }
 
 // onDemandRoundTimeout bounds a whole round asked for on the page. Each feed has its own deadline inside it (FeedConfig.StepTimeout); this is
@@ -158,11 +182,16 @@ func (s *FeedSyncer) markSyncing(ctx context.Context, feeds []string) error {
 const onDemandRoundTimeout = 4 * time.Hour
 
 // markRunning says which feed the round is working on: the feeds of a round are marked "queued" when it starts and one is "syncing" at a time, so the
-// page does not show six spinners for one download (docs/34 item 21, F3).
+// page does not show six spinners for one download (docs/34 item 21, F3). The feeds behind it move up one place.
 func (s *FeedSyncer) markRunning(ctx context.Context, feed string) {
 	ctx, cancel := stateCtx(ctx)
 	defer cancel()
-	_, _ = s.pool.Exec(ctx, `UPDATE feed_state SET status = 'syncing' WHERE feed = $1 AND status = 'queued'`, feed)
+	_, _ = s.pool.Exec(ctx, `
+		WITH began AS (
+			UPDATE feed_state SET status = 'syncing', started_at = NOW(), queue_position = NULL WHERE feed = $1
+		)
+		UPDATE feed_state SET queue_position = queue_position - 1
+		 WHERE feed <> $1 AND status = 'queued' AND queue_position > 1`, feed)
 }
 
 // clearSyncing ends the "syncing" of feeds the round did not finish. A feed that still says syncing when the round is over did not run or was
@@ -170,12 +199,22 @@ func (s *FeedSyncer) markRunning(ctx context.Context, feed string) {
 func (s *FeedSyncer) clearSyncing(ctx context.Context, feeds []string) {
 	ctx, cancel := stateCtx(ctx)
 	defer cancel()
-	_, _ = s.pool.Exec(ctx, `UPDATE feed_state SET status = 'error', error = 'the round ended before this feed finished (it did not run, or it ran out of time)' WHERE status IN ('syncing', 'queued') AND feed = ANY($1)`, feeds)
+	_, _ = s.pool.Exec(ctx, `UPDATE feed_state SET status = 'error', error = 'the round ended before this feed finished (it did not run, or it ran out of time)', queue_position = NULL, finished_at = NOW() WHERE status IN ('syncing', 'queued') AND feed = ANY($1)`, feeds)
 }
 
 // clearStaleSyncing is called with the sync lock held: no sync is running, so "syncing" is a round a restart cut off.
+// The feed that was running failed. A feed that was still waiting goes back to what it was: nothing happened to it.
 func (s *FeedSyncer) clearStaleSyncing(ctx context.Context) {
-	_, _ = s.pool.Exec(ctx, `UPDATE feed_state SET status = 'error', error = 'the sync was interrupted (the server restarted)' WHERE status IN ('syncing', 'queued')`)
+	ctx, cancel := stateCtx(ctx)
+	defer cancel()
+	_, _ = s.pool.Exec(ctx, `
+		UPDATE feed_state SET
+			error = CASE WHEN status = 'syncing' THEN 'the sync was interrupted (the server restarted)' ELSE error END,
+			finished_at = CASE WHEN status = 'syncing' THEN NOW() ELSE finished_at END,
+			status = CASE WHEN status = 'syncing' OR error IS NOT NULL THEN 'error'
+			              WHEN last_sync IS NOT NULL THEN 'success' ELSE 'idle' END,
+			queue_position = NULL
+		WHERE status IN ('syncing', 'queued')`)
 }
 
 // unlockAndRelease frees a session advisory lock and returns the connection to the pool. When the unlock fails the

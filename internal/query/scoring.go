@@ -60,7 +60,7 @@ func (a *API) handleUpdateApplicationContext(w http.ResponseWriter, r *http.Requ
 	}
 	appID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return
 	}
 	if !scope.Allows(appID, domain.PermEditApplication) {

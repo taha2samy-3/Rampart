@@ -54,6 +54,7 @@ type FeedSyncer struct {
 	results []FeedResult         // what each feed did in the round under way (SyncAll)
 	starts  map[string]time.Time // when each feed's step began in this round (begin)
 	began   int                  // how many feeds this round began (begin)
+	planned []string             // the feeds this round was to run, in order (SyncAll)
 
 	advisoryClient *AdvisoryClient
 	precedence     []string // ClusterFeed.spec.sourcePrecedence (SetPrecedence)
@@ -373,18 +374,27 @@ func stateCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 }
 
+// feedEndedWell is what a sync that ended well sets, whatever feed it was. first_sync is set once: a feed that had synced
+// before the column was there keeps it empty, because when its data arrived is not known.
+const feedEndedWell = `
+			status = 'success',
+			error = NULL,
+			first_sync = COALESCE(feed_state.first_sync, CASE WHEN feed_state.last_sync IS NULL THEN NOW() END),
+			last_sync = NOW(),
+			finished_at = NOW(),
+			queue_position = NULL,
+			duration_ms = CASE WHEN feed_state.started_at IS NULL THEN feed_state.duration_ms
+			                   ELSE (EXTRACT(EPOCH FROM NOW() - feed_state.started_at) * 1000)::bigint END`
+
 func (s *FeedSyncer) recordFeedSuccess(ctx context.Context, feed string, records int64) error {
 	ctx, cancel := stateCtx(ctx)
 	defer cancel()
 	s.note(FeedResult{Feed: feed, Records: records})
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO feed_state (feed, last_sync, records, status, error)
-		VALUES ($1, NOW(), $2, 'success', NULL)
+		INSERT INTO feed_state (feed, last_sync, records, status, error, first_sync, finished_at)
+		VALUES ($1, NOW(), $2, 'success', NULL, NOW(), NOW())
 		ON CONFLICT (feed) DO UPDATE SET
-			last_sync = EXCLUDED.last_sync,
-			records = EXCLUDED.records,
-			status = 'success',
-			error = NULL`, feed, records)
+			records = EXCLUDED.records,`+feedEndedWell, feed, records)
 	if err != nil {
 		return fmt.Errorf("enrich: updating feed state success: %w", err)
 	}
@@ -397,11 +407,13 @@ func (s *FeedSyncer) recordFeedError(ctx context.Context, feed string, syncErr e
 	s.note(FeedResult{Feed: feed, Err: syncErr})
 	errMsg := syncErr.Error()
 	_, _ = s.pool.Exec(ctx, `
-		INSERT INTO feed_state (feed, last_sync, records, status, error)
-		VALUES ($1, NOW(), 0, 'error', $2)
+		INSERT INTO feed_state (feed, records, status, error, finished_at)
+		VALUES ($1, 0, 'error', $2, NOW())
 		ON CONFLICT (feed) DO UPDATE SET
 			status = 'error',
-			error = EXCLUDED.error`, feed, errMsg)
+			error = EXCLUDED.error,
+			finished_at = NOW(),
+			queue_position = NULL`, feed, errMsg)
 }
 
 // writeOSVChunk upserts up to a thousand OSV records, their aliases and their affected ranges in one round trip.

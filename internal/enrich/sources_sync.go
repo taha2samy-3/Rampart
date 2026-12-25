@@ -500,15 +500,16 @@ func (s *FeedSyncer) pruneSources(ctx context.Context, keep []string) error {
 }
 
 // syncOptionalAll runs every optional source the mirror switches on. One failing source does not stop the others.
-func (s *FeedSyncer) syncOptionalAll(ctx context.Context, cfg FeedConfig, m *domain.FeedMirrorSpec, log *slog.Logger) []error {
-	srcs, keep, errs := optionalSources(m, cfg.secretsDir())
+// next says whether the round still runs the feed; keep are the sources that are on, whose rows stay.
+func (s *FeedSyncer) syncOptionalAll(ctx context.Context, cfg FeedConfig, srcs []optionalSource, keep []string, next func(string) bool, log *slog.Logger) []error {
+	var errs []error
 	if cfg.Only == "" { // a one-feed round must not prune the others
 		if err := s.pruneSources(ctx, keep); err != nil {
 			errs = append(errs, fmt.Errorf("pruning sources: %w", err))
 		}
 	}
 	for _, src := range srcs {
-		if !cfg.wants(src.name) || !s.due(ctx, cfg, src.name) {
+		if !next(src.name) {
 			continue
 		}
 		s.begin(src.name)

@@ -237,7 +237,7 @@ func (a *API) handleDeleteBinding(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Access binding not found")
+		notFound(w, err, "Access binding not found")
 		return
 	}
 	b, err := bs.GetAccessBinding(r.Context(), tenantID, id)
@@ -245,7 +245,7 @@ func (a *API) handleDeleteBinding(w http.ResponseWriter, r *http.Request) {
 		b, err = grantOfResource(r.Context(), bs, tenantID, id)
 	}
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Access binding not found")
+		notFound(w, err, "Access binding not found")
 		return
 	}
 	held := heldAt(scope, b)

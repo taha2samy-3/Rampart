@@ -39,6 +39,13 @@ func (s *FeedSyncer) ranFeeds() int {
 	return s.began
 }
 
+// plannedFeeds are the feeds the last round was to run.
+func (s *FeedSyncer) plannedFeeds() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.planned...)
+}
+
 // due reports whether a feed is to be synced in a scheduled round (cfg.OnlyDue). A feed that never synced is due at once
 // (a feed switched on in the ClusterFeed does not wait for the next interval); a feed whose last round failed is due again
 // at every check, which is how a failure is retried; one that succeeded is due when its interval has passed; one that is
@@ -53,6 +60,9 @@ func (s *FeedSyncer) due(ctx context.Context, cfg FeedConfig, feed string) bool 
 	}
 	switch st.Status {
 	case "success":
+		if cfg.changed[feed] && st.LastSync != nil && st.LastSync.Before(cfg.changedAt) {
+			return true // it was read from another address, or without an ecosystem that is wanted now
+		}
 		return st.LastSync == nil || time.Since(*st.LastSync) >= cfg.Interval
 	case "syncing", "queued":
 		return false

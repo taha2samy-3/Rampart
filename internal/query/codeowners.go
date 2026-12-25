@@ -68,7 +68,7 @@ func (a *API) codeownersApp(w http.ResponseWriter, r *http.Request, need domain.
 	}
 	appID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return uuid.Nil, uuid.Nil, nil, nil, false
 	}
 	if !scope.Allows(appID, need) {
@@ -77,7 +77,7 @@ func (a *API) codeownersApp(w http.ResponseWriter, r *http.Request, need domain.
 	}
 	app, err := a.store.GetApplication(r.Context(), tenantID, appID)
 	if err != nil || app == nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return uuid.Nil, uuid.Nil, nil, nil, false
 	}
 	cs, ok := a.store.(codeownersStore)

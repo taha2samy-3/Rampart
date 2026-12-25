@@ -57,7 +57,7 @@ func (a *API) provenanceApp(w http.ResponseWriter, r *http.Request, need domain.
 	}
 	appID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return uuid.Nil, nil, nil, none, uuid.Nil, false
 	}
 	if !scope.Allows(appID, need) {
@@ -66,7 +66,7 @@ func (a *API) provenanceApp(w http.ResponseWriter, r *http.Request, need domain.
 	}
 	app, err := a.store.GetApplication(r.Context(), tenantID, appID)
 	if err != nil || app == nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return uuid.Nil, nil, nil, none, uuid.Nil, false
 	}
 	ps, ok := a.store.(buildProvenanceStore)
@@ -192,7 +192,7 @@ func (a *API) handleGetProvenanceBundle(w http.ResponseWriter, r *http.Request) 
 	}
 	pid, err := uuid.Parse(r.PathValue("pid"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Provenance not found")
+		notFound(w, err, "Provenance not found")
 		return
 	}
 	b, err := ps.GetBuildProvenanceBundle(r.Context(), tenantID, appID, pid)

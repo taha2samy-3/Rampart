@@ -105,7 +105,7 @@ func (a *API) handleGetAcceptance(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Risk acceptance not found")
+		notFound(w, err, "Risk acceptance not found")
 		return
 	}
 	ra, err := a.store.GetRiskAcceptance(r.Context(), tenantID, id)
@@ -134,7 +134,7 @@ func (a *API) decide(action string) http.HandlerFunc {
 		}
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
-			problem(w, http.StatusNotFound, "not-found", "Risk acceptance not found")
+			notFound(w, err, "Risk acceptance not found")
 			return
 		}
 		var body decisionBody

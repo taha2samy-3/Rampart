@@ -25,6 +25,7 @@ import (
 	"rampart/internal/analyzer/matcher"
 	"rampart/internal/cron"
 	"rampart/internal/domain"
+	"rampart/internal/enrich"
 	"rampart/internal/ingest"
 	"rampart/internal/integrations"
 	"rampart/internal/jobs"
@@ -338,6 +339,7 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	now := s.now()
+	loaded := s.advisoriesSince(ctx)
 	queued := 0
 	for _, tenantID := range tenants {
 		all, err := s.analyzers(ctx, tenantID)
@@ -349,7 +351,11 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 			if budget <= 0 {
 				return queued, nil
 			}
-			due, err := s.store.ListDueSBOMs(ctx, tenantID, e.ref, s.completedBefore(e, now), now.Add(-s.cfg.FailedRetryAfter), budget)
+			before := s.completedBefore(e, now)
+			if e.sbom != nil && loaded.After(before) {
+				before = loaded
+			}
+			due, err := s.store.ListDueSBOMs(ctx, tenantID, e.ref, before, now.Add(-s.cfg.FailedRetryAfter), budget)
 			if err != nil {
 				s.log.Warn("analysis sweep: finding the SBOMs that are due failed", "tenant", tenantID, "analyzer", e.ref.Name, "error", err)
 				continue
@@ -371,6 +377,22 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 		budget -= n
 	}
 	return queued, nil
+}
+
+// advisoriesSince is when the matcher first had advisories to compare with, zero when that is not known. An analysis that
+// ended before then compared with nothing, so it is due at once and not a day later (D257).
+func (s *Service) advisoriesSince(ctx context.Context) time.Time {
+	fs, ok := s.store.(interface {
+		FeedFirstSync(ctx context.Context, feed string) (*time.Time, error)
+	})
+	if !ok {
+		return time.Time{}
+	}
+	at, err := fs.FeedFirstSync(ctx, enrich.SourceOSV)
+	if err != nil || at == nil {
+		return time.Time{}
+	}
+	return *at
 }
 
 // completedBefore is the time before which a completed analysis is due again. An analyzer with a schedule is due when the schedule has fired

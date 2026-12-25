@@ -1,12 +1,12 @@
 import { useTranslation } from 'react-i18next';
 import type { FeedItem, FeedTestResult } from '@/api/types';
 import { Button, Spinner } from '@/components';
-import { absoluteDateTime } from '@/lib/format';
+import { formatDateTime, sinceShort, tookShort, untilShort } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
 /** What is known about the selected feed, and what can be done with it. */
 export function FeedInspector({
-  feed, probe, mayManage, busy, probing, onSync, onTest,
+  feed, probe, mayManage, busy, probing, retrySeconds, onSync, onTest,
 }: {
   feed: FeedItem;
   probe?: FeedTestResult;
@@ -14,6 +14,8 @@ export function FeedInspector({
   /** Any sync is running or starting: one runs at a time. */
   busy: boolean;
   probing: boolean;
+  /** How soon a feed that failed is tried again. */
+  retrySeconds?: number;
   onSync: (name: string) => void;
   onTest: (name: string) => void;
 }) {
@@ -55,8 +57,14 @@ export function FeedInspector({
         <h4 id="f-last" className="font-semibold">{t('feeds.lastResult')}</h4>
         <p className="mt-1">{t(`feeds.status_${feed.status}`)}</p>
         <p className="text-ink-2">
-          {feed.last_sync ? t('feeds.lastSyncAt', { when: absoluteDateTime(feed.last_sync) }) : t('feeds.neverSynced')}
+          {feed.last_sync ? t('feeds.lastSyncAt', { when: formatDateTime(feed.last_sync) }) : t('feeds.neverSynced')}
+          {feed.duration_ms ? ` ${t('feeds.took', { took: tookShort(feed.duration_ms) })}` : ''}
         </p>
+        {feed.status === 'queued' && feed.queue_position && <p className="text-ink-2">{t('feeds.queuePlace', { n: feed.queue_position })}</p>}
+        {feed.status === 'syncing' && feed.started_at && <p className="text-ink-2">{t('feeds.started', { when: sinceShort(feed.started_at) })}</p>}
+        {feed.next_sync && <p className="text-ink-2">{t('feeds.nextSync', { when: untilShort(feed.next_sync) })}</p>}
+        {feed.status === 'error' && feed.last_attempt && <p className="text-ink-2">{t('feeds.tried', { when: sinceShort(feed.last_attempt) })}</p>}
+        {feed.status === 'error' && retrySeconds ? <p className="text-ink-2">{t('feeds.retried', { within: tookShort(retrySeconds * 1000) })}</p> : null}
         {feed.status === 'error' && feed.error && <p className="mt-1 break-words text-critical">{feed.error}</p>}
         {off && <p className="mt-1 text-ink-2">{t(feed.disabled_reason ? `feeds.off_${feed.disabled_reason}` : 'feeds.offBecause')}</p>}
       </section>

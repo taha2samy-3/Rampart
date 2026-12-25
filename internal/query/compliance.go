@@ -759,7 +759,7 @@ func (a *API) handleAttest(w http.ResponseWriter, r *http.Request) {
 	}
 	fw, err := a.framework(r.Context(), tenantID, r.PathValue("id"))
 	if err != nil || fw == nil {
-		problem(w, http.StatusNotFound, "not-found", "No such framework")
+		notFound(w, err, "No such framework")
 		return
 	}
 	var ctl *compliance.Control

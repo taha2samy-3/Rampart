@@ -326,10 +326,9 @@ func (s *FeedSyncer) recordNVDSuccess(ctx context.Context, startedAt time.Time, 
 	defer cancel()
 	s.note(FeedResult{Feed: "nvd", Records: records})
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO feed_state (feed, cursor, last_sync, records, status, error)
-		VALUES ('nvd', $1, NOW(), $2, 'success', NULL)
-		ON CONFLICT (feed) DO UPDATE SET cursor = EXCLUDED.cursor, last_sync = EXCLUDED.last_sync,
-			records = EXCLUDED.records, status = 'success', error = NULL`,
+		INSERT INTO feed_state (feed, cursor, last_sync, records, status, error, first_sync, finished_at)
+		VALUES ('nvd', $1, NOW(), $2, 'success', NULL, NOW(), NOW())
+		ON CONFLICT (feed) DO UPDATE SET cursor = EXCLUDED.cursor, records = EXCLUDED.records,`+feedEndedWell,
 		startedAt.UTC().Format(time.RFC3339), records)
 	return err
 }

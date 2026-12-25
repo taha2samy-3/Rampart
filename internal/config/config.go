@@ -171,7 +171,19 @@ type DatabaseConfig struct {
 	SystemURL   string `json:"system_url" yaml:"systemUrl"`
 	ReadURL     string `json:"read_url" yaml:"readUrl"`
 	AutoMigrate bool   `json:"auto_migrate" yaml:"autoMigrate"`
+	// MaxConns is how many connections one process may hold open as rampart_app, SystemMaxConns as rampart_system. What is
+	// in front of the database (PostgreSQL's max_connections, a PgBouncer pool) must allow both, for every process (D257).
+	MaxConns       int `json:"max_conns" yaml:"maxConns"`
+	SystemMaxConns int `json:"system_max_conns" yaml:"systemMaxConns"`
 }
+
+// The background work holds a connection of the system role for each lock it has while it uses another to do the work, and
+// there are eleven such jobs. With fewer connections than that, all of them can wait for one that none gives back.
+const (
+	minConns       = 5
+	minSystemConns = 12
+	maxConns       = 500
+)
 
 type ObjectStorageConfig struct {
 	Endpoint         string `json:"endpoint" yaml:"endpoint"`
@@ -197,6 +209,9 @@ type FeedsConfig struct {
 	NVDURL        string `json:"nvd_url" yaml:"nvdUrl"`
 	NVDAPIKeyFile string `json:"nvd_api_key_file" yaml:"nvdApiKeyFile"`
 	NVDDisabled   bool   `json:"nvd_disabled" yaml:"nvdDisabled"`
+	// WaitForResource is how long the first sync waits for a ClusterFeed to be there. The chart sets it when it creates
+	// one: on a new installation the operator reads it a moment after the server starts (D257).
+	WaitForResource time.Duration `json:"wait_for_resource" yaml:"waitForResource"`
 }
 
 type IngestConfig struct {
@@ -340,9 +355,9 @@ func DefaultConfig() *Config {
 			OpsAddr:  ":9090", // Ops port per D6 (never exposed externally)
 		},
 		Database: DatabaseConfig{
-			URL:         "",
-			DirectURL:   "",
-			AutoMigrate: true,
+			AutoMigrate:    true,
+			MaxConns:       15,
+			SystemMaxConns: 15,
 		},
 		ObjectStorage: ObjectStorageConfig{
 			BucketRaw:     "rampart-raw-reports",
@@ -500,6 +515,16 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("config: jobs.parallelReports must be from 1 to 100, got %d", c.Jobs.ParallelReports)
 	}
 
+	if n := c.Database.MaxConns; n < minConns || n > maxConns {
+		return fmt.Errorf("config: database.maxConns must be from %d to %d, got %d", minConns, maxConns, n)
+	}
+	if n := c.Database.SystemMaxConns; n < minSystemConns || n > maxConns {
+		return fmt.Errorf("config: database.systemMaxConns must be from %d to %d, got %d", minSystemConns, maxConns, n)
+	}
+	if c.Feeds.WaitForResource < 0 || c.Feeds.WaitForResource > 30*time.Minute {
+		return fmt.Errorf("config: feeds.waitForResource must be from 0 to 30m, got %s", c.Feeds.WaitForResource)
+	}
+
 	if c.Server.HTTPAddr == "" {
 		return fmt.Errorf("config: server.http.addr cannot be empty")
 	}
@@ -622,6 +647,16 @@ func applyEnv(cfg *Config) {
 	if v := get("DATABASE_SYSTEM_URL"); v != "" {
 		cfg.Database.SystemURL = v
 	}
+	if v := get("DATABASE_MAX_CONNS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.Database.MaxConns = n
+		}
+	}
+	if v := get("DATABASE_SYSTEM_MAX_CONNS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.Database.SystemMaxConns = n
+		}
+	}
 	if v := get("AUTH_OIDC_ISSUER"); v != "" {
 		cfg.Auth.OIDC.Issuer = v
 	}
@@ -707,6 +742,11 @@ func applyEnv(cfg *Config) {
 	if v := get("FEEDS_INTERVAL"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			cfg.Feeds.Interval = d
+		}
+	}
+	if v := get("FEEDS_WAIT_FOR_RESOURCE"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Feeds.WaitForResource = d
 		}
 	}
 	if v := get("FEEDS_KEV_URL"); v != "" {

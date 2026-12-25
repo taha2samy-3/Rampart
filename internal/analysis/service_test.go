@@ -710,3 +710,36 @@ func TestTheSweepFollowsTheMatchersCronSchedule(t *testing.T) {
 		t.Fatalf("queued %d after the schedule fired, want 1", n)
 	}
 }
+
+// D257: the matcher that ran before the OSV feed had loaded compared with nothing. It is due as soon as the data is there,
+// not when its answer is a day old; and once, not at every sync of the feed.
+func TestTheSweepComparesAgainWhenTheAdvisoriesArrive(t *testing.T) {
+	e := newEnv(t, analysis.Config{MaxAge: 24 * time.Hour})
+	e.st.SaveClusterAnalyzer(domain.AnalyzerKindSBOM, "native", []byte(`{"enabled":true}`), "")
+	ref := domain.AnalyzerRef{Kind: "sbom", Scope: "cluster", Name: "native"}
+	ext := e.analyzer("sonatype", spec("sonatype"))
+	finished := e.now.Add(-time.Hour)
+	for _, r := range []domain.AnalyzerRef{ref, ext} {
+		if err := e.st.SaveSBOMAnalysis(e.ctx, domain.SBOMAnalysis{TenantID: e.tenant, SBOMID: e.sbom.ID, Analyzer: r, State: domain.AnalysisCompleted, FinishedAt: &finished, UpdatedAt: finished}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := e.svc.Sweep(e.ctx); n != 0 || err != nil {
+		t.Fatalf("nothing is due before the data is there: %d, %v", n, err)
+	}
+	loaded := e.now.Add(-time.Minute)
+	e.st.SetFeedState(domain.FeedState{Feed: "osv", Status: "success", LastSync: &loaded})
+	if n, err := e.svc.Sweep(e.ctx); n != 1 || err != nil {
+		t.Fatalf("the matcher is due and the service is not: %d, %v", n, err)
+	}
+	done := e.now
+	if err := e.st.SaveSBOMAnalysis(e.ctx, domain.SBOMAnalysis{TenantID: e.tenant, SBOMID: e.sbom.ID, Analyzer: ref, State: domain.AnalysisCompleted, FinishedAt: &done, UpdatedAt: done}); err != nil {
+		t.Fatal(err)
+	}
+	later := e.now.Add(6 * time.Hour)
+	e.st.SetFeedState(domain.FeedState{Feed: "osv", Status: "success", LastSync: &later})
+	e.now = later.Add(time.Minute)
+	if n, _ := e.svc.Sweep(e.ctx); n != 0 {
+		t.Fatalf("a later sync of the feed is not the first: %d", n)
+	}
+}

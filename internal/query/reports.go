@@ -100,7 +100,7 @@ func (a *API) handleReportFile(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Report not found")
+		notFound(w, err, "Report not found")
 		return
 	}
 	rep, pdf, err := st.ReportFile(r.Context(), tenantID, id)
@@ -134,12 +134,12 @@ func (a *API) handleMakeReport(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("application"); v != "" {
 		id, err := uuid.Parse(v)
 		if err != nil {
-			problem(w, http.StatusNotFound, "not-found", "Application not found")
+			notFound(w, err, "Application not found")
 			return
 		}
 		app, err := a.store.GetApplication(r.Context(), tenantID, id)
 		if err != nil || app == nil {
-			problem(w, http.StatusNotFound, "not-found", "Application not found")
+			notFound(w, err, "Application not found")
 			return
 		}
 		names = []string{app.Name}

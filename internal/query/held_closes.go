@@ -41,17 +41,17 @@ func (a *API) handleConfirmHeldClose(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Held close not found")
+		notFound(w, err, "Held close not found")
 		return
 	}
 	hc, err := a.store.GetHeldClose(r.Context(), tenantID, id)
 	if err != nil || hc == nil {
-		problem(w, http.StatusNotFound, "not-found", "Held close not found")
+		notFound(w, err, "Held close not found")
 		return
 	}
 	run, err := a.store.GetIngestRun(r.Context(), tenantID, hc.IngestRunID)
 	if err != nil || run == nil {
-		problem(w, http.StatusNotFound, "not-found", "Ingest run not found")
+		notFound(w, err, "Ingest run not found")
 		return
 	}
 	if !scope.Allows(run.ApplicationID, domain.PermDecideClose) {
@@ -98,17 +98,17 @@ func (a *API) handleDiscardHeldClose(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Held close not found")
+		notFound(w, err, "Held close not found")
 		return
 	}
 	hc, err := a.store.GetHeldClose(r.Context(), tenantID, id)
 	if err != nil || hc == nil {
-		problem(w, http.StatusNotFound, "not-found", "Held close not found")
+		notFound(w, err, "Held close not found")
 		return
 	}
 	run, err := a.store.GetIngestRun(r.Context(), tenantID, hc.IngestRunID)
 	if err != nil || run == nil {
-		problem(w, http.StatusNotFound, "not-found", "Ingest run not found")
+		notFound(w, err, "Ingest run not found")
 		return
 	}
 	if !scope.Allows(run.ApplicationID, domain.PermDecideClose) {

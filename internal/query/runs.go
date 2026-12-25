@@ -138,7 +138,7 @@ func (a *API) handleRunReport(w http.ResponseWriter, r *http.Request) {
 	}
 	run, err := a.store.GetIngestRun(r.Context(), tenantID, id)
 	if err != nil || run == nil {
-		problem(w, http.StatusNotFound, "not-found", "Run not found")
+		notFound(w, err, "Run not found")
 		return
 	}
 	if !scope.Allows(run.ApplicationID, domain.PermReadReport) {
@@ -158,7 +158,7 @@ func (a *API) handleRunReport(w http.ResponseWriter, r *http.Request) {
 	}
 	up, err := getter.GetUpload(r.Context(), tenantID, *run.UploadID)
 	if err != nil || up == nil {
-		problem(w, http.StatusNotFound, "not-found", "This run has no stored report")
+		notFound(w, err, "This run has no stored report")
 		return
 	}
 	rc, err := a.objects.Open(r.Context(), up.ObjectRef)
