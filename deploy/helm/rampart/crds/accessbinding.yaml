@@ -101,4 +101,3 @@ spec:
                         format: date-time
       subresources:
         status: {}
-

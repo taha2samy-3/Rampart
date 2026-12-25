@@ -154,6 +154,16 @@ spec:
 YAML
 kubectl -n "$TEAM_NS" wait --for=condition=Ready application/checkout scansource/github connector/e2e-webhook --timeout=120s
 [ -n "$(kubectl -n "$TEAM_NS" get application checkout -o jsonpath='{.status.applicationId}')" ] || fail "status.applicationId is empty"
+# Written as v1alpha1, shown as v1beta1, and the other way round (D245).
+assert_eq "$(kubectl -n "$TEAM_NS" get application checkout -o jsonpath='{.apiVersion}')" "rampart.aspm.dev/v1beta1" "kubectl shows the newer version"
+kubectl apply -f - <<YAML
+apiVersion: rampart.aspm.dev/v1beta1
+kind: Application
+metadata: {name: written-as-beta, namespace: $TEAM_NS}
+spec: {displayName: "Written as v1beta1"}
+YAML
+kubectl -n "$TEAM_NS" wait --for=condition=Ready application/written-as-beta --timeout=120s
+assert_eq "$(kubectl -n "$TEAM_NS" get applications.v1alpha1.rampart.aspm.dev written-as-beta -o jsonpath='{.apiVersion}/{.spec.displayName}')" "rampart.aspm.dev/v1alpha1/Written as v1beta1" "the older version shows it too"
 
 log "A ScanSource bound to an application with categories becomes Ready=True (D140)"
 kubectl apply -f - <<YAML

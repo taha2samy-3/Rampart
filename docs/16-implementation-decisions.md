@@ -5354,3 +5354,24 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Migration 107** lets the two policy tables hold the new kind and adds three columns to `hierarchy_node`. The old version reads none of it.
 
 **Tests.** `internal/store/retention_policy_test.go` on PostgreSQL: what the sweep removes under each level, a refused and an unreadable policy, the switch, the audit entry, the months of the logs, the API; a node before its parent, taken over, moved, taken, in another tenant, deleted. `internal/domain`, `internal/operator/retention_hierarchy_test.go`, `retention.test.tsx`, `units.test.tsx`, and the kind test.
+
+## D245: `v1beta1` for the kinds that stood still (2026-12-25)
+
+**Context.** docs/04 planned `v1beta1` "when the schema has been stable for two minor releases", with a conversion webhook and cert-manager, and `v1` at Rampart 1.0. All 45 kinds were `v1alpha1`. Nobody had checked which of them were stable.
+
+**What the releases say.** `hack/crds-compat.py --all` compares the definitions with those of v0.2.1 and v0.3.0. Ten kinds only gained: `Tenant`, `Application`, the four risk and SLA policies, the two compliance frameworks, `Parser` and `IntegrationPackage`. `ScanSource`, `Connector`, the identity providers and the access bindings lost fields or got stricter since v0.3.26. `ClusterFeed` got stricter in v0.3.0. 28 kinds are in fewer than two minor releases, 21 of them in none.
+
+**Decision.**
+- **Ten kinds, not 45.** `v1beta1` is a promise, and a kind made last week cannot give it. Each of the others follows when the same command finds nothing.
+- **Rampart 1.0 does not make every kind `v1`.** The version of a definition says how settled that kind is, not how old the product is. `v1` comes after two minor releases as `v1beta1`.
+- **No conversion webhook.** Both versions have the same schema, and for that Kubernetes says to use the strategy `None`, in which the API server rewrites `apiVersion`. A webhook would do nothing, and while it is down no resource of Rampart could be read, by anybody. The first version whose fields differ needs one and brings it.
+- **The promise is checked, not remembered.** CI refuses a change that takes away or tightens anything in a version that is not alpha: a field, a type, a value, a limit, a pattern, a rule, a new required field.
+- **One schema is written once.** `hack/crds-bundle.py` copies `v1alpha1` into `v1beta1` for the kinds on its list, so the two cannot drift apart.
+- **`v1alpha1` stays what is stored and what the operator reads.** Helm does not update definitions. An operator that asked for `v1beta1` would stop on every cluster where somebody upgraded the chart only. And once objects are stored as `v1beta1`, the definitions of the release before cannot be put back.
+- **`v1alpha1` is not marked as deprecated yet.** The operator uses it, and people would be warned about something they cannot stop. The Kubernetes policy also wants a release that supports both first.
+
+**Not checked by the script.** What the server itself refuses beyond the definition, and what a field means. Those stay a matter of review.
+
+**Sources.** Kubernetes documentation: "Versions in CustomResourceDefinitions" (read from the website's repository on 2026-12-25). The Kubernetes deprecation policy, rule 4b (read the same day): the storage version "may not advance until after a release has been made that supports both the new version and the previous version". The same rule covers the preferred version. That half is not ours to choose: for a CustomResourceDefinition the API server puts the most stable version first, so `kubectl` shows `v1beta1` at once.
+
+**Tests.** `internal/operator/versions_envtest_test.go` on a real API server: written in one version, read in both, seen by the operator, refused alike. `hack/crds_compat_test.py`. The kind test writes and reads both. The upgrade test reads as `v1beta1` what the last release stored, and rolls back.

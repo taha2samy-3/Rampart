@@ -4,13 +4,13 @@
 
 ![CRDs and the control plane](images/crd-control-plane.svg)
 
-API group: `rampart.aspm.dev`, version `v1alpha1` (storage). All resources are namespaced unless prefixed with `Cluster`. The namespace maps to a tenant (label `rampart.aspm.dev/tenant: <slug>`).
+API group: `rampart.aspm.dev`, versions `v1alpha1` (every kind, and the one that is stored) and `v1beta1` (the kinds of section 7). All resources are namespaced unless prefixed with `Cluster`. The namespace maps to a tenant (label `rampart.aspm.dev/tenant: <slug>`).
 
 **Rule of thumb** (see [adr/0001](adr/0001-crds-for-config-not-findings.md)): a CRD holds *desired state* and *bounded summaries*. Findings, occurrences, vulnerabilities and audit rows live in Postgres. No CR may grow with the number of findings.
 
 Every CRD:
 - has `spec` and a `status` subresource with `conditions[]` (`metav1.Condition`: `Ready`, `Synced`, `Degraded`) and `observedGeneration`;
-- is validated with OpenAPI schema + CEL `x-kubernetes-validations` (no admission webhooks in v1alpha1);
+- is validated with OpenAPI schema + CEL `x-kubernetes-validations` (no admission webhooks);
 - is reconciled by the operator into Postgres config tables keyed by `(tenant, kind, namespace, name)`; the uid is an attribute, so re-applying from Git re-attaches to the same rows;
 - gets a finalizer `rampart.aspm.dev/finalizer` when deletion needs cleanup (e.g. deregistering a Jira webhook).
 
@@ -20,7 +20,7 @@ Every CRD:
 Maps business context and Kubernetes workloads to an application.
 
 ```yaml
-apiVersion: rampart.aspm.dev/v1alpha1
+apiVersion: rampart.aspm.dev/v1beta1
 kind: Application
 metadata:
   name: payments-api
@@ -243,7 +243,7 @@ spec:
       - jsonHasKeys: ["runs"]
 ---
 # Example 2: Namespaced custom Lua parser
-apiVersion: rampart.aspm.dev/v1alpha1
+apiVersion: rampart.aspm.dev/v1beta1
 kind: Parser
 metadata:
   name: custom-linter
@@ -758,9 +758,19 @@ Allowed in `status`: conditions, ids, timestamps, counters by severity/band (fix
 
 ## 7. Versioning plan
 
-- `v1alpha1`: additive changes only, no conversion webhook.
-- `v1beta1` when the schema has been stable for two minor releases; add conversion webhook (hub = `v1beta1`) with cert-manager.
-- `v1` at 1.0 GA.
+Each kind is promoted by itself, when its definition has stood still (D245).
+
+| Version | Kinds | What it promises |
+|---|---|---|
+| `v1alpha1` | all | May change in any release, with a line in the release notes |
+| `v1beta1` | `Tenant`, `Application`, `RiskPolicy`, `ClusterRiskPolicy`, `SLAPolicy`, `ClusterSLAPolicy`, `ComplianceFramework`, `ClusterComplianceFramework`, `Parser`, `IntegrationPackage` | A manifest that is accepted stays accepted: fields and values are added, and none is taken away or tightened. CI compares each change with `main` (`hack/crds-compat.py`) |
+| `v1` | none yet | After a kind has been `v1beta1` for two minor releases |
+
+- **A kind becomes `v1beta1`** when nothing in it was taken away or tightened over the last two minor releases: `python3 hack/crds-compat.py <tag> --all`.
+- **Both versions have the same schema**, so the API server changes `apiVersion` and nothing else (conversion strategy `None`). There is no conversion webhook. The first change that needs one brings it, as a new version.
+- **Manifests in `v1alpha1` go on working.** `kubectl get` shows `v1beta1` where there is one; `kubectl get applications.v1alpha1.rampart.aspm.dev` asks for the older.
+- **Objects are stored as `v1alpha1`**, and the operator reads that version, so that new definitions work with the release before, and a new release with old definitions. Storage moves with `v1`, and the older version is announced as deprecated one release before.
+- `v1beta1` needs the definitions of this release. Helm does not update them: apply [deploy/rampart-crds.yaml](../deploy/rampart-crds.yaml) at each upgrade.
 
 ## 8. Operator behaviour summary
 

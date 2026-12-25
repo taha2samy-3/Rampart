@@ -133,3 +133,123 @@ spec:
                       - status
       subresources:
         status: {}
+    - name: v1beta1
+      served: true
+      storage: false
+      additionalPrinterColumns:
+        - {name: Runtime, type: string, jsonPath: .spec.runtime}
+        - {name: Category, type: string, jsonPath: .spec.category}
+        - {name: Synced, type: string, jsonPath: ".status.conditions[?(@.type=='ArtifactSynced')].status"}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              description: >-
+                A namespaced security report parser (docs/19 §4, docs/29). Supports native compiled readers,
+                embedded Lua scripts, and declarative mappings.
+              properties:
+                version:
+                  type: string
+                description:
+                  type: string
+                family:
+                  type: string
+                category:
+                  type: string
+                runtime:
+                  type: string
+                  enum: [mapping, declarative]
+                  default: mapping
+                native:
+                  type: string
+                  description: Names the compiled reader engine when runtime is native.
+                script:
+                  type: string
+                  description: Embedded Lua script when runtime is lua.
+                source:
+                  type: object
+                  description: OCI artifact reference and verification when runtime is wasm.
+                  properties:
+                    oci:
+                      type: string
+                    verify:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                detect:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                input:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                map:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                severityMap:
+                  type: object
+                  additionalProperties:
+                    type: string
+                limits:
+                  type: object
+                  properties:
+                    maxRecords:
+                      type: integer
+                    maxDepth:
+                      type: integer
+                    maxMemoryMB:
+                      type: integer
+                    timeoutSeconds:
+                      type: integer
+                display:
+                  type: object
+                  description: Optional display metadata and attribute hints for the UI inspector.
+                  properties:
+                    title:
+                      type: string
+                    icon:
+                      type: string
+                    summary:
+                      type: string
+                    highlightedAttributes:
+                      type: array
+                      items:
+                        type: string
+                    attributeLabels:
+                      type: object
+                      additionalProperties:
+                        type: string
+                  x-kubernetes-preserve-unknown-fields: true
+            status:
+              type: object
+              properties:
+                observedGeneration:
+                  type: integer
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time
+                    required:
+                      - type
+                      - status
+      subresources:
+        status: {}

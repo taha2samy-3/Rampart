@@ -125,3 +125,115 @@ spec:
                       - status
       subresources:
         status: {}
+    - name: v1beta1
+      served: true
+      storage: false
+      additionalPrinterColumns:
+        - {name: Kind, type: string, jsonPath: .spec.kind}
+        - {name: Version, type: string, jsonPath: .spec.version}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              description: >-
+                A tool described as data (docs/19 §6, docs/16 D94, D98, D189): a notifier or a tracker (runtime declarative)
+                with its secrets, the hosts it may reach and the requests it makes, or a parser (runtime mapping) with its detection and CEL
+                field mapping. A tenant namespace accepts only data runtimes; the operator validates the definition and
+                refuses what this version does not run, by name.
+              required: [kind, runtime, version]
+              properties:
+                kind:
+                  type: string
+                  enum: [notifier, tracker, source, parser]
+                runtime:
+                  type: string
+                  enum: [declarative, mapping, wasm, grpc]
+                version:
+                  type: string
+                description:
+                  type: string
+                configSchema:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                secrets:
+                  type: array
+                  items:
+                    type: object
+                    required: [name]
+                    properties:
+                      name:
+                        type: string
+                      description:
+                        type: string
+                egress:
+                  type: array
+                  items:
+                    type: string
+                send:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                # A tracker (kind tracker, runtime declarative, D189): create, and optionally find, comment, close and check,
+                # each a templated request; checked by the operator, so the schema here stays open.
+                tracker:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                # A parser (runtime mapping, docs/19 §4): checked by compiling it, so the schema here stays open.
+                family:
+                  type: string
+                category:
+                  type: string
+                detect:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                input:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                map:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                severityMap:
+                  type: object
+                  additionalProperties:
+                    type: string
+                limits:
+                  type: object
+                  properties:
+                    maxRecords:
+                      type: integer
+                    maxDepth:
+                      type: integer
+            status:
+              type: object
+              properties:
+                observedGeneration:
+                  type: integer
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time
+                    required:
+                      - type
+                      - status
+      subresources:
+        status: {}
