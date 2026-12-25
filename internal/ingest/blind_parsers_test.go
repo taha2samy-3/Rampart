@@ -73,6 +73,7 @@ func TestBlindServerDetectsAndReadsRealReportsFromWhatTheStoreHolds(t *testing.T
 		{"genericjson/rampart-generic-v1.json", "cluster:genericjson", true}, // lua
 		{"actionlint/workflows-1.7.12.json", "cluster:actionlint", true},
 		{"eslint/with-metadata-10.json", "cluster:eslint", true},
+		{"sonarqube/two-searches-cloud.json", "cluster:sonarqube", true},
 		{"sbom-cyclonedx/sample.cdx.xml", "cluster:sbom-cyclonedx", false},
 		{"sbom-spdx/sample.spdx", "cluster:sbom-spdx", false},
 		{"sbom-syft/report.syft.json", "cluster:sbom-syft", false},

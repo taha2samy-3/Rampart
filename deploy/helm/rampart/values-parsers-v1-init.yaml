@@ -4,7 +4,7 @@
 # Resolved from the public registry on 2026-12-23, tag v1: `crane digest <image>:v1` for the image, and the SHA-256 of /parser.wasm
 # read out of that image (`crane export <image>@<digest> - | tar -xO parser.wasm | sha256sum`). The server refuses to start unless each
 # module is present with this SHA-256, so a changed image is caught, not loaded. Needs the registry reachable from the pod and the images public. The same modules
-# and SHA-256 as values-parsers-v1.yaml. Re-generate when a module is released: the digests below are of v1 as it was on that day (actionlint and eslint: 2026-12-25).
+# and SHA-256 as values-parsers-v1.yaml. Re-generate when a module is released: the digests below are of v1 as it was on that day (actionlint, eslint and sonarqube: 2026-12-25).
 parsers:
   delivery:
     mode: initContainer
@@ -17,7 +17,7 @@ parsers:
     trufflehog: {image: "ghcr.io/rampart-aspm/parsers/trufflehog@sha256:0a8bc34ced0070c9f1af668f7c345ec2221ebac230081560b8041d8f9e6c47a6", sha256: "034f802ee90d11df10fbabb9e3d49a9ed700db9d414185c40a2d54924607abe7"}
     checkov: {image: "ghcr.io/rampart-aspm/parsers/checkov@sha256:d40c8590ba6ad6b9ff09cecc526e56b6881a8c7beb0aca60fce6f17c34a1caa1", sha256: "2f24bd876b8a4f1d01faef3a6b512226ee8a9fa5b93af0a4f6e2923d7219eeef"}
     snyk: {image: "ghcr.io/rampart-aspm/parsers/snyk@sha256:f2039cc57ed52dfecbf4e227fc4ff47a85a14d3f23988060fb9ba2a209dda923", sha256: "0b684fcde641ff9270f20d6a20fd50f8018fbbe6655833207e66547251628799"}
-    sonarqube: {image: "ghcr.io/rampart-aspm/parsers/sonarqube@sha256:7309873295a510a3fe9367f5fa5d1078e06d0a6347f6830314d4d9b98c5cebbc", sha256: "b366a5ec9602b8d81acf2b840e27a1360d8bc19110f1328cca4f598ff9ed7f11"}
+    sonarqube: {image: "ghcr.io/rampart-aspm/parsers/sonarqube@sha256:7ac8bdbf3bf4f6b17fcd3f99bd372ed3942b1ad7ae3dbfb78d2e5d18dfefb4ee", sha256: "f9b51f9ec987e737a0bfd89ae5c0721542230e82c19aaeedbc2ee2be644fb334"}
     kubebench: {image: "ghcr.io/rampart-aspm/parsers/kubebench@sha256:a0784a2f45d4fa4b0ab522f55304f7efcb2281810efa5c9cec5364b8453a5fa6", sha256: "eb38884445c4482fc9f4709313199e0a9ad3c526360a55101bbee8d763eda490"}
     prowler: {image: "ghcr.io/rampart-aspm/parsers/prowler@sha256:64491dfb72d04b7145a831c0a17e3c79538f89fec0b9d845ac6aea6dfe1492b7", sha256: "9b457921a8036fe67bb616a275aa23a2e149fee797bbd90a726d6cae8cc6d22f"}
     gitlab: {image: "ghcr.io/rampart-aspm/parsers/gitlab@sha256:252474a53ff6f4398acee2ca9071c791759f2a5e99d252cbd1b3d1f84901ae21", sha256: "79a9569a03a3f836599225689d62437128b3ae215640a44fd4ed001794505a28"}

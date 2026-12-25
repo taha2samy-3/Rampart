@@ -33,7 +33,7 @@ Following the **"All Come In Front Door"** architectural principle (docs/29, D12
 | 21 | **`genericjson`**| `lua` | Generic | Rampart Generic v1 / DefectDojo Generic | `*generic*.json` \| `findings`, `rampart-generic` |
 | 22 | **`trivyoperator`** | `wasm` | SCA / IaC / Secret | Trivy Operator resources of `aquasecurity.github.io/v1alpha1` | read in the cluster (D236) \| `aquasecurity.github.io/` |
 | 23 | **`policyreport`** | `wasm` | Compliance | `PolicyReport` of `wgpolicyk8s.io`, `Report` of `openreports.io` | read in the cluster (D236) \| `wgpolicyk8s.io/`, `openreports.io/` |
-| 24 | **`sonarqube`** | `wasm` | SAST | SonarQube Server and Cloud, pages of the Web API (issues and hotspots) | `*sonar*` \| `paging`, `issues` or `hotspots` |
+| 24 | **`sonarqube`** | `wasm` | SAST | SonarQube Server and Cloud, pages of the Web API (issues and hotspots); the commands are in the README of the parsers | `*sonar*` \| `paging`, `issues` or `hotspots` |
 | 25 | **`actionlint`** | `wasm` | SAST / Secret | actionlint JSON, one array or one object a line (tested with 1.7.12) | `*actionlint*` \| `filepath`, `kind` |
 | 26 | **`eslint`** | `wasm` | SAST / Secret | ESLint `json` and `json-with-metadata` (tested with ESLint 10) | `*eslint*` |
 

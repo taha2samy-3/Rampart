@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,5 +135,56 @@ func TestLinters_EndToEnd_OnPostgreSQL(t *testing.T) {
 				t.Errorf("the clean report: %+v", run)
 			}
 		})
+	}
+}
+
+// SonarQube end to end, with the real module (D260). The report has the two searches the README of the parsers asks for, in the
+// shape of SonarQube Cloud. A search that reached the limit of 10000 results, or lacks a page, must close nothing.
+func TestSonarQube_EndToEnd_OnPostgreSQL(t *testing.T) {
+	h := newUploadHarness(t)
+	b, err := os.ReadFile(filepath.Join("..", "testdata", "reports", "sonarqube", "two-searches-cloud.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := string(b)
+	const (
+		hotspot = `{"paging":{"pageIndex":1,"pageSize":500,"total":1},"hotspots":[{"key":"h1","component":"acme_shop:src/a.js","project":"acme_shop","securityCategory":"weak-cryptography",
+			"vulnerabilityProbability":"HIGH","status":"TO_REVIEW","line":3,"message":"Make sure that this generator is safe here.","ruleKey":"javascript:S2245"}],"components":[]}`
+		noIssues   = `{"total":0,"p":1,"ps":500,"paging":{"pageIndex":1,"pageSize":500,"total":0},"effortTotal":0,"issues":[],"components":[],"rules":[]}`
+		noHotspots = `{"paging":{"pageIndex":1,"pageSize":500,"total":0},"hotspots":[],"components":[]}`
+	)
+	uctx := domain.UploadContext{Repository: "github.com/acme/sonar", Branch: "main"}
+	send := func(report string) domain.IngestRun { return h.send("default", "sonarqube", []byte(report), uctx) }
+
+	if run := send(found + hotspot); run.Stats.Created != 7 || run.Status != domain.RunCompleted {
+		t.Fatalf("the first report: %+v", run)
+	}
+	if n := h.count(`SELECT count(*) FROM finding WHERE tenant_id = $1 AND rule_scanner_family = 'sonarqube'`, h.tenant); n != 6 {
+		t.Errorf("%d issues are stored, want 6: the searches overlap", n)
+	}
+	limit := func(records int) string { // the answer of a search with more results than SonarQube gives
+		var s strings.Builder
+		s.WriteString(`{"total":10000,"p":1,"ps":500,"paging":{"pageIndex":1,"pageSize":500,"total":10000},"effortTotal":1,"issues":[`)
+		for i := range records {
+			if i > 0 {
+				s.WriteByte(',')
+			}
+			fmt.Fprintf(&s, `{"key":"s%d","rule":"java:S1128","component":"acme_shop:a.java","project":"acme_shop","message":"m","type":"CODE_SMELL","issueStatus":"OPEN"}`, i)
+		}
+		return s.String() + `]}`
+	}
+	for name, report := range map[string]string{"at the limit": limit(10000), "a page is missing": found[:strings.Index(found, "\n")]} {
+		if run := send(report); run.Stats.Closed != 0 || run.Status != domain.RunCompletedWithErrors {
+			t.Errorf("%s: %+v", name, run)
+		}
+	}
+	if run := send(found + hotspot); run.Stats.Created != 0 || run.Stats.Closed != 0 {
+		t.Errorf("the same report again: %+v", run)
+	}
+	if run := send(noIssues); run.Stats.Closed != 6 {
+		t.Errorf("no issues any more, and nothing about hotspots: %+v", run)
+	}
+	if run := send(noHotspots); run.Stats.Closed != 1 {
+		t.Errorf("no hotspots any more: %+v", run)
 	}
 }

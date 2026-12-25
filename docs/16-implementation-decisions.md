@@ -5730,3 +5730,21 @@ Code: `internal/query/scan_coverage.go`, `internal/compliance/compliance.go` (`C
 - Changing the storage mode, or a release that changes how rows are written, reads every archive again, and every SBOM is compared again.
 
 Code: `internal/analyzer/matcher/gap.go`, `internal/query/inventory.go` (`markNotCompared`), `internal/enrich/fetch.go` (`noteAddedEcosystems`), `internal/analysis/service.go` (`advisoriesSince`), `web/src/features/packages/NotCompared.tsx`.
+
+## D260: a SonarQube search that reaches the limit of 10,000 results is not complete (2026-12-25)
+
+**Context.** The SonarQube parser (D229) was written from the response examples in SonarQube's source, and had never read the answer of a real server. It was now run on the public projects of SonarQube Cloud. It read them well, with one serious mistake: a project with about 21,000 open issues says `total: 10000`, and gives 10,000. The parser took that for the whole answer. Of 201 security issues it saw 64, and Rampart would have closed the others as fixed. The source of SonarQube Server counts everything (`trackTotalHits`), so there the missing results were noticed.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| A search whose total is 10,000 or more is incomplete: the run ends with errors, what it found is stored, and nothing is closed. | Whether there are more cannot be known. A project with exactly 10,000 results is treated the same. |
+| The commands in the README of the parsers ask for security only, in two searches: `impactSoftwareQualities=SECURITY` and `types=VULNERABILITY`. | The API cannot ask for either of the two in one search. In that project 36 vulnerabilities have no impact on security, and in another 278 issues with an impact on security are not of the type. Together they gave 201 findings, without reading the 21,000. |
+| An issue that both searches find is one finding, and a result on two pages counts once. | Else a page read twice would hide one that is missing. |
+| An issue of the type `VULNERABILITY` without an impact on security stays a finding, with the severity of its type. | SonarQube can be set to work by types, and the answer does not say which way is set. |
+| The rules of GitHub Actions stay `sast`; those of `dockercompose` are `iac`. | actionlint's findings on the same files are `sast` (D258), and `docker` is `iac`. |
+
+**Limits.** SonarQube sends no CWE numbers in these answers. No SonarQube Server was run: its behaviour is from its source. SonarQube Cloud gave no hotspots for the five projects that were tried; it has issues with the tag `former-hotspot`, which seems to be the reason. So the reading of hotspots is still checked against the examples only.
+
+Code: `wasm/sonarqube` in the parsers repository (parsers #7), `internal/store/scan_coverage_test.go` (`TestSonarQube_EndToEnd_OnPostgreSQL`), `internal/testdata/reports/sonarqube/`.
