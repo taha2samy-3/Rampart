@@ -86,7 +86,7 @@ func (s *Scorer) WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID
 	for _, e := range list {
 		title := fmt.Sprintf("A risk acceptance ends in %d %s", e.DaysLeft, plural(e.DaysLeft, "day", "days"))
 		body := fmt.Sprintf("%s. Owner: %s. %d %s will return to the queue.", e.Justification, strings.TrimPrefix(e.Owner, "user:"), e.Findings, plural(e.Findings, "finding", "findings"))
-		notif := &domain.Notification{Kind: domain.NotifyAcceptanceEnding, Title: title, Body: body, Link: "/workflow", CreatedAt: now}
+		notif := &domain.Notification{Kind: domain.NotifyAcceptanceEnding, Title: title, Body: body, Link: "/workflow?sel=" + e.ID.String(), CreatedAt: now}
 		if cerr := nt.CreateNotification(ctx, tenantID, notif); cerr != nil && err == nil {
 			err = cerr
 		}

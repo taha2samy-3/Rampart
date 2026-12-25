@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { en } from '@/lib/i18n/en';
 import { mockFetch, renderApp } from '@/test/helpers';
 
 afterEach(() => {
@@ -130,5 +132,13 @@ describe('the Notifiers page', () => {
     expect(within(pkgs).getByText('old-chat')).toBeInTheDocument();
     expect(within(pkgs).getByText('Nothing')).toBeInTheDocument();
     expect(within(pkgs).getByText('No connector')).toBeInTheDocument();
+  });
+
+  it('has words for every event that a connector may ask for', () => {
+    const crd = readFileSync('../deploy/crds/connector.yaml', 'utf8');
+    const list = /\n( +)events:\n[\s\S]*?enum:\n((?: +- \w+\n)+)/.exec(crd)?.[2] ?? '';
+    const events = [...list.matchAll(/- (\w+)/g)].map((m) => m[1]);
+    expect(events).toContain('acceptance_requested');
+    expect(Object.keys(en.notifiers.events).sort()).toEqual(events.sort());
   });
 });

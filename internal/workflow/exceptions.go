@@ -160,10 +160,11 @@ func (s *Service) CoverFindings(ctx context.Context, st ExceptionStore, tenantID
 // check is one exception whose findings are to be compared with its condition.
 type check struct {
 	exception *exception.Exception
-	state     exception.State // as it is kept now; the zero value for a new exception
-	next      exception.State // as it will be
-	fresh     bool            // there is no acceptance for what it says
-	ids       []uuid.UUID     // active findings that match, at most one more than it may take
+	state     exception.State        // as it is kept now; the zero value for a new exception
+	next      exception.State        // as it will be
+	asked     *domain.RiskAcceptance // what now waits for a person because of it
+	fresh     bool                   // there is no acceptance for what it says
+	ids       []uuid.UUID            // active findings that match, at most one more than it may take
 	total     int
 }
 
@@ -233,6 +234,10 @@ func (s *Service) SyncExceptions(ctx context.Context, tenantID uuid.UUID) error 
 		})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("exception %s: %w", c.next.Ref(), err))
+			continue
+		}
+		if c.asked != nil {
+			s.announceAsked(ctx, c.asked)
 		}
 	}
 	return errors.Join(errs...)
@@ -337,6 +342,7 @@ func (s *Service) ask(ctx context.Context, st ExceptionStore, tenantID uuid.UUID
 		if err := s.note(ctx, st, ra, "risk_acceptance_requested", exception.Actor(ref), now, ra.Justification); err != nil {
 			return err
 		}
+		c.asked = ra
 	} else if err := s.cover(ctx, st, tenantID, c, ra, now); err != nil {
 		return err
 	}

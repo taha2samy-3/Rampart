@@ -2094,9 +2094,12 @@ export const en = {
     events: {
       finding_created: 'New findings',
       digest: 'Digests of large runs',
+      close_held: 'Closes that wait for a decision',
       sla_due_soon: 'Deadlines that are near',
       sla_breached: 'Missed deadlines',
+      acceptance_requested: 'Risk acceptances that wait for a decision',
       acceptance_expiring: 'Risk acceptances that end soon',
+      acceptance_expired: 'Risk acceptances that ended',
       attestation_expiring: 'Attestations that end soon',
       campaign: 'Campaigns',
       automation_policy: 'Automation policies',

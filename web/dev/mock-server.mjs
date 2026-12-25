@@ -724,9 +724,11 @@ const server = http.createServer((req, res) => {
     if (p === '/api/v1/notifications' && req.method === 'GET') {
       const h = (n) => new Date(Date.now() - n * 3600000).toISOString();
       const items = dataMode === 'empty' ? [] : [
+        { id: 'n5', kind: 'acceptance_requested', title: 'omar@acme.example asks to accept the risk of 1 finding in Payments API', body: 'Legacy crypto algorithm in staging environment undergoing migration in Q1. It waits for somebody to approve or reject it.', link: '/workflow?sel=ra-32', created_at: h(1), unread: true },
+        { id: 'n4', kind: 'close_held', title: `Closing ${HELD_CLOSES[0].finding_ids.length} findings of Payments API waits for a decision`, body: 'The run no longer reports them. They stay open until somebody confirms that they are gone, or discards the close.', link: `/workflow?tab=held_closes&sel=${HELD_CLOSES[0].id}`, created_at: h(1.5), unread: true },
         { id: 'n1', kind: 'sla_breached', title: '3 findings passed their deadline', link: '/findings?q=sla%3Abreached', created_at: h(2), unread: true },
         { id: 'n2', kind: 'sla_due_soon', title: 'A finding is due within a day', body: 'Hard-coded JWT signing secret', link: '/findings?q=sla%3Adue%3A1d', created_at: h(7), unread: true },
-        { id: 'n3', kind: 'acceptance_expiring', title: 'A risk acceptance ends in 14 days', body: 'Behind the VPN. Owner: sara@acme.example. 2 findings will return to the queue.', link: '/workflow', created_at: h(60), unread: false },
+        { id: 'n3', kind: 'acceptance_expiring', title: 'A risk acceptance ends in 14 days', body: 'Behind the VPN. Owner: sara@acme.example. 2 findings will return to the queue.', link: '/workflow?sel=ra-31', created_at: h(60), unread: false },
       ];
       return json(res, { items, unread: items.filter((i) => i.unread).length });
     }

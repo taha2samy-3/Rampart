@@ -5488,3 +5488,28 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 - The icon says nothing that the words do not, so it is hidden from screen readers.
 
 **Tests.** `web/src/app/pageTitle.test.tsx` opens every screen of the sidebar: one heading, with the same drawing as its link, and tabs whose icons differ.
+
+## D251: what waits for a decision is said outside the app too (2026-12-25)
+
+**Context.** Two things wait for a person and nobody outside the app was told. A mass close that the guard holds (D22) made a notification in the app only, and its link opened the wrong tab. A risk acceptance that waits for approval (D39), also one that an `Exception` asks for (D231), made none at all: an approver found it only by opening Workflow.
+
+**Decision.**
+
+| Event | When | In the app, for | Through connectors |
+|---|---|---|---|
+| `close_held` | closing findings waits for a decision | everyone | yes, as high |
+| `acceptance_requested` | a risk acceptance waits for approval | everyone | yes, with the highest severity of its findings |
+| `acceptance_expired` | an acceptance ended | everyone | yes (before: the app only) |
+| `acceptance_decided` | somebody else approved, rejected or revoked it | the person who asked | no |
+
+- The first three are in `ConnectorEvents`, so `spec.routing.events` of a Connector may name them. A connector without `events` sends them from now on.
+- A message carries the application's name when all of its findings are of one application, so routing by application works. One about several applications does not go to a connector that names some (D249).
+- **One message per run** for held closes, however many scopes of it are held. It is sent after everything that can fail the run, so a retried run does not repeat it.
+- A request that is approved at once, because the tenant asks for no approval, is not announced: nobody has to do anything.
+- The answer goes to one person, so it is not sent to a channel. A token that asked has no list to read and is told nothing.
+- Each link opens the acceptance or the held close itself. The warning that an acceptance ends soon does so too.
+- The message goes out after the decision is stored. One that cannot be stored or sent is logged and undoes nothing.
+
+**Limits.** Everyone in the tenant sees the first three in the app, not only those who may decide. A connector is a channel or an address list: Rampart does not write to the e-mail of one person.
+
+**Tests.** `internal/ingest/held_close_announce_test.go`, `internal/ingest/announce_held_internal_test.go`, `internal/store/acceptance_announce_test.go` (on PostgreSQL: who sees what, a refused decision, an exception that is looked at twice), and `web/src/routes/notifiers/notifiers.test.tsx`, which fails when an event of the CRD has no words in the web app.

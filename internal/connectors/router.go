@@ -184,9 +184,10 @@ func (r *NotificationRouter) RouteNotification(ctx context.Context, tenantID uui
 	})
 }
 
-// RoutePolicyNotification sends what an automation policy says (D230) with the connectors it names. Naming one is a choice,
+// RoutePolicyNotification sends a notification that has a severity and an application of its own: what an automation policy
+// says (D230), a held close or a risk acceptance that waits (D251). An automation policy may name connectors. Naming one is a choice,
 // so neither its routing nor its last health check stops the message: a failed send is retried. Without names it goes where
-// the routing of each connector lets it, as the event automation_policy.
+// the routing of each connector lets it, as the event the notification's kind names.
 func (r *NotificationRouter) RoutePolicyNotification(ctx context.Context, tenantID uuid.UUID, n *domain.Notification, severity, appName string, names []string) []error {
 	msg := r.message(tenantID, n)
 	msg.Severity, msg.AppName = severity, appName
@@ -270,7 +271,7 @@ func (r *NotificationRouter) message(tenantID uuid.UUID, n *domain.Notification)
 	}
 	sev := "medium"
 	switch n.Kind {
-	case domain.NotifySLABreached:
+	case domain.NotifySLABreached, domain.NotifyCloseHeld:
 		sev = "high"
 	case domain.NotifyAcceptanceEnding:
 		sev = "low"

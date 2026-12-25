@@ -404,6 +404,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		r.logger.Info("build provenance: no trusted roots (provenance.trustedRootsFile), so uploads are refused with 503")
 	}
 	queryAPI.SetScorer(scorer)
+	queryAPI.SetNotificationRouter(notifRouter)
 	queryAPI.SetAnalysisLimits(r.cfg.Analysis.MaxInFlight, r.cfg.Analysis.ManualCooldown)
 	if analysisSvc != nil {
 		queryAPI.SetAnalysisDispatcher(analysisSvc)
@@ -412,6 +413,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	// Inbound signed webhooks for ticket updates & resolution requests (D27, Milestone 3.2)
 	wfService := workflow.New(storeBackend)
 	wfService.SetScorer(scorer)
+	wfService.SetNotificationRouter(notifRouter)
 	inboundHandler := connectors.NewInboundWebhookHandler(storeBackend, wfService, secretResolver).
 		WithSettings(storeBackend).WithLogger(r.logger).WithRateLimit(r.cfg.Limits.WebhookPerMinute).
 		WithTrackerConnections(trackerResolver.Connections()) // docs/51 step 1.4: no dial per webhook
@@ -500,6 +502,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 		expiry := workflow.New(storeBackend)
 		expiry.SetScorer(scorer)
+		expiry.SetNotificationRouter(notifRouter)
 		go workflow.RunExpirySweeper(ctx, expiry, sys, sysPool, 15*time.Minute, r.logger)
 		// An exception that is applied, changed or deleted takes effect within half a minute (D231).
 		go workflow.RunExceptionSync(ctx, expiry, sys, sysPool, 30*time.Second, r.logger)
