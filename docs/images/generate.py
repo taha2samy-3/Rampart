@@ -86,7 +86,7 @@ def system_context():
     s = Svg(1200, 690, "System context", "What Rampart connects to. It consumes scanner output; it does not scan.")
     s.box(420, 270, 360, 180, "Rampart", ["ingest · deduplicate · correlate", "score risk · enforce SLA", "route remediation · report posture"], "core", 24, 13)
     left = [("CI pipelines and scanners", "SARIF · CycloneDX · native JSON", False),
-            ("Dependency-Track", "SBOM analysis · SCA findings · triage", True),
+            ("Package analyzers", "extra vulnerability sources, as containers", True),
             ("Kubernetes clusters", "PolicyReport · Trivy Operator reports", False),
             ("Vulnerability feeds", "NVD · OSV · EPSS · KEV · CWE", False),
             ("Identity provider", "OIDC · SAML · SCIM", False)]
@@ -121,7 +121,7 @@ def architecture():
     s.box(420, 236, 140, 70, "enrich", ["aliases · CVSS", "EPSS · KEV"], "write")
     s.box(420, 346, 140, 70, "policy", ["risk · SLA · CEL", "read models"], "write")
     s.box(250, 346, 150, 70, "notify", ["Jira · Slack", "webhooks"], "write")
-    s.box(80, 346, 150, 70, "sync", ["Dependency-Track", "pull · push · forward"], "write")
+    s.box(80, 346, 150, 70, "sync", ["ticket connectors", "open · read back"], "write")
     s.box(80, 456, 150, 60, "scheduler", ["periodic jobs"], "write")
     s.arrow([(230, 271), (250, 271)], "write")
     s.arrow([(400, 271), (420, 271)], "write")

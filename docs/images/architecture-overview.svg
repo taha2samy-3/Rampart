@@ -32,8 +32,8 @@
 <text x="325.0" y="403.0" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">webhooks</text>
 <rect x="80" y="346" width="150" height="70" rx="10" fill="#E6FAF8" stroke="#0E9F9A" stroke-width="1.5"/>
 <text x="155.0" y="369.0" font-size="14" font-weight="700" fill="#0B5E5B" text-anchor="middle">sync</text>
-<text x="155.0" y="386.0" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">Dependency-Track</text>
-<text x="155.0" y="403.0" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">pull · push · forward</text>
+<text x="155.0" y="386.0" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">ticket connectors</text>
+<text x="155.0" y="403.0" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">open · read back</text>
 <rect x="80" y="456" width="150" height="60" rx="10" fill="#E6FAF8" stroke="#0E9F9A" stroke-width="1.5"/>
 <text x="155.0" y="482.5" font-size="14" font-weight="700" fill="#0B5E5B" text-anchor="middle">scheduler</text>
 <text x="155.0" y="499.5" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">periodic jobs</text>

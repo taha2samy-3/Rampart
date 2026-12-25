@@ -7,9 +7,12 @@
 
 # Rampart — cloud-native ASPM in Go
 
-A Kubernetes-native Application Security Posture Management platform. It takes the output of every security scanner, deduplicates it, ties it to applications, scores risk with real context, enforces deadlines, pushes fixes into developer tools, and reports posture. It covers the DefectDojo and ArmorCode use case as one Go binary with its own CRDs and operator, PostgreSQL, and object storage, and it integrates with Dependency-Track as a first-class source.
+A Kubernetes-native Application Security Posture Management platform. It takes the output of every security scanner, deduplicates it, ties it to applications, scores risk with real context, enforces deadlines, pushes fixes into developer tools, and reports posture. It covers the DefectDojo and ArmorCode use case as one Go binary with its own CRDs and operator, PostgreSQL, and object storage. It keeps the SBOM of every application and matches its packages to vulnerabilities itself.
 
-Status: **Phase 0 and the core of Phase 1 are built** (ingest, merge, PostgreSQL with row-level security, sign-in, operator, Helm chart, web UI shell). The rest follows the [roadmap](docs/09-roadmap.md); see its status section for what is done and what is not. The name is a working proposal.
+Status: **0.4.0 is a trial version, not 1.0.** The five phases of the [roadmap](docs/09-roadmap.md) are built and tested in CI on a throwaway cluster. Known limits before 1.0:
+
+- Every member of a tenant can read every application of that tenant. Roles limit what a member may change, not yet what they may see.
+- Sign-in with a real Okta or Entra ID, tickets in a real Jira or GitHub, and a real mail server have not been tried: CI uses stand-ins for them.
 
 ## Quick start (Docker Compose)
 
@@ -19,7 +22,19 @@ cd deploy/compose
 docker compose up -d --build    # PostgreSQL, object store, Dex, Rampart (UI included)
 ```
 
-Open http://localhost:8080. `init.sh` prints the accounts: two demo users in Dex (single sign-on) and the first administrator inside Rampart. Details in [deploy/compose/README.md](deploy/compose/README.md). On Kubernetes, `deploy/helm/rampart` installs the same thing; the notes printed by `helm install` say where the first administrator's password is.
+Open http://localhost:8080. `init.sh` prints the accounts: two demo users in Dex (single sign-on) and the first administrator inside Rampart. Details in [deploy/compose/README.md](deploy/compose/README.md).
+
+## Install on Kubernetes
+
+The chart's own database needs the [CloudNativePG](https://cloudnative-pg.io) operator in the cluster first (or set `database.cnpg.enabled=false` and give your own PostgreSQL). The parsers are separate images, and a values file inside the chart delivers them: without it, most uploads are refused.
+
+```sh
+helm pull oci://ghcr.io/taha2samy-3/charts/rampart --version 0.4.0 --untar
+helm install rampart ./rampart --namespace rampart-system --create-namespace \
+  -f rampart/values-parsers-v1-init.yaml
+```
+
+`values-parsers-v1-init.yaml` works on any supported cluster. `values-parsers-v1.yaml` mounts the parsers as image volumes instead, which needs Kubernetes 1.35 and containerd 2.1 or newer. For a small trial add `--set database.cnpg.instances=1` and smaller disks (`database.cnpg.storage.size`, `seaweedfs.persistence.size`). The notes printed at the end say where the first administrator's password is. Every value is in [docs/37](docs/37-helm-values.md).
 
 **The CRDs.** Every CustomResourceDefinition is a file in [deploy/crds](deploy/crds) (one per kind), and all of them are in one file, [deploy/rampart-crds.yaml](deploy/rampart-crds.yaml), written by `hack/crds-bundle.py` and checked in CI:
 
@@ -27,7 +42,7 @@ Open http://localhost:8080. `init.sh` prints the accounts: two demo users in Dex
 kubectl apply --server-side -f https://raw.githubusercontent.com/taha2samy-3/Rampart/main/deploy/rampart-crds.yaml
 ```
 
-The Helm chart carries the same files in its `crds/` folder, and Helm installs that folder on the first install only: it never updates it on an upgrade. So apply the file above before upgrading to a release that changes a CRD. What each resource means is in [docs/04-crds.md](docs/04-crds.md).
+The Helm chart carries the same files in its `crds/` folder, and Helm installs that folder on the first install only: it never updates it on an upgrade. So before an upgrade apply the same file of the version you go to: put its tag, for example `v0.4.0`, in place of `main` in the address. What each resource means is in [docs/04-crds.md](docs/04-crds.md).
 
 ## How people sign in
 
@@ -41,7 +56,7 @@ The Helm chart carries the same files in its `crds/` folder, and Helm installs t
 
 ![Architecture overview](docs/images/architecture-overview.svg)
 
-- **Write path**: `ingest-gateway` receives reports, `parser` normalizes, fingerprints and merges, `enrich` adds vulnerability intelligence, `policy` scores and sets deadlines, `notify` and `sync` talk to ticketing tools and Dependency-Track.
+- **Write path**: `ingest-gateway` receives reports, `parser` normalizes, fingerprints and merges, `enrich` matches packages and adds vulnerability intelligence, `policy` scores and sets deadlines, `notify` and `sync` talk to chat, mail and ticketing tools.
 - **Read path**: `query-api` serves the API and SSO sessions, `web-ui` is a static single-page application.
 - **Control plane**: CRDs hold configuration; the `operator` reconciles them into the database. Findings never live in etcd.
 - **State**: PostgreSQL (also the job queue) and S3-compatible object storage.
@@ -62,7 +77,7 @@ Start with 00 and 02, then use 16 for anything precise. Document 16 is normative
 | [07 Enterprise](docs/07-enterprise.md) | Multi-tenancy, access, audit, data protection, operations |
 | [08 Tech stack](docs/08-tech-stack.md) | Library choices and repository layout |
 | [09 Roadmap](docs/09-roadmap.md) | Phases, exit criteria, way of working, open decisions |
-| [10 Dependency-Track](docs/10-dependency-track-integration.md) | The four integration flows, mapping, triage sync |
+| [10 Dependency-Track](docs/10-dependency-track-integration.md) | History: the integration was removed (D129, D156) and its job is built in |
 | [11 API design](docs/11-api-design.md) | Route families, conventions, endpoints, events, CLI |
 | [12 Database schema](docs/12-database-schema.md) | PostgreSQL sketch and the changes required by the review |
 | [13 Frontend](docs/13-frontend.md) | Stack, structure, how it talks to the backend, visual direction |
@@ -95,13 +110,12 @@ Start with 00 and 02, then use 16 for anything precise. Document 16 is normative
 | | |
 |---|---|
 | [Ingestion pipeline](docs/images/ingestion-pipeline.svg) | [CRDs and control plane](docs/images/crd-control-plane.svg) |
-| [Dependency-Track flows](docs/images/dependency-track-flows.svg) | [Finding lifecycle](docs/images/finding-lifecycle.svg) |
+| [Risk score](docs/images/risk-score.svg) | [Finding lifecycle](docs/images/finding-lifecycle.svg) |
 | [Deployment modes](docs/images/deployment-modes.svg) | [SSO login flow](docs/images/sso-flow.svg) |
 | [Frontend layout](docs/images/frontend-layout.svg) | [Domain model](docs/images/domain-model.svg) |
-| [Risk score](docs/images/risk-score.svg) | [Integration tiers](docs/images/integration-tiers.svg) |
+| [Held close](docs/images/held-close.svg) | [Integration tiers](docs/images/integration-tiers.svg) |
 | [Connector lifecycle](docs/images/connector-lifecycle.svg) | [CI federation](docs/images/ci-federation.svg) |
-| [Held close](docs/images/held-close.svg) | [Dependency-Track sync](docs/images/dependency-track-sync.svg) |
 
 ## Six decisions in one paragraph
 
-CRDs hold configuration and summaries, PostgreSQL holds findings (ADR 0001). PostgreSQL through River is the job queue, NATS is optional (ADR 0002). SARIF and CycloneDX are first-class inputs and OpenVEX is the triage vocabulary (ADR 0003). One binary with `-target` selects ingestion, workers, API, UI or operator, so receiving reports and showing them never share a process in production (ADR 0004). Tenancy is `tenant_id` with row-level security, mapped to the namespaces a tenant owns (ADR 0005). Dependency-Track is the SCA system of record when connected (ADR 0006).
+CRDs hold configuration and summaries, PostgreSQL holds findings (ADR 0001). PostgreSQL through River is the job queue, NATS is optional (ADR 0002). SARIF and CycloneDX are first-class inputs and OpenVEX is the triage vocabulary (ADR 0003). One binary with `-target` selects ingestion, workers, API, UI or operator, so receiving reports and showing them never share a process in production (ADR 0004). Tenancy is `tenant_id` with row-level security, mapped to the namespaces a tenant owns (ADR 0005). Dependency-Track was to be the SCA system of record (ADR 0006); that one is superseded, and Rampart matches packages itself (D142 to D144).
