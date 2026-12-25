@@ -1,39 +1,66 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { finding, mockFetch, renderApp } from '@/test/helpers';
+import type { VulnerabilitySummary } from '@/api/types';
+import { mockFetch, renderApp } from '@/test/helpers';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
-function cve(i: number, id: string, appId: string, epss?: number, kev = false) {
-  const row = finding(i, 'critical');
-  Object.assign(row.finding, { vulnerability_id: id, application_id: appId, asset_id: `asset-${i}`, title: `Title of ${id}` });
-  // 150 points of the EPSS factor are not a probability: the probability is on the breakdown.
-  Object.assign(row.risk, { epss_score: epss, has_kev: kev, factors: [{ name: 'EPSS_HIGH', points: 150, reason: 'EPSS exploitation probability is >= 50%' }] });
-  return row;
-}
+const vuln = (id: string, over: Partial<VulnerabilitySummary> = {}): VulnerabilitySummary => ({
+  id, title: `Title of ${id}`, severity: 'high', risk_score: 640, kev: false, applications: 1, assets: 1, open_findings: 1, ...over,
+});
+const cells = (id: string) => within(screen.getByText(id).closest('tr')!).getAllByRole('cell').map((c) => c.textContent);
 
 describe('Vulnerabilities', () => {
-  it('groups the open findings by CVE, counts the applications, and shows the real EPSS and KEV', async () => {
-    mockFetch({ loggedIn: true, findings: [cve(1, 'CVE-2021-44228', 'app-a', 0.97, true), cve(2, 'CVE-2021-44228', 'app-b', 0.97, true), cve(3, 'CVE-2020-1', 'app-a', undefined, false)] });
+  it("shows the server's counts, and does not call an unknown probability zero", async () => {
+    mockFetch({ loggedIn: true, vulnerabilityList: () => ({ total: 4, items: [
+      vuln('CVE-2021-44228', { severity: 'critical', risk_score: 990, epss_score: 0.97, kev: true, applications: 12, assets: 40, open_findings: 1250 }),
+      vuln('CVE-2020-1'), vuln('CVE-2020-2', { epss_score: 0 }), vuln('CVE-2020-3', { epss_score: 0.0004, title: 'CVE-2020-3' }),
+    ] }) });
     renderApp('/vulnerabilities');
-    const table = await screen.findByRole('table', { name: 'Vulnerabilities by CVE' });
-    const log4j = within(table).getByText('CVE-2021-44228').closest('tr')!;
-    expect(within(log4j).getByText('97.0%')).toBeInTheDocument(); // not 150.0%
-    expect(within(log4j).getByText('CISA KEV')).toBeInTheDocument();
-    const cells = within(log4j).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells).toContain('2'); // two applications
-    const other = within(table).getByText('CVE-2020-1').closest('tr')!;
-    expect(within(other).getByText('—')).toBeInTheDocument(); // no EPSS known
-    expect(within(other).queryByText('CISA KEV')).toBeNull();
+    await screen.findByRole('table', { name: 'Vulnerabilities' });
+    expect(cells('CVE-2021-44228')).toEqual(['CVE-2021-44228Title of CVE-2021-44228', 'Critical', '990', '97.0%', 'Yes, in KEV', '12', '40', '1250']);
+    expect(cells('CVE-2020-1').slice(3, 5)).toEqual(['Not known', 'Not in KEV']);
+    expect(cells('CVE-2020-2')[3]).toBe('0.0%');
+    expect(cells('CVE-2020-3').slice(0, 4)).toEqual(['CVE-2020-3', 'High', '640', '<0.1%']); // an id is not repeated as its title
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('4 vulnerabilities');
+    const open = screen.getByRole('link', { name: '1250 open findings of CVE-2021-44228' });
+    expect(new URL(open.getAttribute('href')!, 'http://x').searchParams.get('q')).toBe('cve:CVE-2021-44228 state:open,under_investigation,affected');
   });
 
-  it('reports a failed load instead of "No vulnerabilities tracked"', async () => {
-    mockFetch({ loggedIn: true, findings: 'error' });
+  it('searches and pages on the server', async () => {
+    const asked: string[] = [];
+    mockFetch({ loggedIn: true, vulnerabilityList: (p) => {
+      asked.push(p.toString());
+      if (p.get('q') || p.get('kev')) return { items: [], total: 0 };
+      return p.get('cursor') ? { items: [vuln('CVE-2')], total: 2 } : { items: [vuln('CVE-1')], total: 2, next_cursor: 'next' };
+    } });
+    const user = userEvent.setup();
+    renderApp('/vulnerabilities');
+    await user.click(await screen.findByRole('button', { name: 'Show more' }));
+    expect(await screen.findByText('CVE-2')).toBeInTheDocument();
+    expect(screen.getByText('CVE-1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Known to be exploited (CISA KEV)' }));
+    expect(await screen.findByText('No vulnerability matches')).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: 'Id or title' }), ' log4j ');
+    await waitFor(() => expect(asked.at(-1)).toBe('q=log4j&kev=true'));
+    expect(asked).toContain('cursor=next');
+    expect(asked.filter((a) => a.startsWith('q='))).toHaveLength(1); // not one request for each letter
+  });
+
+  it('says that nothing is open, and reports a failed load as one', async () => {
+    mockFetch({ loggedIn: true });
+    const { unmount } = renderApp('/vulnerabilities');
+    expect(await screen.findByText('No open vulnerabilities')).toBeInTheDocument();
+    unmount();
+    mockFetch({ loggedIn: true, vulnerabilityList: 'error' });
     renderApp('/vulnerabilities');
     expect(await screen.findByText('Vulnerabilities could not be loaded.', undefined, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.queryByText('No vulnerabilities tracked')).toBeNull();
+    expect(screen.queryByText('No open vulnerabilities')).toBeNull();
   });
 });

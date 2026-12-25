@@ -441,7 +441,7 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 			} else if strings.HasPrefix(v.Raw, "due:") {
 				dStr := strings.TrimPrefix(v.Raw, "due:")
 				if dur, err := parseDurationStr(dStr); err == nil {
-					orClauses = append(orClauses, fmt.Sprintf("sla_due_date BETWEEN NOW() AND NOW() + $%d::interval", curIdx))
+					orClauses = append(orClauses, fmt.Sprintf("sla_due_date BETWEEN NOW() AND NOW() + $%d::interval AND sla_paused_at IS NULL AND state IN ('open', 'under_investigation', 'affected')", curIdx))
 					args = append(args, fmt.Sprintf("%d seconds", int(dur.Seconds())))
 					curIdx++
 				}

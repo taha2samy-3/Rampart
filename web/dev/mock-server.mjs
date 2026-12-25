@@ -87,7 +87,6 @@ const APP_ROWS = [
   { id: 'a0000001-0000-4000-8000-000000000003', slug: 'search', name: 'Search', business_criticality: 'medium', internet_facing: true, open: bands(0, 1, 2, 4), risk_score: 640, exposure_count: 1, sla_breached: 0, last_scan: day(21) },
   { id: 'a0000001-0000-4000-8000-000000000004', slug: 'ledger', name: 'Ledger', business_criticality: 'high', internet_facing: false, open: bands(0, 0, 0, 0), risk_score: 0, exposure_count: 0, sla_breached: 0 },
 ];
-const TREND = Array.from({ length: 30 }, (_, i) => ({ day: new Date(Date.now() - (29 - i) * 86_400_000).toISOString().slice(0, 10), value: Math.round(70 + Math.sin(i / 4) * 8 + i * 0.6) }));
 const OVERVIEW = () => ({
   changes: { since: day(1), new: 14, reopened: 2, fixed: 9 },
   open: bands(3, 10, 11, 7),
@@ -98,6 +97,8 @@ const OVERVIEW = () => ({
     { id: 'f0000000-0000-4000-8000-000000000003', title: 'Server-side request forgery in webhook fetch', band: 'high', due: day(2), app_slug: 'billing', app_name: 'Billing' },
   ],
   sla: { within: 41, late: 7, breached: 5, adherence: 41 / 53 },
+  posture_score: 759,
+  posture_loss: { open_findings: 167, deadlines: 34, not_scanned: 40 },
   top_apps: APP_ROWS.filter((a) => a.risk_score > 0),
   coverage_gaps: [APP_ROWS[2], APP_ROWS[3]],
 });
@@ -356,10 +357,12 @@ const VIEWS = [
   { id: 'v-02', tenant_id: 't-1', owner: 'omar@acme.example', name: 'Open Secrets in Git', query: 'category:secrets state:open', is_shared: true },
 ];
 
+const inv = (id, name, kind, application, counts, components = 0) => ({ id, name, kind, application_id: application && 'a0000001-0000-4000-8000-000000000001', application_name: application,
+  critical_findings: counts[0], high_findings: counts[1], medium_findings: counts[2], low_findings: counts[3], total_findings: counts.reduce((a, b) => a + b, 0), component_count: components, last_seen_at: new Date().toISOString() });
 const INVENTORY = [
-  { id: 'inv-1', name: 'github.com/acme/checkout', type: 'repository', criticality: 'critical', environment: 'production', internet_facing: true, owner: 'sara.ahmed@acme.example', last_seen: new Date().toISOString() },
-  { id: 'inv-2', name: 'github.com/acme/billing', type: 'repository', criticality: 'high', environment: 'production', internet_facing: false, owner: 'omar@acme.example', last_seen: new Date().toISOString() },
-  { id: 'inv-3', name: 'registry.acme.example/checkout:v2.14', type: 'container_image', criticality: 'critical', environment: 'production', internet_facing: true, owner: 'sara.ahmed@acme.example', last_seen: new Date().toISOString() },
+  inv('inv-1', 'github.com/acme/checkout', 'repository', 'Checkout', [3, 6, 4, 2], 48),
+  inv('inv-2', 'github.com/acme/billing', 'repository', 'Billing', [0, 3, 5, 1], 112),
+  inv('inv-3', 'registry.acme.example/checkout', 'image', undefined, [0, 0, 0, 0]),
 ];
 const PROOFS = {
   'ra-31': [
@@ -717,24 +720,15 @@ const server = http.createServer((req, res) => {
     if (p === '/api/v1/applications') return json(res, { items: APP_ROWS });
     // D93: one application over time. Deterministic, so screenshots and tests are stable: a critical spike that is
     // worked down, highs that creep up, a steady medium/low backlog, and new against fixed per day.
-    const at = /^\/api\/v1\/applications\/([^/]+)\/trend$/.exec(p);
-    if (at) {
-      const n = Math.min(180, Math.max(7, Number(url.searchParams.get('days')) || 90));
-      const points = Array.from({ length: n }, (_, i) => {
-        const t = i / (n - 1);
-        const d = new Date(Date.now() - (n - 1 - i) * 86_400_000).toISOString().slice(0, 10);
-        const wave = Math.sin(i / 4);
-        return {
-          day: d,
-          critical: Math.max(0, Math.round(1 + 7 * Math.exp(-((t - 0.35) ** 2) / 0.02) + (t > 0.8 ? 1 : 0))),
-          high: Math.round(6 + 7 * t + 1.5 * wave),
-          medium: Math.round(22 - 6 * t + 2 * Math.sin(i / 7)),
-          low: Math.round(14 + 2 * Math.sin(i / 9)),
-          new: Math.max(0, Math.round(2 + 2 * Math.sin(i / 3) + (i % 11 === 0 ? 5 : 0))),
-          fixed: Math.max(0, Math.round(2 + 1.8 * Math.cos(i / 4) + (i % 13 === 0 ? 4 : 0))),
-        };
+    if (/^\/api\/v1\/applications\/[^/]+\/trend$/.test(p)) return json(res, history(url.searchParams, 1));
+    // D247: the same for the whole tenant. The last day is what OVERVIEW says is open, and 5 are late.
+    if (p === '/api/v1/dashboards/charts') {
+      return json(res, {
+        ...history(url.searchParams, 0),
+        mttr: [{ band: 'critical', days: 4.2, fixed: 9 }, { band: 'high', days: 11.6, fixed: 21 }, { band: 'medium', days: 38.4, fixed: 14 }, { band: 'low', days: 62.0, fixed: 4 }],
+        late_applications: [{ id: APP_ROWS[0].id, slug: 'checkout', name: 'Checkout', late: 4, open: 15 }, { id: APP_ROWS[1].id, slug: 'billing', name: 'Billing', late: 1, open: 9 }],
+        late_teams: [{ name: 'payments', late: 4, open: 15 }, { name: '', late: 1, open: 16 }],
       });
-      return json(res, { days: n, points, aging: { under_30: 18, d30_90: 14, d90_180: 9, over_180: 4 } });
     }
     const am = /^\/api\/v1\/applications\/([^/]+)\/summary$/.exec(p);
     if (am) {
@@ -742,6 +736,8 @@ const server = http.createServer((req, res) => {
       if (!a) return problem(res, 404, 'Application not found', 'No such application.');
       return json(res, {
         ...a,
+        posture_score: 1000 - openLoss(a),
+        posture_loss: { open_findings: openLoss(a), deadlines: 0, not_scanned: 0 },
         context: {
           business_criticality: a.business_criticality,
           internet_facing: a.internet_facing,
@@ -1056,7 +1052,6 @@ const server = http.createServer((req, res) => {
       });
     }
     if (p === '/api/v1/dashboards/overview') return json(res, OVERVIEW());
-    if (p === '/api/v1/metrics/trend') return json(res, { metric: 'open', points: TREND });
     if (p === '/api/v1/uploads/direct' && req.method === 'POST') {
       return json(res, { ingestRunId: '00000001-aaaa-bbbb-cccc-000000000001', status: 'completed' }, 201);
     }
@@ -1615,6 +1610,17 @@ const server = http.createServer((req, res) => {
       });
     }
     if (p === '/api/v1/inventory') return json(res, { assets: INVENTORY });
+    if (p === '/api/v1/vulnerabilities') {
+      const many = dataMode === 'empty' ? [] : [
+        { id: 'CVE-2024-3094', title: 'Malicious code in xz-utils', severity: 'critical', risk_score: 1000, epss_score: 0.862, kev: false, applications: 1, assets: 1, open_findings: 1 },
+        { id: 'CVE-2021-44228', title: 'Remote code execution in Apache Log4j', severity: 'critical', risk_score: 1000, epss_score: 0.944, kev: true, applications: 14, assets: 61, open_findings: 1284 },
+        { id: 'CVE-2024-21626', title: 'Container breakout through a leaked file descriptor in runc', severity: 'high', risk_score: 520, epss_score: 0.0004, kev: false, applications: 3, assets: 9, open_findings: 9 },
+        { id: 'GHSA-7jwh-3vrq-q3m8', title: 'pgproto3 SQL Injection via Protocol Message Size Overflow', severity: 'medium', risk_score: 280, kev: false, applications: 2, assets: 2, open_findings: 3 },
+      ];
+      const find = (url.searchParams.get('q') ?? '').toLowerCase();
+      const items = many.filter((v) => `${v.id} ${v.title}`.toLowerCase().includes(find) && (url.searchParams.get('kev') !== 'true' || v.kev));
+      return json(res, { items, total: items.length });
+    }
     if (p === '/api/v1/inventory/components') {
       return json(res, {
         components: [
@@ -1986,17 +1992,46 @@ server.listen(PORT, '127.0.0.1', () => console.log(`rampart mock on http://127.0
 /** The counts of each day (W8), the newest first. The first ten days are from before the direct, vulnerable and licence counts. */
 function snapshots(params) {
   const app = params.get('application_id');
+  const row = APP_ROWS.find((a) => a.id === app);
+  const score = row ? 1000 - openLoss(row) : 759;
   const days = Math.min(60, Number(params.get('limit')) || 90);
   return Array.from({ length: days }, (_, back) => {
     const i = 59 - back;
     const counted = i >= 10;
     return {
       id: `snap-${app ?? 'tenant'}-${i}`, ...(app ? { application_id: app } : {}), snapshot_date: new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10),
-      critical: 2, high: 6, medium: 11, low: 4, info: 0, posture_score: 700 + i, components_total: 310 + Math.floor(i / 6) * 4,
+      critical: 2, high: 6, medium: 11, low: 4, info: 0, posture_score: score - 59 + i, components_total: 310 + Math.floor(i / 6) * 4,
       components_outdated: 64 - Math.floor(i / 9) * 5, components_direct: counted ? 38 + Math.floor(i / 20) : null,
       components_vulnerable: counted ? 21 - Math.floor(i / 12) * 3 + (i > 45 && i < 50 ? 6 : 0) : null,
       license_groups: counted ? { permissive: 280 + Math.floor(i / 6) * 4, 'weak-copyleft': 12, 'strong-copyleft': i > 40 ? 3 : 1, 'network-copyleft': 0 } : null,
       created_at: new Date(Date.now() - back * 86_400_000).toISOString(),
     };
   });
+}
+
+/** The days of the charts. It ends at what is open in the demo: 3, 10, 11 and 7 for the tenant, 3, 6, 4 and 2 for Checkout. */
+function history(params, app) {
+  const n = Math.min(180, Math.max(7, Number(params.get('days')) || 90));
+  const [c, h, m, l] = app ? [3, 6, 4, 2] : [3, 10, 11, 7];
+  const points = Array.from({ length: n }, (_, i) => {
+    const t = i / (n - 1);
+    const left = 1 - t;
+    return {
+      day: new Date(Date.now() - (n - 1 - i) * 86_400_000).toISOString().slice(0, 10),
+      critical: Math.round(c - 2 * left + 6 * Math.exp(-((t - 0.35) ** 2) / 0.02)),
+      high: Math.round(h - 4 * left + 2 * Math.sin(i / 4) * left),
+      medium: Math.round(m + 7 * left + 2 * Math.sin(i / 7) * left),
+      low: Math.round(l + 2 * left + 2 * Math.sin(i / 9) * left),
+      new: Math.max(0, Math.round(1 + 1.4 * Math.sin(i / 3) + (i % 11 === 0 ? 4 : 0))),
+      fixed: Math.max(0, Math.round(1 + 1.3 * Math.cos(i / 4) + (i % 13 === 0 ? 4 : 0))),
+    };
+  });
+  return app
+    ? { days: n, points, aging: { under_30: 7, d30_90: 4, d90_180: 3, over_180: 1 }, due: { overdue: 4, in_7_days: 3, in_30_days: 5, later: 2, paused: 0, none: 1 } }
+    : { days: n, points, aging: { under_30: 14, d30_90: 9, d90_180: 5, over_180: 3 }, due: { overdue: 5, in_7_days: 6, in_30_days: 11, later: 6, paused: 1, none: 2 } };
+}
+
+/** What the open findings of an application of two assets take off its posture score, as the server counts it. */
+function openLoss(a) {
+  return Math.min(750, Math.floor((a.open.critical * 250 + a.open.high * 100 + a.open.medium * 30 + a.open.low * 5) / 2));
 }

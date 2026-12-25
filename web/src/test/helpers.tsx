@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem } from '@/api/types';
+import type { TenantCharts, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilitySummary } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -105,6 +105,8 @@ export interface Scenario {
   customRoles?: RoleItem[] | 'error';
   /** GET /api/v1/people: one page after the other, whatever the search. */
   people?: { items: Person[]; total: number; next_cursor?: string }[] | 'error';
+  /** Pages of GET /vulnerabilities, or a function of the query. */
+  vulnerabilityList?: ((params: URLSearchParams) => { items: VulnerabilitySummary[]; total: number; next_cursor?: string }) | 'error';
   /** GET /api/v1/assistants; a DELETE takes the assistant off the list. */
   assistants?: Assistants | 'error';
   /** The hierarchy nodes the caller holds a role on, and the nodes GET /api/v1/hierarchy lists. */
@@ -119,7 +121,7 @@ export interface Scenario {
   apps?: ReturnType<typeof app>[] | 'error';
   appPages?: Record<string, ReturnType<typeof appPage>>;
   overview?: ReturnType<typeof overviewData> | 'error';
-  trend?: { day: string; value: number }[];
+  charts?: TenantCharts | 'error'; // GET /api/v1/dashboards/charts
   /** Risk acceptances GET /api/v1/risk-acceptances returns (filtered by ?status=). */
   acceptances?: ReturnType<typeof acceptance>[];
   heldCloses?: HeldClose[];
@@ -213,9 +215,22 @@ export function app(i: number, over: Record<string, unknown> = {}) {
 
 export function appPage(i: number, over: Record<string, unknown> = {}) {
   return {
-    ...app(i), sla: { within: 3, late: 1, breached: 1, adherence: 0.6 }, mttr: [{ band: 'high', days: 6.5, fixed: 4 }],
+    ...app(i), posture_score: 250, posture_loss: { open_findings: 750, deadlines: 0, not_scanned: 0 }, sla: { within: 3, late: 1, breached: 1, adherence: 0.6 }, mttr: [{ band: 'high', days: 6.5, fixed: 4 }],
     coverage: [{ asset_id: 'as-1', asset: 'github.com/acme/shop', scanner: 'semgrep', last_scan: '2026-11-11T10:00:00Z' }],
     top_findings: [{ id: 'f-1', title: 'SQL injection in order search', band: 'critical', risk_score: 870, state: 'open', sla_due_date: '2026-11-20T00:00:00Z' }],
+    ...over,
+  };
+}
+
+export function tenantCharts(days = 90, over: Partial<TenantCharts> = {}): TenantCharts {
+  return {
+    days,
+    points: Array.from({ length: days }, (_, i) => ({ day: new Date(Date.UTC(2026, 10, 14 - days + 1 + i)).toISOString().slice(0, 10), critical: 2, high: 5, medium: 9, low: i === 0 ? 1 : 4, new: 1, fixed: i % 2 })),
+    aging: { under_30: 11, d30_90: 6, d90_180: 2, over_180: 1 },
+    due: { overdue: 14, in_7_days: 2, in_30_days: 3, later: 0, paused: 1, none: 0 },
+    mttr: [{ band: 'high', days: 8.25, fixed: 6 }],
+    late_applications: [{ id: 'app-1', slug: 'app-1', name: 'Application 1', late: 13, open: 15 }, { id: 'app-2', slug: 'app-2', name: 'Application 2', late: 1, open: 5 }],
+    late_teams: [{ name: 'payments', late: 13, open: 15 }, { name: '', late: 1, open: 5 }],
     ...over,
   };
 }
@@ -226,6 +241,8 @@ export function overviewData(over: Record<string, unknown> = {}) {
     open: { critical: 2, high: 5, medium: 9, low: 4 },
     overdue: [{ id: 'f-9', title: 'Hard-coded JWT signing secret', band: 'critical', due: '2026-11-05T00:00:00Z', app_slug: 'app-1', app_name: 'Application 1' }],
     overdue_total: 14,
+    posture_score: 620,
+    posture_loss: { open_findings: 303, deadlines: 37, not_scanned: 40 },
     sla: { within: 30, late: 5, breached: 5, adherence: 0.75 },
     top_apps: [app(1), app(2, { risk_score: 400, open: { critical: 0, high: 1, medium: 0, low: 0 } })],
     coverage_gaps: [app(3, { last_scan: undefined })],
@@ -371,6 +388,10 @@ export function mockFetch(sc: Scenario): Calls {
       sc.assistants = { ...sc.assistants, items: sc.assistants.items.filter((a) => a.id !== id) };
       return new Response(null, { status: 204 });
     }
+    if (path === '/api/v1/vulnerabilities') {
+      if (sc.vulnerabilityList === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      return json(sc.vulnerabilityList?.(new URL(url, 'http://x').searchParams) ?? { items: [], total: 0 });
+    }
     if (path === '/api/v1/people') {
       if (sc.people === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
       const pages = sc.people ?? [{ items: [], total: 0 }];
@@ -415,7 +436,7 @@ export function mockFetch(sc: Scenario): Calls {
     }
     if (path.startsWith('/api/v1/applications/') && path.endsWith('/trend')) {
       const points = Array.from({ length: 14 }, (_, i) => ({ day: `2026-11-${String(i + 1).padStart(2, '0')}`, critical: i % 3, high: 4 + (i % 2), medium: 6, low: 2, new: i % 4, fixed: 1 + (i % 3) }));
-      return json({ days: 14, points, aging: { under_30: 5, d30_90: 3, d90_180: 1, over_180: 1 } });
+      return json({ days: 14, points, aging: { under_30: 5, d30_90: 3, d90_180: 1, over_180: 1 }, due: { overdue: 2, in_7_days: 1, in_30_days: 4, later: 3, paused: 0, none: 0 } });
     }
     if (path.startsWith('/api/v1/applications/') && path.endsWith('/freshness')) {
       return json({
@@ -470,7 +491,10 @@ export function mockFetch(sc: Scenario): Calls {
       if (init?.method === 'PATCH') return sc.groupRefusal ? json({ title: sc.groupRefusal, status: 400 }, 400) : json(grp);
       return json({ group: grp, finding_ids: fIds, applications: sc.groupApps ?? [] });
     }
-    if (path === '/api/v1/metrics/trend') return json({ metric: 'open', points: sc.trend ?? [] });
+    if (path === '/api/v1/dashboards/charts') {
+      if (sc.charts === 'error') return json({ type: 'u', title: 'boom', status: 500, request_id: 'req_ch' }, 500);
+      return json(sc.charts ?? tenantCharts(Number(new URL(url, 'http://x').searchParams.get('days'))));
+    }
     if (path === '/api/v1/retention') {
       if (sc.retention === 'error') return json({ title: 'Could not read the retention policies', status: 500 }, 500);
       return json(sc.retention ?? { enabled: true, periods: [], resources: [], problems: [] });

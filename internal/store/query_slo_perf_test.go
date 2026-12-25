@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -257,6 +258,27 @@ func TestQuerySLO(t *testing.T) {
 		if p95 > p95Limit {
 			explain(c.params)
 		}
+	}
+	// The pages that add up every open finding are measured and reported, not held to the budget of a list (D246, D247).
+	for _, path := range []string{"/api/v1/dashboards/overview", "/api/v1/dashboards/charts?days=90", "/api/v1/vulnerabilities?limit=50"} {
+		var durs []time.Duration
+		for range 5 {
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+path, nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			start := time.Now()
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.Copy(io.Discard, res.Body)
+			_ = res.Body.Close()
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("%s: status %d", path, res.StatusCode)
+			}
+			durs = append(durs, time.Since(start))
+		}
+		sort.Slice(durs, func(i, j int) bool { return durs[i] < durs[j] })
+		t.Logf("SLO %-40s median=%-10s slowest=%-10s reported only", path, durs[2].Round(time.Millisecond), durs[4].Round(time.Millisecond))
 	}
 	if failed {
 		t.Fatalf("at least one query is over the p95 budget of %s", p95Limit)

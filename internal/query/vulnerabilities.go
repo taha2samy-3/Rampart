@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"rampart/internal/domain"
 	"rampart/internal/enrich"
@@ -37,6 +39,83 @@ type VulnerabilityRefresher interface {
 // vulnIDPattern is what an identifier may hold (CVE-2021-44228, GHSA-xxxx-xxxx-xxxx, PYSEC-2020-1, OSV ids).
 // It is checked before the id goes into a filter, so the path cannot carry a query of its own.
 var vulnIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+
+// VulnerabilityLister lists the vulnerabilities of a tenant's open findings.
+type VulnerabilityLister interface {
+	ListVulnerabilities(ctx context.Context, tenantID uuid.UUID, search string, kevOnly bool, after *domain.VulnerabilityPosition, limit int) ([]domain.VulnerabilitySummary, int, error)
+}
+
+// VulnerabilityList is GET /api/v1/vulnerabilities.
+type VulnerabilityList struct {
+	Items      []domain.VulnerabilitySummary `json:"items"`
+	Total      int                           `json:"total"` // of every page
+	NextCursor string                        `json:"next_cursor,omitempty"`
+}
+
+// handleListVulnerabilities lists the vulnerabilities of the open findings, counted over all of them.
+func (a *API) handleListVulnerabilities(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := a.resolveTenant(r)
+	if err != nil {
+		problem(w, http.StatusUnauthorized, "unauthorized", "Authentication required")
+		return
+	}
+	st, ok := a.store.(VulnerabilityLister)
+	if !ok {
+		problem(w, http.StatusNotImplemented, "unsupported", "The list of vulnerabilities needs PostgreSQL")
+		return
+	}
+	q := r.URL.Query()
+	search := strings.TrimSpace(q.Get("q"))
+	if len(search) > 200 || strings.ContainsRune(search, 0) || !utf8.ValidString(search) {
+		problem(w, http.StatusBadRequest, "validation", "q is at most 200 characters of text")
+		return
+	}
+	kev := q.Get("kev")
+	if kev != "" && kev != "true" && kev != "false" {
+		problem(w, http.StatusBadRequest, "validation", "kev is true or false")
+		return
+	}
+	limit := 50
+	if s := q.Get("limit"); s != "" {
+		if limit, err = strconv.Atoi(s); err != nil || limit < 1 || limit > 200 {
+			problem(w, http.StatusBadRequest, "validation", "limit is a number from 1 to 200")
+			return
+		}
+	}
+	var after *domain.VulnerabilityPosition
+	if c := q.Get("cursor"); c != "" {
+		if after = decodeVulnerabilityCursor(c); after == nil {
+			problem(w, http.StatusBadRequest, "validation", "The cursor is not valid")
+			return
+		}
+	}
+	items, total, err := st.ListVulnerabilities(r.Context(), tenantID, search, kev == "true", after, limit+1)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "listing vulnerabilities failed", "err", err)
+		problem(w, http.StatusInternalServerError, "internal", "Failed to list the vulnerabilities")
+		return
+	}
+	out := VulnerabilityList{Items: items, Total: total}
+	if len(items) > limit {
+		out.Items = items[:limit]
+		last := out.Items[limit-1]
+		out.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(last.RiskScore) + " " + last.ID))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func decodeVulnerabilityCursor(s string) *domain.VulnerabilityPosition {
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return nil
+	}
+	score, id, ok := strings.Cut(string(raw), " ")
+	n, err := strconv.ParseInt(score, 10, 32)
+	if !ok || err != nil || id == "" || !utf8.ValidString(id) || strings.ContainsRune(id, 0) {
+		return nil
+	}
+	return &domain.VulnerabilityPosition{RiskScore: int(n), ID: id}
+}
 
 // VulnerabilityResponse is GET /api/v1/vulnerabilities/{id} (docs/11).
 type VulnerabilityResponse struct {

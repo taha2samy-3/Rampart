@@ -34,20 +34,20 @@ func TestAppBandTrend_OnPostgreSQL(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	pts, err := appStore.AppBandTrend(ctx, tn.ID, app.ID, 30)
-	if err != nil || len(pts) != 30 {
-		t.Fatalf("30 days: %d %v", len(pts), err)
+	h, err := appStore.ApplicationHistory(ctx, tn.ID, app.ID, 30)
+	if err != nil || len(h.Points) != 30 || h.Days != 30 {
+		t.Fatalf("30 days: %+v %v", h, err)
 	}
+	pts := h.Points
 	first, mid, last := pts[0], pts[len(pts)-6], pts[len(pts)-1]
-	if first.Bands["critical"] != 0 || mid.Bands["critical"] != 1 || mid.Bands["high"] != 1 || last.Bands["critical"] != 1 || last.Bands["high"] != 0 {
-		t.Fatalf("first %v, five days ago %v, today %v", first.Bands, mid.Bands, last.Bands)
+	if first.Critical != 0 || mid.Critical != 1 || mid.High != 1 || last.Critical != 1 || last.High != 0 {
+		t.Fatalf("first %+v, five days ago %+v, today %+v", first, mid, last)
 	}
-	if pts[len(pts)-11].New != 2 {
-		t.Fatalf("two findings first seen ten days ago: %+v", pts[len(pts)-11])
+	if last.Day != now.Format(time.DateOnly) || pts[len(pts)-11].New != 2 {
+		t.Fatalf("two findings first seen ten days ago: %+v, and today is %s", pts[len(pts)-11], last.Day)
 	}
-	aging, err := appStore.AppAging(ctx, tn.ID, app.ID)
-	if err != nil || aging.Under30 != 2 {
+	if h.Aging.Under30 != 2 {
 		// the fixed one keeps state open in this fixture; both are under 30 days old
-		t.Fatalf("aging: %+v %v", aging, err)
+		t.Fatalf("aging: %+v", h.Aging)
 	}
 }

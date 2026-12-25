@@ -85,6 +85,7 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 
 | Method and path | Purpose |
 |---|---|
+| `GET /vulnerabilities` | The vulnerabilities of the open findings, the highest score first, counted over all of them; `q`, `kev`, `limit`, `cursor` (D246) |
 | `GET /vulnerabilities/{id}` | Canonical record with aliases, CVSS, EPSS, KEV, SSVC, references |
 | `GET /vulnerabilities/{id}/impact` | Applications and assets affected in this tenant |
 | `GET /taxonomies`, `GET /taxonomies/{id}/status` | Frameworks and per-control status; `?application=`, `?format=csv` (built, D52) |
@@ -115,6 +116,7 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | Method and path | Purpose |
 |---|---|
 | `GET /dashboards/overview` | Posture score, open by band, trend, MTTR, SLA (built as `GET /overview` and `GET /trends`, D43) |
+| `GET /dashboards/charts?days=90` | The charts of the tenant: open by band per day, new and fixed, ages, deadlines, time to fix, late findings by application and team (D247) |
 | `GET /metrics/trend?metric=open\|new\|closed\|mttr&interval=day` | Time series from read models |
 | `GET /retention` | How long each kind of data of the tenant is kept, and whether the configuration, a `ClusterRetentionPolicy` or a `RetentionPolicy` says so (D244) |
 | `GET /reports` | The schedules (`ScheduledReport`), when each comes next, and the reports that were made (D241) |

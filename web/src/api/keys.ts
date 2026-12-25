@@ -43,7 +43,7 @@ export const qk = {
   },
   scoring: () => ['scoring'] as const,
   overview: () => ['overview'] as const,
-  trend: (metric: string, days: number) => ['trend', metric, days] as const,
+  charts: (days?: number) => (days === undefined ? (['charts'] as const) : (['charts', days] as const)),
   heldCloses: {
     all: () => ['held-closes'] as const,
     list: (decision?: string) => ['held-closes', 'list', decision ?? ''] as const,
@@ -93,7 +93,7 @@ export const qk = {
   },
   vulnerabilities: {
     all: () => ['vulnerabilities'] as const,
-    list: () => ['vulnerabilities', 'list'] as const,
+    list: (q: string, kev: boolean) => ['vulnerabilities', 'list', q, kev] as const,
   },
   parsers: {
     all: () => ['parsers'] as const,

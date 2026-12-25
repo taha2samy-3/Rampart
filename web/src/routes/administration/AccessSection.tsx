@@ -98,48 +98,50 @@ export function AccessSection() {
         {bindings.isError && <ProblemMessage problem={toProblem(bindings.error)} title={t('admin.accessFailed')} onRetry={() => void bindings.refetch()} />}
         {bindings.data && rows.length === 0 && <EmptyState className="p-0 text-left" title={t('admin.accessEmpty')} />}
         {rows.length > 0 && (
-          <Table aria-label={t('admin.accessTable')}>
-            <colgroup><col /><col className="w-[140px]" /><col className="w-[170px]" /><col className="w-[240px]" /><col className="w-[180px]" /></colgroup>
-            <THead>
-              <tr>
-                <Th>{t('admin.accessWho')}</Th>
-                <Th>{t('admin.accessKind')}</Th>
-                <Th>{t('admin.accessRole')}</Th>
-                <Th>{t('admin.accessWhere')}</Th>
-                <Th align="end"><span className="sr-only">{t('admin.remove')}</span></Th>
-              </tr>
-            </THead>
-            <TBody>
-              {rows.map((b) => (
-                <Tr key={b.id}>
-                  <Td className="truncate" title={b.resource ? undefined : `${t('admin.accessBy')}: ${b.created_by.replace(/^user:/, '')}`}>
-                    {b.subject}
-                    {b.idp && <span className="text-ink-2"> {t('admin.viaIdp', { idp: b.idp })}</span>}
-                  </Td>
-                  <Td>{t(`admin.kinds.${b.subject_kind || 'user'}`)}</Td>
-                  <Td className="truncate" title={b.problem ? t('admin.bindingBroken', { problem: b.problem }) : b.role}>
-                    {roleName(b.role)}
-                    {b.problem && <span className="block whitespace-normal text-12 font-semibold">{t('admin.bindingBroken', { problem: b.problem })}</span>}
-                  </Td>
-                  <Td className="truncate" title={where(b)}>{where(b)}</Td>
-                  <Td align="end" className="truncate">
-                    {b.resource ? (
-                      <span className="leading-7 text-ink-2" title={t('admin.fromResourceHint', { resource: b.resource })}>{t('admin.fromResource', { resource: b.resource })}</span>
-                    ) : (
-                      <Button
-                        variant="ghost"
-                        aria-label={t('admin.removeLabel', { role: b.role.startsWith('custom:') ? roleName(b.role) : roleName(b.role).toLowerCase(), who: b.subject, app: where(b) })}
-                        disabled={remove.isPending}
-                        onClick={() => remove.mutate(b.id)}
-                      >
-                        {t('admin.remove')}
-                      </Button>
-                    )}
-                  </Td>
-                </Tr>
-              ))}
-            </TBody>
-          </Table>
+          <div className="overflow-x-auto">
+            <Table aria-label={t('admin.accessTable')} className="min-w-[760px]">
+              <colgroup><col /><col className="w-[140px]" /><col className="w-[170px]" /><col className="w-[240px]" /><col className="w-[180px]" /></colgroup>
+              <THead>
+                <tr>
+                  <Th>{t('admin.accessWho')}</Th>
+                  <Th>{t('admin.accessKind')}</Th>
+                  <Th>{t('admin.accessRole')}</Th>
+                  <Th>{t('admin.accessWhere')}</Th>
+                  <Th align="end"><span className="sr-only">{t('admin.remove')}</span></Th>
+                </tr>
+              </THead>
+              <TBody>
+                {rows.map((b) => (
+                  <Tr key={b.id}>
+                    <Td className="truncate" title={b.resource ? undefined : `${t('admin.accessBy')}: ${b.created_by.replace(/^user:/, '')}`}>
+                      {b.subject}
+                      {b.idp && <span className="text-ink-2"> {t('admin.viaIdp', { idp: b.idp })}</span>}
+                    </Td>
+                    <Td>{t(`admin.kinds.${b.subject_kind || 'user'}`)}</Td>
+                    <Td className="truncate" title={b.problem ? t('admin.bindingBroken', { problem: b.problem }) : b.role}>
+                      {roleName(b.role)}
+                      {b.problem && <span className="block whitespace-normal text-12 font-semibold">{t('admin.bindingBroken', { problem: b.problem })}</span>}
+                    </Td>
+                    <Td className="truncate" title={where(b)}>{where(b)}</Td>
+                    <Td align="end" className="truncate">
+                      {b.resource ? (
+                        <span className="leading-7 text-ink-2" title={t('admin.fromResourceHint', { resource: b.resource })}>{t('admin.fromResource', { resource: b.resource })}</span>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          aria-label={t('admin.removeLabel', { role: b.role.startsWith('custom:') ? roleName(b.role) : roleName(b.role).toLowerCase(), who: b.subject, app: where(b) })}
+                          disabled={remove.isPending}
+                          onClick={() => remove.mutate(b.id)}
+                        >
+                          {t('admin.remove')}
+                        </Button>
+                      )}
+                    </Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          </div>
         )}
       </div>
     </section>

@@ -16,7 +16,9 @@ export function invalidateTopic(qc: QueryClient, topic: string) {
   switch (topic) {
     case 'findings':
       inv(qk.findings.all());
+      inv(qk.vulnerabilities.all());
       inv(qk.overview());
+      inv(qk.charts());
       inv(qk.applications.list());
       inv(qk.groups.all());
       break;

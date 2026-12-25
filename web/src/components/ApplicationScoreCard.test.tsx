@@ -27,7 +27,7 @@ const mockApp: ApplicationPage = {
   sla_breached: 3,
   mttr: [],
   coverage: [],
-  top_findings: [],
+  posture_score: 0, posture_loss: { open_findings: 750, deadlines: 0, not_scanned: 0 }, top_findings: [],
 };
 
 const BUILTIN = { critical: 800, high: 600, medium: 300 };

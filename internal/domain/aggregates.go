@@ -94,12 +94,20 @@ type CoverageRow struct {
 	LastScan time.Time `json:"last_scan"`
 }
 
+// PostureLoss is the points that are taken off the posture score, and for what. With the score they are 1000.
+type PostureLoss struct {
+	OpenFindings int `json:"open_findings"`
+	Deadlines    int `json:"deadlines"`
+	NotScanned   int `json:"not_scanned"`
+}
+
 // AppDetail is the summary of one application with what the application page adds to it.
 type AppDetail struct {
 	AppSummary
-	SLA      SLAStanding   `json:"sla"`
-	MTTR     []MTTR        `json:"mttr"`
-	Coverage []CoverageRow `json:"coverage"`
+	PostureLoss PostureLoss   `json:"posture_loss"`
+	SLA         SLAStanding   `json:"sla"`
+	MTTR        []MTTR        `json:"mttr"`
+	Coverage    []CoverageRow `json:"coverage"`
 	// OpenByCategory counts the open findings by category and band: category -> band -> count.
 	OpenByCategory map[string]map[string]int `json:"open_by_category"`
 	// FamilyCategories is what each scanner family produced for this application, open or not: the categories a
@@ -136,6 +144,7 @@ type Overview struct {
 	OverdueTotal int              `json:"overdue_total"`
 	SLA          SLAStanding      `json:"sla"`
 	PostureScore int              `json:"posture_score"`
+	PostureLoss  PostureLoss      `json:"posture_loss"`
 	TopApps      []AppSummary     `json:"top_apps"`
 	// Gaps are applications that have not been scanned for 14 days, or never.
 	Gaps []AppSummary `json:"coverage_gaps"`
@@ -147,4 +156,62 @@ type TrendPoint struct {
 	Open   int       `json:"open"`   // active at the end of the day
 	New    int       `json:"new"`    // first seen that day
 	Closed int       `json:"closed"` // fixed that day
+}
+
+// BandTrendPoint is the end of one day: the open findings by risk band, how many were first seen that day and how many
+// were fixed.
+type BandTrendPoint struct {
+	Day      string `json:"day"` // UTC, 2006-01-02
+	Critical int    `json:"critical"`
+	High     int    `json:"high"`
+	Medium   int    `json:"medium"`
+	Low      int    `json:"low"`
+	New      int    `json:"new"`
+	Fixed    int    `json:"fixed"`
+}
+
+// AgeBuckets counts the open findings by how long they have been open (docs/06 section 4: past 90 days is its own
+// problem).
+type AgeBuckets struct {
+	Under30 int `json:"under_30"`
+	To90    int `json:"d30_90"`
+	To180   int `json:"d90_180"`
+	Over180 int `json:"over_180"`
+}
+
+// DueBuckets counts the open findings by when they have to be fixed. Every open finding is in exactly one of them.
+type DueBuckets struct {
+	Overdue int `json:"overdue"`
+	Week    int `json:"in_7_days"`
+	Month   int `json:"in_30_days"` // after the 7 days
+	Later   int `json:"later"`
+	Paused  int `json:"paused"` // the clock stands still
+	None    int `json:"none"`   // no deadline
+}
+
+// LateGroup is an application or a team with open findings past their deadline. ID and Slug are an application's; the
+// team without a name stands for the applications that name none.
+type LateGroup struct {
+	ID   *uuid.UUID `json:"id,omitempty"`
+	Slug string     `json:"slug,omitempty"`
+	Name string     `json:"name"`
+	Late int        `json:"late"`
+	Open int        `json:"open"`
+}
+
+// RiskHistory is what the charts of a tenant or of one application are drawn from (D93, D247).
+type RiskHistory struct {
+	Days   int              `json:"days"`
+	Points []BandTrendPoint `json:"points"`
+	Aging  AgeBuckets       `json:"aging"`
+	Due    DueBuckets       `json:"due"`
+}
+
+// TenantCharts is the history of a tenant with its time to fix and where the late findings are.
+type TenantCharts struct {
+	RiskHistory
+	MTTR     []MTTR      `json:"mttr"`
+	LateApps []LateGroup `json:"late_applications"` // the ten with the most late findings
+	// LateTeams are the ten teams with the most, by the team of the application (its resource, else its catalog entity).
+	LateTeams []LateGroup `json:"late_teams"`
 }

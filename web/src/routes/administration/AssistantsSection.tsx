@@ -38,7 +38,7 @@ export function AssistantsSection() {
       {q.isError && <div className="mt-3"><ProblemMessage problem={toProblem(q.error)} title={t('admin.assistantsFailed')} onRetry={() => void q.refetch()} /></div>}
       {data && (
         <>
-          <dl className="m-0 mt-3 grid max-w-[640px] gap-3">
+          <dl className="m-0 mt-3 grid max-w-[640px] grid-cols-[minmax(0,1fr)] gap-3">
             <div>
               <dt className="mb-1 text-13">{t(data.url ? 'admin.assistantsUrl' : 'admin.assistantsOff')}</dt>
               {data.url && <dd className="m-0"><CommandLine command={data.url} /></dd>}

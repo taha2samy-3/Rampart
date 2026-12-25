@@ -65,12 +65,6 @@ describe('component policies and snapshots (W5, W8)', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('Overview shows an honest empty state when no snapshot exists', async () => {
-    mockFetch({ loggedIn: true, role: 'admin' });
-    renderApp('/overview');
-    expect(await screen.findByText('No daily snapshot recorded yet.')).toBeInTheDocument();
-  });
-
   it('Overview renders tenant scan coverage gaps with team and missing categories (B4/B6)', async () => {
     mockFetch({
       loggedIn: true,

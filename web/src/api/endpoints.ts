@@ -1,6 +1,6 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TrendPoint, TriageBody, TriageResult, BulkBody, BulkResult, Person, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
-  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, AppTrendPoint, AgeBuckets, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
+import type { RiskHistory, TenantCharts, AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TriageBody, TriageResult, BulkBody, BulkResult, Person, VulnerabilitySummary, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
+  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 /** The same, with the sign-in methods of one tenant: its own identity providers are listed for it only. */
@@ -172,10 +172,7 @@ export async function listApplications(signal?: AbortSignal): Promise<AppSummary
 }
 export const getApplication = (id: string, signal?: AbortSignal) => get<ApplicationPage>(`/api/v1/applications/${encodeURIComponent(id)}/summary`, { signal });
 export const getOverview = (signal?: AbortSignal) => get<Overview>('/api/v1/dashboards/overview', { signal });
-export async function getTrend(metric: 'open' | 'new' | 'closed', days: number, signal?: AbortSignal): Promise<TrendPoint[]> {
-  const raw = await get<{ points?: TrendPoint[] | null }>('/api/v1/metrics/trend', { query: { metric, days }, signal });
-  return raw.points ?? [];
-}
+export const getTenantCharts = (days: number, signal?: AbortSignal) => get<TenantCharts>('/api/v1/dashboards/charts', { query: { days }, signal });
 
 export async function getNotifications(signal?: AbortSignal): Promise<NotificationList> {
   const raw = await get<{ items?: AppNotification[] | null; unread?: number }>('/api/v1/notifications', { signal });
@@ -209,6 +206,10 @@ export const listRoles = (signal?: AbortSignal) => get<RoleCatalogue>('/api/v1/r
 export async function listPeople(args: { q?: string; cursor?: string; signal?: AbortSignal }): Promise<Page<Person> & { total: number }> {
   const raw = await get<{ items?: Person[] | null; total?: number; next_cursor?: string }>('/api/v1/people', { query: { q: args.q || undefined, cursor: args.cursor, limit: 50 }, signal: args.signal });
   return { items: raw.items ?? [], total: raw.total ?? 0, nextCursor: raw.next_cursor ?? '' };
+}
+export async function listVulnerabilities(args: { q?: string; kev?: boolean; cursor?: string; signal?: AbortSignal }): Promise<Page<VulnerabilitySummary> & { total: number }> {
+  const raw = await get<{ items: VulnerabilitySummary[]; total: number; next_cursor?: string }>('/api/v1/vulnerabilities', { query: { q: args.q || undefined, kev: args.kev ? 'true' : undefined, cursor: args.cursor }, signal: args.signal });
+  return { items: raw.items, total: raw.total, nextCursor: raw.next_cursor ?? '' };
 }
 export async function listAssistants(signal?: AbortSignal): Promise<Assistants> {
   const raw = await get<Omit<Assistants, 'items'> & { items?: Assistant[] | null }>('/api/v1/assistants', { signal });
@@ -295,7 +296,7 @@ export const getApplicationChanges = (id: string, range: { from: string; to: str
   get<ApplicationChanges>(`/api/v1/applications/${encodeURIComponent(id)}/changes`, { query: range, signal });
 export const getApplicationCompliance = (id: string, signal?: AbortSignal) => get<AppCompliance>(`/api/v1/applications/${encodeURIComponent(id)}/compliance`, { signal });
 export const getApplicationTrend = (id: string, days: number, signal?: AbortSignal) =>
-  get<{ days: number; points: AppTrendPoint[]; aging: AgeBuckets }>(`/api/v1/applications/${encodeURIComponent(id)}/trend?days=${days}`, { signal });
+  get<RiskHistory>(`/api/v1/applications/${encodeURIComponent(id)}/trend?days=${days}`, { signal });
 export const getApplicationFreshness = (id: string, signal?: AbortSignal) =>
   get<ApplicationFreshness>(`/api/v1/applications/${encodeURIComponent(id)}/freshness`, { signal });
 /** The SBOMs of an application, newest first; an empty track means every track (D159). */

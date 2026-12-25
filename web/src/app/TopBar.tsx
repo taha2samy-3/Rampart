@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from '@tanstack/react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate, useRouter } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { externalURL, navigateTo } from '@/lib/nav';
 import { getNotifications, getTenants, logout, markNotificationsRead, qk, switchTenant, toProblem } from '@/api';
@@ -12,17 +12,26 @@ import { shortAge } from '@/lib/format';
 import { useTheme, type ThemePreference } from '@/lib/theme';
 import { useSession } from './session';
 
+/** What outlives a change of tenant: how to sign in, and who is signed in. Bootstrap shows those, so they are read again in place. */
+const KEPT = [qk.uiConfig(), qk.session(), qk.permissions(), qk.tenants()];
+const ofTheTenant = { predicate: ({ queryKey }: Query) => !KEPT.some((k) => k.every((part, i) => queryKey[i] === part)) };
+
 function TenantSwitcher() {
   const { t } = useTranslation();
   const { session } = useSession();
+  const router = useRouter();
   const qc = useQueryClient();
   const toast = useToast();
   const tenants = useQuery({ queryKey: qk.tenants(), queryFn: getTenants, staleTime: 60_000 });
   const m = useMutation({
     mutationFn: (slug: string) => switchTenant(slug),
     onSuccess: async (_d, slug) => {
-      // The session rotates on the server: drop tenant-scoped data, then refetch.
-      qc.removeQueries({ queryKey: qk.findings.all() });
+      // Everything on the screen and in the cache is the other tenant's: it goes at once, and what is shown is read again.
+      await qc.cancelQueries(ofTheTenant);
+      // An id in the address belongs to the other tenant too: back to the section it is in.
+      const [first, , third] = router.state.location.pathname.split('/').filter(Boolean);
+      await router.navigate({ to: `/${(first === 't' ? third : first) ?? 'overview'}` });
+      void qc.resetQueries(ofTheTenant);
       await qc.invalidateQueries({ queryKey: qk.session() });
       await qc.invalidateQueries({ queryKey: qk.permissions() });
       await qc.invalidateQueries({ queryKey: qk.tenants() });
