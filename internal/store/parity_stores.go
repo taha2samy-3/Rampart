@@ -123,6 +123,11 @@ func (s *PostgresStore) ListPoliciesByKind(ctx context.Context, tenantID uuid.UU
 	return out, err
 }
 
+// ListClusterPolicies lists the cluster policies of a kind, which belong to no tenant.
+func (s *PostgresStore) ListClusterPolicies(ctx context.Context, kind string) ([]domain.StoredPolicyObject, error) {
+	return ClusterPolicies(ctx, s.pool, kind)
+}
+
 // ClusterPolicies lists the cluster policies of a kind through a pool of any role that may read them: `rampart maintenance`
 // has only the owner's.
 func ClusterPolicies(ctx context.Context, pool *pgxpool.Pool, kind string) ([]domain.StoredPolicyObject, error) {

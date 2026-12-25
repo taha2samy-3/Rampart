@@ -19,6 +19,7 @@ import (
 	"rampart/internal/config/apply"
 	"rampart/internal/domain"
 	"rampart/internal/enrich"
+	"rampart/internal/operator"
 	"rampart/internal/query"
 	"rampart/internal/retention"
 	"rampart/internal/store"
@@ -156,6 +157,56 @@ func TestClusterRetentionPolicy_DecidesTheLogs(t *testing.T) {
 	mustExec(t, h.pool, `UPDATE cluster_policy SET applied_spec = '{"auditDays":400}' WHERE kind = 'retention'`)
 	if err := run(true); err != nil || there() {
 		t.Fatalf("400 days by the resource: %v, there %v", err, there())
+	}
+}
+
+// D244: what the resources say in the cluster, with the real store: the in-memory one hid that a cluster policy could not be read back.
+func TestRetentionAndHierarchyResources_SayTheirState(t *testing.T) {
+	ctx := context.Background()
+	e := newBindingEnv(t)
+	t.Cleanup(func() { mustExec(t, e.h.pool, `DELETE FROM cluster_policy WHERE kind = 'retention'`) })
+	op := operator.NewOperator(e.h.sys, nil, nil, nil)
+	meta := func(name, ns string) operator.Metadata {
+		return operator.Metadata{Name: name, Namespace: ns, Generation: 1}
+	}
+	policy := func(name, ns, says, want string) {
+		t.Helper()
+		cr, f := &operator.PolicyCR{Metadata: meta(name, ns), Spec: spec(t, says)}, op.ReconcileRetentionPolicy
+		if ns == "" {
+			f = op.ReconcileClusterRetentionPolicy
+		}
+		st, err := f(ctx, cr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := st.GetCondition("Ready"); c.Status+" "+c.Reason != want {
+			t.Errorf("%s/%s: %+v, want %s", ns, name, c, want)
+		}
+	}
+	policy("platform", "", `{"auditDays":400}`, "True Reconciled")
+	policy("default", "", `{"auditDays":500}`, "True Reconciled")
+	policy("platform", "", `{"auditDays":400}`, "False NotInForce")
+	policy("default", e.ns, `{"rawReportsDays":30}`, "True Reconciled")
+	policy("second", e.ns, `{"rawReportsDays":60}`, "False NotInForce")
+
+	node := func(name, says, want, path string) {
+		t.Helper()
+		st, err := op.ReconcileHierarchyNode(ctx, &operator.HierarchyNodeCR{Metadata: meta(name, e.ns), Spec: spec(t, says)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := st.GetCondition("Ready"); c.Status+" "+c.Reason != want || st.Path != path {
+			t.Errorf("node %s: %+v at %q, want %s at %q", name, c, st.Path, want, path)
+		}
+	}
+	node("cards", `{"parent":"retail-banking"}`, "False ParentNotFound", "")
+	node("retail-banking", `{"displayName":"Retail banking"}`, "True Reconciled", "retail_banking")
+	node("cards", `{"parent":"retail-banking"}`, "True Reconciled", "retail_banking.cards")
+	if _, done, err := op.FinalizeHierarchyNode(ctx, &operator.HierarchyNodeCR{Metadata: meta("cards", e.ns)}); err != nil || !done {
+		t.Fatal(done, err)
+	}
+	if n := count(t, e.h.pool, `SELECT count(*) FROM hierarchy_node WHERE tenant_id = $1 AND path = 'retail_banking.cards' AND managed_by = 'none'`, e.h.tenant); n != 1 {
+		t.Errorf("a node outlives its resource: %d", n)
 	}
 }
 

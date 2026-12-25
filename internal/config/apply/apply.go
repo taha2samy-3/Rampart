@@ -1516,8 +1516,20 @@ func (m *MemoryConfigStore) GetTicketTracker(_ context.Context, tenantID uuid.UU
 	return nil, nil
 }
 
-// ListPoliciesByKind lists cluster and tenant policy objects of a given kind.
+// ListClusterPolicies lists the cluster policy objects of a given kind.
+func (m *MemoryConfigStore) ListClusterPolicies(_ context.Context, kind string) ([]domain.StoredPolicyObject, error) {
+	return m.listPolicies(uuid.Nil, kind), nil
+}
+
+// ListPoliciesByKind lists cluster and tenant policy objects of a given kind. Without a tenant it refuses, as PostgreSQL does.
 func (m *MemoryConfigStore) ListPoliciesByKind(_ context.Context, tenantID uuid.UUID, kind string) ([]domain.StoredPolicyObject, error) {
+	if tenantID == uuid.Nil {
+		return nil, domain.ErrInvalidTenantID
+	}
+	return m.listPolicies(tenantID, kind), nil
+}
+
+func (m *MemoryConfigStore) listPolicies(tenantID uuid.UUID, kind string) []domain.StoredPolicyObject {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []domain.StoredPolicyObject
@@ -1538,5 +1550,5 @@ func (m *MemoryConfigStore) ListPoliciesByKind(_ context.Context, tenantID uuid.
 		}
 		return out[i].Name < out[j].Name
 	})
-	return out, nil
+	return out
 }

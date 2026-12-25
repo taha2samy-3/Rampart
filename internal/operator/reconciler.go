@@ -748,16 +748,23 @@ func NewClusterRetentionPolicyReconciler(store apply.ConfigStore) *PolicyReconci
 }
 
 // retentionStatus sets Ready: False when another policy of the same level is in force. Somebody who asked to keep data longer
-// must not read that all is well while it is deleted.
+// must not read that all is well while it is deleted. Without a tenant it is about the cluster's policies.
 func retentionStatus(ctx context.Context, store apply.ConfigStore, tenantID uuid.UUID, ref string, status *PolicyStatus) {
 	ls, ok := store.(interface {
 		ListPoliciesByKind(ctx context.Context, tenantID uuid.UUID, kind string) ([]domain.StoredPolicyObject, error)
+		ListClusterPolicies(ctx context.Context, kind string) ([]domain.StoredPolicyObject, error)
 	})
 	if !ok {
 		status.SetCondition("Ready", "Unknown", "Pending", "this store cannot say which policy is in force")
 		return
 	}
-	stored, err := ls.ListPoliciesByKind(ctx, tenantID, domain.RetentionPolicyKind)
+	var stored []domain.StoredPolicyObject
+	var err error
+	if tenantID == uuid.Nil {
+		stored, err = ls.ListClusterPolicies(ctx, domain.RetentionPolicyKind)
+	} else {
+		stored, err = ls.ListPoliciesByKind(ctx, tenantID, domain.RetentionPolicyKind)
+	}
 	if err != nil {
 		status.SetCondition("Ready", "Unknown", "Pending", "reading the policies failed: "+err.Error())
 		return
