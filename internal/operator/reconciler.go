@@ -17,11 +17,11 @@ import (
 	"rampart/internal/config/apply"
 	"rampart/internal/crosstool"
 	"rampart/internal/domain"
-	"rampart/internal/store"
 	"rampart/internal/exception"
 	"rampart/internal/report"
 	"rampart/internal/risk"
 	"rampart/internal/secrets"
+	"rampart/internal/store"
 
 	"github.com/google/uuid"
 )
