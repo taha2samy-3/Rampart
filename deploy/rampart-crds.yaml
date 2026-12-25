@@ -3464,9 +3464,12 @@ spec:
                         enum:
                           - finding_created
                           - digest
+                          - close_held
                           - sla_due_soon
                           - sla_breached
+                          - acceptance_requested
                           - acceptance_expiring
+                          - acceptance_expired
                           - attestation_expiring
                           - campaign
                           - automation_policy

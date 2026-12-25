@@ -17,6 +17,13 @@ type mockIngestRouter struct {
 	tenantID uuid.UUID
 	appName  string
 	findings []*domain.Finding
+	sent     []routed
+}
+
+// routed is one notification as the router was given it.
+type routed struct {
+	note          *domain.Notification
+	severity, app string
 }
 
 func (m *mockIngestRouter) RouteIngestRunFindings(_ context.Context, tenantID uuid.UUID, appName string, findings []*domain.Finding) []error {
@@ -26,7 +33,8 @@ func (m *mockIngestRouter) RouteIngestRunFindings(_ context.Context, tenantID uu
 	return nil
 }
 
-func (m *mockIngestRouter) RoutePolicyNotification(context.Context, uuid.UUID, *domain.Notification, string, string, []string) []error {
+func (m *mockIngestRouter) RoutePolicyNotification(_ context.Context, _ uuid.UUID, n *domain.Notification, severity, app string, _ []string) []error {
+	m.sent = append(m.sent, routed{n, severity, app})
 	return nil
 }
 

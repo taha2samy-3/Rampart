@@ -33,6 +33,7 @@ import (
 	"rampart/internal/query/grammar"
 	"rampart/internal/risk"
 	"rampart/internal/store"
+	"rampart/internal/workflow"
 )
 
 const (
@@ -57,6 +58,7 @@ type API struct {
 	intel         IntelSource
 	logos         logoCache
 	scorer        *scoring.Scorer
+	router        workflow.Router
 	gw            *ingest.Gateway
 	live          *LiveHub
 	analyzerProbe AnalyzerProbe      // how an external analyzer is tested; nil dials it over gRPC
@@ -107,6 +109,9 @@ func (a *API) feedsFor(ctx context.Context, ids []string) *enrich.FeedStore {
 // SetScorer makes the API explain scores with the same inputs that are stored (application context, no age
 // factor, D28) and report the stored SLA.
 func (a *API) SetScorer(s *scoring.Scorer) { a.scorer = s }
+
+// SetNotificationRouter lets the risk acceptances that wait for a decision reach the connectors (D251).
+func (a *API) SetNotificationRouter(r workflow.Router) { a.router = r }
 
 // breakdown is the explainable score of a finding for the response.
 func (a *API) breakdown(ctx context.Context, tenantID uuid.UUID, f *domain.Finding, vulnIDs []string, feeds *enrich.FeedStore, apps map[uuid.UUID]*domain.Application) risk.ScoreBreakdown {

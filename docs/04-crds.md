@@ -606,6 +606,8 @@ spec:
     minSeverity: high                                  # critical | high | medium | low | info
     applications: [Payments API]                       # names; a message about no single application is then not sent
     events: [finding_created, sla_breached]            # finding_created takes the digest of a large run too
+    # The events: finding_created, digest, close_held, sla_due_soon, sla_breached, acceptance_requested, acceptance_expiring,
+    # acceptance_expired, attestation_expiring, campaign, automation_policy, feed_sync, feed_sync_failed
 
 ---
 # Microsoft Teams Notifier (Power Automate Workflows webhook with Adaptive Cards)

@@ -20,6 +20,7 @@ import (
 type Service struct {
 	store  store.Store
 	scorer Scorer // optional
+	router Router // optional
 	now    func() time.Time
 }
 
@@ -110,7 +111,13 @@ func (s *Service) Request(ctx context.Context, tenantID uuid.UUID, requester str
 		}
 		return s.note(ctx, st, ra, "risk_acceptance_requested", requester, now, ra.Justification)
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	if ra.Status == domain.AcceptancePending {
+		s.announceAsked(ctx, ra)
+	}
+	return out, nil
 }
 
 // Approve lets someone other than the requester approve a pending acceptance, which puts its findings in risk_accepted.
@@ -145,7 +152,11 @@ func (s *Service) Approve(ctx context.Context, tenantID, id uuid.UUID, approver 
 		out = &Outcome{Acceptance: *ra, Applied: applied, Skipped: skipped}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	s.tellRequester(ctx, &out.Acceptance, approver, "")
+	return out, nil
 }
 
 // Reject turns a pending acceptance down, with a reason the requester can read.
@@ -169,7 +180,11 @@ func (s *Service) Reject(ctx context.Context, tenantID, id uuid.UUID, by, reason
 		ra.Status, ra.Approver, ra.DecisionNote, ra.DecidedAt = domain.AcceptanceRejected, by, reason, &now
 		return s.note(ctx, st, ra, "risk_acceptance_rejected", by, now, reason)
 	})
-	return ra, err
+	if err != nil {
+		return nil, err
+	}
+	s.tellRequester(ctx, ra, by, reason)
+	return ra, nil
 }
 
 // Revoke ends an acceptance early (or withdraws a pending one). Findings it still holds go back to where they came from.
@@ -184,7 +199,11 @@ func (s *Service) Revoke(ctx context.Context, tenantID, id uuid.UUID, by, reason
 		out, err = s.revoke(ctx, st, ra, by, reason, now)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	s.tellRequester(ctx, &out.Acceptance, by, reason)
+	return out, nil
 }
 
 func (s *Service) revoke(ctx context.Context, st store.Store, ra *domain.RiskAcceptance, by, reason string, now time.Time) (*Outcome, error) {
@@ -236,22 +255,9 @@ func (s *Service) ExpireDue(ctx context.Context, tenantID uuid.UUID, now time.Ti
 			return n, err
 		}
 		n++
-		s.notifyEnded(ctx, tenantID, ra, now)
+		s.announceEnded(ctx, ra)
 	}
 	return n, nil
-}
-
-// notifyEnded tells the tenant that an acceptance ended and what happened to its findings.
-func (s *Service) notifyEnded(ctx context.Context, tenantID uuid.UUID, ra *domain.RiskAcceptance, now time.Time) {
-	nt, ok := s.store.(store.Notifications)
-	if !ok {
-		return
-	}
-	body := "Its findings stay accepted; look at them again."
-	if ra.OnExpiry == domain.OnExpiryReactivate {
-		body = "Its findings are back in the queue."
-	}
-	_ = nt.CreateNotification(ctx, tenantID, &domain.Notification{Kind: domain.NotifyAcceptanceEnded, Title: "A risk acceptance ended", Body: ra.Justification + ". " + body, Link: "/workflow", CreatedAt: now})
 }
 
 // apply puts the findings of an approved acceptance into risk_accepted. A finding that stopped being active since

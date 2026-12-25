@@ -278,6 +278,7 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	status, reason := domain.RunCompleted, ""
 	stale := 0
 	closed := 0
+	var held []*domain.HeldClose // the closes that wait for a decision
 	for _, name := range order {
 		f := fams[name]
 		if f.stale {
@@ -317,23 +318,7 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 			if err := p.store.CreateHeldClose(ctx, run.TenantID, heldClose); err != nil {
 				return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeCloseFailed, err)
 			}
-			type notificationCreator interface {
-				CreateNotification(ctx context.Context, tenantID uuid.UUID, n *domain.Notification) error
-			}
-			if notifier, ok := p.store.(notificationCreator); ok {
-				n := &domain.Notification{
-					ID:        domain.NewID(),
-					TenantID:  run.TenantID,
-					Kind:      domain.NotifyCloseHeld,
-					Title:     fmt.Sprintf("Mass close held for run %s (%d findings)", run.ID.String()[:8], len(res.HeldFindingIDs)),
-					Body:      fmt.Sprintf("A scan on %s would close %d findings. Review and confirm or discard.", f.scope.ScannerFamily, len(res.HeldFindingIDs)),
-					Link:      fmt.Sprintf("/workflow?held_close=%s", heldClose.ID.String()),
-					CreatedAt: time.Now().UTC(),
-				}
-				if err := notifier.CreateNotification(ctx, run.TenantID, n); err != nil {
-					slog.Warn("ingest: failed to create in-app notification for held close", "error", err, "run_id", run.ID, "held_close_id", heldClose.ID)
-				}
-			}
+			held = append(held, heldClose)
 		}
 	}
 	if stale == len(order) {
@@ -356,19 +341,59 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	if p.router != nil && len(fresh) > 0 && (status == domain.RunCompleted || status == domain.RunCompletedWithErrors) {
 		p.routeRunFindings(ctx, run, fresh)
 	}
+	p.announceHeld(ctx, run, held)
 	p.announceAutomation(ctx, run.TenantID, run.ID)
 	return res, nil
 }
 
-func (p *Processor) routeRunFindings(ctx context.Context, run *domain.IngestRun, fresh []*domain.IngestRunResult) {
-	appName := run.ApplicationID.String()
+// applicationName is what the messages about a run call its application.
+func (p *Processor) applicationName(ctx context.Context, run *domain.IngestRun) string {
 	if appStore, ok := p.store.(interface {
 		GetApplication(context.Context, uuid.UUID, uuid.UUID) (*domain.Application, error)
 	}); ok {
 		if app, err := appStore.GetApplication(ctx, run.TenantID, run.ApplicationID); err == nil && app != nil && app.Name != "" {
-			appName = app.Name
+			return app.Name
 		}
 	}
+	return run.ApplicationID.String()
+}
+
+// announceHeld says once per run, in the app and through the connectors, that closing findings waits for a decision (D251).
+// It comes after everything that can fail the run, so a retried run does not say it twice.
+func (p *Processor) announceHeld(ctx context.Context, run *domain.IngestRun, held []*domain.HeldClose) {
+	if len(held) == 0 {
+		return
+	}
+	findings := 0
+	for _, h := range held {
+		findings += len(h.FindingIDs)
+	}
+	app := p.applicationName(ctx, run)
+	link := "/workflow?tab=held_closes&sel=" + held[0].ID.String()
+	if len(held) > 1 {
+		link = "/workflow?tab=held_closes&run_id=" + run.ID.String()
+	}
+	n := &domain.Notification{ID: domain.NewID(), TenantID: run.TenantID, Kind: domain.NotifyCloseHeld, CreatedAt: time.Now().UTC(), Link: link,
+		Title: fmt.Sprintf("Closing %d findings of %s waits for a decision", findings, app),
+		Body: fmt.Sprintf("The run %s no longer reports them. They stay open until somebody confirms that they are gone, or discards the close.",
+			run.ID.String()[:8])}
+	if st, ok := p.store.(interface {
+		CreateNotification(ctx context.Context, tenantID uuid.UUID, n *domain.Notification) error
+	}); ok {
+		if err := st.CreateNotification(ctx, run.TenantID, n); err != nil {
+			p.logger.WarnContext(ctx, "the notification about a held close was not stored", "run", run.ID, "tenant", run.TenantID, "error", err)
+		}
+	}
+	if p.router == nil {
+		return
+	}
+	for _, err := range p.router.RoutePolicyNotification(ctx, run.TenantID, n, string(domain.SeverityHigh), app, nil) {
+		p.logger.WarnContext(ctx, "the message about a held close was not sent", "run", run.ID, "tenant", run.TenantID, "error", err)
+	}
+}
+
+func (p *Processor) routeRunFindings(ctx context.Context, run *domain.IngestRun, fresh []*domain.IngestRunResult) {
+	appName := p.applicationName(ctx, run)
 
 	keys := make([]string, 0, len(fresh))
 	for _, res := range fresh {

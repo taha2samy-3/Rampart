@@ -110,7 +110,7 @@ What is built (D228, D230): `AutomationPolicy` and `ClusterAutomationPolicy` wit
 ## 6. Exceptions and risk acceptance workflow
 
 1. Analyst (role ≥ triager) requests acceptance with decision, justification (OpenVEX enum when `not_affected`), impact statement, expiry (max from tenant settings, e.g. 180 days), optional proof file.
-2. If `tenant.settings.riskAcceptanceApproval = true`, a user with role ≥ maintainer on the scope (and not the requester) approves; otherwise auto-approved.
+2. If `tenant.settings.riskAcceptanceApproval = true`, a user with role ≥ maintainer on the scope (and not the requester) approves; otherwise auto-approved. A request that waits is announced in the app and through connectors, and the requester is told the answer (D251).
 3. On approval: state → `risk_accepted` / `not_affected`, SLA paused, ticket (if any) commented and transitioned per connector mapping.
 4. Scheduler: 14 d and 1 d before expiry → notification; on expiry → `onExpiry` (`reactivate` → state `open`, SLA resumed or restarted; `notify_only`).
 5. An `Exception` resource asks for the same for every finding that a condition matches, also those of later scans ([04](04-crds.md), D231). Its request is approved by a maintainer of the whole tenant.

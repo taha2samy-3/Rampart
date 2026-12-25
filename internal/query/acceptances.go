@@ -255,6 +255,9 @@ func (a *API) workflow() *workflow.Service {
 	if a.scorer != nil {
 		svc.SetScorer(a.scorer)
 	}
+	if a.router != nil {
+		svc.SetNotificationRouter(a.router)
+	}
 	return svc
 }
 

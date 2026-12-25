@@ -14,6 +14,8 @@ const (
 	NotifyAcceptanceEnding  = "acceptance_expiring"
 	NotifyAcceptanceEnded   = "acceptance_expired"
 	NotifyCloseHeld         = "close_held"
+	NotifyAcceptanceAsked   = "acceptance_requested" // a risk acceptance waits for somebody to decide (D251)
+	NotifyAcceptanceDecided = "acceptance_decided"   // to who asked: it was approved, rejected or revoked (D251)
 	NotifyAttestationEnding = "attestation_expiring" // a manual control's attestation ends in 14 days, then in 1 day (D123)
 	NotifyFeedSync          = "feed_sync"            // a feed sync round finished, every feed well
 	NotifyFeedSyncFailed    = "feed_sync_failed"     // a feed sync round finished with at least one feed failing
@@ -32,8 +34,9 @@ const (
 // ConnectorEvents are the events a connector's spec.routing.events may name (D249): what the notification router is
 // given. finding_created takes the digest of a large run too, which is the same news in one message.
 var ConnectorEvents = []string{
-	EventFindingCreated, EventDigest, NotifySLADueSoon, NotifySLABreached, NotifyAcceptanceEnding, NotifyAttestationEnding,
-	NotifyCampaign, NotifyAutomation, NotifyFeedSync, NotifyFeedSyncFailed,
+	EventFindingCreated, EventDigest, NotifyCloseHeld, NotifySLADueSoon, NotifySLABreached, NotifyAcceptanceAsked,
+	NotifyAcceptanceEnding, NotifyAcceptanceEnded, NotifyAttestationEnding, NotifyCampaign, NotifyAutomation,
+	NotifyFeedSync, NotifyFeedSyncFailed,
 }
 
 // NotificationRecipient is how a notification names its one recipient: the same "user:<e-mail>" the API names the
