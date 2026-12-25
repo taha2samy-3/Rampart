@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { getOverview, getTenantCharts, listTenantCoverage, qk, toProblem } from '@/api';
+import { getOverview, getTenantCharts, listFindings, listTenantCoverage, qk, toProblem } from '@/api';
 import type { LateGroup, Overview, TenantCoverageRow } from '@/api/types';
 import { BandShape, CountBars, DeadlineBar, ProblemMessage, Skeleton } from '@/components';
 import { PostureGauge, PostureOverTime, RiskCharts, TimeToFix } from '@/features/risk/RiskCharts';
@@ -42,6 +42,42 @@ export function OverviewRoute() {
   return <Body ov={ov.data} coverage={cov} />;
 }
 
+const MINE = 'owner:me state:open,under_investigation,affected';
+const MINE_LATE = `${MINE} sla:breached`;
+
+/** What the reader is the owner of. The server knows who `me` is; somebody without an e-mail address owns nothing. */
+function Yours() {
+  const { t } = useTranslation();
+  const count = (q: string) => ({ queryKey: qk.findings.count(q), queryFn: async ({ signal }: { signal: AbortSignal }) => listFindings({ q, sort: '-score', limit: 1, signal }) });
+  const open = useQuery(count(MINE));
+  const total = open.data?.total ?? 0;
+  const late = useQuery({ ...count(MINE_LATE), enabled: total > 0 });
+  const lateTotal = late.data?.total ?? 0;
+  const failed = open.error ?? late.error;
+  const shown = (n: number, more?: boolean) => `${n.toLocaleString()}${more ? '+' : ''}`;
+  return (
+    <section className="mt-6" aria-labelledby="ov-yours" aria-busy={open.isPending}>
+      <h2 id="ov-yours" className="mb-1 text-16 font-semibold">{t('overview.yours')}</h2>
+      {failed ? (
+        <ProblemMessage problem={toProblem(failed)} title={t('overview.yoursFailed')} onRetry={() => void (open.error ? open : late).refetch()} />
+      ) : open.isPending || (total > 0 && late.isPending) ? (
+        <Skeleton className="h-4 w-72" />
+      ) : total === 0 ? (
+        <p className="m-0 text-15 text-ink-2">{t('overview.yoursNone')}</p>
+      ) : (
+        <p className="m-0 text-15">
+          {t('overview.yoursOpen', { count: total, shown: shown(total, open.data?.totalMore) })}{' '}
+          <Link to="/findings" search={{ q: MINE }}>{t('overview.yoursSee')}</Link>
+          <span className={lateTotal > 0 ? 'ms-4 font-semibold' : 'ms-4 text-ink-2'}>
+            {lateTotal > 0 ? t('overview.yoursLate', { count: lateTotal, shown: shown(lateTotal, late.data?.totalMore) }) : t('overview.yoursOnTime')}
+          </span>{' '}
+          {lateTotal > 0 && <Link to="/findings" search={{ q: MINE_LATE }}>{t('overview.yoursSeeLate')}</Link>}
+        </p>
+      )}
+    </section>
+  );
+}
+
 type CoverageState = 'loading' | 'unavailable' | 'failed' | TenantCoverageRow[];
 
 function Body({ ov, coverage }: { ov: Overview; coverage: CoverageState }) {
@@ -64,6 +100,8 @@ function Body({ ov, coverage }: { ov: Overview; coverage: CoverageState }) {
         </section>
         <PostureGauge score={ov.posture_score} loss={ov.posture_loss} />
         </div>
+
+        <Yours />
 
         <section className="mt-6" aria-labelledby="ov-overdue">
           <h2 id="ov-overdue" className="mb-1 text-16 font-semibold">{t('overview.overdue')}</h2>

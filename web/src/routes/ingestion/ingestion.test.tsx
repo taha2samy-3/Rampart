@@ -14,7 +14,7 @@ describe('ingest runs', () => {
     mockFetch({ loggedIn: true, runs: [] });
     const { container } = renderApp('/ingestion');
     expect(await screen.findByText('No ingest runs yet')).toBeInTheDocument();
-    expect(screen.getByText('rampart upload --source default semgrep.sarif')).toBeInTheDocument();
+    expect(screen.getByText('rampart upload semgrep.sarif --parser sarif --source default')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 

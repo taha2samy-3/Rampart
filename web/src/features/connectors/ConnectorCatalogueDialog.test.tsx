@@ -160,7 +160,7 @@ describe('plugin connectors on Ticketing', () => {
       ],
     });
     const { container } = renderApp('/ticketing?tab=bindings');
-    await userEvent.click(await screen.findByRole('button', { name: '+ New Tracker Binding' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a connection' }));
     const catalogue = await screen.findByRole('dialog', { name: 'Connector catalogue' });
     expect(within(catalogue).queryByText('Email (SMTP)')).toBeNull();
     await userEvent.click(within(catalogue).getByText('Installed package'));
@@ -177,7 +177,7 @@ describe('plugin connectors on Ticketing', () => {
   it('says so when no package of the kind is installed', async () => {
     mockFetch({ loggedIn: true, role: 'admin' }); // the default packages: a notifier and a parser
     renderApp('/ticketing?tab=bindings');
-    await userEvent.click(await screen.findByRole('button', { name: '+ New Tracker Binding' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a connection' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Connector catalogue' })).getByText('Installed package'));
     const dialog = await screen.findByRole('dialog', { name: 'Configure Installed package' });
     expect(await within(dialog).findByText('No package of this kind is installed. Install an IntegrationPackage first.')).toBeInTheDocument();

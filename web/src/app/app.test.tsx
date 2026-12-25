@@ -183,7 +183,7 @@ describe('findings route', () => {
     mockFetch({ loggedIn: true, findings: [] });
     const { container } = renderApp('/findings');
     expect(await screen.findByText('No findings yet')).toBeInTheDocument();
-    expect(screen.getByText('rampart upload --source default semgrep.sarif')).toBeInTheDocument();
+    expect(screen.getByText('rampart upload semgrep.sarif --parser sarif --source default')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: 'Finding details' })).toBeNull();

@@ -43,7 +43,7 @@ export function PeopleSection() {
         {q.isError && <ProblemMessage problem={toProblem(q.error)} title={t('admin.peopleFailed')} onRetry={() => void q.refetch()} />}
         {q.data && people.length === 0 && <EmptyState className="p-0 text-left" title={t(search ? 'admin.peopleNoMatch' : 'admin.peopleEmpty', { search })} />}
         {people.length > 0 && (
-          <Table aria-label={t('admin.peopleTitle')} className="min-w-[1006px]">
+          <Table stack aria-label={t('admin.peopleTitle')} className="min-w-[1006px]">
             <colgroup><col /><col className="w-[137px]" /><col className="w-[251px]" /><col className="w-[194px]" /><col className="w-[217px]" /></colgroup>
             <THead>
               <tr>

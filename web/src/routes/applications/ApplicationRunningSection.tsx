@@ -23,7 +23,7 @@ export function ApplicationRunningSection({ app }: { app: ApplicationPage }) {
       ) : (
         <>
           <div className="overflow-x-auto">
-            <Table aria-label={t('running.title')} className="min-w-[869px]">
+            <Table stack aria-label={t('running.title')} className="min-w-[869px]">
               <colgroup><col className="w-[27%]" /><col className="w-[34%]" /><col /><col className="w-[103px]" /></colgroup>
               <THead>
                 <tr>

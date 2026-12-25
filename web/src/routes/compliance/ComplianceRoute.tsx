@@ -100,7 +100,7 @@ export function ComplianceRoute({ search }: { search?: ComplianceSearch } = {}) 
             {status.isError && <StatusError problem={toProblem(status.error)} onRetry={() => void status.refetch()} />}
             {st && (
               <div className="overflow-x-auto">
-                <Table aria-label={t('compliance.tableLabel')} className="min-w-[777px]">
+                <Table stack aria-label={t('compliance.tableLabel')} className="min-w-[777px]">
                   <colgroup><col className="w-[114px]" /><col /><col className="w-[343px]" /><col className="w-[263px]" /></colgroup>
                   <THead>
                     <tr>

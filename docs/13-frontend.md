@@ -61,13 +61,13 @@ Left navigation, in this order:
 | **Inventory** | Assets (by type) with the details, files and analysis of one (D249), Components ("where is this package used"), Asset graph (repo → image → workload) |
 | **Vulnerabilities** | Vulnerability explorer by CVE with impact across the tenant, KEV and EPSS watchlists. A vulnerability's own page has the tabs Description, Severity (the CVSS vector in words), Applications, Links, Raw JSON (D252) |
 | **Reports** | A PDF about now, for one application or all of them; the schedules with when each comes next; what was sent before, and what went wrong with it (D241) |
-| **Workflow** | Risk acceptances (requests, approvals, expiring), closes that wait for a person (D252), Tickets, SLA breaches, My work (assigned to me or my teams) |
+| **Workflow** | Risk acceptances (requests, approvals, expiring), closes that wait for a person (D252), Tickets, SLA breaches. My work is on the overview and in the filters of the findings (`owner:me`, D253) |
 | **Compliance** | Frameworks (OWASP Top 10, CWE Top 25, PCI DSS, ISO 27001, SSDF, ASVS), per-control status, evidence export |
 | **Ingestion** | Ingest runs and the upload, the reports asked for from object storage (D249), and those read in a cluster (D236). Scan sources are on the application page (Sources tab) |
 | **Parsers** | Report parsers by category, SBOM readers, analyzers (services and the built-in matcher) with Test and history; a mapping parser's package (runtime, version, error, used by) in its inspector (D141, D143, D154) |
 | **Policies** | Risk, SLA, Automation (with simulate results), Dedup, Exceptions, Retention |
 | **Feeds** | Where the vulnerability data comes from: each feed, its last sync, its records, Sync and Test, the ClusterFeed in force (D135); advisory sources |
-| **Ticketing** | Tracker containers (`ClusterExternalTracker`, `ExternalTracker`) with Test, tracker bindings (Jira, GitHub, external, filtered by the connector `kind` the server sends), and the tickets and outbox queue (docs/49, D152) |
+| **Ticketing** | Trackers (`ClusterExternalTracker`, `ExternalTracker`) with Test, connections to them (filtered by the connector `kind` the server sends), and the tickets: waiting, failed, opened (docs/49, D152, D253) |
 | **Notifiers** | Notifier connectors (Slack, Teams, email, webhook, plugin), notifier packages, and the catalogue filtered to notifiers. `/integrations` redirects here. Not called "Notifications": that is the person's inbox under the bell (D45, D154) |
 | **Administration** | Users, Teams, Access bindings, Identity providers, Audit log, Tenant settings, AI assistants (how to connect one, who has, and an end to it, D242), API access (guidance; there is no token API, D82) |
 
@@ -182,7 +182,7 @@ Score-bar segments: severity `#55607A`, threat `#B4232A`, context `#D9622B`, red
 - Row height 52 px (two lines) or 36 px in compact density.
 - Everything is left-aligned; numbers that are compared (counts, points, due dates) are right-aligned.
 - Navigation has three unlabeled groups separated by space: what you look at, what you act on, what you configure. The current section is marked by a 3 px bar and weight, not a filled pill.
-- Responsive down to tablet width by collapsing navigation, then facets into a sheet. On phones the overview, a single finding and approvals work; the list is read-only.
+- Responsive down to tablet width by collapsing navigation, then facets into a sheet. On phones the overview, a single finding and approvals work; the list is read-only. A wide table becomes one block a row, each value beside the heading of its column (`Table stack`, D253).
 
 ### Motion
 

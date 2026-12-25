@@ -91,7 +91,7 @@ export function FilterBar({
       {parsed.terms.length > 0 && (
         <ul className="m-0 flex list-none flex-wrap gap-1.5 px-3 pb-2">
           {parsed.terms.map((term, i) => (
-            <li key={term.source + i} className="inline-flex h-6 items-center rounded-ctl border border-rule text-14">
+            <li key={term.source + i} className="inline-flex min-h-6 items-center rounded-ctl border border-rule text-14">
               <span className="ps-2 pe-1">{describeTerm(term)}</span>
               <button
                 type="button"

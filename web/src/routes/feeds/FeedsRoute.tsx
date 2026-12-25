@@ -184,7 +184,7 @@ export function FeedsRoute() {
               ) : shown.length === 0 ? (
                 <EmptyState title={t('feeds.noMatch')}>{t('feeds.noMatchHint')}</EmptyState>
               ) : (
-                <Table aria-label={t('feeds.tableLabel')} className="min-w-[44rem]">
+                <Table stack aria-label={t('feeds.tableLabel')} className="min-w-[44rem]">
                   <THead>
                     <tr>
                       <Th className="w-[32%]">{t('feeds.colFeed')}</Th>
@@ -258,11 +258,11 @@ function FeedRow({ feed, probe, selected, onSelect }: { feed: FeedItem; probe?: 
         {failed && probe?.reachable && <span className="block text-14 text-ink-2">{t('feeds.addressAnswers', { code: probe.status_code })}</span>}
       </Td>
       <Td className="text-ink-2" title={feed.last_sync ? absoluteDateTime(feed.last_sync) : undefined}>
-        {feed.last_sync ? shortAge(feed.last_sync) : '—'}
+        {feed.last_sync ? shortAge(feed.last_sync) : t('feeds.noSync')}
       </Td>
       <Td align="end">{feed.records.toLocaleString()}</Td>
       <Td className="text-ink-2 whitespace-normal">
-        {probe ? (probe.reachable ? t('feeds.reachable', { code: probe.status_code, ms: probe.latency_ms }) : t('feeds.notReachable', { message: probe.error || probe.message })) : '—'}
+        {probe ? (probe.reachable ? t('feeds.reachable', { code: probe.status_code, ms: probe.latency_ms }) : t('feeds.notReachable', { message: probe.error || probe.message })) : t('feeds.notTested')}
       </Td>
     </Tr>
   );

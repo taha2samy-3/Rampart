@@ -44,7 +44,7 @@ export function IdentityProvidersRoute() {
         </EmptyState>
       )}
       {q.data && q.data.items.length > 0 && (
-        <Table aria-label="Identity providers" className="min-w-[1211px]">
+        <div className="overflow-x-auto"><Table stack aria-label="Identity providers" className="min-w-[1211px]">
           <colgroup>
             <col className="w-[160px]" /><col className="w-[69px]" /><col className="w-[87px]" /><col /><col className="w-[149px]" /><col className="w-[229px]" /><col className="w-[251px]" /><col className="w-[87px]" />
           </colgroup>
@@ -64,7 +64,7 @@ export function IdentityProvidersRoute() {
             {q.data.items.map((p) => (
               <Tr key={p.id}>
                 <Td className="font-medium">{p.display_name || p.name}</Td>
-                <Td className="font-mono text-14 uppercase">{p.type}</Td>
+                <Td>{p.type.toUpperCase()}</Td>
                 <Td>{p.scope === 'cluster' ? 'Cluster' : 'Tenant'}</Td>
                 <Td className="font-mono text-14 text-ink-2" title={p.issuer || p.entity_id}>{p.issuer || p.entity_id || '—'}</Td>
                 <Td className="text-14 text-ink-2">
@@ -83,7 +83,7 @@ export function IdentityProvidersRoute() {
               </Tr>
             ))}
           </TBody>
-        </Table>
+        </Table></div>
       )}
     </div>
   );

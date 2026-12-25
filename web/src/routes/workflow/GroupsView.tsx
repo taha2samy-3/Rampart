@@ -101,7 +101,7 @@ export function GroupsView({
     const tabbable = selected?.id ?? rows[0]?.id;
     list = (
       <div className="min-h-0 flex-1 overflow-auto">
-        <Table role="grid" aria-label="Finding groups table" aria-rowcount={rows.length} className="min-w-[823px]">
+        <Table stack role="grid" aria-label="Finding groups table" aria-rowcount={rows.length} className="min-w-[823px]">
           <colgroup>
             <col />
             <col className="w-[149px]" />

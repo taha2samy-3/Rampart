@@ -72,41 +72,40 @@ export function ApplicationAttestSection({ app }: { app: ApplicationPage }) {
           {failed.map(({ fw, s }) => (
             <ProblemMessage key={fw.id} problem={toProblem(s.error)} title={`The controls of ${fw.name} could not be loaded`} onRetry={() => void s.refetch()} />
           ))}
-          {rows.length > 0 && <Table aria-label="Manual controls table">
+          {rows.length > 0 && <Table stack aria-label="Manual controls table">
+            <colgroup><col /><col className="w-[194px]" /><col className="w-[114px]" /><col className="w-[171px]" /><col className="w-[114px]" /><col className="w-[126px]" /><col className="w-[126px]" /></colgroup>
             <THead>
               <tr>
-                <Th>Framework</Th>
                 <Th>Control</Th>
+                <Th>Framework</Th>
                 <Th>Reading</Th>
                 <Th>Owner</Th>
                 <Th>In force until</Th>
                 <Th>Renewal ticket</Th>
-                <Th align="end">Actions</Th>
+                <Th align="end"><span className="sr-only">Actions</span></Th>
               </tr>
             </THead>
             <TBody>
               {rows.map(({ fw, control }) => (
-                <Tr key={`${fw.id}/${control.id}`} className="h-11">
-                  <Td className="text-14 text-ink-2">{fw.name}</Td>
-                  <Td>
-                    <div className="flex flex-col">
-                      <span className="font-medium text-ink">{control.name}</span>
-                      <span className="font-mono text-14 text-ink-2">{control.id}</span>
-                    </div>
+                <Tr key={`${fw.id}/${control.id}`} className="align-top">
+                  <Td className="whitespace-normal py-2">
+                    <span className="block font-medium">{control.name}</span>
+                    <span className="block font-mono text-14 text-ink-2">{control.id}</span>
                   </Td>
-                  <Td>
+                  <Td className="whitespace-normal py-2 text-14 text-ink-2">{fw.name}</Td>
+                  <Td className="py-2">
                     <span className="text-14 text-ink" title={control.reason}>{READING[control.status] ?? control.status}</span>
                   </Td>
-                  <Td className="text-14 text-ink-2">
+                  <Td className="whitespace-normal break-words py-2 text-14 text-ink-2">
                     {control.attestation ? (control.attestation.owner || control.attestation.attested_by).replace(/^(user|team):/, '') : '—'}
                   </Td>
-                  <Td className="text-14 text-ink-2">
+                  <Td className="whitespace-normal break-words py-2 text-14 text-ink-2">
                     {control.attestation && control.status !== 'not_assessed' ? absoluteDate(control.attestation.expires_at) : '—'}
                   </Td>
-                  <Td className="text-14 text-ink-2">
+                  <Td className="whitespace-normal py-2 text-14 text-ink-2">
                     <TicketCell control={control} mayRetry={mayRetry} busy={retry.isPending} onRetry={(id) => retry.mutate(id)} />
                   </Td>
-                  <Td align="end">
+                  <Td align="end" className="py-2">
                     {mayAttest ? (
                       <Button variant="ghost" onClick={() => setAttesting({ framework: fw.id, control })} className="h-7 px-2.5 text-14 text-accent hover:bg-accent/10 hover:text-accent">
                         {control.attestation ? 'Attest again' : 'Attest'}

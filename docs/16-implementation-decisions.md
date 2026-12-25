@@ -5538,3 +5538,27 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Limits.** A held close shows its first five findings by title and the number of the others.
 
 **Tests.** `web/src/routes/findings/findingDetail.test.tsx`, `web/src/routes/vulnerabilities/vulnerabilityDetail.test.tsx`, `web/src/lib/cvss.test.ts`, `web/src/features/acceptance/acceptance.test.tsx` (a held close, waiting and decided), and `web/e2e/finding-detail-page.spec.ts` in a browser, with the accessibility check.
+
+## D253: what is mine, tables on a phone, and commands that work (2026-12-25)
+
+**What is assigned to the reader.** The filter knew `owner:me` and `owner:none` since D59, and docs/13 planned "My work", but no screen offered either.
+
+- The filters of the findings have an Owner group: Me, Nobody. They write into the filter bar like Risk and State do.
+- The overview says how many open findings are the reader's and how many of them are late, each with a link to that list. The server counts them. A count that stopped early is shown with a plus, and one that failed is said to have failed, never shown as none.
+- An owner is one person. The teams that CODEOWNERS names are shown on a finding and cannot be filtered by.
+
+**Tables on a phone.** A wide table was cut, or had to be scrolled sideways. `Table stack` makes each row a block below 640 px: the first cell is its title, and every other value stands beside the heading of its column. The heading is read from the table, so the two cannot differ. Twenty-four tables use it. The roles of a table are written out, because a browser forgets them once the parts are laid out as blocks.
+
+**Commands and resources to copy.** The Sources tab of an application showed, when the application had no source:
+
+| Shown before | Why it could not work | Now |
+|---|---|---|
+| `curl` to `/api/v1/ingest` with `X-Rampart-*` headers | no such address, and nothing reads the headers | `rampart upload`, and `curl` to `/ingest/v1/reports` with the fields the command sends |
+| a GitHub rule by `repository` | a federated rule needs the provider and the immutable ids (D22, D80) | `provider: github` with `repository_id` and `repository_owner_id` |
+| `rampart upload` without a parser, on the empty lists | the parser is required (D130) | `--parser sarif` |
+
+The address in the commands is the one the reader has open.
+
+**Words.** Ticketing speaks of trackers, connections and tickets, not of containers, bindings and an outbox. Its details open when a tracker is picked, as on the other screens. The licences say their counts in a sentence instead of four boxes. A failed run says that nothing was read, not "0 new, 0 closed". A feed that was not tested says so. The baseline branch left the Sources tab: it is the application's, and it was repeated on every source.
+
+**Tests.** `web/src/components/tableStack.test.tsx`, `web/src/routes/findings/ownerFacet.test.tsx`, `web/src/routes/overview/overview.test.tsx` (mine), and `web/src/routes/applications/application_sources.test.tsx` (what is copied).

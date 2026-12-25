@@ -28,7 +28,7 @@ export function RetentionSection() {
           {q.data.periods.length > 0 && (
             <div className="mt-3 max-w-[869px]">
               <div className="overflow-x-auto">
-                <Table aria-label={t('retention.title')} className="min-w-[709px]">
+                <Table stack aria-label={t('retention.title')} className="min-w-[709px]">
                   <colgroup><col /><col className="w-[160px]" /><col className="w-[263px]" /></colgroup>
                   <THead>
                     <tr>

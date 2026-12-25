@@ -65,7 +65,7 @@ export function VulnerabilitiesRoute() {
           </EmptyState>
         )}
         {rows.length > 0 && (
-          <Table aria-label={t('vulnerabilities.table')} className="min-w-[983px]">
+          <Table stack aria-label={t('vulnerabilities.table')} className="min-w-[983px]">
             <colgroup>
               <col /><col className="w-[116px]" /><col className="w-[76px]" /><col className="w-[106px]" />
               <col className="w-[116px]" /><col className="w-[116px]" /><col className="w-[82px]" /><col className="w-[126px]" />

@@ -67,6 +67,7 @@ export const qk = {
     running: (id: string) => ['findings', 'running', id] as const,
     controls: (id: string) => ['findings', 'controls', id] as const,
     list: (q: string, sort: string) => ['findings', 'list', { q, sort }] as const,
+    count: (q: string) => ['findings', 'count', q] as const,
   },
   vulns: {
     one: (id: string) => ['vulns', 'one', id] as const,

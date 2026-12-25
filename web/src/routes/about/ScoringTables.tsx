@@ -286,7 +286,7 @@ function DecisionRows({ decisions }: { decisions: NonNullable<ScoringResponse['s
       <p className="mb-2 mt-1 text-15 text-ink-2">{t('decision.intro')}</p>
       {decisions.when && <p className="m-0 mb-2 text-15 text-ink-2">{t('decision.about')} <code className="font-mono text-14 text-ink [overflow-wrap:anywhere]">{decisions.when}</code></p>}
       <div className="overflow-x-auto">
-        <Table aria-label={t('decision.table')} className="min-w-[709px]">
+        <Table stack aria-label={t('decision.table')} className="min-w-[709px]">
           <colgroup><col className="w-[194px]" /><col className="w-[149px]" /><col /></colgroup>
           <THead>
             <tr><Th>{t('decision.colDecision')}</Th><Th>{t('decision.colDays')}</Th><Th>{t('decision.colWhen')}</Th></tr>

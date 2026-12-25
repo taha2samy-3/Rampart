@@ -99,7 +99,7 @@ export function AccessSection() {
         {bindings.data && rows.length === 0 && <EmptyState className="p-0 text-left" title={t('admin.accessEmpty')} />}
         {rows.length > 0 && (
           <div className="overflow-x-auto">
-            <Table aria-label={t('admin.accessTable')} className="min-w-[869px]">
+            <Table stack aria-label={t('admin.accessTable')} className="min-w-[869px]">
               <colgroup><col /><col className="w-[160px]" /><col className="w-[194px]" /><col className="w-[274px]" /><col className="w-[206px]" /></colgroup>
               <THead>
                 <tr>

@@ -126,7 +126,7 @@ export function AnalyzersView() {
               ) : shown.length === 0 ? (
                 <EmptyState title={t('analyzers.noMatch')}>{t('analyzers.noMatchHint')}</EmptyState>
               ) : (
-                <Table aria-label={t('analyzers.tableLabel')} className="md:min-w-[44rem]">
+                <Table stack aria-label={t('analyzers.tableLabel')} className="md:min-w-[44rem]">
                   <THead>
                     <tr>
                       <Th className="md:w-[26%]">{t('analyzers.colAnalyzer')}</Th>
@@ -177,7 +177,6 @@ function AnalyzerRow({ a, selected, onSelect }: { a: AnalyzerItem; selected: boo
         <button type="button" data-row-id={keyOf(a)} onClick={onSelect} aria-pressed={selected} className="block max-w-full text-start hover:text-accent">
           <span className="block break-words font-medium md:truncate">{a.name}</span>
           <span className="block break-words text-14 text-ink-2 md:truncate">
-            <span className="md:hidden">{t(`analyzers.kind_${a.kind}`)}, </span>
             {t(`analyzers.scope_${a.scope}`)}
             {a.namespace ? `, ${a.namespace}` : ''}
           </span>

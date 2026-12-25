@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { listConnectors, listTicketTrackers, qk, toProblem } from '@/api';
-import type { ConnectorSummary, TicketTrackerItem } from '@/api/types';
+import type { ConnectorSummary } from '@/api/types';
 import { Button, EmptyState, ProblemMessage, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { ConnectorCatalogueDialog } from '@/features/connectors/ConnectorCatalogueDialog';
 
@@ -11,20 +12,14 @@ function isTrackerConnector(c: Pick<ConnectorSummary, 'kind'>): boolean {
   return c.kind === 'tracker';
 }
 
-function bindingTarget(c: ConnectorSummary): string {
-  const ext = c.spec?.externalTracker as { trackerRef?: { scope?: string; namespace?: string; name?: string }; defaultProject?: string } | undefined;
-  if (c.type === 'externalTracker' && ext?.trackerRef?.name) {
-    const scope = ext.trackerRef.scope || 'cluster';
-    const proj = ext.defaultProject ? ` · ${ext.defaultProject}` : '';
-    return `${scope}/${ext.trackerRef.name}${proj}`;
-  }
-  return c.type;
+/** The tracker a connection uses, and the project when it names one. */
+function target(t: TFunction, tracker: string, project?: string): string {
+  return project ? t('ticketing.inProject', { tracker, project }) : tracker;
 }
 
-function ticketTrackerTarget(tt: TicketTrackerItem): string {
-  const scope = tt.spec.trackerRef.scope || 'cluster';
-  const proj = tt.spec.defaultProject ? ` · ${tt.spec.defaultProject}` : '';
-  return `${scope}/${tt.spec.trackerRef.name}${proj}`;
+function bindingTarget(t: TFunction, c: ConnectorSummary): string {
+  const ext = c.spec?.externalTracker as { trackerRef?: { name?: string }; defaultProject?: string } | undefined;
+  return c.type === 'externalTracker' && ext?.trackerRef?.name ? target(t, ext.trackerRef.name, ext.defaultProject) : c.type;
 }
 
 export function TrackerBindingsView() {
@@ -43,15 +38,15 @@ export function TrackerBindingsView() {
   if (q.isPending || ttQuery.isPending) {
     return (
       <div className="flex items-center gap-2 py-8 text-15 text-ink-2">
-        <Spinner size={16} /> Loading tracker bindings…
+        <Spinner size={16} /> {t('ticketing.bindingsLoading')}
       </div>
     );
   }
   if (q.isError) {
-    return <ProblemMessage problem={toProblem(q.error)} title="Failed to load tracker bindings" onRetry={() => void q.refetch()} className="mt-4" />;
+    return <ProblemMessage problem={toProblem(q.error)} title={t('ticketing.bindingsFailed')} onRetry={() => void q.refetch()} className="mt-4" />;
   }
   if (ttQuery.isError) {
-    return <ProblemMessage problem={toProblem(ttQuery.error)} title="Failed to load tracker bindings" onRetry={() => void ttQuery.refetch()} className="mt-4" />;
+    return <ProblemMessage problem={toProblem(ttQuery.error)} title={t('ticketing.bindingsFailed')} onRetry={() => void ttQuery.refetch()} className="mt-4" />;
   }
 
   const ticketTrackers = ttQuery.data ?? [];
@@ -69,62 +64,62 @@ export function TrackerBindingsView() {
       </div>
 
       {totalCount === 0 ? (
-        <EmptyState title="No tracker bindings configured">
-          Create a TicketTracker or tenant Connector referencing a registered external tracker container with ticketing rules (`onCritical`, project mapping).
+        <EmptyState title={t('ticketing.bindingsEmpty')}>
+          {t('ticketing.bindingsEmptyHint')}
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto"><Table aria-label="Tracker bindings table" className="min-w-[760px]">
+        <div className="overflow-x-auto"><Table stack aria-label={t('ticketing.bindingsTable')} className="min-w-[760px]">
           <THead>
             <Tr>
-              <Th>Connector</Th>
-              <Th>Container / Kind</Th>
-              <Th>Direction</Th>
-              <Th>Status</Th>
-              <Th>Message</Th>
+              <Th>{t('ticketing.colConnection')}</Th>
+              <Th>{t('ticketing.colTracker')}</Th>
+              <Th>{t('ticketing.colDirection')}</Th>
+              <Th>{t('ticketing.colStatus')}</Th>
+              <Th>{t('ticketing.colMessage')}</Th>
             </Tr>
           </THead>
           <TBody>
             {ticketTrackers.map((tt) => {
               const ready = tt.status?.conditions?.find((x) => x.type === 'Ready');
               const statusVal = ready?.status ?? 'Unknown';
-              const msg = ready?.message || (statusVal === 'Unknown' ? 'Not checked yet' : '');
+              const msg = ready?.message;
               return (
                 <Tr key={`tt:${tt.namespace ?? ''}:${tt.name}`}>
                   <Td className="font-medium text-ink">{tt.name}</Td>
-                  <Td className="font-mono text-14 text-ink-2">{ticketTrackerTarget(tt)}</Td>
-                  <Td className="text-14 text-ink-2">TicketTracker</Td>
+                  <Td>{target(t, tt.spec.trackerRef.name, tt.spec.defaultProject)}</Td>
+                  <Td className="text-14 text-ink-2">{t('ticketing.direction.outbound')}</Td>
                   <Td className="text-14">
                     {statusVal === 'True' ? (
-                      <span className="font-medium text-accent">Ready</span>
+                      t('ticketing.status_ready')
                     ) : statusVal === 'False' ? (
-                      <span className="font-medium text-critical">Failed ({ready?.reason || 'Error'})</span>
+                      <span className="font-medium text-critical">{t('ticketing.notConnected', { reason: ready?.reason || t('ticketing.unknownReason') })}</span>
                     ) : (
-                      <span className="text-ink-2">Not checked yet</span>
+                      <span className="text-ink-2">{t('ticketing.notChecked')}</span>
                     )}
                   </Td>
-                  <Td className="max-w-xs truncate text-14 text-ink-2" title={msg}>{msg}</Td>
+                  <Td className="whitespace-normal break-words py-1.5 text-14 text-ink-2">{msg}</Td>
                 </Tr>
               );
             })}
             {trackers.map((c) => {
               const cond = c.status?.conditions?.find((x) => x.type === 'Connected');
               const connStatus = cond?.status ?? 'Unknown';
-              const connMsg = cond?.message || (connStatus === 'Unknown' ? 'Not checked yet' : '');
+              const connMsg = cond?.message;
               return (
                 <Tr key={c.name}>
                   <Td className="font-medium text-ink">{c.name}</Td>
-                  <Td className="font-mono text-14 text-ink-2">{bindingTarget(c)}</Td>
-                  <Td className="text-14 text-ink-2">{c.direction}</Td>
+                  <Td>{bindingTarget(t, c)}</Td>
+                  <Td className="text-14 text-ink-2">{t(`ticketing.direction.${c.direction}`, { defaultValue: c.direction })}</Td>
                   <Td className="text-14">
                     {connStatus === 'True' ? (
-                      <span className="font-medium text-accent">Connected</span>
+                      t('ticketing.connected')
                     ) : connStatus === 'False' ? (
-                      <span className="font-medium text-critical">Failed ({cond?.reason || 'Error'})</span>
+                      <span className="font-medium text-critical">{t('ticketing.notConnected', { reason: cond?.reason || t('ticketing.unknownReason') })}</span>
                     ) : (
-                      <span className="text-ink-2">Not checked yet</span>
+                      <span className="text-ink-2">{t('ticketing.notChecked')}</span>
                     )}
                   </Td>
-                  <Td className="max-w-xs truncate text-14 text-ink-2" title={connMsg}>{connMsg}</Td>
+                  <Td className="whitespace-normal break-words py-1.5 text-14 text-ink-2">{connMsg}</Td>
                 </Tr>
               );
             })}
