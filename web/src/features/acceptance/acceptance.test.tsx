@@ -215,14 +215,14 @@ describe('the workflow page', () => {
 describe('held mass-closes on workflow page', () => {
   it('switches to held closes tab and displays held closes with confirm and discard buttons for maintainers', async () => {
     const hc = heldClose(1, { id: 'hc-1', finding_ids: ['f-1', 'f-2', 'f-3'] });
-    const calls = mockFetch({ loggedIn: true, role: 'maintainer', heldCloses: [hc] });
+    const calls = mockFetch({ loggedIn: true, role: 'maintainer', heldCloses: [hc], findings: [finding(1), finding(2)] });
     renderApp('/workflow');
 
     // Switch to Held Closes tab
     const tabBtn = await screen.findByRole('button', { name: 'Held closes' });
     await userEvent.click(tabBtn);
 
-    expect(await screen.findByRole('grid', { name: 'Held closes table' })).toBeInTheDocument();
+    expect(await screen.findByRole('grid', { name: 'Held closes' })).toBeInTheDocument();
     expect(screen.getByText('3 to close')).toBeInTheDocument();
 
     // Select the row
@@ -230,11 +230,15 @@ describe('held mass-closes on workflow page', () => {
 
     // Drawer shows details and confirm/discard buttons
     const detail = await screen.findByRole('complementary', { name: 'Held close details' });
-    expect(within(detail).getByRole('button', { name: 'Confirm Close' })).toBeInTheDocument();
-    expect(within(detail).getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    expect(within(detail).getByRole('button', { name: 'Close the findings' })).toBeInTheDocument();
+    expect(within(detail).getByRole('button', { name: 'Keep them open' })).toBeInTheDocument();
+
+    // Named as people know them; one that cannot be read keeps its id
+    expect(await within(detail).findByRole('link', { name: 'Finding 2' })).toHaveAttribute('href', '/findings/f-2');
+    expect(within(detail).getByRole('link', { name: 'f-3' })).toBeInTheDocument();
 
     // Confirm close
-    await userEvent.click(within(detail).getByRole('button', { name: 'Confirm Close' }));
+    await userEvent.click(within(detail).getByRole('button', { name: 'Close the findings' }));
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/confirm'))).toBe(true));
   });
 
@@ -243,10 +247,21 @@ describe('held mass-closes on workflow page', () => {
     mockFetch({ loggedIn: true, role: 'viewer', heldCloses: [hc] });
     renderApp('/workflow?tab=held_closes&sel=hc-2');
 
-    await screen.findByRole('grid', { name: 'Held closes table' });
+    await screen.findByRole('grid', { name: 'Held closes' });
     const detail = await screen.findByRole('complementary', { name: 'Held close details' });
-    expect(within(detail).queryByRole('button', { name: 'Confirm Close' })).toBeNull();
-    expect(await within(detail).findByText(/requires the maintainer role/i)).toBeInTheDocument();
+    expect(within(detail).queryByRole('button', { name: 'Close the findings' })).toBeNull();
+    expect(await within(detail).findByText('Deciding needs the maintainer role on the application.')).toBeInTheDocument();
+  });
+});
+
+describe('a held close that was decided', () => {
+  it('says who decided what, and asks nothing more', async () => {
+    mockFetch({ loggedIn: true, role: 'maintainer', heldCloses: [heldClose(1, { id: 'hc-1', finding_ids: ['a', 'b', 'c', 'd', 'e', 'f'], decision: 'discarded', decided_by: 'user:sara@acme.example', decided_at: '2026-11-14T10:00:00Z' })] });
+    renderApp('/workflow?tab=held_closes&sel=hc-1');
+    const detail = await screen.findByRole('complementary', { name: 'Held close details' });
+    expect(await within(detail).findByText('Kept open. sara@acme.example, Nov 14, 2026.')).toBeInTheDocument();
+    expect(within(detail).getByText('And 1 more.')).toBeInTheDocument();
+    expect(within(detail).queryByRole('button', { name: 'Close the findings' })).toBeNull();
   });
 });
 

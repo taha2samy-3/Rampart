@@ -1,572 +1,151 @@
-import { IconCompliance, IconHistory, IconOverview, IconParsers, IconSearch, IconTerminal } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { getFinding, getFindingControls, getFindingEvents, qk, toProblem } from '@/api';
-import {
-  BAND_LABEL,
-  BandShape,
-  BAND_TEXT_CLASS,
-  Button,
-  EmptyState,
-  ProblemMessage,
-  Spinner,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@/components';
-import { RunsIn } from '@/features/running/RunsIn';
-import { CampaignsOfFinding } from '@/features/campaigns/CampaignsOfFinding';
-import { DecisionLine } from '@/features/finding-inspector/DecisionLine';
-import { ScoreErrors } from '@/features/finding-inspector/ScoreErrors';
-import { DuplicateLine } from '@/features/finding-inspector/DuplicateLine';
-import { ScannerEvidenceSection } from '@/features/finding-inspector/ScannerEvidenceSection';
-import { AcceptanceDialog } from '@/features/acceptance/AcceptanceDialog';
-import { TriageDialog } from '@/features/triage/TriageDialog';
-import { EditDialog } from '@/features/triage/EditDialog';
+import { getFinding, getFindingControls, qk, toProblem } from '@/api';
+import type { FindingDetail } from '@/api/types';
+import { BAND_LABEL, BAND_TEXT_CLASS, BandShape, ProblemMessage, RawJson, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components';
+import { IconCompliance, IconFile, IconHistory, IconOverview, IconParsers, IconSearch, IconVulnerabilities } from '@/components/icons';
 import { useAccess } from '@/app/useAccess';
-import { locationOf, whereText } from '@/lib/location';
-import { absoluteDate, absoluteDateTime } from '@/lib/format';
-import { deadline } from '@/lib/deadline';
+import { AcceptanceDialog } from '@/features/acceptance/AcceptanceDialog';
+import { CampaignsOfFinding } from '@/features/campaigns/CampaignsOfFinding';
+import { ComplianceSection } from '@/features/finding-inspector/ComplianceSection';
+import { DecisionLine } from '@/features/finding-inspector/DecisionLine';
+import { DuplicateLine } from '@/features/finding-inspector/DuplicateLine';
+import { EvidenceSection } from '@/features/finding-inspector/EvidenceSection';
+import { FindingActions, FindingFacts, ReportedBy, Timeline, WhatWasDecided, WhyScore } from '@/features/finding-inspector/parts';
+import { ScannerEvidenceSection } from '@/features/finding-inspector/ScannerEvidenceSection';
+import { VulnerabilitySection } from '@/features/finding-inspector/VulnerabilitySection';
+import { RunsIn } from '@/features/running/RunsIn';
+import { EditDialog } from '@/features/triage/EditDialog';
+import { TriageDialog } from '@/features/triage/TriageDialog';
 import { cn } from '@/lib/cn';
+import { deadline, isOpen } from '@/lib/deadline';
+import { locationOf } from '@/lib/location';
 import { toBand } from '@/lib/band';
+import type { FindingTab } from './tabs';
 
-interface FindingDetailRouteProps {
-  id: string;
-}
-
-type FindingTab = 'evidence' | 'technical' | 'risk' | 'compliance' | 'timeline' | 'raw';
-
-export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
+/** One finding on a page of its own: the parts of the details pane, in tabs (D252). */
+export function FindingDetailRoute({ id, tab }: { id: string; tab?: FindingTab }) {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState<FindingTab>('evidence');
-  const [copiedRaw, setCopiedRaw] = useState(false);
-  const [triageOpen, setTriageOpen] = useState(false);
-  const [acceptOpen, setAcceptOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
-
-  const { can } = useAccess();
-  const cleanId = id.trim();
-
-  const q = useQuery({
-    queryKey: qk.findings.one(cleanId),
-    queryFn: ({ signal }) => getFinding(cleanId, signal),
-  });
-
-  const controlsQuery = useQuery({
-    queryKey: qk.findings.controls(cleanId),
-    queryFn: ({ signal }) => getFindingControls(cleanId, signal),
-    enabled: !!q.data,
-  });
-
-  const eventsQuery = useQuery({
-    queryKey: qk.findings.events(cleanId),
-    queryFn: ({ signal }) => getFindingEvents(cleanId, signal),
-    enabled: !!q.data,
-  });
-
-  const row = q.data;
-  const f = row?.finding;
-  const risk = row?.risk;
-
+  const q = useQuery({ queryKey: qk.findings.one(id), queryFn: ({ signal }) => getFinding(id, signal), retry: false });
+  const title = q.data?.finding.title;
   useEffect(() => {
-    if (f?.title) {
-      document.title = `${f.title} - Finding Details - Rampart`;
-    }
-  }, [f?.title]);
+    document.title = `${title ?? t('nav.findings')} - Rampart`;
+  }, [title, t]);
 
-  if (q.isPending) {
-    return (
-      <main className="mx-auto flex max-w-6xl items-center justify-center p-16">
-        <div className="flex items-center gap-3 text-ink-2">
-          <Spinner size={24} />
-          <span>{t('common.loading', { defaultValue: 'Loading finding details...' })}</span>
-        </div>
-      </main>
-    );
-  }
-
-  if (q.isError) {
-    return (
-      <main className="mx-auto max-w-4xl p-8">
-        <Link to="/findings" className="mb-4 inline-flex items-center gap-1.5 text-15 font-medium text-accent hover:underline">
-          ← {t('nav.findings', { defaultValue: 'Back to Findings' })}
-        </Link>
-        <ProblemMessage
-          problem={toProblem(q.error)}
-          title="Could not load finding details"
-          onRetry={() => void q.refetch()}
-        />
-      </main>
-    );
-  }
-
-  if (!row || !f) {
-    return (
-      <main className="mx-auto max-w-4xl p-8">
-        <Link to="/findings" className="mb-4 inline-flex items-center gap-1.5 text-15 font-medium text-accent hover:underline">
-          ← {t('nav.findings', { defaultValue: 'Back to Findings' })}
-        </Link>
-        <EmptyState title="Finding not found">
-          No security finding exists with identifier {cleanId}. It may have been closed or removed.
-        </EmptyState>
-      </main>
-    );
-  }
-
-  const sev = (f.severity || 'medium').toLowerCase();
-  const band = toBand(risk?.band ?? f.severity);
-  const state = (f.state || 'open').toLowerCase();
-  const loc = locationOf(f.location);
-  const where = whereText(loc);
-  const canTriage = can(f.application_id, 'findings.triage');
-
-  const rawFindingJson = JSON.stringify(row, null, 2);
-
+  const problem = q.isError ? toProblem(q.error) : undefined;
   return (
-    <main className="mx-auto max-w-6xl p-6 md:p-8">
-      {/* Breadcrumb Navigation */}
-      <div className="mb-4 flex items-center justify-between text-15">
-        <Link
-          to="/findings"
-          className="inline-flex items-center gap-1.5 font-medium text-accent hover:underline"
-        >
-          ← {t('nav.findings', { defaultValue: 'Back to Findings' })}
-        </Link>
-        <span className="font-mono text-14 text-ink-2">ID: {f.id}</span>
-      </div>
-
-      {/* Header: the band and score from the server, the state and deadline said in words (docs/13). */}
-      <div className="border-b border-rule pb-6">
-        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-          <div className="min-w-0 flex-1">
-            <p data-testid="finding-status-line" className="m-0 mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-15 text-ink-2">
-              {risk ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <BandShape band={band} size={14} />
-                  <span className={cn('font-semibold tnum', BAND_TEXT_CLASS[band])}>{risk.total_score}</span>
-                  <span className="text-ink">{BAND_LABEL[band]}</span>
-                </span>
-              ) : null}
-              <span>
-                {[
-                  t(`state.${state}`, { defaultValue: state.replace(/_/g, ' ') }),
-                  `${t('findingDetail.severity')} ${sev}`,
-                  f.category,
-                  deadline(row, t).long,
-                  f.reopened_count ? t('findingDetail.reopened', { count: f.reopened_count }) : '',
-                ].filter(Boolean).join(', ')}.
-              </span>
-            </p>
-
-            <h1 className="m-0 text-22 font-bold tracking-tight text-ink md:text-22">
-              {f.title}
-            </h1>
-
-            {f.description && (
-              <p className="mt-2.5 mb-0 text-15 leading-relaxed text-ink-2 whitespace-pre-wrap">
-                {f.description}
-              </p>
-            )}
-          </div>
-
-          {/* Action Buttons */}
-          <div className="flex shrink-0 flex-wrap items-center gap-2 pt-1">
-            {canTriage && (
-              <>
-                <Button variant="secondary" onClick={() => setTriageOpen(true)}>
-                  Change State
-                </Button>
-                <Button variant="secondary" onClick={() => setEditOpen(true)}>
-                  Edit
-                </Button>
-                <Button variant="secondary" onClick={() => setAcceptOpen(true)}>
-                  Risk Acceptance
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Fact Strip */}
-        <div className="mt-6 grid grid-cols-2 gap-4 border-t border-rule/60 pt-4 text-14 md:grid-cols-4">
-          <div>
-            <span className="text-ink-2">Scanner Family:</span>
-            <div className="font-semibold text-ink">{f.rule_scanner_family || 'Generic'}</div>
-          </div>
-          <div>
-            <span className="text-ink-2">Rule Identifier:</span>
-            <div className="font-mono text-ink">{f.rule_id || 'N/A'}</div>
-          </div>
-          <div>
-            <span className="text-ink-2">Location:</span>
-            <div className="font-mono text-ink [overflow-wrap:anywhere]">{where || 'Global'}</div>
-          </div>
-          <div>
-            <span className="text-ink-2">Detection Window:</span>
-            <div className="text-ink">
-              {absoluteDate(f.first_seen)} → {absoluteDate(f.last_seen)}
-            </div>
-          </div>
-        </div>
-
-        <DecisionLine decision={row.risk?.decision} />
-        <DuplicateLine finding={f} />
-        <CampaignsOfFinding findingId={f.id} />
-        <RunsIn findingId={f.id} />
-
-        {/* VEX Exploitability Statement */}
-        {f.state === 'not_affected' && (
-          <div className="mt-5 border-s-2 border-resolved ps-4">
-            <div className="flex items-center gap-2">
-              <h3 className="m-0 text-16 font-semibold text-ink">
-                VEX Exploitability Statement: Not Affected
-              </h3>
-            </div>
-            <div className="mt-2.5 grid grid-cols-[160px_1fr] gap-x-4 gap-y-1.5 text-15">
-              {f.justification && (
-                <>
-                  <span className="font-medium text-ink-2">Justification:</span>
-                  <span className="font-semibold text-ink">
-                    {t(`triage.justifications.${f.justification}`, { defaultValue: f.justification.replace(/_/g, ' ') })}
-                  </span>
-                </>
-              )}
-              {f.impact_statement && (
-                <>
-                  <span className="font-medium text-ink-2">Impact Statement:</span>
-                  <span className="text-ink">{f.impact_statement}</span>
-                </>
-              )}
-              {f.state_reason && (
-                <>
-                  <span className="font-medium text-ink-2">Reason:</span>
-                  <span className="text-ink">{f.state_reason}</span>
-                </>
-              )}
-            </div>
+    <div className="h-full overflow-y-auto">
+      <article className="mx-auto max-w-[1234px] px-6 py-5">
+        <Link to="/findings" className="text-15">{t('findingDetail.back')}</Link>
+        {q.isPending && (
+          <div className="mt-3" aria-busy="true" aria-label={t('common.loading')}>
+            <Skeleton className="mb-3 h-6 w-2/3" />
+            <Skeleton className="h-3 w-1/2" />
           </div>
         )}
-      </div>
+        {problem && (
+          <div className="mt-4"><ProblemMessage problem={problem} title={t('findingDetail.loadFailed')} onRetry={problem.status === 404 ? undefined : () => void q.refetch()} /></div>
+        )}
+        {q.data && <Page row={q.data} tab={tab ?? 'summary'} />}
+      </article>
+    </div>
+  );
+}
 
-      {/* Tabs Layout */}
-      <div className="mt-6">
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as FindingTab)}>
-          <TabsList label="Finding details sections">
-            <TabsTrigger value="evidence" icon={IconSearch}>
-              Evidence
-            </TabsTrigger>
-            <TabsTrigger value="technical" icon={IconTerminal}>
-              Location and details
-            </TabsTrigger>
-            <TabsTrigger value="risk" icon={IconOverview}>
-              Risk score
-            </TabsTrigger>
-            <TabsTrigger value="compliance" icon={IconCompliance}>
-              Compliance ({controlsQuery.data?.length ?? 0})
-            </TabsTrigger>
-            <TabsTrigger value="timeline" icon={IconHistory}>
-              Timeline
-            </TabsTrigger>
-            <TabsTrigger value="raw" icon={IconParsers}>
-              Raw JSON
-            </TabsTrigger>
-          </TabsList>
+function Page({ row, tab }: { row: FindingDetail; tab: FindingTab }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { can } = useAccess();
+  const [dialog, setDialog] = useState<'triage' | 'edit' | 'accept' | null>(null);
+  const f = row.finding;
+  const open = isOpen(f.state);
+  const controls = useQuery({ queryKey: [...qk.findings.controls(f.id), f.version], queryFn: ({ signal }) => getFindingControls(f.id, signal), enabled: open, retry: false });
+  const band = toBand(row.risk?.band ?? f.severity);
+  const mayTriage = can(f.application_id, 'findings.triage');
+  // A finding about a package has a vulnerability or a package to show; the tab is not there for any other.
+  const hasVulnerability = !!f.vulnerability_id || !!locationOf(f.location).purl;
+  const shown = tab === 'vulnerability' && !hasVulnerability ? 'summary' : tab;
+  const close = (o: boolean) => setDialog((d) => (o ? d : null));
 
-          {/* Tab 1: Scanner Evidence & Occurrences */}
-          <TabsContent value="evidence" className="pt-4">
-            <div className="py-2">
-              <div className="mb-4">
-                <h2 className="m-0 text-18 font-semibold text-ink">
-                  Concrete Scanner Occurrences & Dynamic Evidence
-                </h2>
-                <p className="mt-1 text-15 text-ink-2">
-                  Multi-scanner reports, dynamic key-value attributes (commits, URLs, tags, entropy), and raw tool outputs stored during ingestion.
-                </p>
-              </div>
-              <ScannerEvidenceSection finding={f} occurrences={row.occurrences ?? []} />
-            </div>
-          </TabsContent>
+  return (
+    <>
+      <h1 className="display mt-2 text-22 leading-snug [overflow-wrap:anywhere]">{f.title}</h1>
+      <p data-testid="finding-status-line" className="m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-15 text-ink-2">
+        <span className="inline-flex items-center gap-1.5">
+          <BandShape band={band} size={15} />
+          <span className={cn('font-semibold tnum', BAND_TEXT_CLASS[band])}>{row.risk?.total_score ?? f.risk_score}</span>
+          <span className="text-ink">{BAND_LABEL[band]}</span>
+        </span>
+        <span>
+          {[
+            t(`state.${f.state}`, { defaultValue: f.state }),
+            `${t('findingDetail.severity')} ${f.severity}`,
+            deadline(row, t).long,
+            f.reopened_count ? t('findingDetail.reopened', { count: f.reopened_count }) : '',
+          ].filter(Boolean).join(', ')}.
+        </span>
+      </p>
+      {mayTriage && <FindingActions row={row} onTriage={() => setDialog('triage')} onEdit={() => setDialog('edit')} onAccept={() => setDialog('accept')} />}
+      <DecisionLine decision={row.risk?.decision} />
+      <DuplicateLine finding={f} />
+      <WhatWasDecided finding={f} />
 
-          {/* Tab 2: Technical Details & Location */}
-          <TabsContent value="technical" className="pt-4">
-            <div className="py-2">
-              <h2 className="m-0 mb-4 text-18 font-semibold text-ink">
-                Technical Location & Code Context
-              </h2>
+      <Tabs
+        className="mt-6"
+        value={shown}
+        onValueChange={(v) => void navigate({ to: '/findings/$id', params: { id: f.id }, search: { tab: v === 'summary' ? undefined : (v as FindingTab) }, replace: true })}
+      >
+        <TabsList label={t('findingDetail.tabs')}>
+          <TabsTrigger value="summary" icon={IconFile}>{t('findingDetail.summary')}</TabsTrigger>
+          <TabsTrigger value="evidence" icon={IconSearch}>{t('findingDetail.evidence')}</TabsTrigger>
+          <TabsTrigger value="risk" icon={IconOverview}>{t('findingDetail.risk')}</TabsTrigger>
+          {hasVulnerability && <TabsTrigger value="vulnerability" icon={IconVulnerabilities}>{t('findingDetail.vulnerability')}</TabsTrigger>}
+          <TabsTrigger value="compliance" icon={IconCompliance}>{t('findingDetail.compliance')}{controls.data?.length ? ` (${controls.data.length})` : ''}</TabsTrigger>
+          <TabsTrigger value="timeline" icon={IconHistory}>{t('findingDetail.timeline')}</TabsTrigger>
+          <TabsTrigger value="raw" icon={IconParsers}>{t('findingDetail.raw')}</TabsTrigger>
+        </TabsList>
+        <h2 className="sr-only">{t(`findingDetail.${shown}`)}</h2>
 
-              <dl className="m-0 grid grid-cols-[160px_1fr] gap-x-4 gap-y-3 text-15">
-                <dt className="font-medium text-ink-2">Rule ID</dt>
-                <dd className="m-0 font-mono text-ink">{f.rule_id || 'N/A'}</dd>
+        <TabsContent value="summary" className="grid gap-x-10 xl:grid-cols-2">
+          <div className="min-w-0">
+            <FindingFacts row={row} />
+            {f.description && (
+              <section className="mt-5" aria-labelledby="says">
+                <h3 id="says" className="mb-1 text-15 font-semibold">{t('findingDetail.description')}</h3>
+                <p className="m-0 max-w-[80ch] whitespace-pre-wrap text-15 [overflow-wrap:anywhere]">{f.description}</p>
+              </section>
+            )}
+          </div>
+          <div className="min-w-0">
+            <CampaignsOfFinding findingId={f.id} />
+            <RunsIn findingId={f.id} />
+            <ReportedBy findingId={f.id} version={f.version} />
+          </div>
+        </TabsContent>
+        <TabsContent value="evidence">
+          <EvidenceSection finding={f} />
+          <ScannerEvidenceSection finding={f} occurrences={row.occurrences} />
+        </TabsContent>
+        <TabsContent value="risk"><WhyScore row={row} className="mt-5" /></TabsContent>
+        {hasVulnerability && <TabsContent value="vulnerability"><VulnerabilitySection finding={f} /></TabsContent>}
+        <TabsContent value="compliance">
+          {open && !(controls.isSuccess && controls.data.length === 0)
+            ? <ComplianceSection finding={f} />
+            : <p className="mt-5 text-15 text-ink-2">{open ? t('findingDetail.controlsNone') : t('findingDetail.controlsClosed')}</p>}
+        </TabsContent>
+        <TabsContent value="timeline"><Timeline findingId={f.id} version={f.version} /></TabsContent>
+        <TabsContent value="raw" className="pt-5"><RawJson value={row} help={t('findingDetail.rawHelp')} /></TabsContent>
+      </Tabs>
 
-                {loc.file_path && (
-                  <>
-                    <dt className="font-medium text-ink-2">File Path</dt>
-                    <dd className="m-0 font-mono text-ink">{loc.file_path}</dd>
-                  </>
-                )}
-
-                {loc.start_line && (
-                  <>
-                    <dt className="font-medium text-ink-2">Line Range</dt>
-                    <dd className="m-0 font-mono text-ink">
-                      Lines {loc.start_line}
-                      {loc.end_line && loc.end_line !== loc.start_line ? ` - ${loc.end_line}` : ''}
-                    </dd>
-                  </>
-                )}
-
-                {loc.purl && (
-                  <>
-                    <dt className="font-medium text-ink-2">Package PURL</dt>
-                    <dd className="m-0 font-mono text-ink">{loc.purl}</dd>
-                  </>
-                )}
-
-                {loc.url && (
-                  <>
-                    <dt className="font-medium text-ink-2">Web Target</dt>
-                    <dd className="m-0 font-mono text-ink">
-                      <a href={loc.url} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
-                        {loc.url}
-                      </a>
-                      {loc.method && ` [${loc.method}]`}
-                      {loc.param && ` (param: ${loc.param})`}
-                    </dd>
-                  </>
-                )}
-
-                {loc.resource_address && (
-                  <>
-                    <dt className="font-medium text-ink-2">Resource Address</dt>
-                    <dd className="m-0 font-mono text-ink">{loc.resource_address}</dd>
-                  </>
-                )}
-
-                {f.cwes && f.cwes.length > 0 && (
-                  <>
-                    <dt className="font-medium text-ink-2">Common Weaknesses</dt>
-                    <dd className="m-0 flex flex-wrap gap-1.5">
-                      {f.cwes.map((c) => (
-                        <a
-                          key={c}
-                          href={`https://cwe.mitre.org/data/definitions/${c}.html`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="rounded-ctl border border-rule bg-chrome px-2 py-0.5 font-mono text-14 text-accent hover:underline"
-                        >
-                          CWE-{c}
-                        </a>
-                      ))}
-                    </dd>
-                  </>
-                )}
-
-                {f.vulnerability_id && (
-                  <>
-                    <dt className="font-medium text-ink-2">Advisory Reference</dt>
-                    <dd className="m-0">
-                      <Link
-                        to="/vulnerabilities/$id"
-                        params={{ id: f.vulnerability_id }}
-                        className="font-mono text-accent hover:underline"
-                      >
-                        {f.vulnerability_id} →
-                      </Link>
-                    </dd>
-                  </>
-                )}
-              </dl>
-
-              {loc.snippet && (
-                <div className="mt-6 border-t border-rule pt-4">
-                  <h3 className="mb-2 text-15 font-semibold text-ink">Code Snippet</h3>
-                  <pre className="m-0 overflow-auto rounded bg-chrome p-3 font-mono text-14 leading-relaxed text-ink">
-                    {loc.snippet}
-                  </pre>
-                </div>
-              )}
-            </div>
-          </TabsContent>
-
-          {/* Tab 3: Risk & Scoring Breakdown */}
-          <TabsContent value="risk" className="pt-4">
-            <div className="py-2">
-              <h2 className="m-0 mb-2 text-18 font-semibold text-ink">
-                Risk Score Calculation ({risk?.total_score ?? 'N/A'} / 1000)
-              </h2>
-              <p className="mb-4 text-15 text-ink-2">
-                Rampart calculates dynamic risk by combining scanner base severity, real-time threat intelligence (CISA KEV, EPSS), asset exposure, and compensating controls.
-              </p>
-
-              {risk?.factors && risk.factors.length > 0 ? (
-                <ul className="m-0 list-none p-0 divide-y divide-rule text-15">
-                  <li className="flex items-center justify-between py-2.5">
-                    <span className="font-medium text-ink">Base Scanner Severity ({risk.base_severity})</span>
-                    <span className="font-mono font-semibold text-ink">+{risk.base_points} pts</span>
-                  </li>
-                  {risk.factors.map((factor, idx) => (
-                    <li key={idx} className="flex items-start justify-between py-2.5">
-                      <div>
-                        <div className="font-medium text-ink">{factor.name}</div>
-                        {factor.reason && (
-                          <div className="text-14 text-ink-2">{factor.reason}</div>
-                        )}
-                      </div>
-                      <span className={cn('font-mono font-semibold', factor.points >= 0 ? 'text-ink' : 'text-resolved')}>
-                        {factor.points >= 0 ? `+${factor.points}` : factor.points} pts
-                      </span>
-                    </li>
-                  ))}
-                  <li className="flex items-center justify-between pt-3 font-bold text-ink">
-                    <span>Total Computed Risk Score</span>
-                    <span className={cn('text-18', BAND_TEXT_CLASS[band])}>{risk.total_score} pts</span>
-                  </li>
-                </ul>
-              ) : (
-                <p className="text-15 text-ink-2">No detailed scoring factors recorded for this finding.</p>
-              )}
-              <ScoreErrors errors={risk?.errors} />
-            </div>
-          </TabsContent>
-
-          {/* Tab 4: Compliance Controls */}
-          <TabsContent value="compliance" className="pt-4">
-            <div className="py-2">
-              <h2 className="m-0 mb-4 text-18 font-semibold text-ink">
-                Applicable Security & Compliance Controls
-              </h2>
-
-              {controlsQuery.isPending && (
-                <div className="flex items-center gap-2 text-14 text-ink-2">
-                  <Spinner size={14} />
-                  <span>Loading compliance controls...</span>
-                </div>
-              )}
-
-              {controlsQuery.data && controlsQuery.data.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-15">
-                    <thead className="border-b border-rule text-14 font-semibold text-ink-2">
-                      <tr>
-                        <th className="py-2 pr-4">Framework</th>
-                        <th className="py-2 pr-4">Control ID</th>
-                        <th className="py-2 pr-4">Control Description</th>
-                        <th className="py-2">Due Date</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-rule/60">
-                      {controlsQuery.data.map((c, i) => (
-                        <tr key={i}>
-                          <td className="py-2.5 pr-4 font-medium text-ink">{c.framework} ({c.version})</td>
-                          <td className="py-2.5 pr-4 font-mono text-accent">{c.control_id}</td>
-                          <td className="py-2.5 pr-4 text-ink-2">{c.control}</td>
-                          <td className="py-2.5">
-                            {c.due ? (
-                              <span className={cn(c.overdue ? 'text-critical font-semibold' : 'text-ink-2')}>
-                                {absoluteDate(c.due)} {c.overdue ? '(Overdue)' : ''}
-                              </span>
-                            ) : (
-                              'None'
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="m-0 text-15 text-ink-2">
-                  This finding does not breach any active framework compliance controls.
-                </p>
-              )}
-            </div>
-          </TabsContent>
-
-          {/* Tab 5: Activity Timeline */}
-          <TabsContent value="timeline" className="pt-4">
-            <div className="py-2">
-              <h2 className="m-0 mb-4 text-18 font-semibold text-ink">
-                Finding History & Audit Timeline
-              </h2>
-
-              {eventsQuery.isPending && (
-                <div className="flex items-center gap-2 text-14 text-ink-2">
-                  <Spinner size={14} />
-                  <span>Loading event timeline...</span>
-                </div>
-              )}
-
-              {eventsQuery.data && eventsQuery.data.length > 0 ? (
-                <ul className="m-0 list-none p-0 divide-y divide-rule/60 text-15">
-                  {eventsQuery.data.map((evt) => (
-                    <li key={evt.id} className="py-2.5">
-                      <div className="flex items-center justify-between text-14 text-ink-2">
-                        <span className="font-semibold text-ink capitalize">{evt.type.replace(/_/g, ' ')}</span>
-                        <span>{absoluteDateTime(evt.at)}</span>
-                      </div>
-                      <div className="mt-0.5 text-14 text-ink-2">
-                        Actor: <span className="font-mono text-ink">{evt.actor}</span>
-                      </div>
-                      {evt.note && <div className="mt-1 text-15 text-ink">{evt.note}</div>}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="m-0 text-15 text-ink-2">No activity events recorded yet.</p>
-              )}
-            </div>
-          </TabsContent>
-
-          {/* Tab 6: Raw Finding JSON */}
-          <TabsContent value="raw" className="pt-4">
-            <div className="py-2">
-              <div className="mb-3 flex items-center justify-between">
-                <div>
-                  <h2 className="m-0 text-18 font-semibold text-ink">Raw API Payload</h2>
-                  <p className="mt-0.5 text-14 text-ink-2">The complete normalized record returned by GET /api/v1/findings/:id</p>
-                </div>
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    navigator.clipboard.writeText(rawFindingJson);
-                    setCopiedRaw(true);
-                    setTimeout(() => setCopiedRaw(false), 2000);
-                  }}
-                >
-                  {copiedRaw ? 'Copied' : 'Copy Finding JSON'}
-                </Button>
-              </div>
-              <pre className="m-0 max-h-96 overflow-auto rounded bg-chrome p-3 font-mono text-14 leading-relaxed text-ink">
-                {rawFindingJson}
-              </pre>
-            </div>
-          </TabsContent>
-        </Tabs>
-      </div>
-
-      {/* Triage, Edit, and Acceptance Dialogs */}
-      {canTriage && (
+      {mayTriage && (
         <>
-          <TriageDialog
-            open={triageOpen}
-            onOpenChange={setTriageOpen}
-            row={row}
-          />
-          <EditDialog
-            open={editOpen}
-            onOpenChange={setEditOpen}
-            row={row}
-          />
-          <AcceptanceDialog
-            open={acceptOpen}
-            onOpenChange={setAcceptOpen}
-            row={row}
-          />
+          <TriageDialog open={dialog === 'triage'} onOpenChange={close} row={row} />
+          <EditDialog open={dialog === 'edit'} onOpenChange={close} row={row} />
+          <AcceptanceDialog open={dialog === 'accept'} onOpenChange={close} row={row} />
         </>
       )}
-    </main>
+    </>
   );
 }

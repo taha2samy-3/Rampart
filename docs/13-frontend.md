@@ -56,12 +56,12 @@ Left navigation, in this order:
 | Section | Pages |
 |---|---|
 | **Overview** | Opens with what changed since yesterday (new, reopened, fixed, newly exploited) and the overdue queue. Below: open risk trend with annotations, deadline adherence, applications ranked by risk, coverage gaps. No KPI tile row |
-| **Findings** | Explorer (default page for analysts), grouped views (by rule, CVE, component, owner), saved views, bulk triage |
+| **Findings** | Explorer (default page for analysts), grouped views (by rule, CVE, component, owner), saved views, bulk triage. A finding's own page has the tabs Summary, Evidence, Risk score, Vulnerability, Compliance, Timeline, Raw JSON (D252) |
 | **Applications** | List with risk and SLA columns → application page with tabs: Summary, Findings, Assets, SBOM, Coverage, Compliance, Activity, Settings |
 | **Inventory** | Assets (by type) with the details, files and analysis of one (D249), Components ("where is this package used"), Asset graph (repo → image → workload) |
-| **Vulnerabilities** | Vulnerability explorer by CVE with impact across the tenant, KEV and EPSS watchlists |
+| **Vulnerabilities** | Vulnerability explorer by CVE with impact across the tenant, KEV and EPSS watchlists. A vulnerability's own page has the tabs Description, Severity (the CVSS vector in words), Applications, Links, Raw JSON (D252) |
 | **Reports** | A PDF about now, for one application or all of them; the schedules with when each comes next; what was sent before, and what went wrong with it (D241) |
-| **Workflow** | Risk acceptances (requests, approvals, expiring), Tickets, SLA breaches, My work (assigned to me or my teams) |
+| **Workflow** | Risk acceptances (requests, approvals, expiring), closes that wait for a person (D252), Tickets, SLA breaches, My work (assigned to me or my teams) |
 | **Compliance** | Frameworks (OWASP Top 10, CWE Top 25, PCI DSS, ISO 27001, SSDF, ASVS), per-control status, evidence export |
 | **Ingestion** | Ingest runs and the upload, the reports asked for from object storage (D249), and those read in a cluster (D236). Scan sources are on the application page (Sources tab) |
 | **Parsers** | Report parsers by category, SBOM readers, analyzers (services and the built-in matcher) with Test and history; a mapping parser's package (runtime, version, error, used by) in its inspector (D141, D143, D154) |

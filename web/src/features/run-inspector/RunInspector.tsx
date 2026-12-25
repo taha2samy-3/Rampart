@@ -67,7 +67,7 @@ export function RunInspector({ run, loading }: { run: RunRow | undefined; loadin
           {run.error === 'close_held' && (
             <p className="m-0 mt-2 text-15">
               <Link to="/workflow" search={{ tab: 'held_closes', run_id: run.id }} className="font-medium text-accent hover:underline">
-                {t('ingestion.viewHeldClose', { defaultValue: 'Review held close in Workflow →' })}
+                {t('ingestion.viewHeldClose')}
               </Link>
             </p>
           )}

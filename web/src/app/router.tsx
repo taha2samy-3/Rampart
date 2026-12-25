@@ -21,6 +21,8 @@ import { ErrorView } from './ErrorBoundary';
 import { NAV_ITEMS } from './nav';
 import { useApp } from './session';
 import { Shell } from './Shell';
+import { FINDING_TABS, type FindingTab } from '@/routes/findings/tabs';
+import { VULNERABILITY_TABS, type VulnerabilityTab } from '@/routes/vulnerabilities/tabs';
 
 const ApplicationRoute = lazy(() => import('@/routes/applications/ApplicationRoute').then((m) => ({ default: m.ApplicationRoute })));
 const ApplicationsRoute = lazy(() => import('@/routes/applications/ApplicationsRoute').then((m) => ({ default: m.ApplicationsRoute })));
@@ -126,8 +128,9 @@ const findingsRoute = createRoute({
 const findingDetailRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/findings/$id',
+  validateSearch: (s: Record<string, unknown>): { tab?: FindingTab } => ({ tab: FINDING_TABS.find((x) => x === s.tab) }),
   component: function FindingDetail() {
-    return <FindingDetailRoute id={findingDetailRoute.useParams().id} />;
+    return <FindingDetailRoute id={findingDetailRoute.useParams().id} tab={findingDetailRoute.useSearch().tab} />;
   },
 });
 /** Deep link used in tickets and chat: /t/<tenant>/findings/<id>. */
@@ -239,8 +242,9 @@ const vulnerabilitiesRoute = createRoute({ getParentRoute: () => appRoute, path:
 const vulnerabilityRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/vulnerabilities/$id',
+  validateSearch: (s: Record<string, unknown>): { tab?: VulnerabilityTab } => ({ tab: VULNERABILITY_TABS.find((x) => x === s.tab) }),
   component: function VulnerabilityDetail() {
-    return <VulnerabilityDetailRoute id={vulnerabilityRoute.useParams().id} />;
+    return <VulnerabilityDetailRoute id={vulnerabilityRoute.useParams().id} tab={vulnerabilityRoute.useSearch().tab} />;
   },
 });
 

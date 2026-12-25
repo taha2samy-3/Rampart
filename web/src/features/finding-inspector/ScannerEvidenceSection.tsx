@@ -64,7 +64,7 @@ function AttributeValue({ value }: { value: unknown }) {
     }
 
     // Email link
-    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    if (/^[^\s@:/]+@[^\s@:/]+\.[^\s@:/]+$/.test(trimmed)) { // not a package URL, which has an @ too
       return (
         <a href={`mailto:${trimmed}`} className="font-mono text-14 text-accent hover:underline">
           {trimmed}

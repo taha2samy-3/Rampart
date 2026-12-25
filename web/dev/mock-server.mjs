@@ -157,7 +157,8 @@ const SAMPLES = [
   ['info', 'Commented-out credentials in test fixture', 'secrets', 'gitleaks', 'test/fixtures/db.yml:3', []],
 ];
 const STATES = ['open', 'open', 'not_affected', 'under_investigation', 'open', 'risk_accepted', 'open', 'fixed'];
-const APPS = ['b7e1c9a2-4f10-4c1e-9d11-0a0000000001', 'c8f2dab3-5a21-4d2f-8e22-0a0000000002', 'd903ebc4-6b32-4e30-9f33-0a0000000003'];
+// The first three of the applications above, so that the lists can name them.
+const APPS = ['a0000001-0000-4000-8000-000000000001', 'a0000001-0000-4000-8000-000000000002', 'a0000001-0000-4000-8000-000000000003'];
 
 function makeFindings() {
   const now = Date.now();

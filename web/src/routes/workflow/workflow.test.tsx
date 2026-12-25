@@ -23,7 +23,7 @@ describe('workflow route', () => {
   it('renders held closes tab', async () => {
     mockFetch({ loggedIn: true, heldCloses: [] });
     renderApp('/workflow?tab=held_closes');
-    expect(await screen.findByText('No mass-closes held')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing is held')).toBeInTheDocument();
   });
 
   it('renders groups tab', async () => {

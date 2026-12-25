@@ -24,7 +24,8 @@ test('select two findings, change them in bulk, and read what happened', async (
   // The first finding now shows its owner and tag in the inspector.
   await grid.getByRole('row').nth(1).click();
   const insp = page.getByRole('complementary', { name: 'Finding details' });
-  await expect(insp.getByText('mona@acme.example')).toBeVisible();
+  await expect(insp.getByText('mona@acme.example', { exact: true })).toBeVisible();
+  await expect(insp.getByText('assigned it to mona@acme.example')).toBeVisible(); // the timeline says so too
   await expect(insp.getByText('sprint-12')).toBeVisible();
 });
 
@@ -43,7 +44,7 @@ test('Edit (a) needs a reason for a new severity, then saves owner and severity'
   await save.click();
   await expect(page.getByText('Finding saved')).toBeVisible();
   const insp = page.getByRole('complementary', { name: 'Finding details' });
-  await expect(insp.getByText('omar@acme.example')).toBeVisible();
+  await expect(insp.getByText('omar@acme.example', { exact: true })).toBeVisible();
   // Shown as a fact and again on the timeline.
   await expect(insp.getByText('only reachable from the admin network')).toHaveCount(2);
 });
