@@ -9,13 +9,15 @@ import { toBand } from '@/lib/band';
 import { ComplianceSection } from './ComplianceSection';
 import { locationOf, whereText } from '@/lib/location';
 import { DecisionLine } from './DecisionLine';
+import { ScoreErrors } from './ScoreErrors';
 import { DuplicateLine } from './DuplicateLine';
 import { RunsIn } from '@/features/running/RunsIn';
 import { CampaignsOfFinding } from '@/features/campaigns/CampaignsOfFinding';
 import { EvidenceSection } from './EvidenceSection';
 import { ScannerEvidenceSection } from './ScannerEvidenceSection';
 import { VulnerabilitySection } from './VulnerabilitySection';
-import { absoluteDate, dueShort, relativeDays, shortAge } from '@/lib/format';
+import { deadline, isOpen } from '@/lib/deadline';
+import { absoluteDate, shortAge } from '@/lib/format';
 import { factorKind, factorLabel, type SegmentKind } from '@/lib/score';
 
 const SWATCH: Record<SegmentKind, string> = {
@@ -34,9 +36,7 @@ export function Inspector({ row, loading, onTriage, onAccept, onEdit }: { row: F
   const f = row.finding;
   const score = row.risk?.total_score ?? f.risk_score;
   const band = toBand(row.risk?.band ?? f.severity);
-  const due = dueShort(row.sla_due_date);
-  const dueText = row.sla_due_date ? (due.late ? `overdue by ${due.text.replace(' late', '')}` : `due ${relativeDays(row.sla_due_date)}`) : t('findings.noDue').toLowerCase();
-  const status = t('findings.statusLine', { state: t(`state.${f.state}`, { defaultValue: f.state }), band: BAND_LABEL[band].toLowerCase(), due: dueText });
+  const status = `${[t(`state.${f.state}`, { defaultValue: f.state }), BAND_LABEL[band].toLowerCase(), deadline(row, t).long].filter(Boolean).join(', ')}.`;
   const factors = row.risk?.factors ?? [];
   const where = whereText(locationOf(f.location));
   const reason = f.cross_tool === 'aside' ? undefined : f.state_reason; // DuplicateLine says it
@@ -67,7 +67,7 @@ export function Inspector({ row, loading, onTriage, onAccept, onEdit }: { row: F
               <span className="text-14 text-ink-2" aria-hidden="true"><Kbd>a</Kbd></span>
             </Button>
           )}
-          {onAccept && ['open', 'under_investigation', 'affected'].includes(f.state) && (
+          {onAccept && isOpen(f.state) && (
             <Button onClick={onAccept}>
               {t('acceptance.action')}
               <span className="text-14 text-ink-2" aria-hidden="true"><Kbd>e</Kbd></span>
@@ -138,6 +138,7 @@ export function Inspector({ row, loading, onTriage, onAccept, onEdit }: { row: F
             );
           })}
         </ul>
+        <ScoreErrors errors={row.risk?.errors} />
         {factors.length === 0 && <p className="mt-2 text-14 text-ink-2">{t('findings.noFactors')}</p>}
       </section>
 
@@ -149,6 +150,10 @@ export function Inspector({ row, loading, onTriage, onAccept, onEdit }: { row: F
           <Fact label={t('findings.location')} value={where} mono />
           <Fact label={t('findings.firstSeen')} value={absoluteDate(f.first_seen)} />
           <Fact label={t('findings.lastSeen')} value={absoluteDate(f.last_seen)} />
+          {row.sla_due_date && (
+            <Fact label={t('deadline.label')} value={f.sla_paused_at ? t('deadline.pausedFact', { due: absoluteDate(row.sla_due_date), date: absoluteDate(f.sla_paused_at) }) : absoluteDate(row.sla_due_date)} />
+          )}
+          {!!f.reopened_count && <Fact label={t('deadline.reopened')} value={t('deadline.reopenedTimes', { count: f.reopened_count })} />}
         </dl>
       </section>
 

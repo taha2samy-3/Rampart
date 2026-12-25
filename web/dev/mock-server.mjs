@@ -34,6 +34,13 @@ const AUTOMATION = [
     spec: { mode: 'enforce', condition: 'finding.categry == "secret"', actions: { setOwner: 'platform@acme.example' } } },
 ];
 // Exceptions (D231): one in force, one that waits, one that matches too much.
+// Reports asked for from object storage (internal/query/report_ingests.go).
+const REPORT_INGESTS = () => [
+  { name: 'nightly-code-scan', namespace: 'payments', application: 'payments-api', parser: 'sarif', object_key: 'tenants/acme/nightly/payments-api.sarif', state: 'started', run_id: RUNS[4].id, run_status: 'completed', updated_at: RUNS[4].created_at },
+  { name: 'image-inventory', namespace: 'payments', application: 'payments-api', parser: 'cyclonedx', object_key: 'tenants/acme/images/api-2.14.0.cdx.json', state: 'started', run_id: RUNS[3].id, run_status: 'completed_with_errors', updated_at: RUNS[3].created_at },
+  { name: 'penetration-test', namespace: 'security', application: 'customer-portal', parser: 'generic', object_key: 'tenants/acme/manual/2026-12.json', state: 'waiting', reason: 'ObjectNotFound', message: 'no object under this key', updated_at: new Date(Date.now() - 9 * 60e3).toISOString() },
+  { name: 'old-export', namespace: 'security', application: 'customer-portal', parser: 'sarif', object_key: 'exports/portal.sarif', state: 'refused', reason: 'ObjectOutsideTenant', message: 'objectKey must lie under tenants/acme/', updated_at: new Date(Date.now() - 5 * 3600e3).toISOString() },
+];
 const CLUSTER_SOURCES = [
   { name: 'cluster-scanners', cluster: 'prod-eu', interval: '5m0s', running_images: true, checked_at: new Date(Date.now() - 140e3).toISOString(), resources: [
     { resource: 'vulnerabilityreports.aquasecurity.github.io', parser: 'trivyoperator', workloads: 18, reports: 27, read_at: new Date(Date.now() - 52 * 60e3).toISOString() },
@@ -77,6 +84,8 @@ const RUNS = [
   { id: '01a1ceb2-0d19-7c55-a2f6-6b14e7d3a001', status: 'completed_with_errors', created_at: new Date(Date.now() - 86_400_000).toISOString(), scanner_family: 'cyclonedx', format: 'cyclonedx', track: 'main', stats: RUN_STATS(214, 9, 3, 198, 1, 4, 2), context: { image_ref: 'registry.acme.example/shop/api:2.14.0', environment: 'production' }, scanners: ['syft'], ephemeral: false, error: 'record_errors', has_report: true, record_error_list: [{ where: 'Vulnerabilities 41', message: 'the record does not have the shape this tool writes (json: cannot unmarshal string into Go struct field vuln.CVSS of type object)' }, { where: 'Vulnerabilities 97', message: 'the record does not have the shape this tool writes (json: cannot unmarshal number into Go struct field vuln.Severity of type string)' }] },
   { id: '01a1ceb1-5e3b-7d02-b7c8-91f0a2e48c33', status: 'completed', created_at: new Date(Date.now() - 3 * 86_400_000).toISOString(), scanner_family: 'sarif', format: 'sarif', track: 'main', stats: RUN_STATS(48, 4, 1, 43, 0, 2), context: { repository: 'github.com/acme/shop', branch: 'main', commit: '3a77d90b12' }, scanners: ['semgrep'], ephemeral: false },
 ];
+RUNS.forEach((r, i) => { r.application_id = `a0000001-0000-4000-8000-00000000000${i === 2 ? 2 : 1}`; });
+Object.assign(RUNS[3], { scanner_version: '1.18.1', scan_finished: new Date(Date.now() - 86_400_000 - 240_000).toISOString() });
 
 // Applications and the overview (internal/query/overview.go).
 const bands = (critical, high, medium, low) => ({ critical, high, medium, low });
@@ -179,6 +188,8 @@ function makeFindings() {
         last_seen: new Date(now - 3_600_000).toISOString(),
         occurrence_count: 1,
         version: 1,
+        reopened_count: i % 7 === 5 ? 2 : 0,
+        sla_paused_at: STATES[i % STATES.length] === 'risk_accepted' ? new Date(now - 4 * 86_400_000).toISOString() : undefined,
       },
       risk: { base_severity: band, base_points: BAND_BASE[band], factors, total_score: total, band, has_kev: fs.includes('KEV'), epss_score: 0 },
       sla_due_date: new Date(now + (6 - i) * 86_400_000).toISOString(),
@@ -257,6 +268,7 @@ const CONNECTOR_KIND = { jira: 'tracker', github: 'tracker', externalTracker: 't
 const CONNECTORS = [
   {
     name: 'jira-cloud-corp',
+    webhook_url: 'https://rampart.acme.example/hooks/jira/0193c2f0-5a3e-7b1c-9f00-2d7c5c1a8e10',
     type: 'jira',
     direction: 'bidirectional',
     enabled: true,
@@ -277,6 +289,7 @@ const CONNECTORS = [
   },
   {
     name: 'slack-security-secops',
+    spec: { routing: { minSeverity: 'high', events: ['finding_created', 'sla_breached'] } },
     type: 'slack',
     direction: 'outbound',
     enabled: true,
@@ -287,6 +300,7 @@ const CONNECTORS = [
   },
   {
     name: 'teams-incident-response',
+    spec: { routing: { minSeverity: 'critical', applications: ['Payments API', 'Customer portal'] } },
     type: 'teams',
     direction: 'outbound',
     enabled: true,
@@ -357,7 +371,7 @@ const VIEWS = [
   { id: 'v-02', tenant_id: 't-1', owner: 'omar@acme.example', name: 'Open Secrets in Git', query: 'category:secrets state:open', is_shared: true },
 ];
 
-const inv = (id, name, kind, application, counts, components = 0) => ({ id, name, kind, application_id: application && 'a0000001-0000-4000-8000-000000000001', application_name: application,
+const inv = (id, name, kind, application, counts, components = 0) => ({ id, name, kind, application_id: application && APP_ROWS.find((a) => a.name === application)?.id, application_name: application,
   critical_findings: counts[0], high_findings: counts[1], medium_findings: counts[2], low_findings: counts[3], total_findings: counts.reduce((a, b) => a + b, 0), component_count: components, last_seen_at: new Date().toISOString() });
 const INVENTORY = [
   inv('inv-1', 'github.com/acme/checkout', 'repository', 'Checkout', [3, 6, 4, 2], 48),
@@ -420,7 +434,7 @@ function filter(q) {
     const m = /^([a-z]+):(.+)$/.exec(t);
     let test;
     if (m) {
-      const vals = m[2].split(',');
+      const vals = m[2].replaceAll('"', '').split(',');
       const field = m[1];
       test = (r) => {
         if (field === 'risk' || field === 'severity') return vals.includes(r.risk.band);
@@ -453,8 +467,8 @@ const SBOM_HISTORY = (() => {
   const c = (base, version, ...licenses) => ({ purl_base: base, name: base.split('/').pop(), version, licenses });
   const docs = [
     { n: 1, track: 'main', age: 30, comps: [c('pkg:npm/lodash', '4.17.20', 'MIT'), c('pkg:npm/left-pad', '1.0.0', 'WTFPL'), c('pkg:npm/react', '17.0.2', 'MIT')] },
-    { n: 2, track: 'main', age: 10, comps: [c('pkg:npm/lodash', '4.17.21', 'MIT'), c('pkg:npm/react', '17.0.2', 'MIT'), c('pkg:npm/express', '4.18.2', 'MIT')] },
-    { n: 3, track: 'main', age: 1, comps: [c('pkg:npm/lodash', '4.17.21', 'MIT'), c('pkg:npm/react', '18.2.0', 'MIT'), c('pkg:npm/express', '4.19.2', 'MIT'), c('pkg:npm/axios', '1.6.0', 'MIT')] },
+    { n: 2, track: 'main', age: 10, comps: [c('pkg:npm/lodash', '4.17.21', 'MIT'), c('pkg:npm/react', '17.0.2', 'MIT'), c('pkg:npm/express-fileupload', '1.3.1', 'MIT'), c('pkg:npm/axios', '0.21.1', 'MIT')] },
+    { n: 3, track: 'main', age: 1, comps: [c('pkg:npm/express-fileupload', '1.4.0', 'MIT'), c('pkg:npm/axios', '0.21.1', 'MIT'), c('pkg:maven/org.apache.logging.log4j/log4j-core', '2.14.1', 'Apache-2.0'), c('pkg:npm/react', '18.2.0', 'MIT'), c('pkg:npm/loose-envify', '1.4.0', 'MIT'), c('pkg:generic/gpl-tool', '1.0.0', 'GPL-3.0')] },
     { n: 4, track: 'staging', age: 5, comps: [c('pkg:npm/lodash', '4.17.21', 'MIT'), c('pkg:npm/react', '17.0.2', 'Apache-2.0')] },
   ];
   return docs.map((d) => ({
@@ -741,8 +755,8 @@ const server = http.createServer((req, res) => {
         context: {
           business_criticality: a.business_criticality,
           internet_facing: a.internet_facing,
-          data_classification: ['pci_cardholder_data', 'pii', 'secret_credentials'],
-          compensating_controls: ['waf_in_blocking_mode', 'mutual_tls_mesh'],
+          data_classification: ['pci', 'pii', 'secret'],
+          compensating_controls: ['waf', 'mtls'],
           lifecycle: 'production',
           type: 'repo',
           repository: `github.com/acme/${a.slug}`,
@@ -958,6 +972,7 @@ const server = http.createServer((req, res) => {
             direct: true,
             depth: 1,
             vulnerabilities: 2,
+            latest_version: '1.5.2', outdated: 'minor', latest_registry: 'cluster/npmjs', latest_published_at: new Date(Date.now() - 160 * 86_400_000).toISOString(), published_at: new Date(Date.now() - 1300 * 86_400_000).toISOString(),
             application_name: 'Checkout'
           },
           {
@@ -970,6 +985,7 @@ const server = http.createServer((req, res) => {
             direct: true,
             depth: 1,
             vulnerabilities: 1,
+            latest_version: '1.13.2', outdated: 'major', latest_registry: 'cluster/npmjs', latest_published_at: new Date(Date.now() - 40 * 86_400_000).toISOString(), published_at: new Date(Date.now() - 2100 * 86_400_000).toISOString(),
             application_name: 'Checkout'
           },
           {
@@ -982,6 +998,7 @@ const server = http.createServer((req, res) => {
             direct: true,
             depth: 1,
             vulnerabilities: 2,
+            latest_version: '2.25.3', outdated: 'minor', latest_registry: 'cluster/maven-central', latest_published_at: new Date(Date.now() - 12 * 86_400_000).toISOString(), published_at: new Date(Date.now() - 2090 * 86_400_000).toISOString(),
             application_name: 'Checkout'
           },
           {
@@ -994,6 +1011,7 @@ const server = http.createServer((req, res) => {
             direct: true,
             depth: 1,
             vulnerabilities: 0,
+            latest_version: '18.2.0', outdated: 'current', latest_registry: 'cluster/npmjs', published_at: new Date(Date.now() - 1280 * 86_400_000).toISOString(),
             application_name: 'Checkout'
           },
           {
@@ -1020,7 +1038,9 @@ const server = http.createServer((req, res) => {
             vulnerabilities: 0,
             application_name: 'Checkout'
           }
-        ]
+        ],
+        total: 6,
+        truncated: false
       });
     }
     const appGraphMatch = /^\/api\/v1\/applications\/([^/]+)\/sbom\/graph$/.exec(p);
@@ -1466,6 +1486,10 @@ const server = http.createServer((req, res) => {
       }
       if (p === '/api/v1/snapshots') return json(res, { configured: true, items: snapshots(url.searchParams) });
       if (/^\/api\/v1\/(applications|findings)\/[^/]+\/running$/.test(p)) return json(res, scenario === 'populated' ? { items: p.includes('/findings/') ? RUNNING.slice(0, 1) : RUNNING, configured: true } : { items: [], configured: false });
+      if (p === '/api/v1/ticket-trackers') return json(res, { configured: true, items: scenario === 'populated' ? [
+        { name: 'payments-tickets', namespace: 'payments', spec: { trackerRef: { scope: 'cluster', name: 'jira-tracker' }, defaultProject: 'SEC' }, status: { conditions: [{ type: 'Ready', status: 'True', message: 'Project SEC accepts tickets' }] } },
+      ] : [] });
+      if (p === '/api/v1/report-ingests') return json(res, { items: scenario === 'populated' ? REPORT_INGESTS() : [] });
       if (p === '/api/v1/cluster-sources') return json(res, { items: scenario === 'populated' ? CLUSTER_SOURCES : [], configured: true });
       if (p === '/api/v1/exceptions') return json(res, { items: scenario === 'populated' ? EXCEPTIONS : [], configured: true });
       if (p === '/api/v1/reports') return json(res, scenario === 'populated' ? {
@@ -1531,6 +1555,27 @@ const server = http.createServer((req, res) => {
         });
       }
       if (/^\/api\/v1\/applications\/[^/]+\/provenance$/.test(p)) return json(res, { configured: false, issuers: [], items: [] });
+      // Who answers for an application (D176, D186, D193). Billing sent no file, and its resource names no team.
+      const ownMatch = /^\/api\/v1\/applications\/([^/]+)\/(codeowners|catalog-info)$/.exec(p);
+      if (ownMatch) {
+        const bare = dataMode === 'empty' || ownMatch[1].endsWith('2');
+        const sent = { updated_by: 'ci:github/acme/checkout', updated_at: day(1) };
+        if (ownMatch[2] === 'codeowners') return json(res, bare ? { content: '', rules: [], invalid_lines: [] } : {
+          content: '# Who reviews what\n*                 @acme/payments\n/deploy/          @acme/platform sara@acme.example\n!/vendor/\n/docs/generated/\n*.tf              @acme/platform\n',
+          rules: [
+            { line: 2, pattern: '*', owners: ['@acme/payments'] },
+            { line: 3, pattern: '/deploy/', owners: ['@acme/platform', 'sara@acme.example'] },
+            { line: 5, pattern: '/docs/generated/', owners: [] },
+            { line: 6, pattern: '*.tf', owners: ['@acme/platform'] },
+          ],
+          invalid_lines: [4], ...sent,
+        });
+        const shop = { ref: 'component:default/checkout', kind: 'Component', name: 'checkout', owner: 'group:default/payments', type: 'service', lifecycle: 'production', system: 'system:default/shop' };
+        return json(res, bare ? { content: '', entities: [] } : {
+          content: 'apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: checkout\nspec:\n  type: service\n  lifecycle: production\n  owner: payments\n  system: shop\n',
+          entity: shop, entities: [shop], team: 'payments', team_source: 'resource', on_call: 'payments-oncall@acme.example', labels: { tier: '1', 'cost-center': 'cc-4410' }, ...sent,
+        });
+      }
       const releasesMatch = /^\/api\/v1\/applications\/([^/]+)\/releases$/.exec(p);
       if (releasesMatch) return json(res, { application: decodeURIComponent(releasesMatch[1]), track: 'main', patterns: [], releases: [] });
     }
@@ -1609,6 +1654,7 @@ const server = http.createServer((req, res) => {
         application_types: ['web', 'api', 'mobile', 'backend', 'desktop', 'embedded'],
       });
     }
+    if (/^\/api\/v1\/assets\/[^/]+\/analyze$/.test(p) && req.method === 'POST') return json(res, { queued: 2 }, 202);
     if (p === '/api/v1/inventory') return json(res, { assets: INVENTORY });
     if (p === '/api/v1/vulnerabilities') {
       const many = dataMode === 'empty' ? [] : [
@@ -1704,8 +1750,8 @@ const server = http.createServer((req, res) => {
     if (appFreshMatch) {
       return json(res, {
         sbom: {
-          at: new Date(Date.now() - 2.5 * 86_400_000).toISOString(),
-          components: 48,
+          at: new Date(Date.now() - 86_400_000).toISOString(),
+          components: 6,
         },
         rescored_at: new Date(Date.now() - 3_600_000 * 3).toISOString(),
         analyzers: [

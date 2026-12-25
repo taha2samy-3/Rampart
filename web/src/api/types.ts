@@ -113,6 +113,10 @@ export interface Finding {
   first_seen: string;
   last_seen?: string;
   occurrence_count?: number;
+  /** Set while its deadline does not run: the risk is accepted (docs/06 section 4). */
+  sla_paused_at?: string;
+  /** How many times it came back after it was fixed. */
+  reopened_count?: number;
   /** For If-Match: a decision applies only to the version the analyst saw (docs/16 D38). */
   version?: number;
   state_reason?: string;
@@ -144,6 +148,8 @@ export interface ScoreBreakdown {
   band: Severity;
   has_kev?: boolean;
   epss_score?: number;
+  /** Factors of the policy whose condition failed on this finding: they counted as not met (D62). */
+  errors?: string[] | null;
   /** What the decision table of the SLA policy says (D239). Absent: there is no table, or none of its rows holds. */
   decision?: Decision | null;
 }
@@ -215,7 +221,11 @@ export interface RunRow {
   status: RunStatus;
   created_at: string;
   finished_at?: string;
+  application_id?: string;
   scanner_family: string;
+  scanner_version?: string;
+  /** When the tool itself ran; a year 1 when the report does not say. */
+  scan_finished?: string;
   format: string;
   track: string;
   /** A stable code when the run failed, for example sha256_mismatch. */
@@ -233,12 +243,15 @@ export interface RunRow {
     reactivated: number; closed: number; record_errors: number; weak_fingerprints: number;
     /** Records below the minimum severity of the source or the token: they opened nothing. */
     skipped_min_severity?: number;
+    /** Statements of a VEX document that were taken over, and that were not. */
+    vex_applied?: number;
+    vex_skipped?: number;
   };
   context: {
     repository?: string; branch?: string; commit?: string; image_ref?: string; image_digest?: string;
     /** The machine the report is about, instead of a repository or an image (D207). */
     hostname?: string;
-    environment?: string; build_id?: string; pipeline_url?: string;
+    environment?: string; version?: string; build_id?: string; pipeline_url?: string;
     /** The server read the report in a cluster (D236): the object it is about, and the resource it was read from. */
     cluster_report?: { workload: { cluster: string; namespace?: string; apiVersion: string; kind: string; name: string }; resource: string };
   };
@@ -383,6 +396,42 @@ export interface ApplicationRelease {
   lastSeen: string;
   latest: boolean;
   sbomId?: string;
+}
+
+/** GET /applications/{id}/codeowners: the file CI sent and how Rampart reads it (D186). */
+export interface Codeowners {
+  /** Empty when no file was sent. */
+  content: string;
+  updated_by?: string;
+  updated_at?: string;
+  /** A rule without owners takes the ownership away from what it matches. */
+  rules: { line: number; pattern: string; owners: string[] }[];
+  /** The lines GitHub would skip too. */
+  invalid_lines: number[];
+}
+
+export interface CatalogEntity {
+  ref: string;
+  kind: string;
+  name: string;
+  owner: string;
+  type?: string;
+  lifecycle?: string;
+  system?: string;
+}
+
+/** GET /applications/{id}/catalog-info: the Backstage entity, and the team, on-call and labels of the application (D176, D193). */
+export interface CatalogInfo {
+  content: string;
+  entity?: CatalogEntity;
+  /** Every owned entity of the file. */
+  entities: CatalogEntity[];
+  team?: string;
+  team_source?: string;
+  on_call?: string;
+  labels?: Record<string, string>;
+  updated_by?: string;
+  updated_at?: string;
 }
 
 export interface ApplicationReleases {
@@ -1093,6 +1142,8 @@ export interface ConnectorSummary {
   /** the resource's spec as the server stores it; for a plugin connector, the package it uses (D94) */
   spec?: {
     plugin?: { name: string };
+    /** Which messages the notifier sends (D249); a part that is absent lets everything through. */
+    routing?: { minSeverity?: string; applications?: string[] | null; events?: string[] | null };
     externalTracker?: { trackerRef?: { scope?: string; namespace?: string; name?: string }; defaultProject?: string };
   };
   status: {
@@ -1100,6 +1151,8 @@ export interface ConnectorSummary {
     last_check_time?: string;
     account_id?: string;
   };
+  /** Where a two-way tracker sends its changes: the address to set in the tool. Absent for one that only sends. */
+  webhook_url?: string;
 }
 
 /** An installed IntegrationPackage: a tool described as data (GET /api/v1/integration-packages, D94). */
@@ -1195,13 +1248,17 @@ export interface FeedsResponse {
 export interface InventoryAsset {
   id: string;
   name: string;
-  kind: string; // repository, container, host, package
+  /** repository, image, workload, url, package or host */
+  kind: string;
+  application_id?: string;
   application_name?: string;
   critical_findings: number;
   high_findings: number;
   medium_findings: number;
   low_findings: number;
   total_findings: number;
+  /** Packages of its newest SBOM; 0 when none was sent. */
+  component_count: number;
   last_seen_at?: string;
 }
 
@@ -1446,6 +1503,23 @@ export interface ClusterSourceItem {
   /** Whether the pods are read too, and why they cannot be (D238). */
   running_images?: boolean;
   running_reason?: string;
+}
+
+/** A report asked for from object storage (ReportIngest, D177): the run it became, or why it has none (D249). */
+export interface ReportIngestItem {
+  name: string;
+  namespace?: string;
+  application?: string;
+  parser?: string;
+  object_key?: string;
+  /** `waiting` is tried again; `refused` stays so until the resource changes; `pending` was not looked at yet. */
+  state: 'started' | 'waiting' | 'refused' | 'pending';
+  reason?: string;
+  message?: string;
+  run_id?: string | null;
+  /** Absent once retention has removed the run. */
+  run_status?: RunRow['status'];
+  updated_at: string;
 }
 
 /** Where an image comes from. `verified`: a signed provenance says it; else only the upload that named the digest and the commit. */

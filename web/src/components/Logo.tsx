@@ -23,7 +23,7 @@ export function LogoMark({ size = 24, className }: { size?: number; className?: 
 export function Logo({
   size = 24,
   showWord = true,
-  wordClassName,
+  wordClassName = 'text-18',
 }: {
   size?: number;
   showWord?: boolean;
@@ -32,7 +32,7 @@ export function Logo({
   return (
     <span className="inline-flex items-center gap-2">
       <LogoMark size={size} />
-      {showWord && <span className={cn('display text-18 leading-none text-ink', wordClassName)}>Rampart</span>}
+      {showWord && <span className={cn('display leading-none text-ink', wordClassName)}>Rampart</span>}
     </span>
   );
 }

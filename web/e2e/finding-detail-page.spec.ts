@@ -29,7 +29,7 @@ test('capture screenshots of dedicated finding detail page (/findings/$id)', asy
   });
 
   // Switch to Tab 2: Technical Details & Location
-  const technicalTab = page.getByRole('tab', { name: /Technical Details & Location/i });
+  const technicalTab = page.getByRole('tab', { name: /Location and details/i });
   await expect(technicalTab).toBeVisible();
   await technicalTab.click();
   await expect(page.getByText('Technical Location & Code Context')).toBeVisible();
@@ -41,7 +41,7 @@ test('capture screenshots of dedicated finding detail page (/findings/$id)', asy
   });
 
   // Switch to Tab 3: Risk & Scoring Breakdown
-  const riskTab = page.getByRole('tab', { name: /Risk & Scoring Breakdown/i });
+  const riskTab = page.getByRole('tab', { name: /Risk score/i });
   await expect(riskTab).toBeVisible();
   await riskTab.click();
   await expect(page.getByText('Total Computed Risk Score')).toBeVisible();
@@ -53,7 +53,7 @@ test('capture screenshots of dedicated finding detail page (/findings/$id)', asy
   });
 
   // Switch to Tab 6: Raw Finding JSON
-  const rawTab = page.getByRole('tab', { name: /Raw Finding JSON/i });
+  const rawTab = page.getByRole('tab', { name: /Raw JSON/i });
   await expect(rawTab).toBeVisible();
   await rawTab.click();
   await expect(page.getByRole('button', { name: /Copy Finding JSON/i })).toBeVisible();

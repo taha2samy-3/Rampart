@@ -91,7 +91,7 @@ func TestVersionsPublished_OnPostgreSQL(t *testing.T) {
 	if d, err := app.VersionDates(ctx, other.ID, current); err != nil || len(d) != 0 {
 		t.Errorf("another tenant sees %v %v", d, err)
 	}
-	inv, _, err := app.ListInventoryComponents(ctx, tn.ID, "", 100)
+	inv, _, err := app.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Limit: 100})
 	must(err)
 	if len(inv) != 5 {
 		t.Fatalf("the join must not repeat or drop a component: %d", len(inv))

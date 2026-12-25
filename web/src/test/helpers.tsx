@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { TenantCharts, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilitySummary } from '@/api/types';
+import type { TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilitySummary } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -152,6 +152,8 @@ export interface Scenario {
   dedup?: Partial<DedupPolicies> | 'error';
   reports?: Partial<Reports> | 'error';
   exceptions?: ExceptionItem[];
+  reportIngests?: ReportIngestItem[];
+  reportIngestsFail?: boolean;
   clusterSources?: ClusterSourceItem[];
   clusterSourcesFail?: boolean;
   running?: Partial<RunningImages> | 'error'; // GET /api/v1/applications/{id}/running and /api/v1/findings/{id}/running (D238)
@@ -166,6 +168,8 @@ export interface Scenario {
   applicationSnapshots?: Scenario['snapshots']; // GET /api/v1/snapshots?application_id=
   coverage?: Array<{ application_id: string; slug: string; name: string; team?: string; on_call?: string; covered_categories: string[]; missing_categories: string[] }>;
   coverageStatus?: number; // an error status for /api/v1/coverage (501: the store cannot read it)
+  codeowners?: Partial<Codeowners> | 'error'; // GET /api/v1/applications/{id}/codeowners (D186)
+  catalogInfo?: Partial<CatalogInfo> | 'error'; // GET /api/v1/applications/{id}/catalog-info (D193)
   releases?: { patterns: string[]; releases: unknown[] } | 'error'; // GET /api/v1/applications/{id}/releases (D173)
   provenance?: { items: unknown[]; configured: boolean; issuers: string[] }; // GET /api/v1/applications/{id}/provenance (D194)
   identityProviders?: IdentityProviderSummary[];
@@ -329,7 +333,8 @@ export function mockFetch(sc: Scenario): Calls {
             vulnerabilities: 2,
           },
         ],
-        total: 1,
+        total: sc.inventory?.total ?? sc.inventory?.components?.length ?? 1,
+        truncated: sc.inventory?.truncated ?? false,
       });
     }
     if (path.startsWith('/api/v1/vulnerabilities/')) {
@@ -448,6 +453,14 @@ export function mockFetch(sc: Scenario): Calls {
     }
     if (path.startsWith('/api/v1/applications/') && path.endsWith('/sources')) {
       return json({ items: [] });
+    }
+    if (path.startsWith('/api/v1/applications/') && path.endsWith('/codeowners')) {
+      if (sc.codeowners === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      return json({ content: '', rules: [], invalid_lines: [], ...sc.codeowners });
+    }
+    if (path.startsWith('/api/v1/applications/') && path.endsWith('/catalog-info')) {
+      if (sc.catalogInfo === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      return json({ content: '', entities: [], ...sc.catalogInfo });
     }
     if (path.startsWith('/api/v1/applications/') && path.endsWith('/releases')) {
       if (sc.releases === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
@@ -643,6 +656,10 @@ export function mockFetch(sc: Scenario): Calls {
     }
     if (path === '/api/v1/registries') {
       return json({ configured: true, items: sc.registries ?? [] });
+    }
+    if (path === '/api/v1/report-ingests') {
+      if (sc.reportIngestsFail) return json({ title: 'Broken', status: 500 }, 500);
+      return json({ items: sc.reportIngests ?? [] });
     }
     if (path === '/api/v1/cluster-sources') {
       if (sc.clusterSourcesFail) return json({ title: 'Broken', status: 500 }, 500);

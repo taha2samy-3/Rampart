@@ -29,10 +29,13 @@ type CatalogInfoResponse struct {
 	// Entities are the owned entities of the file, so a caller can name another one.
 	Entities []domain.CatalogEntity `json:"entities"`
 	// Team is the application's team as Rampart shows it: the resource's, else the entity's owner; TeamSource says which.
-	Team       string     `json:"team,omitempty"`
-	TeamSource string     `json:"team_source,omitempty"`
-	UpdatedBy  string     `json:"updated_by,omitempty"`
-	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
+	Team       string `json:"team,omitempty"`
+	TeamSource string `json:"team_source,omitempty"`
+	// OnCall and Labels are what the Application resource states next to the team (D176).
+	OnCall    string            `json:"on_call,omitempty"`
+	Labels    map[string]string `json:"labels,omitempty"`
+	UpdatedBy string            `json:"updated_by,omitempty"`
+	UpdatedAt *time.Time        `json:"updated_at,omitempty"`
 }
 
 // catalogInfoRequest is the body of PUT. An empty content removes the entity; entity names one when the file
@@ -81,7 +84,7 @@ func (a *API) catalogInfoApp(w http.ResponseWriter, r *http.Request, need domain
 }
 
 func catalogInfoResponse(app *domain.Application, stored *store.ApplicationCatalogEntity) CatalogInfoResponse {
-	out := CatalogInfoResponse{Entities: []domain.CatalogEntity{}}
+	out := CatalogInfoResponse{Entities: []domain.CatalogEntity{}, OnCall: app.OnCall, Labels: app.Labels}
 	if stored != nil {
 		e := stored.Entity
 		if all, err := domain.ParseCatalogInfo(stored.Content); err == nil {

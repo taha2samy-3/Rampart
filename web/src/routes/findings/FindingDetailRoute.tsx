@@ -1,3 +1,4 @@
+import { IconCompliance, IconHistory, IconOverview, IconParsers, IconSearch, IconTerminal } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -19,6 +20,7 @@ import {
 import { RunsIn } from '@/features/running/RunsIn';
 import { CampaignsOfFinding } from '@/features/campaigns/CampaignsOfFinding';
 import { DecisionLine } from '@/features/finding-inspector/DecisionLine';
+import { ScoreErrors } from '@/features/finding-inspector/ScoreErrors';
 import { DuplicateLine } from '@/features/finding-inspector/DuplicateLine';
 import { ScannerEvidenceSection } from '@/features/finding-inspector/ScannerEvidenceSection';
 import { AcceptanceDialog } from '@/features/acceptance/AcceptanceDialog';
@@ -26,7 +28,8 @@ import { TriageDialog } from '@/features/triage/TriageDialog';
 import { EditDialog } from '@/features/triage/EditDialog';
 import { useAccess } from '@/app/useAccess';
 import { locationOf, whereText } from '@/lib/location';
-import { absoluteDate, absoluteDateTime, dueShort } from '@/lib/format';
+import { absoluteDate, absoluteDateTime } from '@/lib/format';
+import { deadline } from '@/lib/deadline';
 import { cn } from '@/lib/cn';
 import { toBand } from '@/lib/band';
 
@@ -152,7 +155,8 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
                   t(`state.${state}`, { defaultValue: state.replace(/_/g, ' ') }),
                   `${t('findingDetail.severity')} ${sev}`,
                   f.category,
-                  row.sla_due_date ? `${t('findingDetail.due')} ${absoluteDate(row.sla_due_date)} (${dueShort(row.sla_due_date).text})` : t('findingDetail.noDeadline'),
+                  deadline(row, t).long,
+                  f.reopened_count ? t('findingDetail.reopened', { count: f.reopened_count }) : '',
                 ].filter(Boolean).join(', ')}.
               </span>
             </p>
@@ -251,23 +255,23 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
       <div className="mt-6">
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as FindingTab)}>
           <TabsList label="Finding details sections">
-            <TabsTrigger value="evidence">
-              Scanner Evidence & Occurrences
+            <TabsTrigger value="evidence" icon={IconSearch}>
+              Evidence
             </TabsTrigger>
-            <TabsTrigger value="technical">
-              Technical Details & Location
+            <TabsTrigger value="technical" icon={IconTerminal}>
+              Location and details
             </TabsTrigger>
-            <TabsTrigger value="risk">
-              Risk & Scoring Breakdown
+            <TabsTrigger value="risk" icon={IconOverview}>
+              Risk score
             </TabsTrigger>
-            <TabsTrigger value="compliance">
-              Compliance Controls ({controlsQuery.data?.length ?? 0})
+            <TabsTrigger value="compliance" icon={IconCompliance}>
+              Compliance ({controlsQuery.data?.length ?? 0})
             </TabsTrigger>
-            <TabsTrigger value="timeline">
-              Activity Timeline
+            <TabsTrigger value="timeline" icon={IconHistory}>
+              Timeline
             </TabsTrigger>
-            <TabsTrigger value="raw">
-              Raw Finding JSON
+            <TabsTrigger value="raw" icon={IconParsers}>
+              Raw JSON
             </TabsTrigger>
           </TabsList>
 
@@ -424,6 +428,7 @@ export function FindingDetailRoute({ id }: FindingDetailRouteProps) {
               ) : (
                 <p className="text-15 text-ink-2">No detailed scoring factors recorded for this finding.</p>
               )}
+              <ScoreErrors errors={risk?.errors} />
             </div>
           </TabsContent>
 

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -135,7 +136,7 @@ func (s *PostgresStore) ListPackageRisk(ctx context.Context, tenantID, assetID u
 // InventoryReader lists the assets and the SBOM packages of a tenant. Only the PostgreSQL store implements it.
 type InventoryReader interface {
 	ListInventoryAssets(ctx context.Context, tenantID uuid.UUID, limit int) ([]InventoryAsset, error)
-	ListInventoryComponents(ctx context.Context, tenantID uuid.UUID, search string, limit int) (components []InventoryComponent, total int, err error)
+	ListInventoryComponents(ctx context.Context, tenantID uuid.UUID, q ComponentQuery) (components []InventoryComponent, total int, err error)
 }
 
 // ListInventoryAssets returns the active assets, the ones with most open findings first.
@@ -186,24 +187,38 @@ func (s *PostgresStore) ListInventoryAssets(ctx context.Context, tenantID uuid.U
 	return out, err
 }
 
-// ListInventoryComponents returns the packages of the latest SBOM of every asset, matching search in the name,
-// the purl or the version, with the number of open findings each has. total is the number that match, which can
-// be more than the rows returned (limit).
-func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uuid.UUID, search string, limit int) ([]InventoryComponent, int, error) {
+// ComponentQuery says which packages ListInventoryComponents reads.
+type ComponentQuery struct {
+	// Search matches the name, the purl or the version; empty matches every package.
+	Search string
+	// Application is the id, the name or the slug of one application; empty reads the whole tenant. It is part of the
+	// query, not a filter over its rows: cutting the tenant's list first lost packages of an application (D249).
+	Application string
+	Limit       int
+}
+
+// ListInventoryComponents returns the packages of the latest SBOM of every asset that q asks for, those with the most
+// open vulnerabilities first. total is the number that match, which can be more than the rows returned.
+func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uuid.UUID, q ComponentQuery) ([]InventoryComponent, int, error) {
 	out := []InventoryComponent{}
 	total := 0
-	pattern := "%" + escapeLike(strings.TrimSpace(search)) + "%"
+	pattern := "%" + escapeLike(strings.TrimSpace(q.Search)) + "%"
+	app := strings.TrimSpace(q.Application)
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		const base = `
 			WITH latest AS (
-				SELECT DISTINCT ON (asset_id, track) id, asset_id, track FROM sbom WHERE tenant_id = $1 ORDER BY asset_id, track, created_at DESC
+				SELECT DISTINCT ON (asset_id, track) id, asset_id, track FROM sbom
+				WHERE tenant_id = $1 AND ($3 = '' OR asset_id IN (
+					SELECT a.id FROM asset a JOIN application p ON p.id = a.application_id AND p.tenant_id = a.tenant_id
+					WHERE a.tenant_id = $1 AND (p.id::text = lower($3) OR lower(p.name) = lower($3) OR lower(p.slug) = lower($3))))
+				ORDER BY asset_id, track, created_at DESC
 			), comp AS (
 				SELECT c.name, c.version, c.purl, c.purl_base, c.licenses, c.direct, l.asset_id, l.track,
 				       c.cpe, c.supplier, c.authors, c.publisher, c.copyright, c.component_type, c.external_refs
 				FROM latest l JOIN sbom_component c ON c.sbom_id = l.id AND c.tenant_id = $1
 				WHERE $2 = '%%' OR c.name ILIKE $2 OR c.purl ILIKE $2 OR c.version ILIKE $2
 			)`
-		if err := tx.QueryRow(ctx, base+` SELECT count(*) FROM comp`, tenantID, pattern).Scan(&total); err != nil {
+		if err := tx.QueryRow(ctx, base+` SELECT count(*) FROM comp`, tenantID, pattern, app).Scan(&total); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, base+`,
@@ -212,6 +227,7 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 				FROM occurrence o JOIN finding f ON f.id = o.finding_id AND f.tenant_id = o.tenant_id
 				WHERE o.tenant_id = $1 AND o.location ? 'package' AND f.state IN `+activeStates+` AND f.detection = 'present'
 				  AND f.category NOT IN `+notVulnerabilities+`
+				  AND o.asset_id IN (SELECT asset_id FROM latest)
 				GROUP BY 1, 2, 3
 			)
 			SELECT comp.name, comp.version, comp.purl, comp.licenses, comp.direct, comp.asset_id, comp.track,
@@ -227,7 +243,7 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 			LEFT JOIN application app ON app.id = a.application_id AND app.tenant_id = $1
 			LEFT JOIN vc ON vc.asset_id = comp.asset_id AND vc.track = comp.track AND vc.pb = comp.purl_base
 			ORDER BY COALESCE(vc.n, 0) DESC, comp.name, comp.version, comp.track
-			LIMIT $3`, tenantID, pattern, limit)
+			LIMIT $4`, tenantID, pattern, app, q.Limit)
 		if err != nil {
 			return err
 		}
@@ -296,4 +312,17 @@ func (s *PostgresStore) ListApplicationAssets(ctx context.Context, tenantID, app
 		return rows.Err()
 	})
 	return out, err
+}
+
+// AssetApplication is the application an asset is attached to; nil when it has none or there is no such asset.
+func (s *PostgresStore) AssetApplication(ctx context.Context, tenantID, assetID uuid.UUID) (*uuid.UUID, error) {
+	var app *uuid.UUID
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT application_id FROM asset WHERE tenant_id = $1 AND id = $2`, tenantID, assetID).Scan(&app)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return app, err
 }

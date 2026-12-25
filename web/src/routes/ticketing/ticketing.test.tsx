@@ -73,6 +73,17 @@ describe('ticketing route and containerized trackers', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('shows where a two-way tracker sends its changes, and nothing for one that only sends (D249)', async () => {
+    const one = (name: string, webhook_url?: string) => ({ name, type: 'externalTracker', kind: 'tracker', direction: webhook_url ? 'bidirectional' : 'outbound', enabled: true, status: { conditions: [] }, webhook_url });
+    mockFetch({ loggedIn: true, role: 'admin', connectors: [one('two-way', 'https://rampart.example.com/hooks/tool/1'), one('one-way')] });
+    renderApp('/ticketing?tab=bindings');
+    expect(await screen.findByText('https://rampart.example.com/hooks/tool/1')).toBeInTheDocument();
+    const list = screen.getByRole('region', { name: 'Webhook addresses' });
+    expect(within(list).getByText('two-way')).toBeInTheDocument();
+    expect(within(list).queryByText('one-way')).toBeNull();
+    expect(screen.getByText('one-way')).toBeInTheDocument();
+  });
+
   // docs/50: the server says each connector's kind; a tracker type this page has never heard of is still listed,
   // and a notifier is not, whatever its type is called.
   it('lists bindings by the kind the server sends, not by a list of type names', async () => {

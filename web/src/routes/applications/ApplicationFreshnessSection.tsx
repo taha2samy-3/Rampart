@@ -1,260 +1,129 @@
+import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { getApplicationFreshness, qk, toProblem } from '@/api';
-import type { ApplicationFreshness, FreshnessAnalyzer, FreshnessFeed } from '@/api/types';
-import { IconWarning, ProblemMessage, Skeleton } from '@/components';
+import type { ApplicationFreshness, FreshnessAnalyzer } from '@/api/types';
+import { IconWarning, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { absoluteDateTime, relativeDays } from '@/lib/format';
 
-function formatFreshnessDate(iso: string | undefined | null): string {
-  if (!iso) return 'Never';
-  const rel = relativeDays(iso);
-  const abs = absoluteDateTime(iso);
-  return rel ? `${rel} (${abs})` : abs;
-}
+export const analyzerFailed = (a: FreshnessAnalyzer) => a.state === 'failed' || a.state === 'timed_out';
 
-function AnalyzerStateBadge({ a }: { a: FreshnessAnalyzer }) {
-  switch (a.state) {
-    case 'completed':
-      return (
-        <span
-          data-testid="analyzer-state-completed"
-          className="inline-flex items-center rounded px-2 py-0.5 text-14 font-medium bg-chrome border border-rule text-ink"
-          title={`Completed analysis at ${absoluteDateTime(a.last_analysed_at)}`}
-        >
-          ✓ Completed
-        </span>
-      );
-    case 'running':
-      return (
-        <span
-          data-testid="analyzer-state-running"
-          className="inline-flex items-center rounded-ctl px-2 py-0.5 text-14 font-medium bg-chrome border border-rule text-ink"
-          title={`Running since ${absoluteDateTime(a.in_progress_since)}`}
-        >
-          Running
-        </span>
-      );
-    case 'pending':
-      return (
-        <span
-          data-testid="analyzer-state-pending"
-          className="inline-flex items-center rounded px-2 py-0.5 text-14 font-medium bg-chrome border border-rule text-ink-2"
-        >
-          Queued
-        </span>
-      );
-    case 'failed':
-    case 'timed_out':
-      return (
-        <span
-          data-testid="analyzer-state-failed"
-          className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-14 font-medium bg-critical/10 border border-critical/30 text-critical"
-          title={a.error || 'Analysis failed'}
-        >
-          <IconWarning className="size-3 shrink-0" role="img" aria-label="Failed" />
-          Failed
-        </span>
-      );
-    case 'not_analysed':
-    default:
-      return (
-        <span
-          data-testid="analyzer-state-unanalysed"
-          className="inline-flex items-center rounded px-2 py-0.5 text-14 font-medium bg-chrome border border-rule text-ink-2"
-        >
-          Not analysed yet
-        </span>
-      );
-  }
-}
-
-function FeedStatusBadge({ f }: { f: FreshnessFeed }) {
-  switch (f.status) {
-    case 'success':
-      return (
-        <span className="inline-flex items-center rounded px-1.5 py-0.5 text-14 font-medium bg-chrome border border-rule text-ink">
-          Synced
-        </span>
-      );
-    case 'syncing':
-      return (
-        <span className="inline-flex items-center rounded-ctl px-1.5 py-0.5 text-14 font-medium bg-chrome border border-rule text-ink">
-          Syncing
-        </span>
-      );
-    case 'error':
-      return (
-        <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-14 font-medium bg-critical/10 border border-critical/30 text-critical" title={f.error}>
-          Error
-        </span>
-      );
-    case 'disabled':
-      return (
-        <span className="inline-flex items-center rounded px-1.5 py-0.5 text-14 font-medium bg-chrome border border-rule text-ink-2">
-          Disabled
-        </span>
-      );
-    default:
-      return (
-        <span className="inline-flex items-center rounded px-1.5 py-0.5 text-14 font-medium bg-chrome border border-rule text-ink-2">
-          {f.status}
-        </span>
-      );
-  }
-}
-
-export function ApplicationFreshnessSection({ appId }: { appId: string }) {
-  const query = useQuery<ApplicationFreshness>({
+/** When the application was last analysed, and how old the data of the feeds is. */
+export function useApplicationFreshness(appId: string) {
+  return useQuery<ApplicationFreshness>({
     queryKey: qk.applications.freshness(appId),
     queryFn: ({ signal }) => getApplicationFreshness(appId, signal),
     staleTime: 15_000,
   });
+}
 
+function When({ iso }: { iso?: string | null }) {
+  const { t } = useTranslation();
+  if (!iso) return <span className="text-ink-2">{t('freshness.never')}</span>;
+  return <span title={absoluteDateTime(iso)}>{relativeDays(iso)}</span>;
+}
+
+function State({ word, failed, why }: { word: string; failed: boolean; why?: string }) {
+  return (
+    <>
+      <span className={failed ? 'inline-flex items-center gap-1.5 text-critical' : undefined}>
+        {failed && <IconWarning className="size-3.5 shrink-0" aria-hidden />}
+        {word}
+      </span>
+      {why && <span className="block text-14 text-ink-2 [overflow-wrap:anywhere]">{why}</span>}
+    </>
+  );
+}
+
+export function ApplicationFreshnessSection({ appId }: { appId: string }) {
+  const { t } = useTranslation();
+  const query = useApplicationFreshness(appId);
   if (query.isPending) {
     return (
-      <div className="rounded-lg border border-rule bg-surface p-4" role="status" aria-busy="true" aria-label="Loading freshness status">
-        <Skeleton className="h-5 w-48 mb-2" />
-        <Skeleton className="h-4 w-72 mb-4" />
-        <div className="space-y-2">
-          <Skeleton className="h-8 w-full" />
-          <Skeleton className="h-8 w-full" />
-        </div>
+      <div className="mt-4 space-y-2" role="status" aria-busy="true" aria-label={t('freshness.loading')}>
+        <Skeleton className="h-5 w-48" />
+        <Skeleton className="h-8 w-full" />
+        <Skeleton className="h-8 w-full" />
       </div>
     );
   }
+  if (query.isError) return <ProblemMessage className="mt-4" problem={toProblem(query.error)} title={t('freshness.loadFailed')} onRetry={() => void query.refetch()} />;
 
-  if (query.isError) {
-    return (
-      <div className="rounded-lg border border-rule bg-surface p-4">
-        <ProblemMessage problem={toProblem(query.error)} title="Could not load freshness details" onRetry={() => void query.refetch()} />
-      </div>
-    );
-  }
-
-  const data = query.data;
-  if (!data) return null;
-
+  const { analyzers, feeds, sbom, rescored_at: newest } = query.data;
   return (
-    <section aria-labelledby="app-freshness-heading" className="rounded-lg border border-rule bg-surface p-4 text-15">
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-        <div>
-          <h3 id="app-freshness-heading" className="text-16 font-semibold text-ink">
-            Application Freshness & Analyzers
-          </h3>
-          <p className="m-0 text-14 text-ink-2">
-            Tracks when this application's SBOM was last analysed for vulnerabilities, and platform threat intelligence synchronization.
-          </p>
-        </div>
-        {data.rescored_at && (
-          <div className="text-14 text-ink-2">
-            <span>Findings re-scored: </span>
-            <span className="font-medium text-ink" title={absoluteDateTime(data.rescored_at)}>
-              {formatFreshnessDate(data.rescored_at)}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* SBOM status line */}
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded border border-rule bg-chrome/40 px-3 py-2 text-14">
-        {data.sbom ? (
-          <>
-            <div>
-              <span className="text-ink-2">Newest SBOM ingested: </span>
-              <span className="font-medium text-ink" title={absoluteDateTime(data.sbom.at)}>
-                {formatFreshnessDate(data.sbom.at)}
-              </span>
-            </div>
-            <div>
-              <span className="text-ink-2">Components: </span>
-              <span className="font-medium text-ink">{data.sbom.components}</span>
-            </div>
-          </>
+    <div className="mt-4 space-y-8">
+      <section aria-labelledby="app-analyzers">
+        <h3 id="app-analyzers" className="m-0 text-16 font-semibold">{t('freshness.analyzers')}</h3>
+        <p className="m-0 mt-1 max-w-[72ch] text-15 text-ink-2">{t('freshness.analyzersIntro')}</p>
+        {analyzers.length === 0 ? (
+          <p className="m-0 mt-2 text-15">{t(sbom ? 'freshness.noAnalyzers' : 'freshness.needsSbom')}</p>
         ) : (
-          <div className="text-ink-2">
-            No SBOM has been uploaded for this application yet. Vulnerability analyzers require an ingested SBOM to match packages.
-          </div>
+          <Table aria-labelledby="app-analyzers" className="mt-2">
+            <colgroup>
+              <col /><col className="w-[38%] max-sm:w-[30%]" /><col className="w-[118px] max-sm:w-[112px]" /><col className="w-[72px] max-sm:hidden" /><col className="w-[64px] max-sm:hidden" /><col className="w-[76px] max-sm:hidden" />
+            </colgroup>
+            <THead>
+              <tr>
+                <Th>{t('freshness.colAnalyzer')}</Th>
+                <Th>{t('freshness.colState')}</Th>
+                <Th>{t('freshness.colLast')}</Th>
+                <Th align="end" className="max-sm:hidden">{t('freshness.colFound')}</Th>
+                <Th align="end" className="max-sm:hidden">{t('freshness.colNew')}</Th>
+                <Th align="end" className="max-sm:hidden">{t('freshness.colClosed')}</Th>
+              </tr>
+            </THead>
+            <TBody>
+              {analyzers.map((a) => (
+                <Tr key={`${a.kind}-${a.name}`} className="h-11 align-top [&>td]:py-2.5">
+                  <Td className="whitespace-normal font-medium [overflow-wrap:anywhere]">{a.name}</Td>
+                  <Td className="whitespace-normal">
+                    <State
+                      word={t(`freshness.state.${a.state}`, { defaultValue: a.state })}
+                      failed={analyzerFailed(a)}
+                      why={a.error || (a.state === 'running' && a.in_progress_since ? t('freshness.runningSince', { time: absoluteDateTime(a.in_progress_since) }) : undefined)}
+                    />
+                  </Td>
+                  <Td><When iso={a.last_analysed_at} /></Td>
+                  {/* An analysis that did not finish has counted nothing. */}
+                  <Td align="end" className="max-sm:hidden">{a.state === 'completed' ? a.findings : ''}</Td>
+                  <Td align="end" className="max-sm:hidden">{a.state === 'completed' ? a.created : ''}</Td>
+                  <Td align="end" className="max-sm:hidden">{a.state === 'completed' ? a.closed : ''}</Td>
+                </Tr>
+              ))}
+            </TBody>
+          </Table>
         )}
-      </div>
+      </section>
 
-      {/* Analyzers list */}
-      <div className="mt-3">
-        <h4 className="text-14 font-semibold uppercase tracking-wider text-ink-2 mb-2">
-          Vulnerability Analyzers ({data.analyzers.length})
-        </h4>
-        {data.analyzers.length === 0 ? (
-          <p className="m-0 text-14 text-ink-2">No analyzers active or recorded for this application.</p>
+      <section aria-labelledby="app-feeds">
+        <h3 id="app-feeds" className="m-0 text-16 font-semibold">{t('freshness.feeds')}</h3>
+        <p className="m-0 mt-1 max-w-[72ch] text-15 text-ink-2">{t('freshness.feedsIntro')}</p>
+        {newest && <p className="m-0 mt-1 text-15" title={absoluteDateTime(newest)}>{t('freshness.newestData', { when: relativeDays(newest) })}</p>}
+        {feeds.length === 0 ? (
+          <p className="m-0 mt-2 text-15">{t('freshness.noFeeds')}</p>
         ) : (
-          <div className="divide-y divide-rule rounded border border-rule">
-            {data.analyzers.map((a) => (
-              <div key={`${a.kind}-${a.name}`} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-ink font-mono text-14">{a.name}</span>
-                    <span className="text-14 text-ink-2 uppercase">({a.kind})</span>
-                    <AnalyzerStateBadge a={a} />
-                  </div>
-                  {a.error && (
-                    <p className="m-0 mt-1 text-14 text-critical truncate max-w-xl" title={a.error}>
-                      Error: {a.error}
-                    </p>
-                  )}
-                  {a.state === 'running' && a.in_progress_since && (
-                    <p className="m-0 mt-1 text-14 text-accent">
-                      In progress since {absoluteDateTime(a.in_progress_since)}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-14 sm:text-end">
-                  {a.last_analysed_at && (
-                    <div>
-                      <span className="text-ink-2">Last analysed: </span>
-                      <span className="font-medium text-ink" title={absoluteDateTime(a.last_analysed_at)}>
-                        {formatFreshnessDate(a.last_analysed_at)}
-                      </span>
-                    </div>
-                  )}
-                  {a.state === 'completed' && (
-                    <div>
-                      <span className="text-ink-2">Findings: </span>
-                      <span className="font-semibold text-ink">{a.findings}</span>
-                      <span className="text-ink-2 text-14 ml-1">
-                        (+{a.created} new, -{a.closed} closed)
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+          <Table aria-labelledby="app-feeds" className="mt-2">
+            <colgroup><col /><col className="w-[38%] max-sm:w-[30%]" /><col className="w-[118px] max-sm:w-[112px]" /></colgroup>
+            <THead>
+              <tr>
+                <Th>{t('freshness.colFeed')}</Th>
+                <Th>{t('freshness.colState')}</Th>
+                <Th>{t('freshness.colSynced')}</Th>
+              </tr>
+            </THead>
+            <TBody>
+              {feeds.map((f) => (
+                <Tr key={f.name} className="h-10 align-top [&>td]:py-2">
+                  <Td className="whitespace-normal">{f.display_name || f.name}</Td>
+                  <Td className="whitespace-normal">
+                    <State word={t(`freshness.feedState.${f.status}`, { defaultValue: f.status })} failed={f.status === 'error'} why={f.error} />
+                  </Td>
+                  <Td><When iso={f.last_sync} /></Td>
+                </Tr>
+              ))}
+            </TBody>
+          </Table>
         )}
-      </div>
-
-      {/* Global threat feeds details */}
-      <details className="mt-4 group">
-        <summary className="cursor-pointer text-14 font-medium text-ink-2 hover:text-ink flex items-center justify-between">
-          <span>Platform Threat Intelligence Feeds ({data.feeds.length}) — shared platform-wide</span>
-          <span className="text-14 text-ink-2 group-open:hidden">Show feeds ▾</span>
-          <span className="text-14 text-ink-2 hidden group-open:inline">Hide feeds ▴</span>
-        </summary>
-        <p className="m-0 mt-1.5 mb-2 text-14 text-ink-2">
-          Global threat feeds sync on a platform schedule (CISA KEV, FIRST EPSS, OSV, NVD). Updated feeds trigger automatic re-scoring of known vulnerabilities across all applications. Package matching occurs when an analyzer runs.
-        </p>
-        <div className="divide-y divide-rule rounded border border-rule text-14">
-          {data.feeds.map((f) => (
-            <div key={f.name} className="flex items-center justify-between p-2.5">
-              <div className="flex items-center gap-2">
-                <span className="font-medium text-ink">{f.display_name || f.name}</span>
-                <FeedStatusBadge f={f} />
-              </div>
-              <div className="text-end text-ink-2" title={absoluteDateTime(f.last_sync)}>
-                <span>Last synced: </span>
-                <span className="font-medium text-ink">{formatFreshnessDate(f.last_sync)}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </details>
-    </section>
+      </section>
+    </div>
   );
 }

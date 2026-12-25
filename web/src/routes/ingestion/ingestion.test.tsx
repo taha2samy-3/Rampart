@@ -65,6 +65,23 @@ describe('ingest runs', () => {
     expect(await axe(insp)).toHaveNoViolations();
   });
 
+  it('links the application, and says what the tool and a VEX document gave (D249)', async () => {
+    const full = run(1, { application_id: 'app-1', scanner_version: '1.2.3', scan_finished: '2026-12-20T08:00:00Z' });
+    Object.assign(full.stats, { vex_applied: 5, vex_skipped: 0 });
+    Object.assign(full.context, { version: '4.1.0' });
+    const bare = run(2, { application_id: undefined, scan_finished: '0001-01-01T00:00:00Z' });
+    mockFetch({ loggedIn: true, runs: [[full, bare]] });
+    const { container } = renderApp(`/ingestion?sel=${full.id}`);
+    const insp = await screen.findByRole('complementary', { name: 'Run details' });
+    expect(await within(insp).findByRole('link', { name: 'Open the application' })).toHaveAttribute('href', '/applications/app-1');
+    for (const text of ['1.2.3', '4.1.0', 'VEX statements applied', 'Scanned']) expect(within(insp).getByText(text)).toBeInTheDocument();
+    expect(await axe(insp)).toHaveNoViolations();
+
+    await userEvent.click(container.querySelector(`[data-row-id="${bare.id}"]`)!);
+    await waitFor(() => expect(within(insp).queryByText('1.2.3')).toBeNull());
+    for (const text of ['Scanned', 'VEX statements applied', 'Open the application', 'Release']) expect(within(insp).queryByText(text)).toBeNull();
+  });
+
   it('does not offer the raw report below the maintainer role', async () => {
     mockFetch({ loggedIn: true, role: 'triager', runs: [[run(1, { has_report: true })]] });
     renderApp('/ingestion?sel=00000001-aaaa-bbbb-cccc-000000000000');

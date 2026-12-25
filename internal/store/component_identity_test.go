@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"rampart/internal/domain"
+	"rampart/internal/store"
 )
 
 // docs/54 W7, D160: the identity of a component is stored as the SBOM states it and read back by every path that reads
@@ -91,7 +92,7 @@ func TestComponentIdentityAndInternalPackages_OnPostgreSQL(t *testing.T) {
 		t.Errorf("rows with every identity column NULL = %d, want 1 (lodash)", nulls)
 	}
 
-	inv, _, err := appStore.ListInventoryComponents(ctx, tn.ID, "billing", 10)
+	inv, _, err := appStore.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Search: "billing", Limit: 10})
 	if err != nil || len(inv) != 1 {
 		t.Fatalf("inventory: %d %v", len(inv), err)
 	}

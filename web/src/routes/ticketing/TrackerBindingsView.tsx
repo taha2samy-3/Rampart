@@ -56,6 +56,7 @@ export function TrackerBindingsView() {
 
   const ticketTrackers = ttQuery.data ?? [];
   const trackers = (q.data ?? []).filter(isTrackerConnector);
+  const twoWay = trackers.filter((c) => c.webhook_url);
   const totalCount = ticketTrackers.length + trackers.length;
 
   return (
@@ -72,7 +73,7 @@ export function TrackerBindingsView() {
           Create a TicketTracker or tenant Connector referencing a registered external tracker container with ticketing rules (`onCritical`, project mapping).
         </EmptyState>
       ) : (
-        <Table aria-label="Tracker bindings table">
+        <div className="overflow-x-auto"><Table aria-label="Tracker bindings table" className="min-w-[760px]">
           <THead>
             <Tr>
               <Th>Connector</Th>
@@ -128,7 +129,22 @@ export function TrackerBindingsView() {
               );
             })}
           </TBody>
-        </Table>
+        </Table></div>
+      )}
+
+      {twoWay.length > 0 && (
+        <section aria-labelledby="tracker-webhooks">
+          <h2 id="tracker-webhooks" className="m-0 text-16 font-semibold">{t('ticketing.webhooks')}</h2>
+          <p className="m-0 mt-1 max-w-[72ch] text-15 text-ink-2">{t('ticketing.webhooksHelp')}</p>
+          <dl className="m-0 mt-2 text-15">
+            {twoWay.map((c) => (
+              <div key={c.name} className="border-b border-rule py-2">
+                <dt className="font-medium">{c.name}</dt>
+                <dd className="m-0 break-all font-mono text-14 text-ink-2">{c.webhook_url}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       )}
 
       <ConnectorCatalogueDialog kindFilter="tracker" open={showCatalogue} onOpenChange={setShowCatalogue} />

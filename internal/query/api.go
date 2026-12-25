@@ -294,6 +294,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/dedup-policies", a.handleListDedupPolicies)
 	routes.HandleFunc("GET /api/v1/exceptions", a.handleListExceptions)
 	routes.HandleFunc("GET /api/v1/cluster-sources", a.handleListClusterSources)
+	routes.HandleFunc("GET /api/v1/report-ingests", a.handleListReportIngests) // reports asked for from object storage (D177, D249)
 	routes.HandleFunc("GET /api/v1/automation-policies/matches", a.handleListAutomationMatches)
 	routes.HandleFunc("GET /api/v1/snapshots", a.handleListSnapshots)
 	routes.HandleFunc("GET /api/v1/coverage", a.handleTenantCoverage)

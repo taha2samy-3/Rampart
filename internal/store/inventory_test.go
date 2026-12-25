@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,7 +64,7 @@ func TestInventory_OnPostgreSQL(t *testing.T) {
 		t.Errorf("asset row: %+v", a)
 	}
 
-	comps, total, err := r.ListInventoryComponents(ctx, tn.ID, "", 100)
+	comps, total, err := r.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Limit: 100})
 	if err != nil || total != 2 || len(comps) != 2 {
 		t.Fatalf("components: %d of %d %v (the old SBOM must not count)", len(comps), total, err)
 	}
@@ -80,18 +81,63 @@ func TestInventory_OnPostgreSQL(t *testing.T) {
 
 	// Search matches the name, the purl and the version, and % and _ are not wildcards.
 	for q, want := range map[string]int{"LODASH": 1, "maven": 1, "2.14": 1, "nothing": 0, "%": 0, "_": 0, "pkg:npm": 1} {
-		got, tot, err := r.ListInventoryComponents(ctx, tn.ID, q, 100)
+		got, tot, err := r.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Search: q, Limit: 100})
 		if err != nil || len(got) != want || tot != want {
 			t.Errorf("search %q: %d of %d (want %d) %v", q, len(got), tot, want, err)
 		}
 	}
-	if got, tot, _ := r.ListInventoryComponents(ctx, tn.ID, "", 1); len(got) != 1 || tot != 2 {
+	if got, tot, _ := r.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Limit: 1}); len(got) != 1 || tot != 2 {
 		t.Errorf("a limit cuts the rows, not the total: %d of %d", len(got), tot)
+	}
+
+	// One application is asked for in the query: an application whose packages come late in the tenant's list still has
+	// them, however short the list is (D249), and it is found by its id, its name or its slug.
+	now := time.Now().UTC()
+	pay := &domain.Application{ID: uuid.New(), TenantID: tn.ID, Slug: "pay", Name: "Payments API", BusinessCriticality: "high", Lifecycle: "production", CreatedAt: now}
+	if err := appStore.CreateApplication(ctx, pay); err != nil {
+		t.Fatal(err)
+	}
+	payAsset := &domain.Asset{ID: uuid.New(), TenantID: tn.ID, ApplicationID: &pay.ID, Type: domain.AssetRepository, Key: "github.com/acme/pay", DisplayName: "pay", Active: true, FirstSeen: now, LastSeen: now}
+	if err := appStore.CreateAsset(ctx, payAsset); err != nil {
+		t.Fatal(err)
+	}
+	payRun := &domain.IngestRun{ID: uuid.New(), TenantID: tn.ID, ApplicationID: pay.ID, AssetID: payAsset.ID, Track: "default", ScannerFamily: "cyclonedx",
+		Format: "cyclonedx", Status: domain.RunCompleted, CreatedAt: now}
+	if err := appStore.CreateIngestRun(ctx, payRun); err != nil {
+		t.Fatal(err)
+	}
+	payBOM := uuid.New()
+	if err := appStore.SaveSBOM(ctx, &domain.SBOM{ID: payBOM, TenantID: tn.ID, AssetID: payAsset.ID, IngestRunID: payRun.ID, Format: "cyclonedx", SpecVersion: "1.5", ComponentCount: 2, CreatedAt: now},
+		[]domain.SBOMComponent{
+			{TenantID: tn.ID, SBOMID: payBOM, Ref: "y", Purl: "pkg:npm/yargs@17.0.0", PurlBase: "pkg:npm/yargs", Name: "yargs", Version: "17.0.0"},
+			{TenantID: tn.ID, SBOMID: payBOM, Ref: "z", Purl: "pkg:npm/zod@3.0.0", PurlBase: "pkg:npm/zod", Name: "zod", Version: "3.0.0"},
+		}); err != nil {
+		t.Fatal(err)
+	}
+	for _, which := range []string{pay.ID.String(), strings.ToUpper(pay.ID.String()), "payments api", "PAY", " pay "} {
+		got, tot, err := r.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Application: which, Limit: 1})
+		if err != nil || tot != 2 || len(got) != 1 || got[0].Name != "yargs" || got[0].Application != "Payments API" {
+			t.Errorf("packages of %q: %d of %d %+v %v", which, len(got), tot, got, err)
+		}
+	}
+	if got, tot, err := r.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Application: app.ID.String(), Limit: 100}); err != nil || tot != 2 || len(got) != 2 {
+		t.Errorf("packages of shop: %d of %d %v", len(got), tot, err)
+	}
+	if got, tot, err := r.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Application: pay.ID.String(), Search: "zod", Limit: 100}); err != nil || tot != 1 || len(got) != 1 {
+		t.Errorf("search inside one application: %d of %d %v", len(got), tot, err)
+	}
+	for _, none := range []string{uuid.NewString(), "pa", "%", "nobody"} { // the whole name, and never a pattern
+		if got, tot, err := r.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Application: none, Limit: 100}); err != nil || tot != 0 || len(got) != 0 {
+			t.Errorf("application %q: %d of %d %v", none, len(got), tot, err)
+		}
+	}
+	if _, tot, err := r.ListInventoryComponents(ctx, other.ID, store.ComponentQuery{Application: pay.ID.String(), Limit: 100}); err != nil || tot != 0 {
+		t.Errorf("another tenant asked for the application: %d %v", tot, err)
 	}
 
 	// Another tenant sees none of this.
 	oa, _ := r.ListInventoryAssets(ctx, other.ID, 100)
-	oc, _, _ := r.ListInventoryComponents(ctx, other.ID, "", 100)
+	oc, _, _ := r.ListInventoryComponents(ctx, other.ID, store.ComponentQuery{Limit: 100})
 	if len(oa) != 1 || oa[0].ID == asset.ID || len(oc) != 0 {
 		t.Errorf("tenant isolation: %d assets, %d components", len(oa), len(oc))
 	}
@@ -129,7 +175,7 @@ func TestInventory_OneSBOMPerTrack_OnPostgreSQL(t *testing.T) {
 	save("release-2", 0, "on-release")  // the newest upload of the asset, from a branch that is not the primary one
 	save("staging", 0, "on-staging-v2") // a newer SBOM of staging replaces the older one of staging, not the others
 
-	comps, total, err := appStore.ListInventoryComponents(ctx, tn.ID, "", 100)
+	comps, total, err := appStore.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Limit: 100})
 	if err != nil || total != 3 || len(comps) != 3 {
 		t.Fatalf("one SBOM per track, the newest of each: %d of %d %v", len(comps), total, err)
 	}

@@ -1,3 +1,4 @@
+import { IconCheck, IconFindings, IconPlus, IconRefresh } from '@/components/icons';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -123,10 +124,10 @@ function Body({
       <p className="m-0 mt-0.5 text-14 text-ink-2">{t('apps.changesChart')}</p>
       <Tabs defaultValue="new" className="mt-3">
         <TabsList label={t('apps.changesTitle')}>
-          <TabsTrigger value="new">{t('apps.tabNew')} ({s.new})</TabsTrigger>
-          <TabsTrigger value="closed">{t('apps.tabClosed')} ({s.closed})</TabsTrigger>
-          <TabsTrigger value="reopened">{t('apps.tabReopened')} ({s.reopened})</TabsTrigger>
-          <TabsTrigger value="open">{t('apps.tabOpen')} ({s.open_at_end})</TabsTrigger>
+          <TabsTrigger value="new" icon={IconPlus}>{t('apps.tabNew')} ({s.new})</TabsTrigger>
+          <TabsTrigger value="closed" icon={IconCheck}>{t('apps.tabClosed')} ({s.closed})</TabsTrigger>
+          <TabsTrigger value="reopened" icon={IconRefresh}>{t('apps.tabReopened')} ({s.reopened})</TabsTrigger>
+          <TabsTrigger value="open" icon={IconFindings}>{t('apps.tabOpen')} ({s.open_at_end})</TabsTrigger>
         </TabsList>
         <TabsContent value="new"><List rows={data.new} kind="new" cut={data.truncated.includes('new')} onSelect={handleSelect} /></TabsContent>
         <TabsContent value="closed"><List rows={data.closed} kind="closed" cut={data.truncated.includes('closed')} onSelect={handleSelect} /></TabsContent>

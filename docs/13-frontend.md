@@ -58,12 +58,12 @@ Left navigation, in this order:
 | **Overview** | Opens with what changed since yesterday (new, reopened, fixed, newly exploited) and the overdue queue. Below: open risk trend with annotations, deadline adherence, applications ranked by risk, coverage gaps. No KPI tile row |
 | **Findings** | Explorer (default page for analysts), grouped views (by rule, CVE, component, owner), saved views, bulk triage |
 | **Applications** | List with risk and SLA columns → application page with tabs: Summary, Findings, Assets, SBOM, Coverage, Compliance, Activity, Settings |
-| **Inventory** | Assets (by type), Components ("where is this package used"), Asset graph (repo → image → workload) |
+| **Inventory** | Assets (by type) with the details, files and analysis of one (D249), Components ("where is this package used"), Asset graph (repo → image → workload) |
 | **Vulnerabilities** | Vulnerability explorer by CVE with impact across the tenant, KEV and EPSS watchlists |
 | **Reports** | A PDF about now, for one application or all of them; the schedules with when each comes next; what was sent before, and what went wrong with it (D241) |
 | **Workflow** | Risk acceptances (requests, approvals, expiring), Tickets, SLA breaches, My work (assigned to me or my teams) |
 | **Compliance** | Frameworks (OWASP Top 10, CWE Top 25, PCI DSS, ISO 27001, SSDF, ASVS), per-control status, evidence export |
-| **Ingestion** | Ingest runs and the upload. Scan sources are on the application page (Sources tab) |
+| **Ingestion** | Ingest runs and the upload, the reports asked for from object storage (D249), and those read in a cluster (D236). Scan sources are on the application page (Sources tab) |
 | **Parsers** | Report parsers by category, SBOM readers, analyzers (services and the built-in matcher) with Test and history; a mapping parser's package (runtime, version, error, used by) in its inspector (D141, D143, D154) |
 | **Policies** | Risk, SLA, Automation (with simulate results), Dedup, Exceptions, Retention |
 | **Feeds** | Where the vulnerability data comes from: each feed, its last sync, its records, Sync and Test, the ClusterFeed in force (D135); advisory sources |
@@ -158,6 +158,7 @@ Score-bar segments: severity `#55607A`, threat `#B4232A`, context `#D9622B`, red
 - **Red Hat Mono** only for things that are literally code: the query bar, file paths, package URLs, CVE identifiers in detail views, YAML. Not for ordinary labels or numbers.
 - **Noto Sans Arabic** for the Arabic locale, matched by weight.
 - Scale: 14, 15, 16, 18, 22, 32 px, and 13 px for the second line of a table row. Body text and table rows are 15 px, icons 20 px. Heights and gaps are in rem on a 16 px root, so they grow with the text (D248). Scores and counts use tabular figures.
+- Every screen of the navigation has one heading, 22 px, with the icon of the navigation beside it at 32 px (`PageTitle`, D250). Every tab has an icon of 16 px beside its name. The page of one object is headed by its name, without the icon.
 - Sentence case everywhere. No uppercase labels.
 
 ### Layout

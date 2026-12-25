@@ -23,6 +23,19 @@ const (
 	NotifyAutomation        = "automation_policy"    // an automation policy matched findings and asks to tell people (D230)
 )
 
+// The events of an ingest run that connectors send and the in-app list does not have (D69).
+const (
+	EventFindingCreated = "finding_created" // a new finding, or the digest of a run
+	EventDigest         = "digest"          // one message for a run with more than 20 new findings (D25)
+)
+
+// ConnectorEvents are the events a connector's spec.routing.events may name (D249): what the notification router is
+// given. finding_created takes the digest of a large run too, which is the same news in one message.
+var ConnectorEvents = []string{
+	EventFindingCreated, EventDigest, NotifySLADueSoon, NotifySLABreached, NotifyAcceptanceEnding, NotifyAttestationEnding,
+	NotifyCampaign, NotifyAutomation, NotifyFeedSync, NotifyFeedSyncFailed,
+}
+
 // NotificationRecipient is how a notification names its one recipient: the same "user:<e-mail>" the API names the
 // caller by, lower case, so a list compares them exactly.
 func NotificationRecipient(email string) string {

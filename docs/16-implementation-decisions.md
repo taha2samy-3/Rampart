@@ -5440,3 +5440,51 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Limits.** The tracker containers page still opens with its first row picked. Long lists of vulnerabilities, groups and feeds still scroll sideways on a phone. There is no setting for the size in Rampart; the browser's zoom and font size do that.
 
 **Tests.** `web/src/app/app.test.tsx` covers no pane at first, both ways to close, the focus, and Escape in a field and in a dialog; `parsers.test.tsx` covers the pane inside a page. `web/e2e/phone.spec.ts` opens every screen at phone width.
+
+## D249: the web app shows what the server already had (2026-12-25)
+
+**Context.** The owner asked whether something was built on the server and never shown. Every route and every answer was compared with the web app (`web/scripts/check-api-types.mjs --all` lists the fields that no screen names).
+
+**Bugs found on the way.**
+- **A connector's routing never worked in a cluster.** `spec.routing` (lowest severity, applications, events) was in the Go type and missing from the Connector CRD. The API server drops a field the CRD does not declare, without a word, so a connector told to send only critical findings sent all of them. The CRD has it now. The test of D190 compared only the block of each connector type; it now compares the whole spec, and a test on a real API server reads the field back.
+- **The packages of an application could be incomplete.** `GET /applications/{id}/components` read the first 2000 packages of the whole tenant and then kept those of the application. The application is now part of the query, up to 5000 packages, with the real `total` and `truncated`.
+- **A finding whose deadline is paused was shown as late**, and so were closed ones.
+- **The dependency graph drew the first SBOM** of an application that has several, and did not say so.
+
+**Decision.** What the screens show now:
+
+| Where | What |
+|---|---|
+| Application, Ownership tab | team, on call, code owners, the entity in the software catalogue |
+| Application, SBOM tab | each package with its newest version, licence and open vulnerabilities; details when one is picked |
+| Application, graph | a choice of asset when there are several |
+| Inventory | one asset: its findings, its SBOM and VEX files, and "Analyse now" |
+| Ingestion, From storage | each `ReportIngest`: the run it became, or why it has none and whether it is tried again |
+| Ingestion, a run | its application, the version of the tool, when it scanned, the VEX statements taken over |
+| Notifiers | which messages each connector sends, and when it was last checked |
+| Ticketing | the webhook address of a two-way tracker |
+| A finding | a paused deadline, how often it was reopened, and the conditions of the risk policy that failed (D62) |
+
+- `GET /api/v1/report-ingests` is new. A state that belongs to an earlier spec is not shown for the present one.
+- **Who may analyse one asset:** whoever may refresh its application. Before, the application's own triager was refused on its asset. An asset without an application needs the role on the whole tenant.
+- **Events in routing** are a fixed list in the CRD and in the server. A misspelt event matched nothing, so the connector was silent; it is refused now. `finding_created` takes the digest of a run with more than 20 new findings too: it is the same news in one message. Applications are named as the web app shows them; a message about no single application does not go to a connector that names some.
+
+**Effect of the update.** A `Connector` that was applied with `spec.routing` has lost it in the cluster. Apply it again after the CRDs are updated; from then on it sends less.
+
+**Limits.** An IntegrationPackage or Connector still has no page of its own. What stays out of the screens is internal: keys, hashes, tenant ids.
+
+**Tests.** `internal/domain/connector_crd_test.go`, `internal/operator/envtest_test.go`, `internal/connectors/connectors_test.go` (each part of the routing), `internal/query/report_ingests_test.go`, `internal/query/analyzers_test.go`, `internal/store/inventory_test.go`, `internal/store/report_ingest_state_test.go`, and a test beside each screen.
+
+## D250: icons on the headings and the tabs, and a larger top bar (2026-12-25)
+
+**Decision.** The heading of every screen in the sidebar has the same icon, 32 px, in the colour the sidebar gives the current item. One component does it (`web/src/app/PageTitle.tsx`).
+
+**Why.** The owner asked for all three: the icon of the sidebar inside the page and large, icons on the inner tabs, and a larger bar with the search. The headings had three sizes (18, 22 and 32 px), and Findings and Workflow had no heading at all, so a person who uses a screen reader had none to jump to. All are 22 px now.
+
+- Every tab inside a screen has an icon beside its name, 16 px, in the accent colour while it is open. The component asks for one, so a new tab cannot be without. Two tabs of one row never have the same icon. Ingestion, Feeds and Workflow drew their tabs by hand in two other styles; all look the same now.
+- The top bar is 64 px high instead of 50, its search field 40 px high and up to 640 px wide, and the logo, the bell and the name of the tenant grew with it. The bar was 44 px in a row of 50, which left an empty strip under it.
+- The tabs of a finding have shorter names ("Evidence", "Risk score", "Raw JSON"), and the page of an application is as wide as the overview, so that the rows fit a 1280 px window.
+- The page of one application, finding or vulnerability is headed by its own name, without the icon.
+- The icon says nothing that the words do not, so it is hidden from screen readers.
+
+**Tests.** `web/src/app/pageTitle.test.tsx` opens every screen of the sidebar: one heading, with the same drawing as its link, and tabs whose icons differ.

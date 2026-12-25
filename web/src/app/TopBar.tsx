@@ -45,10 +45,10 @@ function TenantSwitcher() {
     <Menu>
       <MenuTrigger
         aria-label={`${t('shell.tenant')}: ${session.tenant.name}`}
-        className="inline-flex h-8 items-center gap-1.5 rounded-ctl px-2 text-15 hover:bg-chrome"
+        className="inline-flex h-10 items-center gap-1.5 rounded-ctl px-2 text-16 hover:bg-chrome"
       >
         <span className="max-w-[16ch] truncate font-medium">{session.tenant.name}</span>
-        <IconChevronDown width={14} height={14} className="text-ink-2" />
+        <IconChevronDown width={16} height={16} className="text-ink-2" />
       </MenuTrigger>
       <MenuContent align="start">
         <MenuLabel>{t('shell.tenant')}</MenuLabel>
@@ -84,9 +84,9 @@ function Notifications() {
     <Menu onOpenChange={(open) => { if (!open && unread > 0) read.mutate(); }}>
       <MenuTrigger
         aria-label={unread > 0 ? t('shell.notificationsUnread', { count: unread }) : t('shell.notifications')}
-        className="relative inline-flex h-8 items-center gap-1 rounded-ctl px-2 text-15 hover:bg-chrome"
+        className="relative inline-flex h-10 items-center gap-1 rounded-ctl px-2 text-16 hover:bg-chrome"
       >
-        <IconBell width={20} height={20} />
+        <IconBell width={24} height={24} />
         {unread > 0 && <span aria-hidden="true" className="font-semibold">{unread > 99 ? '99+' : unread}</span>}
       </MenuTrigger>
       <MenuContent className="w-[411px] max-w-[calc(100vw-16px)]">
@@ -139,7 +139,7 @@ function UserMenu() {
     <Menu>
       <MenuTrigger
         aria-label={t('shell.userMenu')}
-        className="grid size-8 place-items-center rounded-ctl border border-rule text-14 font-semibold hover:bg-chrome"
+        className="grid size-10 shrink-0 place-items-center rounded-ctl border border-rule text-15 font-semibold hover:bg-chrome"
       >
         {initials}
       </MenuTrigger>
@@ -189,7 +189,7 @@ function GlobalSearch() {
   return (
     <form
       role="search"
-      className="w-full max-w-[480px]"
+      className="w-full max-w-[640px]"
       onSubmit={(e) => {
         e.preventDefault();
         void navigate({ to: '/findings', search: { q: value.trim() || undefined } });
@@ -197,6 +197,7 @@ function GlobalSearch() {
     >
       <SearchField
         ref={ref}
+        size="large"
         shortcut="/"
         aria-label={t('shell.search')}
         placeholder={t('shell.searchPlaceholder')}
@@ -211,11 +212,11 @@ function GlobalSearch() {
 export function TopBar() {
   const { t } = useTranslation();
   return (
-    <header className="flex h-11 items-center gap-3 border-b border-rule bg-surface ps-3 pe-3">
+    <header className="flex h-full items-center gap-3 border-b border-rule bg-surface px-3 max-sm:gap-2">
       <Link to="/findings" className="inline-flex items-center rounded-ctl text-ink no-underline" aria-label="Rampart">
-        <Logo size={24} wordClassName="max-sm:hidden" />
+        <Logo size={32} wordClassName="text-22 max-sm:hidden" />
       </Link>
-      <span className="h-5 w-px bg-rule" aria-hidden="true" />
+      <span className="h-7 w-px bg-rule" aria-hidden="true" />
       <TenantSwitcher />
       <div className="flex min-w-0 flex-1 justify-center" aria-label={t('shell.search')}>
         <GlobalSearch />

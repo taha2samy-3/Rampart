@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"rampart/internal/analyzer/client"
+	"rampart/internal/auth"
 	"rampart/internal/domain"
 )
 
@@ -418,17 +419,22 @@ func (a *API) handleAnalyzeWithAnalyzer(w http.ResponseWriter, r *http.Request) 
 // handleAnalyzeAsset asks every analyzer that is on to analyse the newest SBOM of one asset (of each of its tracks): "analyse again" on one application.
 // It needs the triager role, as an upload does.
 func (a *API) handleAnalyzeAsset(w http.ResponseWriter, r *http.Request) {
-	tenantID, _, ok := a.requireRole(w, r, domain.PermAnalyze)
+	tenantID, _, scope, ok := a.requireAny(w, r, domain.PermAnalyze)
 	if !ok {
-		return
-	}
-	if a.analysis == nil {
-		problem(w, http.StatusConflict, "analysis-disabled", "Analysis is switched off on this server (analysis.enabled)")
 		return
 	}
 	assetID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		problem(w, http.StatusBadRequest, "invalid-request", "The asset id is not a UUID")
+		return
+	}
+	// Whoever may refresh an application may analyse one asset of it (D249); an asset without one is the tenant's.
+	if !scope.AllowsTenant(domain.PermAnalyze) && !a.mayOnAsset(r.Context(), scope, tenantID, assetID, domain.PermAnalyze) {
+		refuse(w, domain.PermAnalyze, " on that asset")
+		return
+	}
+	if a.analysis == nil {
+		problem(w, http.StatusConflict, "analysis-disabled", "Analysis is switched off on this server (analysis.enabled)")
 		return
 	}
 	// The same 5-minute cooldown as the application's refresh: a person asking again at once spends the analyzers' quota
@@ -445,6 +451,18 @@ func (a *API) handleAnalyzeAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, analyzeResponse{Queued: n})
+}
+
+// mayOnAsset says whether the caller holds p on the application the asset is attached to.
+func (a *API) mayOnAsset(ctx context.Context, scope auth.Scope, tenantID, assetID uuid.UUID, p domain.Permissions) bool {
+	st, ok := a.store.(interface {
+		AssetApplication(ctx context.Context, tenantID, assetID uuid.UUID) (*uuid.UUID, error)
+	})
+	if !ok {
+		return false
+	}
+	app, err := st.AssetApplication(ctx, tenantID, assetID)
+	return err == nil && app != nil && scope.Allows(*app, p)
 }
 
 // cooldown is the minimum time between two manual analyses of the same SBOM (docs/39 D.2).

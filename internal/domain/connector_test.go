@@ -1,6 +1,8 @@
 package domain_test
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -343,6 +345,29 @@ func TestConnector_RoutingMinSeverityValidation(t *testing.T) {
 	conn.Spec.Routing.MinSeverity = "high"
 	if err := conn.Validate(); err != nil {
 		t.Fatalf("expected valid minSeverity 'high' to pass, got: %v", err)
+	}
+}
+
+// D249: an event nobody sends, or an empty application, would silence the connector; it is refused instead.
+func TestConnector_RoutingEventsAndApplicationsValidation(t *testing.T) {
+	conn := func(r domain.NotificationRoutingRule) error {
+		c := domain.Connector{Name: "slack-test", Type: domain.ConnectorTypeSlack, Spec: domain.ConnectorSpec{
+			Type: domain.ConnectorTypeSlack, Slack: &domain.SlackConnectorConfig{DefaultChannel: "#alerts"}, Routing: &r}}
+		return c.Validate()
+	}
+	for _, r := range []domain.NotificationRoutingRule{{}, {Events: domain.ConnectorEvents}, {Applications: []string{"Shop"}}} {
+		if err := conn(r); err != nil {
+			t.Errorf("%+v refused: %v", r, err)
+		}
+	}
+	for want, r := range map[string]domain.NotificationRoutingRule{
+		`invalid routing event "finding.created"`: {Events: []string{"digest", "finding.created"}},
+		`invalid routing event ""`:                {Events: []string{""}},
+		"routing.applications has an empty name":  {Applications: []string{"Shop", " "}},
+	} {
+		if err := conn(r); !errors.Is(err, domain.ErrConnectorInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%+v: got %v, want %q", r, err, want)
+		}
 	}
 }
 

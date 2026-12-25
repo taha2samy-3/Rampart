@@ -1,3 +1,4 @@
+import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -37,14 +38,16 @@ export function WorkflowRoute({ search }: { search: WorkflowSearch }) {
 
   const set = (patch: Partial<WorkflowSearch>) => void navigate({ to: '/workflow', search: (p: Record<string, unknown>) => ({ ...p, ...patch }), replace: true });
 
-  if (tab === 'held_closes') {
-    return <HeldClosesView search={search} set={set} />;
-  }
-  if (tab === 'groups') {
-    return <GroupsView search={search} set={set} />;
-  }
-
-  return <AcceptancesView search={search} set={set} />;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <PageTitle nav="workflow" className="border-b border-rule px-4 py-2">{t('nav.workflow')}</PageTitle>
+      <div className="min-h-0 flex-1">
+        {tab === 'held_closes' ? <HeldClosesView search={search} set={set} />
+          : tab === 'groups' ? <GroupsView search={search} set={set} />
+          : <AcceptancesView search={search} set={set} />}
+      </div>
+    </div>
+  );
 }
 
 function AcceptancesView({ search, set }: { search: WorkflowSearch; set: (patch: Partial<WorkflowSearch>) => void }) {

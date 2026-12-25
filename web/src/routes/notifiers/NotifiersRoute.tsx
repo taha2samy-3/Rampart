@@ -1,9 +1,12 @@
+import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { listConnectors, listIntegrationPackages, qk, toProblem } from '@/api';
 import type { ConnectorSummary } from '@/api/types';
+import { cn } from '@/lib/cn';
+import { absoluteDateTime } from '@/lib/format';
 import { Button, EmptyState, ProblemMessage, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { ConnectorCatalogueDialog } from '@/features/connectors/ConnectorCatalogueDialog';
 
@@ -35,7 +38,7 @@ export function NotifiersRoute() {
     <div className="mx-auto max-w-7xl p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex max-w-[72ch] flex-col gap-1">
-          <h1 className="display text-22 font-semibold text-ink">{t('nav.notifiers')}</h1>
+          <PageTitle nav="notifiers">{t('nav.notifiers')}</PageTitle>
           <p className="text-15 text-ink-2">
             {t('notifiers.subtitle')}{' '}
             <Link to="/ticketing">{t('notifiers.trackersLink')}</Link>
@@ -53,33 +56,41 @@ export function NotifiersRoute() {
         ) : notifiers.length === 0 ? (
           <EmptyState title={t('notifiers.emptyTitle')} className="p-0 text-left">{t('notifiers.emptyHint')}</EmptyState>
         ) : (
-          <Table aria-label={t('notifiers.connectorsTitle')}>
-            <THead>
-              <tr>
-                <Th>{t('notifiers.colName')}</Th>
-                <Th>{t('notifiers.colType')}</Th>
-                <Th>{t('notifiers.colStatus')}</Th>
-                <Th>{t('notifiers.colMessage')}</Th>
-              </tr>
-            </THead>
-            <TBody>
-              {notifiers.map((c) => {
-                const state = checkState(c);
-                const message = c.status?.conditions?.find((cond) => cond.type === 'Connected')?.message;
-                return (
-                  <Tr key={c.name} className="h-12">
-                    <Td className="font-medium text-ink">{c.name}</Td>
-                    <Td className="text-15 text-ink-2">
-                      {c.type === 'plugin' && c.spec?.plugin?.name ? t('notifiers.typePackage', { name: c.spec.plugin.name }) : c.type}
-                    </Td>
-                    {/* Words, not a coloured pill: colour is for risk (docs/13 section 6). */}
-                    <Td className={state === 'failing' ? 'font-semibold text-ink' : 'text-ink-2'}>{t(`notifiers.state_${state}`)}</Td>
-                    <Td className="whitespace-normal text-14 text-ink-2">{message || t('notifiers.noMessage')}</Td>
-                  </Tr>
-                );
-              })}
-            </TBody>
-          </Table>
+          <div className="@container/list">
+            <Table aria-label={t('notifiers.connectorsTitle')}>
+              <colgroup><col className="w-[30%]" /><col className="w-[35%]" /><col /></colgroup>
+              <THead>
+                <tr>
+                  <Th>{t('notifiers.colName')}</Th>
+                  <Th>{t('notifiers.colSends')}</Th>
+                  <Th>{t('notifiers.colCheck')}</Th>
+                </tr>
+              </THead>
+              <TBody>
+                {notifiers.map((c) => {
+                  const state = checkState(c);
+                  const message = c.status?.conditions?.find((cond) => cond.type === 'Connected')?.message;
+                  return (
+                    <Tr key={c.name}>
+                      <Td className="whitespace-normal py-2 [overflow-wrap:anywhere]">
+                        <span className="block font-medium text-ink">{c.name}</span>
+                        <span className="block text-14 text-ink-2">
+                          {c.type === 'plugin' && c.spec?.plugin?.name ? t('notifiers.typePackage', { name: c.spec.plugin.name }) : c.type}
+                        </span>
+                      </Td>
+                      <Td className="whitespace-normal py-2 text-15"><Sends routing={c.spec?.routing} /></Td>
+                      <Td className="whitespace-normal py-2 [overflow-wrap:anywhere]">
+                        {/* Words, not a coloured pill: colour is for risk (docs/13 section 6). */}
+                        <span className={state === 'failing' ? 'block font-semibold text-ink' : 'block'}>{t(`notifiers.state_${state}`)}</span>
+                        <span className={cn('block text-14 text-ink-2', state !== 'failing' && '@max-[594px]/list:hidden')}>{message || t('notifiers.noMessage')}</span>
+                        {c.status?.last_check_time && <span className="block font-mono text-13 text-ink-2">{absoluteDateTime(c.status.last_check_time)}</span>}
+                      </Td>
+                    </Tr>
+                  );
+                })}
+              </TBody>
+            </Table>
+          </div>
         )}
       </section>
 
@@ -129,4 +140,16 @@ export function NotifiersRoute() {
       <ConnectorCatalogueDialog kindFilter="notifier" open={catalogueOpen} onOpenChange={setCatalogueOpen} />
     </div>
   );
+}
+
+/** What a connector sends, in words (spec.routing, D249). An event the texts do not know is named as the server names it. */
+function Sends({ routing: r }: { routing?: NonNullable<ConnectorSummary['spec']>['routing'] }) {
+  const { t } = useTranslation();
+  const lines = [
+    r?.minSeverity && t(`notifiers.from.${r.minSeverity.toLowerCase()}`, { defaultValue: r.minSeverity }),
+    r?.events?.length && r.events.map((e) => t(`notifiers.events.${e}`, { defaultValue: e })).join(', '),
+    r?.applications?.length && t('notifiers.onlyApplications', { names: r.applications.join(', ') }),
+  ].filter(Boolean);
+  if (lines.length === 0) return <span className="text-ink-2">{t('notifiers.sendsAll')}</span>;
+  return <>{lines.map((l) => <span key={String(l)} className="block">{l}</span>)}</>;
 }

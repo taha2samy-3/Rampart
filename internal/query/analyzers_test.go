@@ -419,3 +419,62 @@ func TestAnalyze_ATriagerAsksForOneAsset(t *testing.T) {
 		t.Fatalf("a bad id: %d", code)
 	}
 }
+
+// assetApps is a store that knows the application of an asset, as PostgreSQL does.
+type assetApps struct {
+	*ingest.MemoryStore
+	of map[uuid.UUID]uuid.UUID
+}
+
+func (s *assetApps) AssetApplication(_ context.Context, _, asset uuid.UUID) (*uuid.UUID, error) {
+	if app, ok := s.of[asset]; ok {
+		return &app, nil
+	}
+	return nil, nil
+}
+
+// D249: whoever may refresh an application may analyse one asset of it, and no other asset.
+func TestAnalyze_TheTriagerOfAnApplicationAsksForItsAssetsOnly(t *testing.T) {
+	tenant, mine, other := domain.NewID(), domain.NewID(), domain.NewID()
+	own, foreign, loose := uuid.New(), uuid.New(), uuid.New()
+	st := &assetApps{MemoryStore: ingest.NewMemoryStore(), of: map[uuid.UUID]uuid.UUID{own: mine, foreign: other}}
+	for subject, role := range map[string]string{"tia": "triager", "vic": "viewer"} {
+		if err := st.UpsertAccessBinding(context.Background(), tenant, &domain.AccessBinding{ID: domain.NewID(), Subject: subject, SubjectKind: "serviceaccount", Role: role, ApplicationID: mine}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	authn := auth.NewAuthenticatorWithStore(st)
+	token := func(subject string) string {
+		tok := auth.FormatToken(tenant, subject+"_token_for_one_application")
+		authn.RegisterToken(tok, &auth.TokenRecord{ID: domain.NewID(), TenantID: tenant, Subject: subject, Role: auth.RoleViewer, CreatedAt: time.Now().UTC()})
+		return tok
+	}
+	triager, viewer, stranger := token("tia"), token("vic"), token("sam")
+	api := query.NewAPIWithAuth(st, enrich.NewFeedStore(), authn)
+	d := &recordingDispatcher{n: 1}
+	api.SetAnalysisDispatcher(d)
+	mux := http.NewServeMux()
+	api.RegisterRoutes(mux)
+	for _, c := range []struct {
+		name, token string
+		asset       uuid.UUID
+		want        int
+	}{
+		{"the triager, an asset of the application", triager, own, http.StatusAccepted},
+		{"the triager, an asset of another application", triager, foreign, http.StatusForbidden},
+		{"the triager, an asset without an application", triager, loose, http.StatusForbidden},
+		{"a viewer of the application", viewer, own, http.StatusForbidden},
+		{"somebody without a role on it", stranger, own, http.StatusForbidden},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/assets/"+c.asset.String()+"/analyze", nil)
+		req.Header.Set("Authorization", "Bearer "+c.token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != c.want {
+			t.Errorf("%s: %d %s, want %d", c.name, w.Code, w.Body, c.want)
+		}
+	}
+	if len(d.assets) != 1 || d.assets[0] != own {
+		t.Errorf("asked for: %v, want only %v", d.assets, own)
+	}
+}

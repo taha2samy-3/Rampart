@@ -43,6 +43,30 @@ func (s *PostgresStore) GetReportIngestState(ctx context.Context, tenantID uuid.
 	return out, err
 }
 
+// ListReportIngestStates reads the state of every ReportIngest of a tenant, with the status of its run.
+func (s *PostgresStore) ListReportIngestStates(ctx context.Context, tenantID uuid.UUID) ([]domain.ReportIngestProgress, error) {
+	out := []domain.ReportIngestProgress{}
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT s.namespace, s.name, s.upload_key, s.ingest_run_id, s.reason, s.message, s.updated_at, COALESCE(r.status::text, '')
+			FROM report_ingest_state s LEFT JOIN ingest_run r ON r.tenant_id = s.tenant_id AND r.id = s.ingest_run_id
+			WHERE s.tenant_id = $1 ORDER BY s.namespace, s.name`, tenantID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p domain.ReportIngestProgress
+			if err := rows.Scan(&p.Namespace, &p.Name, &p.UploadKey, &p.IngestRunID, &p.Reason, &p.Message, &p.UpdatedAt, &p.RunStatus); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // DeleteReportIngestState forgets it, when the resource is deleted. The run and its findings stay.
 func (s *PostgresStore) DeleteReportIngestState(ctx context.Context, tenantID uuid.UUID, namespace, name string) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {

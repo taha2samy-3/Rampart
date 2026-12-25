@@ -1,3 +1,4 @@
+import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -38,7 +39,7 @@ export function AdministrationRoute() {
 
   return (
     <div className="mx-auto max-w-[1143px] px-6 py-5">
-      <h1 className="display text-32">{t('admin.title')}</h1>
+      <PageTitle nav="administration">{t('admin.title')}</PageTitle>
       <section className="mt-5" aria-labelledby="audit-h">
         <h2 id="audit-h" className="text-15 font-semibold">{t('admin.auditTitle')}</h2>
         {!mayReadAudit ? (

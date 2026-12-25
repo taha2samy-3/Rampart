@@ -52,6 +52,37 @@ spec:
                     - outbound
                     - inbound
                     - bidirectional
+                routing:
+                  type: object
+                  description: Which messages this notifier sends. A part that is left out lets everything through (docs/16 D249).
+                  properties:
+                    minSeverity:
+                      type: string
+                      enum: [critical, high, medium, low, info]
+                      description: The lowest severity that is sent.
+                    applications:
+                      type: array
+                      maxItems: 200
+                      description: Names of applications. With names, a message about no single application is not sent.
+                      items:
+                        type: string
+                        minLength: 1
+                    events:
+                      type: array
+                      description: The events that are sent. finding_created takes the digest of a run with more than 20 new findings too.
+                      items:
+                        type: string
+                        enum:
+                          - finding_created
+                          - digest
+                          - sla_due_soon
+                          - sla_breached
+                          - acceptance_expiring
+                          - attestation_expiring
+                          - campaign
+                          - automation_policy
+                          - feed_sync
+                          - feed_sync_failed
                 ticketing:
                   type: object
                   description: Policy for automated ticket opening (docs/16 D70 B3).

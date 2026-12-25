@@ -275,7 +275,7 @@ function ChangeTable({
 }
 
 /** One sentence: when a package was first and last seen in the application's SBOMs, and whether it is there now. */
-export function PackageSeen({ appId, purlBase }: { appId: string; purlBase: string }) {
+export function ApplicationPackageSeen({ appId, purlBase }: { appId: string; purlBase: string }) {
   const h = useQuery({
     queryKey: qk.applications.componentHistory(appId, purlBase),
     queryFn: ({ signal }) => getComponentHistory(appId, purlBase, signal),

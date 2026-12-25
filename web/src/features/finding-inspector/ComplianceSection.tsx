@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isOpen } from '@/lib/deadline';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +19,7 @@ const DAY = 86_400_000;
 export function ComplianceSection({ finding }: { finding: Finding }) {
   const { t } = useTranslation();
   const [now] = useState(() => Date.now()); // the clock the page was opened at
-  const open = ['open', 'under_investigation', 'affected'].includes(finding.state);
+  const open = isOpen(finding.state);
   const q = useQuery({ queryKey: [...qk.findings.controls(finding.id), finding.version], queryFn: ({ signal }) => getFindingControls(finding.id, signal), enabled: open, retry: false });
   // Nothing while it loads: a heading with nothing under it, which then disappears, is worse than no heading.
   if (!open || q.isPending || (q.isSuccess && q.data.length === 0)) return null;

@@ -691,22 +691,65 @@ func TestNotificationRouter_EmptyPublicURL_OmitsActionButton(t *testing.T) {
 	_ = mStore
 }
 
-func TestNotificationRoutingRule_EventsAndAppSlugFilter(t *testing.T) {
-	rule := &domain.NotificationRoutingRule{
-		MinSeverity:  "high",
-		Applications: []string{"checkout-service"},
-		Events:       []string{"finding_created"},
+// D249: what each part of spec.routing lets through. The test that was here checked nothing.
+func TestNotificationRoutingRule(t *testing.T) {
+	ctx, tenantID := context.Background(), uuid.New()
+	msg := func(severity, app, event string) connectors.NotificationMessage {
+		m := connectors.NotificationMessage{Severity: severity, AppName: app}
+		if event != "" {
+			m.Fields = map[string]string{"event": event}
+		}
+		return m
 	}
+	for name, c := range map[string]struct {
+		rule *domain.NotificationRoutingRule
+		msg  connectors.NotificationMessage
+		want bool
+	}{
+		"no routing":                     {nil, msg("low", "", ""), true},
+		"empty routing":                  {&domain.NotificationRoutingRule{}, msg("low", "", ""), true},
+		"the severity itself":            {&domain.NotificationRoutingRule{MinSeverity: "high"}, msg("high", "", ""), true},
+		"below the severity":             {&domain.NotificationRoutingRule{MinSeverity: "high"}, msg("medium", "", ""), false},
+		"no severity on the message":     {&domain.NotificationRoutingRule{MinSeverity: "info"}, msg("", "", ""), false},
+		"the application, other case":    {&domain.NotificationRoutingRule{Applications: []string{"Other", "checkout"}}, msg("low", "Checkout", ""), true},
+		"another application":            {&domain.NotificationRoutingRule{Applications: []string{"Checkout"}}, msg("low", "Checkout 2", ""), false},
+		"about no one application":       {&domain.NotificationRoutingRule{Applications: []string{"Checkout"}}, msg("low", "", ""), false},
+		"the event":                      {&domain.NotificationRoutingRule{Events: []string{"campaign", "sla_breached"}}, msg("low", "", "sla_breached"), true},
+		"another event":                  {&domain.NotificationRoutingRule{Events: []string{"campaign"}}, msg("low", "", "sla_breached"), false},
+		"no event on the message":        {&domain.NotificationRoutingRule{Events: []string{"campaign"}}, msg("low", "", ""), false},
+		"finding_created has the digest": {&domain.NotificationRoutingRule{Events: []string{"finding_created"}}, msg("low", "", "digest"), true},
+		"digest has not the findings":    {&domain.NotificationRoutingRule{Events: []string{"digest"}}, msg("low", "", "finding_created"), false},
+		"every part must let it through": {&domain.NotificationRoutingRule{MinSeverity: "high", Applications: []string{"Shop"}, Events: []string{"digest"}}, msg("critical", "Shop", "campaign"), false},
+		"every part lets it through":     {&domain.NotificationRoutingRule{MinSeverity: "high", Applications: []string{"Shop"}, Events: []string{"digest"}}, msg("critical", "shop", "digest"), true},
+	} {
+		st := ingest.NewMemoryStore()
+		_ = st.SaveConnector(ctx, tenantID, domain.Connector{Name: "hook", Type: domain.ConnectorTypeWebhook, Spec: domain.ConnectorSpec{
+			Type: domain.ConnectorTypeWebhook, Webhook: &domain.WebhookConnectorConfig{URL: "https://hook.example.com", Format: "raw"}, Routing: c.rule}})
+		router, q := connectors.NewNotificationRouter(st, nil, nil), &fakeDeliveryQueue{}
+		router.SetDeliveryQueue(q)
+		if errs := router.RouteNotification(ctx, tenantID, c.msg); len(errs) != 0 || (len(q.jobs) == 1) != c.want {
+			t.Errorf("%s: %d messages, want sent=%v (%v)", name, len(q.jobs), c.want, errs)
+		}
+	}
+}
 
-	// 1. Matches when severity >= high, app matches, event matches
-	msg1 := connectors.NotificationMessage{
-		Severity: "critical",
-		AppName:  "Checkout Service",
-		Fields:   map[string]string{"appSlug": "checkout-service", "event": "finding_created"},
+// D249: a connector that asks for new findings hears of a run with more than 20 too, which sends one digest.
+func TestARunWithManyFindingsReachesAConnectorThatAsksForNewFindings(t *testing.T) {
+	ctx, tenantID, st := context.Background(), uuid.New(), ingest.NewMemoryStore()
+	_ = st.SaveConnector(ctx, tenantID, domain.Connector{Name: "hook", Type: domain.ConnectorTypeWebhook, Spec: domain.ConnectorSpec{
+		Type: domain.ConnectorTypeWebhook, Webhook: &domain.WebhookConnectorConfig{URL: "https://hook.example.com", Format: "raw"},
+		Routing: &domain.NotificationRoutingRule{Events: []string{domain.EventFindingCreated}, Applications: []string{"Shop"}}}})
+	for count, want := range map[int]int{1: 1, 20: 20, 21: 1} {
+		router, q := connectors.NewNotificationRouter(st, nil, nil), &fakeDeliveryQueue{}
+		router.SetDeliveryQueue(q)
+		findings := make([]*domain.Finding, count)
+		for i := range findings {
+			findings[i] = &domain.Finding{ID: domain.NewID(), Title: "f", Severity: "low"}
+		}
+		if errs := router.RouteIngestRunFindings(ctx, tenantID, "Shop", findings); len(errs) != 0 || len(q.jobs) != want {
+			t.Errorf("%d findings: %d messages, want %d (%v)", count, len(q.jobs), want, errs)
+		}
 	}
-	// Call router routing matcher via RouteNotification or custom test
-	_ = msg1
-	_ = rule
 }
 
 func TestDecryptingSecretResolver(t *testing.T) {

@@ -1,3 +1,4 @@
+import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -48,7 +49,7 @@ export function ComplianceRoute({ search }: { search?: ComplianceSearch } = {}) 
 
   return (
     <div className="mx-auto max-w-[1234px] px-6 py-5">
-      <h1 className="display text-32">{t('compliance.title')}</h1>
+      <PageTitle nav="compliance">{t('compliance.title')}</PageTitle>
       {frameworks.data?.length === 0 && <EmptyState className="p-0 text-left" title={t('compliance.emptyTitle')} />}
       {fw && (
         <>

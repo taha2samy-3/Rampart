@@ -340,7 +340,7 @@ func (r *NotificationRouter) RouteIngestRunFindings(ctx context.Context, tenantI
 			Timestamp:   time.Now().UTC(),
 			IsDigest:    true,
 			DigestCount: len(findings),
-			Fields:      map[string]string{"event": "digest"},
+			Fields:      map[string]string{"event": domain.EventDigest},
 		}
 
 		return r.RouteNotification(ctx, tenantID, digestMsg)
@@ -409,7 +409,7 @@ func (r *NotificationRouter) RouteIngestRunFindings(ctx context.Context, tenantI
 			FindingID: f.ID.String(),
 			URL:       findingURL,
 			Timestamp: time.Now().UTC(),
-			Fields:    map[string]string{"event": "finding_created"},
+			Fields:    map[string]string{"event": domain.EventFindingCreated},
 		}
 		for _, tgt := range targets {
 			if !matchesRouting(tgt.routing, msg) {
@@ -570,42 +570,16 @@ func matchesRouting(rule *domain.NotificationRoutingRule, msg NotificationMessag
 			return false
 		}
 	}
-	// 2. Application filter (matches application name or application slug)
-	if len(rule.Applications) > 0 {
-		matched := false
-		for _, app := range rule.Applications {
-			if msg.AppName != "" && strings.EqualFold(app, msg.AppName) {
-				matched = true
-				break
-			}
-			if msg.Fields != nil && msg.Fields["appSlug"] != "" && strings.EqualFold(app, msg.Fields["appSlug"]) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return false
-		}
+	// 2. Applications, by name. A message about no one application is not sent to a connector that names some.
+	if len(rule.Applications) > 0 && !slices.ContainsFunc(rule.Applications, func(app string) bool { return msg.AppName != "" && strings.EqualFold(app, msg.AppName) }) {
+		return false
 	}
-	// 3. Events filter
+	// 3. Events
 	if len(rule.Events) > 0 {
-		event := ""
-		if msg.Fields != nil {
-			event = msg.Fields["event"]
-		}
-		if event == "" {
-			return false
-		}
-		matched := false
-		for _, ev := range rule.Events {
-			if strings.EqualFold(ev, event) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return false
-		}
+		event := msg.Fields["event"]
+		return slices.ContainsFunc(rule.Events, func(ev string) bool {
+			return event != "" && (strings.EqualFold(ev, event) || event == domain.EventDigest && strings.EqualFold(ev, domain.EventFindingCreated))
+		})
 	}
 	return true
 }

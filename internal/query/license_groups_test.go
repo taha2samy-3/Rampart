@@ -36,7 +36,7 @@ func (s *licenceStore) ListLicenseGroups(ctx context.Context, tenantID uuid.UUID
 func (s *licenceStore) ListInventoryAssets(context.Context, uuid.UUID, int) ([]store.InventoryAsset, error) {
 	return nil, nil
 }
-func (s *licenceStore) ListInventoryComponents(context.Context, uuid.UUID, string, int) ([]store.InventoryComponent, int, error) {
+func (s *licenceStore) ListInventoryComponents(context.Context, uuid.UUID, store.ComponentQuery) ([]store.InventoryComponent, int, error) {
 	out := make([]store.InventoryComponent, len(s.comps))
 	copy(out, s.comps)
 	return out, len(out), nil

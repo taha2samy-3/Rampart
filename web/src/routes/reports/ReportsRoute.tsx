@@ -1,3 +1,4 @@
+import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +28,7 @@ export function ReportsRoute() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto px-6 py-5">
       <header className="max-w-[80ch]">
-        <h1 className="display text-22 font-semibold">{t('nav.reports')}</h1>
+        <PageTitle nav="reports">{t('nav.reports')}</PageTitle>
         <p className="mt-1 text-15 text-ink-2">{t('reports.subtitle')}</p>
       </header>
       <div className="mt-5 max-w-4xl space-y-8">

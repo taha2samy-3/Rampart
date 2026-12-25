@@ -138,3 +138,28 @@ type ReportIngestStateStore interface {
 	GetReportIngestState(ctx context.Context, tenantID uuid.UUID, namespace, name string) (*ReportIngestState, error)
 	DeleteReportIngestState(ctx context.Context, tenantID uuid.UUID, namespace, name string) error
 }
+
+// The reasons a ReportIngest is refused for good: nothing is tried again until its spec changes.
+const (
+	ReportIngestObjectOutsideTenant = "ObjectOutsideTenant"
+	ReportIngestTooLarge            = "ReportTooLarge"
+	ReportIngestSHA256Mismatch      = "SHA256Mismatch"
+	ReportIngestUnknownParser       = "UnknownParser"
+)
+
+// ReportIngestRefusedForGood says whether a reason stays until the spec changes. The others are tried again: the object
+// or the application may appear, and a parser's module may be installed.
+func ReportIngestRefusedForGood(reason string) bool {
+	switch reason {
+	case ReportIngestObjectOutsideTenant, ReportIngestTooLarge, ReportIngestSHA256Mismatch, ReportIngestUnknownParser:
+		return true
+	}
+	return false
+}
+
+// ReportIngestProgress is the state of a ReportIngest with the status of its run; the status is empty when the run was
+// removed by retention.
+type ReportIngestProgress struct {
+	ReportIngestState
+	RunStatus IngestRunStatus
+}

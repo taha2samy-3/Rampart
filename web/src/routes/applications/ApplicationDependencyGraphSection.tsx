@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { get, ProblemError, toProblem } from '@/api';
+import { get, listApplicationSBOMs, ProblemError, qk, toProblem } from '@/api';
 import type { ApplicationPage } from '@/api/types';
-import { BandShape, Button, CommandLine, EmptyState, ProblemMessage, SearchField, Spinner } from '@/components';
+import { BandShape, Button, CommandLine, EmptyState, ProblemMessage, SearchField, Select, Spinner } from '@/components';
 import { cn } from '@/lib/cn';
 import { GraphCanvas } from './graph/GraphCanvas';
 import { GraphList } from './graph/GraphList';
@@ -20,10 +20,31 @@ import {
  */
 export function ApplicationDependencyGraphSection({ app, active = true }: { app: ApplicationPage; active?: boolean }) {
   const { t } = useTranslation();
+  const [picked, setPicked] = useState('');
+  const sboms = useQuery({ queryKey: qk.applications.sboms(app.id, ''), enabled: active, queryFn: ({ signal }) => listApplicationSBOMs(app.id, '', signal), retry: false });
+  // Several assets have several SBOMs. The application's own address answers with the first one it finds, so with more
+  // than one the asset is named, and can be changed.
+  const assets = useMemo(() => [...new Map((sboms.data?.items ?? []).map((s) => [s.asset_id, s.asset])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [sboms.data]);
+  const assetId = assets.length > 1 ? (assets.some(([id]) => id === picked) ? picked : assets[0]![0]) : '';
+  return (
+    <>
+      {assets.length > 1 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-15">
+          <Select label={t('apps.graph.assetLabel')} value={assetId} onValueChange={setPicked} options={assets.map(([value, label]) => ({ value, label }))} className="w-80 max-sm:w-full" />
+          <span className="text-ink-2">{t('apps.graph.assetNote')}</span>
+        </div>
+      )}
+      <Graph key={assetId} path={assetId ? `/api/v1/assets/${encodeURIComponent(assetId)}/sbom/graph` : `/api/v1/applications/${encodeURIComponent(app.id)}/sbom/graph`} active={active && !sboms.isPending} />
+    </>
+  );
+}
+
+function Graph({ path, active }: { path: string; active: boolean }) {
+  const { t } = useTranslation();
   const q = useQuery({
-    queryKey: ['applications', app.id, 'sbom-graph'],
+    queryKey: ['sbom-graph', path],
     enabled: active, // the tab keeps its content mounted: it loads when it is opened, not with the page
-    queryFn: ({ signal }) => get<GraphResponse>(`/api/v1/applications/${encodeURIComponent(app.id)}/sbom/graph`, { signal }),
+    queryFn: ({ signal }) => get<GraphResponse>(path, { signal }),
   });
 
   if (q.isPending) {

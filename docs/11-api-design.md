@@ -141,6 +141,9 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 | `GET /people` | Who is in the tenant: members, people an identity provider sent who have not signed in, and those it switched off. `?q=`, `?limit=`, `?cursor=`. For those with `access.manage` in some place, or `integrations.manage` (built, D235) |
 | `GET /identity-providers` | The providers this tenant can sign in with, without secrets; for one with SCIM, its address and what it sent. Needs `integrations.manage` |
 | `GET /roles` | The built-in roles, the tenant's `CustomRole`s with what is wrong with them, and every permission with what it allows (built, D234) |
+| `GET /report-ingests` | The `ReportIngest` resources of the tenant. `state` is `started` (with `run_id` and `run_status`), `waiting` (tried again), `refused` (not until the resource changes) or `pending`; `reason` and `message` say why (built, D249) |
+| `GET /applications/{id}/components` | The packages of one application, up to 5000, with the real `total` and `truncated` (built, D249) |
+| `POST /assets/{id}/analyze` | Sends the newest SBOM of one asset to every analyzer; `analysis.run` on its application is enough (built, D249) |
 | `GET /runs/{id}/report` | The raw report as the scanner wrote it; `reports.download`; audited (built, D51) |
 | `GET /audit` | Audit events with cursor; `format=csv\|ndjson` exports (built, D46) |
 | `GET /settings`, `PATCH /settings` | Tenant settings |

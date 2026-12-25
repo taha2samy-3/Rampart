@@ -1,4 +1,5 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appPage, mockFetch, renderApp } from '@/test/helpers';
@@ -88,56 +89,63 @@ function stubFreshness(body: unknown, status = 200) {
   });
 }
 
-describe('Application Freshness & Analyzers Section', () => {
-  it('renders truthful analyzer states: completed, running, and failed with errors', async () => {
+const openAnalyzers = async () => userEvent.click(await screen.findByRole('tab', { name: 'Analyzers' }));
+const row = (table: HTMLElement, name: string) => within(table).getByText(name).closest('tr')!;
+
+describe('the analyzers of an application', () => {
+  it('says how each analyzer stands, and what the finished ones found', async () => {
     stubFreshness(sampleFreshness);
     const { container } = renderApp(`/applications/${APP_ID}?tab=sbom`);
+    expect(await screen.findByText(/^The newest SBOM is from .* and lists 42 packages\.$/)).toBeInTheDocument();
 
-    expect(await screen.findByRole('heading', { name: /Application Freshness & Analyzers/i })).toBeInTheDocument();
-    expect(screen.getByText(/Newest SBOM ingested:/i)).toBeInTheDocument();
-    expect(screen.getByText('42')).toBeInTheDocument();
-    expect(screen.getByText(/Findings re-scored:/i)).toBeInTheDocument();
+    await openAnalyzers();
+    const table = await screen.findByRole('table', { name: 'Vulnerability analyzers' });
+    expect(within(row(table, 'built-in-matcher')).getByText('Done')).toBeInTheDocument();
+    expect(within(row(table, 'built-in-matcher')).getAllByText('5')).toHaveLength(2); // found and new
+    expect(within(row(table, 'built-in-matcher')).getByText('0')).toBeInTheDocument();
 
-    // Completed analyzer
-    expect(screen.getByText('built-in-matcher')).toBeInTheDocument();
-    expect(screen.getByTestId('analyzer-state-completed')).toHaveTextContent('Completed');
-    expect(screen.getByText('(+5 new, -0 closed)')).toBeInTheDocument();
+    expect(within(row(table, 'sonatype-oss-index')).getByText('Running')).toBeInTheDocument();
+    expect(within(row(table, 'sonatype-oss-index')).getByText(/^since /)).toBeInTheDocument();
+    expect(within(row(table, 'sonatype-oss-index')).getByText('Never')).toBeInTheDocument();
+    expect(within(row(table, 'sonatype-oss-index')).queryByText('0')).toBeNull(); // nothing is counted before it is done
 
-    // Running analyzer
-    expect(screen.getByText('sonatype-oss-index')).toBeInTheDocument();
-    expect(screen.getByTestId('analyzer-state-running')).toHaveTextContent('Running');
-    expect(screen.getByText(/In progress since/i)).toBeInTheDocument();
+    expect(within(row(table, 'custom-analyzer')).getByText('Failed')).toBeInTheDocument();
+    expect(within(row(table, 'custom-analyzer')).getByText(/connection refused/)).toBeInTheDocument();
+    expect(within(row(table, 'custom-analyzer')).queryByText('1')).toBeNull();
 
-    // Failed analyzer
-    expect(screen.getByText('custom-analyzer')).toBeInTheDocument();
-    expect(screen.getByTestId('analyzer-state-failed')).toHaveTextContent('Failed');
-    expect(screen.getByText(/connection refused/i)).toBeInTheDocument();
-
-    // Global threat feeds
-    expect(screen.getByText(/Platform Threat Intelligence Feeds \(2\) — shared platform-wide/i)).toBeInTheDocument();
-    expect(screen.getByText('CISA KEV')).toBeInTheDocument();
-    expect(screen.getByText('FIRST EPSS')).toBeInTheDocument();
-
-    // Accessibility check
-    const results = await axe(container);
-    expect(results).toHaveNoViolations();
+    const feeds = screen.getByRole('table', { name: 'Vulnerability data' });
+    expect(within(row(feeds, 'CISA KEV')).getByText('Synced')).toBeInTheDocument();
+    expect(within(feeds).getByText('FIRST EPSS')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('renders informative message when no SBOM has been uploaded', async () => {
-    stubFreshness({
-      feeds: sampleFreshness.feeds,
-      analyzers: [],
-    });
+  it('tells of a failed analyzer beside the packages, and leads to it', async () => {
+    stubFreshness({ ...sampleFreshness, analyzers: [...sampleFreshness.analyzers, { ...sampleFreshness.analyzers[2]!, name: 'slow', state: 'timed_out', error: undefined }] });
     renderApp(`/applications/${APP_ID}?tab=sbom`);
-
-    expect(await screen.findByText(/No SBOM has been uploaded for this application yet/i)).toBeInTheDocument();
-    expect(screen.getByText(/No analyzers active or recorded for this application/i)).toBeInTheDocument();
+    expect(await screen.findByText(/2 analyzers failed\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'See the analyzers' }));
+    expect(within(row(await screen.findByRole('table', { name: 'Vulnerability analyzers' }), 'slow')).getByText('Took too long')).toBeInTheDocument();
   });
 
-  it('renders error message when freshness fetch fails', async () => {
+  it('says nothing of failures when there are none', async () => {
+    stubFreshness({ ...sampleFreshness, analyzers: sampleFreshness.analyzers.slice(0, 2) });
+    renderApp(`/applications/${APP_ID}?tab=sbom`);
+    await screen.findByText(/lists 42 packages/);
+    expect(screen.queryByRole('button', { name: 'See the analyzers' })).toBeNull();
+  });
+
+  it('says so when no SBOM has been uploaded', async () => {
+    stubFreshness({ feeds: sampleFreshness.feeds, analyzers: [] });
+    renderApp(`/applications/${APP_ID}?tab=sbom`);
+    expect(await screen.findByText('No SBOM has been uploaded for this application yet.')).toBeInTheDocument();
+    await openAnalyzers();
+    expect(await screen.findByText('An analyzer needs an SBOM to work on.')).toBeInTheDocument();
+  });
+
+  it('shows the error when the state cannot be loaded', async () => {
     stubFreshness({ title: 'Internal Server Error', status: 500 }, 500);
     renderApp(`/applications/${APP_ID}?tab=sbom`);
-
-    expect(await screen.findByText(/Could not load freshness details/i)).toBeInTheDocument();
+    await openAnalyzers();
+    expect(await screen.findByText('The state of the analyzers could not be loaded', undefined, { timeout: 5000 })).toBeInTheDocument();
   });
 });
