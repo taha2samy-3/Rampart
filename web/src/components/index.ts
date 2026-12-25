@@ -10,6 +10,7 @@ export * from './Logo';
 export * from './MarkdownView';
 export * from './Menu';
 export * from './Problem';
+export * from './RawJson';
 export * from './ScoreBar';
 export * from './Select';
 export * from './SidePane';

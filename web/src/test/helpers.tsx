@@ -44,7 +44,7 @@ export interface Scenario {
   occurrences?: unknown[];
   /** The compliance controls GET /findings/{id} says the finding counts against. */
   findingControls?: unknown[];
-  vuln?: { record?: unknown; impact?: unknown; error?: boolean };
+  vuln?: { record?: unknown; impact?: unknown; error?: boolean; /** What POST …/refresh answers when it is not 200. */ refresh?: { status: number; detail: string } };
   /** What POST /uploads/direct answers: 201 with these fields added, or 404 application-not-found. */
   upload?: Record<string, unknown> | 404;
   /** GET /integration-packages with null lists, as an old server wrote them. */
@@ -309,7 +309,8 @@ export function mockFetch(sc: Scenario): Calls {
     if (path === '/api/v1/me/tenants') return json([{ id: 't1', slug: 'acme', name: 'Acme' }, { id: 't2', slug: 'globex', name: 'Globex' }]);
     if (/^\/api\/v1\/findings\/[^/]+$/.test(path) && (init?.method ?? 'GET') === 'GET') {
       if (sc.sources === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
-      return json({ finding: {}, controls: sc.findingControls ?? [], occurrences: sc.occurrences ?? [], reported_by: sc.sources?.reported_by ?? [], also_reported_by: sc.sources?.also_reported_by ?? [] });
+      const one = Array.isArray(sc.findings) ? sc.findings.find((r) => path.endsWith(`/${r.finding.id}`)) : undefined;
+      return json({ finding: {}, ...one, controls: sc.findingControls ?? [], occurrences: sc.occurrences ?? [], reported_by: sc.sources?.reported_by ?? [], also_reported_by: sc.sources?.also_reported_by ?? [] });
     }
     if (path === '/api/v1/inventory' || path === '/api/v1/inventory/components') {
       if (sc.inventory?.error) return json({ type: 'u', title: 'boom', status: 500 }, 500);
@@ -340,6 +341,7 @@ export function mockFetch(sc: Scenario): Calls {
     if (path.startsWith('/api/v1/vulnerabilities/')) {
       if (sc.vuln?.error) return json({ type: 'u', title: 'boom', status: 500 }, 500);
       const id = decodeURIComponent(path.split('/')[4] ?? '');
+      if (path.endsWith('/refresh') && sc.vuln?.refresh) return json({ type: 'u', title: 'x', ...sc.vuln.refresh }, sc.vuln.refresh.status);
       if (path.endsWith('/impact')) return json(sc.vuln?.impact ?? { id, findings: 0, open: 0, applications: [] });
       const record = sc.vuln?.record;
       return json(record ? { id, known: true, record, links: (record as { links?: string[] }).links ?? [] } : { id, known: false, links: [`https://nvd.nist.gov/vuln/detail/${id}`] });

@@ -5513,3 +5513,28 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Limits.** Everyone in the tenant sees the first three in the app, not only those who may decide. A connector is a channel or an address list: Rampart does not write to the e-mail of one person.
 
 **Tests.** `internal/ingest/held_close_announce_test.go`, `internal/ingest/announce_held_internal_test.go`, `internal/store/acceptance_announce_test.go` (on PostgreSQL: who sees what, a refused decision, an exception that is looked at twice), and `web/src/routes/notifiers/notifiers.test.tsx`, which fails when an event of the CRD has no words in the web app.
+
+## D252: the page of a finding and the page of a vulnerability (2026-12-25)
+
+**Context.** Both pages showed less than the pane beside the list, or showed it raw. The page of a finding repeated the pane in one long column and printed parts of the scanner's record as JSON. The page of a vulnerability showed the CVSS vector as a string that few people can read. A held close listed the findings by their ids, so nobody could decide on it without opening each one.
+
+**Decision.**
+
+| Page | Tabs |
+|---|---|
+| Finding | Summary, Evidence, Risk score, Vulnerability, Compliance, Timeline, Raw JSON |
+| Vulnerability | Description, Severity, Applications, Links, Raw JSON |
+
+- The pane and the page of a finding are made of the same parts (`web/src/features/finding-inspector/parts.tsx`), so the two cannot say different things about one finding.
+- The open tab is in the address (`?tab=`), so a link opens the same one. A tab with nothing to show is left out: a secret in the code has no Vulnerability tab.
+- A CVSS vector, 3.x or 4.0, is said in words, one metric a line, by the names the FIRST specifications use. The score is the one the source gives: Rampart does not calculate one. A vector that cannot be read is shown as it came.
+- The timeline has words for every event the server writes. An event without words of its own is named by its type, not left out.
+- "Read the feeds again" is shown only to those who may run an analysis.
+- A held close says what happened ("trivy no longer reports 2 findings"), names the findings by title, and has two buttons that say what they do: "Close the findings" and "Keep them open". A decided one says who decided and when.
+- The state of a finding is plain text in the list. Its coloured labels competed with the risk, the only thing colour stands for (docs/13).
+
+**Corrected on the way.** A package URL in the scanner's evidence was taken for an e-mail address and became a `mailto:` link.
+
+**Limits.** A held close shows its first five findings by title and the number of the others.
+
+**Tests.** `web/src/routes/findings/findingDetail.test.tsx`, `web/src/routes/vulnerabilities/vulnerabilityDetail.test.tsx`, `web/src/lib/cvss.test.ts`, `web/src/features/acceptance/acceptance.test.tsx` (a held close, waiting and decided), and `web/e2e/finding-detail-page.spec.ts` in a browser, with the accessibility check.

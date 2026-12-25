@@ -1,9 +1,9 @@
 import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useId, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { confirmHeldClose, decideAcceptance, discardHeldClose, listAcceptances, listHeldCloses, listProofs, proofHref, qk, toProblem, uploadProof } from '@/api';
+import { confirmHeldClose, decideAcceptance, discardHeldClose, getFinding, getRun, listAcceptances, listHeldCloses, listProofs, proofHref, qk, toProblem, uploadProof } from '@/api';
 import type { AcceptanceStatus, HeldClose, RiskAcceptance } from '@/api/types';
 import { Button, EmptyState, PaneLoading, ProblemMessage, Select, SidePane, Skeleton, Table, TBody, Td, Th, THead, Tr, useToast } from '@/components';
 import { useSession } from '@/app/session';
@@ -159,26 +159,25 @@ function HeldClosesView({ search, set }: { search: WorkflowSearch; set: (patch: 
       </div>
     );
   } else if (q.isError) {
-    list = <div className="p-4"><ProblemMessage problem={toProblem(q.error)} title="Failed to load held closes" onRetry={() => void q.refetch()} /></div>;
+    list = <div className="p-4"><ProblemMessage problem={toProblem(q.error)} title={t('heldClose.loadFailed')} onRetry={() => void q.refetch()} /></div>;
   } else if (rows.length === 0) {
-    list = <EmptyState title="No mass-closes held">{t('heldClose.emptyBody', { defaultValue: 'No scans have had their close step held by the safety guard.' })}</EmptyState>;
+    list = <EmptyState title={t('heldClose.emptyTitle')}>{t('heldClose.emptyBody')}</EmptyState>;
   } else {
     const tabbable = selected?.id ?? rows[0]?.id;
     list = (
       <div className="min-h-0 flex-1 overflow-auto">
-        <Table role="grid" aria-label="Held closes table" aria-rowcount={rows.length}>
-          <colgroup><col /><col className="w-[137px]" /><col className={cn('w-[137px]', HIDE_NARROWER)} /><col className={cn('w-[137px]', HIDE_NARROWER)} /></colgroup>
+        <Table role="grid" aria-label={t('heldClose.table')} aria-rowcount={rows.length}>
+          <colgroup><col /><col className="w-[183px]" /><col className={cn('w-[137px]', HIDE_NARROWER)} /><col className={cn('w-[137px]', HIDE_NARROWER)} /></colgroup>
           <THead className="sticky top-0 z-10">
             <tr role="row">
-              <Th>Scope</Th>
-              <Th>Status</Th>
-              <Th className={HIDE_NARROWER}>Findings</Th>
-              <Th align="end" className={HIDE_NARROWER}>Date</Th>
+              <Th>{t('heldClose.colScan')}</Th>
+              <Th>{t('heldClose.colStatus')}</Th>
+              <Th className={HIDE_NARROWER}>{t('heldClose.colFindings')}</Th>
+              <Th align="end" className={HIDE_NARROWER}>{t('heldClose.colDate')}</Th>
             </tr>
           </THead>
           <TBody>
             {rows.map((r, i) => {
-              const status = r.decision || 'pending';
               return (
                 <Tr
                   key={r.id}
@@ -196,15 +195,13 @@ function HeldClosesView({ search, set }: { search: WorkflowSearch; set: (patch: 
                   className="h-[53px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
                 >
                   <Td className={cn('py-0', r.id === selected?.id && 'shadow-[inset_3px_0_0_var(--accent)]')}>
-                    <span className="block truncate font-medium">{r.scope.scanner_family || 'scan'} ({r.scope.track || 'main'})</span>
+                    <span className="block truncate font-medium">{t('heldClose.scan', { scanner: r.scope.scanner_family, track: r.scope.track })}</span>
                     <span className="block truncate font-mono text-13 text-ink-2">{r.ingest_run_id.slice(0, 8)}</span>
                   </Td>
                   <Td>
-                    <span className={cn('inline-block rounded px-1.5 py-0.5 text-14 font-medium capitalize', status === 'pending' ? 'bg-high/10 text-high' : status === 'confirmed' ? 'bg-resolved/10 text-resolved' : 'bg-ink-2/10 text-ink-2')}>
-                      {status}
-                    </span>
+                    <span className={r.decision ? 'text-ink-2' : undefined}>{t(`heldClose.status.${r.decision || 'pending'}`)}</span>
                   </Td>
-                  <Td className={cn('text-ink-2', HIDE_NARROWER)}>{(r.finding_ids ?? []).length} to close</Td>
+                  <Td className={cn('text-ink-2', HIDE_NARROWER)}>{t('heldClose.toClose', { count: (r.finding_ids ?? []).length })}</Td>
                   <Td align="end" className={cn('text-ink-2', HIDE_NARROWER)} title={absoluteDate(r.created_at)}>{absoluteDate(r.created_at)}</Td>
                 </Tr>
               );
@@ -217,95 +214,82 @@ function HeldClosesView({ search, set }: { search: WorkflowSearch; set: (patch: 
 
   return (
     <div className="flex h-full min-h-0 flex-col tablet:flex-row">
-      <section aria-label="Held mass-closes" className="@container/list flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
+      <section aria-label={t('acceptance.tabHeldCloses')} className="@container/list flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-3 py-2">
           <WorkflowTabs tab="held_closes" set={set} />
         </div>
         {list}
       </section>
       {(search.sel || search.run_id) && (
-        <SidePane label="Held close details" rowId={selected?.id ?? ''} onClose={() => set({ sel: undefined, run_id: undefined })}>
-          {selected ? <HeldCloseDetail key={selected.id} hc={selected} /> : q.isPending ? <PaneLoading /> : <EmptyState title="Not in this list">No held close here belongs to this address. It may have been decided and removed.</EmptyState>}
+        <SidePane label={t('heldClose.detail')} rowId={selected?.id ?? ''} onClose={() => set({ sel: undefined, run_id: undefined })}>
+          {selected ? <HeldCloseDetail key={selected.id} hc={selected} /> : q.isPending ? <PaneLoading /> : <EmptyState title={t('heldClose.missingTitle')}>{t('heldClose.missing')}</EmptyState>}
         </SidePane>
       )}
     </div>
   );
 }
 
+const SAMPLE = 5;
+
 function HeldCloseDetail({ hc }: { hc: HeldClose }) {
+  const { t } = useTranslation();
   const toast = useToast();
   const qc = useQueryClient();
   const { canAnywhere } = useAccess();
-  const mayDecide = canAnywhere('closes.decide');
-  const isPending = !hc.decision;
+  const ids = hc.finding_ids ?? [];
+  // Who decides needs to see what would be closed, not its ids.
+  const sample = useQueries({ queries: ids.slice(0, SAMPLE).map((id) => ({ queryKey: qk.findings.one(id), queryFn: ({ signal }: { signal: AbortSignal }) => getFinding(id, signal), retry: false })) });
+  const run = useQuery({ queryKey: qk.runs.one(hc.ingest_run_id), queryFn: ({ signal }) => getRun(hc.ingest_run_id, signal), retry: false });
 
   const mutation = useMutation({
-    mutationFn: (action: 'confirm' | 'discard') =>
-      action === 'confirm' ? confirmHeldClose(hc.id) : discardHeldClose(hc.id),
+    mutationFn: (action: 'confirm' | 'discard') => (action === 'confirm' ? confirmHeldClose(hc.id) : discardHeldClose(hc.id)),
     onSuccess: (data) => {
       void qc.invalidateQueries({ queryKey: qk.heldCloses.all() });
       void qc.invalidateQueries({ queryKey: qk.findings.all() });
-      toast.info(data.decision === 'confirmed' ? `Held close confirmed (${'closed' in data ? data.closed : 0} findings closed)` : 'Held close discarded');
+      toast.info(data.decision === 'confirmed' ? t('heldClose.confirmed', { count: 'closed' in data ? data.closed : 0 }) : t('heldClose.discarded'));
     },
   });
 
-  const problem = mutation.isError ? toProblem(mutation.error) : null;
-  const findingIds = hc.finding_ids ?? [];
-  const sample = findingIds.slice(0, 5);
-
   return (
-    <article aria-label="Held close detail" className="px-4 py-3">
-      <h2 className="display text-18 leading-snug [overflow-wrap:anywhere]">
-        {hc.scope.scanner_family || 'Scan'} — {findingIds.length} findings held
-      </h2>
+    <article aria-label={t('heldClose.detail')} className="px-4 py-3">
+      <h2 className="display text-18 leading-snug [overflow-wrap:anywhere]">{t('heldClose.title', { count: ids.length, scanner: hc.scope.scanner_family })}</h2>
       <p className="mt-1 text-15 text-ink-2">
-        Status: <span className="font-semibold capitalize">{hc.decision || 'pending review'}</span>
+        {hc.decision
+          ? t('heldClose.decided', { status: t(`heldClose.status.${hc.decision}`), who: (hc.decided_by ?? '').replace(/^user:/, ''), date: absoluteDate(hc.decided_at) })
+          : t('heldClose.waits')}
       </p>
 
+      {!hc.decision && (canAnywhere('closes.decide') ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button variant="primary" loading={mutation.isPending} onClick={() => mutation.mutate('confirm')}>{t('heldClose.confirm')}</Button>
+          <Button loading={mutation.isPending} onClick={() => mutation.mutate('discard')}>{t('heldClose.discard')}</Button>
+        </div>
+      ) : (
+        <p className="m-0 mt-3 text-15 text-ink-2">{t('heldClose.needsRole')}</p>
+      ))}
+      {mutation.isError && <ProblemMessage className="mt-3" problem={toProblem(mutation.error)} title={t('heldClose.failed')} />}
+
       <dl className="m-0 mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-15">
-        <dt className="text-ink-2">Scan Run</dt>
-        <dd className="m-0">
-          <Link to="/ingestion" search={{ sel: hc.ingest_run_id }} className="font-mono text-14 text-accent hover:underline">
-            {hc.ingest_run_id}
-          </Link>
-        </dd>
-        <dt className="text-ink-2">Scanner</dt><dd className="m-0">{hc.scope.scanner_family || '—'}</dd>
-        <dt className="text-ink-2">Track</dt><dd className="m-0 font-mono text-14">{hc.scope.track || '—'}</dd>
-        <dt className="text-ink-2">Date</dt><dd className="m-0">{absoluteDate(hc.created_at)}</dd>
-        {hc.decided_by && (<><dt className="text-ink-2">Decided by</dt><dd className="m-0">{hc.decided_by.replace(/^user:/, '')}</dd></>)}
-        {hc.decided_at && (<><dt className="text-ink-2">Decided at</dt><dd className="m-0">{absoluteDate(hc.decided_at)}</dd></>)}
+        {run.data?.application_id && (
+          <><dt className="text-ink-2">{t('heldClose.application')}</dt><dd className="m-0"><Link to="/applications/$id" params={{ id: run.data.application_id }}>{t('ingestion.openApplication')}</Link></dd></>
+        )}
+        <dt className="text-ink-2">{t('heldClose.run')}</dt>
+        <dd className="m-0"><Link to="/ingestion" search={{ sel: hc.ingest_run_id }} className="font-mono text-14">{hc.ingest_run_id.slice(0, 8)}</Link></dd>
+        <dt className="text-ink-2">{t('heldClose.track')}</dt><dd className="m-0 [overflow-wrap:anywhere]">{hc.scope.track}</dd>
+        <dt className="text-ink-2">{t('heldClose.colDate')}</dt><dd className="m-0">{absoluteDate(hc.created_at)}</dd>
       </dl>
 
-      <section className="mt-4">
-        <h3 className="m-0 mb-1 text-15 font-semibold">Sample Findings ({sample.length} of {findingIds.length})</h3>
-        <ul className="m-0 list-none p-0 text-14 font-mono text-ink-2">
-          {sample.map((id) => (
-            <li key={id} className="border-b border-rule py-1">{id}</li>
+      <section className="mt-5" aria-labelledby="held-findings">
+        <h3 id="held-findings" className="m-0 mb-1 text-15 font-semibold">{t('heldClose.findings')}</h3>
+        <ul className="m-0 list-none p-0 text-15">
+          {sample.map((q, i) => (
+            <li key={ids[i]} className="border-b border-rule py-1.5 [overflow-wrap:anywhere]">
+              <Link to="/findings/$id" params={{ id: ids[i] ?? '' }}>{q.data?.finding.title || ids[i]}</Link>
+            </li>
           ))}
         </ul>
-        {findingIds.length > 5 && (
-          <p className="m-0 mt-1 text-14 text-ink-2">...and {findingIds.length - 5} more</p>
-        )}
+        {ids.length > SAMPLE && <p className="m-0 mt-1 text-14 text-ink-2">{t('heldClose.more', { count: ids.length - SAMPLE })}</p>}
       </section>
-
-      {problem && <ProblemMessage className="mt-3" problem={problem} title="Action failed" />}
-
-      {isPending && (
-        <div className="mt-5 flex flex-wrap gap-2">
-          {mayDecide ? (
-            <>
-              <Button variant="primary" loading={mutation.isPending} onClick={() => mutation.mutate('confirm')}>
-                Confirm Close
-              </Button>
-              <Button loading={mutation.isPending} onClick={() => mutation.mutate('discard')}>
-                Discard
-              </Button>
-            </>
-          ) : (
-            <p className="m-0 text-15 text-ink-2">Confirming or discarding mass-closes requires the maintainer role on the application.</p>
-          )}
-        </div>
-      )}
     </article>
   );
 }

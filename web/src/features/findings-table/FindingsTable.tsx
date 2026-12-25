@@ -9,7 +9,7 @@ import type { FindingRow } from '@/api/types';
 import { BandShape, ScoreBar, Table, Td, TBody, Th, THead, Tr } from '@/components';
 import { toBand } from '@/lib/band';
 import { cn } from '@/lib/cn';
-import { deadline } from '@/lib/deadline';
+import { deadline, isOpen } from '@/lib/deadline';
 import { absoluteDate, shortAge, shortId } from '@/lib/format';
 
 const col = createColumnHelper<FindingRow>();
@@ -214,20 +214,7 @@ export function FindingsTable({
                   <span className="block max-w-[11rem] truncate">{appName.get(f.application_id ?? '') ?? shortId(f.application_id)}</span>
                 </Td>
                 <Td className={HIDE_NARROWER}>
-                  <span
-                    className={cn(
-                      'inline-flex items-center rounded px-1.5 py-0.5 text-14 font-medium capitalize',
-                      f.state === 'not_affected' && 'border border-resolved/30 bg-resolved/15 text-resolved',
-                      f.state === 'fixed' && 'bg-resolved/10 text-resolved',
-                      f.state === 'under_investigation' && 'bg-medium/10 text-medium',
-                      f.state === 'risk_accepted' && 'bg-accent/10 text-accent',
-                      f.state === 'affected' && 'bg-critical/10 text-critical',
-                      f.state === 'open' && 'text-ink',
-                      (f.state === 'out_of_scope' || f.state === 'duplicate') && 'text-ink-2',
-                    )}
-                  >
-                    {t(`state.${f.state}`, { defaultValue: f.state.replace(/_/g, ' ') })}
-                  </span>
+                  <span className={cn('block truncate', !isOpen(f.state) && 'text-ink-2')}>{t(`state.${f.state}`, { defaultValue: f.state.replace(/_/g, ' ') })}</span>
                 </Td>
                 <Td align="end" className={due.late ? 'font-semibold text-critical' : undefined} title={due.title}>
                   {due.text}
