@@ -44,6 +44,7 @@ export function SyncQueue({ items, now }: { items: FeedItem[]; now: number }) {
           {running[0]?.duration_ms ? ` ${t('feeds.queueTook', { took: tookShort(running[0].duration_ms) })}` : ''}
         </span>
       </p>
+      {running[0]?.progress && <Progress of={running[0].progress} />}
       {queue.length > 0 && (
         <>
           <p className="m-0 mt-2.5 text-ink-2">{t('feeds.waitingCount', { count: queue.length })}</p>
@@ -61,5 +62,17 @@ export function SyncQueue({ items, now }: { items: FeedItem[]; now: number }) {
       )}
       <p className="m-0 mt-2 text-14 text-ink-2">{t('feeds.queueEnds')}</p>
     </section>
+  );
+}
+
+/** Which part of a feed is read, of how many, and how many records so far: a large feed takes a while, and that is not "stuck". */
+function Progress({ of }: { of: NonNullable<FeedItem['progress']> }) {
+  const { t } = useTranslation();
+  const records = of.records ?? 0;
+  return (
+    <p className="m-0 mt-1 ps-[22px] tabular-nums text-ink-2">
+      {of.part && `${t('feeds.progressPart', { part: of.part, number: of.number, parts: of.parts })} `}
+      {of.total ? t('feeds.progressTotal', { read: records.toLocaleString(), total: of.total.toLocaleString() }) : records > 0 && t('feeds.progressRecords', { count: records, read: records.toLocaleString() })}
+    </p>
   );
 }

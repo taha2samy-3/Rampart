@@ -15,6 +15,9 @@ func TestSummarize(t *testing.T) {
 	if !failed || title != "Vulnerability feeds synced; NVD failed" || !strings.Contains(body, "NVD: failed: GET x: 429") {
 		t.Fatalf("one failed: %q %q %v", title, body, failed)
 	}
+	if _, body, _ = Summarize([]FeedResult{{Feed: "nvd", Records: 36, Held: 453875}}); body != "NVD: 36 records changed, 453875 in all" {
+		t.Errorf("a sync that writes what changed: %q", body)
+	}
 	if title, _, failed = Summarize([]FeedResult{{Feed: "nvd", Err: errors.New("x")}}); !failed || title != "Vulnerability feed sync failed: NVD" {
 		t.Fatalf("all failed: %q", title)
 	}

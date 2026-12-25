@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -79,8 +80,10 @@ type cvssEntry struct {
 	Source  string  `json:"source"`
 }
 
-// syncNVD reads the NVD from the cursor (the last successful sync) to now and writes each page in one batch.
-func (s *FeedSyncer) syncNVD(ctx context.Context, cfg FeedConfig) (int, error) {
+// syncNVD reads the NVD from the cursor (the last successful sync) to now and writes each page in one batch. It returns how
+// many records it wrote, and how many the NVD holds (0: it did not say). A later sync writes only what changed, 36 records
+// one day, and that is not how many there are (D257).
+func (s *FeedSyncer) syncNVD(ctx context.Context, cfg FeedConfig) (total, held int, err error) {
 	since, _ := s.lastSuccess(ctx, "nvd")
 	now := time.Now().UTC()
 	full := since.IsZero() || now.Sub(since) > nvdMaxRangeDays*24*time.Hour
@@ -91,7 +94,7 @@ func (s *FeedSyncer) syncNVD(ctx context.Context, cfg FeedConfig) (int, error) {
 			delay = nvdDelayWithKey
 		}
 	}
-	total, start := 0, 0
+	start := 0
 	for {
 		q := url.Values{}
 		q.Set("resultsPerPage", strconv.Itoa(nvdPageSize))
@@ -102,22 +105,49 @@ func (s *FeedSyncer) syncNVD(ctx context.Context, cfg FeedConfig) (int, error) {
 		}
 		page, err := s.fetchNVDPage(ctx, cfg, cfg.NVDURL+"?"+q.Encode())
 		if err != nil {
-			return total, err
+			return total, 0, err
 		}
 		n, err := s.writeNVDPage(ctx, page)
 		total += n
 		if err != nil {
-			return total, err
+			return total, 0, err
 		}
 		start += page.ResultsPerPage
+		moved(ctx, func(p *domain.FeedProgress) {
+			p.Records, p.Total = int64(min(start, page.TotalResults)), int64(page.TotalResults)
+		})
 		if page.ResultsPerPage == 0 || start >= page.TotalResults {
-			return total, nil
+			held = page.TotalResults
+			break
 		}
-		select {
-		case <-ctx.Done():
-			return total, ctx.Err()
-		case <-time.After(delay):
+		if err := pause(ctx, delay); err != nil {
+			return total, 0, err
 		}
+	}
+	if full {
+		if held == 0 {
+			return 0, 0, errNoRecords // with a cursor stored, the NVD would never be read in full
+		}
+		return total, held, nil
+	}
+	if err := pause(ctx, delay); err != nil {
+		return total, 0, nil // everything that changed is written; only the count is missing
+	}
+	page, err := s.fetchNVDPage(ctx, cfg, cfg.NVDURL+"?resultsPerPage=1&startIndex=0")
+	if err != nil {
+		slog.Warn("feeds: the NVD did not say how many records it holds; the page keeps the number it had", "err", err)
+		return total, 0, nil
+	}
+	return total, page.TotalResults, nil
+}
+
+// pause waits, or returns the error of ctx when that ends first.
+func pause(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
 	}
 }
 
@@ -320,15 +350,16 @@ func (s *FeedSyncer) lastSuccess(ctx context.Context, feed string) (time.Time, e
 	return time.Parse(time.RFC3339, *st.Cursor)
 }
 
-// recordNVDSuccess stores the records written and the cursor for the next incremental sync.
-func (s *FeedSyncer) recordNVDSuccess(ctx context.Context, startedAt time.Time, records int64) error {
+// recordNVDSuccess stores how many records the NVD holds (0: not known, and the number stays) and the cursor for the next
+// incremental sync. written is what this sync wrote, for the metrics.
+func (s *FeedSyncer) recordNVDSuccess(ctx context.Context, startedAt time.Time, written, held int64) error {
 	ctx, cancel := stateCtx(ctx)
 	defer cancel()
-	s.note(FeedResult{Feed: "nvd", Records: records})
+	s.note(FeedResult{Feed: "nvd", Records: written, Held: held})
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO feed_state (feed, cursor, last_sync, records, status, error, first_sync, finished_at)
 		VALUES ('nvd', $1, NOW(), $2, 'success', NULL, NOW(), NOW())
-		ON CONFLICT (feed) DO UPDATE SET cursor = EXCLUDED.cursor, records = EXCLUDED.records,`+feedEndedWell,
-		startedAt.UTC().Format(time.RFC3339), records)
+		ON CONFLICT (feed) DO UPDATE SET cursor = EXCLUDED.cursor, records = COALESCE(NULLIF(EXCLUDED.records, 0), feed_state.records),`+feedEndedWell,
+		startedAt.UTC().Format(time.RFC3339), held)
 	return err
 }

@@ -2800,7 +2800,7 @@ func (s *PostgresStore) GetClusterFeedMirror(ctx context.Context) (*domain.FeedM
 // ListFeedStates returns the status of all tracked threat feeds.
 func (s *PostgresStore) ListFeedStates(ctx context.Context) ([]domain.FeedState, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT feed, cursor, last_sync, records, status, error, queue_position, started_at, finished_at, duration_ms
+		SELECT feed, cursor, last_sync, records, status, error, queue_position, started_at, finished_at, duration_ms, progress
 		FROM feed_state ORDER BY feed ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("listing feed states: %w", err)
@@ -2810,7 +2810,7 @@ func (s *PostgresStore) ListFeedStates(ctx context.Context) ([]domain.FeedState,
 	var states []domain.FeedState
 	for rows.Next() {
 		var st domain.FeedState
-		if err := rows.Scan(&st.Feed, &st.Cursor, &st.LastSync, &st.Records, &st.Status, &st.Error, &st.QueuePosition, &st.StartedAt, &st.FinishedAt, &st.DurationMs); err != nil {
+		if err := rows.Scan(&st.Feed, &st.Cursor, &st.LastSync, &st.Records, &st.Status, &st.Error, &st.QueuePosition, &st.StartedAt, &st.FinishedAt, &st.DurationMs, &st.Progress); err != nil {
 			return nil, err
 		}
 		states = append(states, st)

@@ -224,6 +224,9 @@ func (s *FeedSyncer) syncRows(ctx context.Context, cfg FeedConfig, src optionalS
 	if err != nil {
 		return 0, err
 	}
+	if len(rows) == 0 && src.format == "" { // a feed of your own may have nothing to say
+		return 0, errNoRecords
+	}
 	return s.ReplaceExploitation(ctx, src.name, rows)
 }
 
@@ -313,6 +316,9 @@ func (s *FeedSyncer) syncVulnCheckKEV(ctx context.Context, cfg FeedConfig, src o
 		}
 		rows = append(rows, r...)
 	}
+	if len(rows) == 0 {
+		return 0, errNoRecords
+	}
 	return s.ReplaceExploitation(ctx, src.name, mergeRows(rows))
 }
 
@@ -346,6 +352,9 @@ func (s *FeedSyncer) syncEUVD(ctx context.Context, cfg FeedConfig, src optionalS
 			return 0, ctx.Err()
 		case <-time.After(delay):
 		}
+	}
+	if len(rows) == 0 {
+		return 0, errNoRecords
 	}
 	n, err := s.ReplaceExploitation(ctx, src.name, mergeRows(rows))
 	if err != nil {
@@ -421,6 +430,9 @@ func (s *FeedSyncer) syncVulnrichment(ctx context.Context, cfg FeedConfig, src o
 	}
 	if err := flush(); err != nil {
 		return written, fmt.Errorf("writing vulnrichment: %w", err)
+	}
+	if written == 0 {
+		return 0, errNoRecords
 	}
 	if _, err := s.ReplaceExploitation(ctx, src.name, mergeRows(rows)); err != nil {
 		return written, err
@@ -514,8 +526,9 @@ func (s *FeedSyncer) syncOptionalAll(ctx context.Context, cfg FeedConfig, srcs [
 		}
 		s.begin(src.name)
 		s.markRunning(ctx, src.name)
-		sctx, cancel := cfg.step(ctx)
+		sctx, cancel := s.step(ctx, cfg, src.name)
 		n, err := s.syncOptional(sctx, cfg, src)
+		err = stepError(sctx, err)
 		cancel()
 		if err != nil {
 			s.recordFeedError(ctx, src.name, err)

@@ -5645,6 +5645,27 @@ The address in the commands is the one the reader has open.
 | A first failure is not a "last sync". Migration 108 clears the ones that were written. | A feed that had never worked said "synced today". |
 | A feed that was still waiting when the server stopped goes back to what it was. | Nothing had happened to it, and it was shown as failed. |
 
+### What the OSV feed did wrong, and the review of all feeds
+
+On the same installation OSV failed after 45 minutes, and the page said "0 records". Making it try again would not have helped: the logic was wrong in several places.
+
+| What was wrong | Now |
+|---|---|
+| *An advisory wrote the row of its CVE again, with the list of all its names (D215).* Wolfi's archive has 402,733 records, and up to about 3,800 are about one CVE, so the work grew with the square of that number. D215 was right about the name, and was tried only on distributions with few advisories for each CVE. | The row lists the first hundred names (`vulnerability_alias` has all) and is written only when an advisory has something new for it. Aliases and ranges are written as sets. |
+| *The limit of 45 minutes counted from the start, for all ecosystems together.* It was set with NVD in mind, and NVD took 40 of the 45. | Each ecosystem is a step. `StepTimeout` counts from the last time something was read or written. The most for a step is 4 hours. |
+| *The first ecosystem that failed ended the feed.* | The others are read. The error names what is missing, and the next round reads only that. |
+| *What was loaded was not told.* | The page says which ecosystem is read, which of how many, and how many records. A feed that failed in part shows what it holds. |
+| *NVD showed 36 records.* A later sync writes only what changed, and that number replaced the total. | The feed asks the NVD how many it holds, with one small request. |
+| *A file that held nothing was "synced, 0 records".* For the exploitation sources it removed every row, and for NVD it stored a cursor, so the first full read never came. | It is a failure, and what the last good file said stays. |
+| *A CVE that CISA takes off KEV stayed "exploited".* | The mark is taken off. A catalogue that lacks more than a tenth of what is known is taken for a cut one, and takes off none. |
+| *EPSS wrote 434,000 rows every six hours,* although FIRST publishes once a day. | A row is written when its score, percentile or day changed. |
+| *The alert for a stale feed did not see a feed that fails,* after a restart. | The time of the last good sync is reported whatever the state is now. |
+| *A server that stopped during a sync asked for on the page* marked the waiting feeds as failed. | They go back to what they were, as in a scheduled round. |
+
+**Measured** on 8,000 records of Wolfi for 503 CVEs, on one machine: the first read took 14.0 s and takes 7.8 s, the second took 25.9 s and takes 3.8 s. The write-ahead log went from 153 and 441 MB to 19 and 11 MB. The whole archive was not loaded.
+
+**Left for later.** The ranges of an ecosystem that is taken off the list stay in the database. The first full read of the NVD starts again when the server restarts during it. Vulnrichment is downloaded whole each time.
+
 ### A database that does not answer
 
 The two pools were fixed at 15 connections each, and PgBouncer in front of the database allowed fewer. Requests waited until they were given up. The handlers turned every error into 404.
@@ -5653,4 +5674,4 @@ The two pools were fixed at 15 connections each, and PgBouncer in front of the d
 - `database.maxConns` (from 5) and `database.systemMaxConns` (from 12) set the pools. The second has a higher floor because a background job holds one connection for its lock while it works on another. docs/37 says how many connections the database must allow, and what PgBouncer needs.
 - The log has a line for every 5xx, every failed statement, and every wait for a connection that ended without one, with the request's id. It never has the values of a statement.
 
-**Limits.** An upgrade turns the matcher on where the setting was never made: it analyses every SBOM, 50 at a time, and opens findings, with their notifications and tickets. `sbomAnalyzer.enabled: false` keeps it off. The new order and the wait were tested on PostgreSQL and in the chart's rendering, not yet on the installation where the problem was seen.
+**Limits.** An upgrade turns the matcher on where the setting was never made: it analyses every SBOM, 50 at a time, and opens findings, with their notifications and tickets. `sbomAnalyzer.enabled: false` keeps it off. Its resource is one for the whole cluster, so an upgrade stops where it was made by hand, and a second release in the cluster must leave it out (docs/38). The new order and the wait were tested on PostgreSQL and in the chart's rendering, not yet on the installation where the problem was seen.

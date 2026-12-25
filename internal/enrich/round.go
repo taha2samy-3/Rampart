@@ -14,6 +14,7 @@ import (
 type FeedResult struct {
 	Feed    string
 	Records int64
+	Held    int64 // how many there are, when a sync writes only what changed (NVD); 0 otherwise
 	Err     error
 	// NotModified: the server said the file had not changed since the last round, so nothing was read (conditional GET).
 	NotModified bool
@@ -136,6 +137,10 @@ func Summarize(rs []FeedResult) (title, body string, failed bool) {
 			lines = append(lines, fmt.Sprintf("%s: unchanged (%d records)", labelOf(r.Feed), r.Records))
 			continue
 		}
+		if r.Held > 0 && r.Held != r.Records {
+			lines = append(lines, fmt.Sprintf("%s: %d records changed, %d in all", labelOf(r.Feed), r.Records, r.Held))
+			continue
+		}
 		lines = append(lines, fmt.Sprintf("%s: %d records", labelOf(r.Feed), r.Records))
 	}
 	switch {
@@ -149,10 +154,10 @@ func Summarize(rs []FeedResult) (title, body string, failed bool) {
 	return title, strings.Join(lines, "\n"), len(bad) > 0
 }
 
-// recordFreshness reports, for every feed that has synced successfully, when it last did, read from the database so that
+// recordFreshness reports, for every feed that ever synced, when it last did (also one that fails since: it is the one to be told about), read from the database so that
 // a sync made by another replica, or before a restart, counts. It is what the "feed has not synced" alert reads.
 func (s *FeedSyncer) recordFreshness(ctx context.Context) {
-	rows, err := s.pool.Query(ctx, `SELECT feed, last_sync FROM feed_state WHERE status = 'success' AND last_sync IS NOT NULL`)
+	rows, err := s.pool.Query(ctx, `SELECT feed, last_sync FROM feed_state WHERE last_sync IS NOT NULL`)
 	if err != nil {
 		return
 	}

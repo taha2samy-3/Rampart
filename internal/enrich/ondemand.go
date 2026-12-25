@@ -133,6 +133,9 @@ func (o *OnDemand) Start(ctx context.Context, feed string, names []string) error
 			cctx, ccancel := context.WithTimeout(context.WithoutCancel(o.base), 30*time.Second)
 			defer ccancel()
 			// A feed asked for that no step ran, or one cut off, must not stay "syncing".
+			if o.base.Err() != nil {
+				syncer.clearStaleSyncing(cctx) // the server stops: the feeds that were waiting are what they were
+			}
 			syncer.clearSyncing(cctx, names)
 			unlockAndRelease(cctx, conn, fnvKey("rampart/feed-sync"))
 		}()
@@ -188,7 +191,7 @@ func (s *FeedSyncer) markRunning(ctx context.Context, feed string) {
 	defer cancel()
 	_, _ = s.pool.Exec(ctx, `
 		WITH began AS (
-			UPDATE feed_state SET status = 'syncing', started_at = NOW(), queue_position = NULL WHERE feed = $1
+			UPDATE feed_state SET status = 'syncing', started_at = NOW(), queue_position = NULL, progress = NULL WHERE feed = $1
 		)
 		UPDATE feed_state SET queue_position = queue_position - 1
 		 WHERE feed <> $1 AND status = 'queued' AND queue_position > 1`, feed)

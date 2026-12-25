@@ -8591,6 +8591,7 @@ export interface components {
             queue_position?: number;
             /** Format: date-time */
             started_at?: string;
+            progress?: components["schemas"]["FeedProgress"];
         };
         FeedMirrorSource: {
             enabled?: boolean;
@@ -10531,6 +10532,13 @@ export interface components {
             state: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        FeedProgress: {
+            number?: number;
+            part?: string;
+            parts?: number;
+            records?: number;
+            total?: number;
         };
     };
     responses: never;

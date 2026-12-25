@@ -784,7 +784,7 @@ func TestFeedRound_ASlowFeedDoesNotStarveTheOthers_OnPostgreSQL(t *testing.T) {
 		}
 	}
 	st, err := syncer.GetFeedState(ctx, "nvd")
-	if err != nil || st.Status != "error" || st.Error == nil || !strings.Contains(*st.Error, "deadline") {
+	if err != nil || st.Status != "error" || st.Error == nil || !strings.Contains(*st.Error, "nothing was read or written for 2s") {
 		t.Fatalf("NVD must be recorded as failed, with the reason: %+v %v", st, err)
 	}
 

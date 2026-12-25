@@ -43,8 +43,8 @@ type FeedConfig struct {
 	// Only, when set, limits one SyncAll round to that feed (an on-demand sync of one row of the feeds page).
 	Only string
 
-	// StepTimeout is how long one feed may take (default 45 minutes). Each feed has its own, so a slow one (NVD's first read, without an
-	// API key, is about 165 pages at one page every 6 seconds) cannot use up the time of the ones after it (docs/34 item 21, F1).
+	// StepTimeout is how long one feed may go without moving: without reading or writing anything (default 45 minutes). Each feed has its
+	// own, so one that is stuck cannot use up the time of the ones after it (docs/34 item 21, F1). One that moves may take maxStep.
 	StepTimeout time.Duration
 
 	KEVURL        string
@@ -237,16 +237,11 @@ func (l *limitedBody) Read(p []byte) (int, error) {
 }
 func (l *limitedBody) Close() error { return l.c.Close() }
 
-// SyncAll downloads and applies every configured feed. One feed failing does not stop the others;
-// the errors are joined.
-// step is the context of one feed's work: the round's, with the feed's own deadline.
-func (c FeedConfig) step(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, c.StepTimeout)
-}
-
 // wants reports whether this round is to run the feed: all of them, or the one named in Only.
 func (c FeedConfig) wants(feed string) bool { return c.Only == "" || c.Only == feed }
 
+// SyncAll downloads and applies every configured feed. One feed failing does not stop the others;
+// the errors are joined.
 func (s *FeedSyncer) SyncAll(ctx context.Context, cfg FeedConfig, log *slog.Logger) (err error) {
 	cfg.defaults()
 	s.mu.Lock()
@@ -319,7 +314,7 @@ func (s *FeedSyncer) SyncAll(ctx context.Context, cfg FeedConfig, log *slog.Logg
 	if next("cisa_kev") {
 		s.begin("cisa_kev")
 		s.markRunning(ctx, "cisa_kev")
-		sctx, cancel := cfg.step(ctx)
+		sctx, cancel := s.step(ctx, cfg, "cisa_kev")
 		s.syncKEVRound(sctx, cfg, log, &errs)
 		cancel()
 	}
@@ -327,7 +322,7 @@ func (s *FeedSyncer) SyncAll(ctx context.Context, cfg FeedConfig, log *slog.Logg
 	if next("first_epss") {
 		s.begin("first_epss")
 		s.markRunning(ctx, "first_epss")
-		sctx, cancel := cfg.step(ctx)
+		sctx, cancel := s.step(ctx, cfg, "first_epss")
 		s.syncEPSSRound(sctx, cfg, log, &errs)
 		cancel()
 	}
@@ -335,21 +330,11 @@ func (s *FeedSyncer) SyncAll(ctx context.Context, cfg FeedConfig, log *slog.Logg
 	if next("osv") {
 		s.begin("osv")
 		s.markRunning(ctx, "osv")
-		total := 0
-		var osvErr error
-		octx, ocancel := cfg.step(ctx)
-		for _, eco := range cfg.OSVEcosystems {
-			n, err := s.syncOSVEcosystem(octx, cfg, eco)
-			total += n
-			if err != nil {
-				osvErr = fmt.Errorf("osv %s: %w", eco, err)
-				errs = append(errs, osvErr)
-				break
-			}
-		}
-		ocancel()
-		if osvErr != nil {
-			s.recordFeedError(ctx, "osv", osvErr)
+		total, err := s.syncOSVAll(ctx, cfg)
+		if err != nil {
+			errs = append(errs, err)
+			s.recordFeedError(ctx, "osv", err)
+			s.keepRecords(ctx, "osv", int64(total))
 		} else if err := s.recordFeedSuccess(ctx, "osv", int64(total)); err != nil {
 			errs = append(errs, err)
 		} else {
@@ -366,16 +351,17 @@ func (s *FeedSyncer) SyncAll(ctx context.Context, cfg FeedConfig, log *slog.Logg
 		started := time.Now()
 		s.begin("nvd")
 		s.markRunning(ctx, "nvd")
-		sctx, cancel := cfg.step(ctx)
-		n, err := s.syncNVD(sctx, cfg)
+		sctx, cancel := s.step(ctx, cfg, "nvd")
+		n, held, err := s.syncNVD(sctx, cfg)
+		err = stepError(sctx, err)
 		cancel()
 		if err != nil {
 			s.recordFeedError(ctx, "nvd", err)
 			errs = append(errs, fmt.Errorf("nvd: %w", err))
-		} else if err := s.recordNVDSuccess(ctx, started, int64(n)); err != nil {
+		} else if err := s.recordNVDSuccess(ctx, started, int64(n), int64(held)); err != nil {
 			errs = append(errs, err)
 		} else {
-			log.Info("feed synced", "feed", "nvd", "records", n)
+			log.Info("feed synced", "feed", "nvd", "written", n, "records", held)
 		}
 	}
 	return errors.Join(errs...)
@@ -482,6 +468,36 @@ func (s *FeedSyncer) saveOSVCursor(ctx context.Context, cur osvCursor) error {
 	return s.saveCursor(ctx, SourceOSV, &str)
 }
 
+// syncOSVAll reads the archive of each ecosystem. One that fails does not stop the others: what a package manager's archive
+// says does not depend on another's. Each is kept as soon as it is read, so the next round only reads what is missing.
+// It returns how many records the archives hold that were read.
+func (s *FeedSyncer) syncOSVAll(ctx context.Context, cfg FeedConfig) (total int, err error) {
+	var failed []string
+	var errs []error
+	for i, eco := range cfg.OSVEcosystems {
+		sctx, cancel := s.step(ctx, cfg, SourceOSV)
+		before := total
+		moved(sctx, func(p *domain.FeedProgress) {
+			*p = domain.FeedProgress{Part: eco, Number: i + 1, Parts: len(cfg.OSVEcosystems), Records: int64(before)}
+		})
+		n, err := s.syncOSVEcosystem(sctx, cfg, eco)
+		err = stepError(sctx, err)
+		cancel()
+		total += n
+		if err != nil {
+			failed = append(failed, eco)
+			errs = append(errs, fmt.Errorf("%s: %w", eco, err))
+		}
+		if ctx.Err() != nil {
+			break // the round was told to stop
+		}
+	}
+	if len(errs) == 0 {
+		return total, nil
+	}
+	return total, fmt.Errorf("osv: %d of %d ecosystems could not be read (%s): %w", len(failed), len(cfg.OSVEcosystems), strings.Join(failed, ", "), errors.Join(errs...))
+}
+
 // syncOSVEcosystem downloads <base>/<ecosystem>/all.zip to a temporary file (a zip needs random access), then streams
 // its JSON files into the database a thousand records at a time. It asks the server whether the archive changed since
 // the last round, and writes only the records whose `modified` is newer than the last round's. It returns the number of
@@ -510,7 +526,7 @@ func (s *FeedSyncer) syncOSVEcosystem(ctx context.Context, cfg FeedConfig, eco s
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
 	defer func() { _ = tmp.Close() }()
-	if _, err := io.Copy(tmp, body); err != nil {
+	if _, err := io.Copy(tmp, movingReader{ctx, body}); err != nil {
 		return 0, err
 	}
 	res, err := s.syncOSVZip(ctx, tmp.Name(), osvZipOptions{write: osvWrite{source: SourceOSV, full: cfg.StorageFull}, since: prev.Modified})
@@ -549,6 +565,7 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 	defer func() { _ = zr.Close() }()
 	const chunkSize = 1000
 	chunk := make([]OSVRecord, 0, chunkSize)
+	skipped := 0 // of res.Skipped, the ones already in the progress
 	flush := func() error {
 		if len(chunk) == 0 {
 			return nil
@@ -557,6 +574,8 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 			return err
 		}
 		res.Written += len(chunk)
+		moved(ctx, func(p *domain.FeedProgress) { p.Records += int64(len(chunk) + res.Skipped - skipped) })
+		skipped = res.Skipped
 		chunk = chunk[:0]
 		return nil
 	}

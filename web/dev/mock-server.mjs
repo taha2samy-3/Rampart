@@ -11,6 +11,7 @@ const ROLES = JSON.parse(readFileSync(new URL('../src/test/roles.json', import.m
 
 // A sync asked for on the Feeds page: each feed runs for 20 s, one after another, NVD last, as the server does it.
 let feedRound = null;
+const FEED_PROGRESS = { osv: { part: 'Maven', number: 3, parts: 6, records: 31000 }, nvd: { records: 124000, total: 250412 } };
 const FEED_TOOK = { cisa_kev: 2_000, first_epss: 14_000, osv: 540_000, nvd: 2_460_000 };
 function withFeedRound(body) {
   const order = ['cisa_kev', 'first_epss', 'osv', 'nvd'].filter((n) => !feedRound?.only || feedRound.only === n);
@@ -22,7 +23,7 @@ function withFeedRound(body) {
     if (!feedRound || i < 0) {
       // not in a round
     } else if (i < now) f.last_sync = f.last_attempt = new Date(feedRound.at + (i + 1) * 20_000).toISOString();
-    else if (i === now) Object.assign(f, { status: 'syncing', started_at: new Date(feedRound.at + i * 20_000).toISOString() });
+    else if (i === now) Object.assign(f, { status: 'syncing', started_at: new Date(feedRound.at + i * 20_000).toISOString(), ...FEED_PROGRESS[f.name] && { progress: FEED_PROGRESS[f.name] } });
     else Object.assign(f, { status: 'queued', queue_position: i - now });
     if (f.status === 'success') f.next_sync = new Date(Date.parse(f.last_sync) + 21_600_000).toISOString();
   }

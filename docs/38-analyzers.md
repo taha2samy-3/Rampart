@@ -80,6 +80,8 @@ The sweep needs `database.systemUrl` (it reads every tenant). The chart sets the
 **Rolling out.** Enabling an analyzer on a cluster that already holds SBOMs analyses all of them, 50 at a time, and opens findings (and their notifications and tickets) for applications that had none. The built-in matcher is on by default since 0.4.1 (D257), so an upgrade from an older version that never set `sbomAnalyzer.enabled` does this.
 Set `sbomAnalyzer.enabled: false` (or `analysis.enabled: false`) first if that must wait.
 
+The resource is `ClusterSBOMAnalyzer/native-matcher`, one for the whole cluster. Helm refuses to install it when it is already there and belongs to nobody or to another release ("exists and cannot be imported into the current release"). If you made it by hand, delete it before the upgrade: the chart makes it again, and the findings stay. For a second Rampart in the same cluster set `sbomAnalyzer.enabled: false`.
+
 ## 7. What was built (files)
 
 | Area | Files |

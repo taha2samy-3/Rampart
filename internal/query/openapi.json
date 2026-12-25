@@ -10317,6 +10317,9 @@
           "started_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/FeedProgress"
           }
         },
         "required": [
@@ -17264,6 +17267,27 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/query.ReportIngestItem"
+      },
+      "FeedProgress": {
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "part": {
+            "type": "string"
+          },
+          "parts": {
+            "type": "integer"
+          },
+          "records": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.FeedProgress"
       }
     }
   }

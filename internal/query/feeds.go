@@ -35,6 +35,8 @@ type FeedItemResponse struct {
 	QueuePosition *int `json:"queue_position,omitempty"`
 	// StartedAt is when the sync that runs now began.
 	StartedAt *time.Time `json:"started_at,omitempty"`
+	// Progress is how far the sync that runs now is. A feed that is one small file has none.
+	Progress *domain.FeedProgress `json:"progress,omitempty"`
 	// LastAttempt is when the newest sync ended, well or badly; LastSync is the last one that ended well.
 	LastAttempt *time.Time `json:"last_attempt,omitempty"`
 	// DurationMs is how long the last sync that ended well took.
@@ -527,6 +529,7 @@ func buildFeedItem(name, displayName, category, description, targetURL string, i
 		it.QueuePosition = st.QueuePosition
 	case "syncing":
 		it.StartedAt = st.StartedAt
+		it.Progress = st.Progress
 	}
 	return it
 }

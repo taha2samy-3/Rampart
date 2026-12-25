@@ -28,6 +28,19 @@ describe('the sync queue', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('says how far a large feed is', async () => {
+    const osv = (progress: FeedItem['progress']) => <SyncQueue now={NOW} items={[feed('osv', { status: 'syncing', started_at: at(-12), progress })]} />;
+    const { container, rerender } = render(osv({ part: 'Wolfi', number: 6, parts: 8, records: 120000 }));
+    expect(screen.getByText(/Reading Wolfi/)).toHaveTextContent('Reading Wolfi, 6 of 8. 120,000 records so far.');
+    expect(await axe(container)).toHaveNoViolations();
+    rerender(osv({ part: 'npm', number: 1, parts: 8 }));
+    expect(screen.getByText(/Reading npm/)).toHaveTextContent(/^Reading npm, 1 of 8\.$/);
+    rerender(osv({ records: 4000, total: 453875 }));
+    expect(screen.getByText('4,000 of 453,875 records.')).toBeInTheDocument();
+    rerender(osv(undefined));
+    expect(screen.queryByText(/records|Reading/)).toBeNull();
+  });
+
   it('keeps the order of the list when the server gives no place, and says that a round is starting', () => {
     render(<SyncQueue now={NOW} items={[feed('kev', { status: 'queued' }), feed('nvd', { status: 'queued' })]} />);
     expect(screen.getByRole('status')).toHaveTextContent('The sync is starting');

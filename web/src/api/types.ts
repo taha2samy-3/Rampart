@@ -1197,6 +1197,8 @@ export interface FeedItem {
   queue_position?: number;
   /** When the sync that runs now began. */
   started_at?: string;
+  /** How far the sync that runs now is. A feed that is one small file has none. */
+  progress?: { part?: string; number?: number; parts?: number; records?: number; total?: number };
   /** When the newest sync ended, well or badly. */
   last_attempt?: string;
   /** How long the last sync that ended well took. */

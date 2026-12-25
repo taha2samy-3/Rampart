@@ -166,9 +166,9 @@ func TestFeedsSayTheirPlaceAndTheirTimes(t *testing.T) {
 	st.SetClusterFeedMirror(&domain.FeedMirrorSpec{NVD: &domain.NVDSource{Enabled: &on}})
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	two, took, why := 2, int64(2400000), "upstream down"
-	st.SetFeedState(domain.FeedState{Feed: "cisa_kev", Status: "syncing", StartedAt: &at, Error: &why})
+	st.SetFeedState(domain.FeedState{Feed: "cisa_kev", Status: "syncing", StartedAt: &at, Error: &why, Progress: &domain.FeedProgress{Part: "Go", Number: 2, Parts: 8}})
 	st.SetFeedState(domain.FeedState{Feed: "nvd", Status: "queued", QueuePosition: &two, LastSync: &at, DurationMs: &took, Error: &why, StartedAt: &at})
-	st.SetFeedState(domain.FeedState{Feed: "first_epss", Status: "success", LastSync: &at, FinishedAt: &at})
+	st.SetFeedState(domain.FeedState{Feed: "first_epss", Status: "success", LastSync: &at, FinishedAt: &at, Progress: &domain.FeedProgress{Part: "old"}})
 	st.SetFeedState(domain.FeedState{Feed: "osv", Status: "error", Error: &why, FinishedAt: &at, LastSync: &at})
 	authn := auth.NewAuthenticatorWithStore(st)
 	get := func(sync query.FeedSyncer) (query.FeedsListResponse, map[string]query.FeedItemResponse) {
@@ -194,13 +194,13 @@ func TestFeedsSayTheirPlaceAndTheirTimes(t *testing.T) {
 	if res.IntervalSeconds != 21600 || res.RetrySeconds != 1800 {
 		t.Errorf("times: %d, %d", res.IntervalSeconds, res.RetrySeconds)
 	}
-	if k := by["cisa_kev"]; k.StartedAt == nil || k.Error != nil || k.QueuePosition != nil || k.NextSync != nil {
+	if k := by["cisa_kev"]; k.StartedAt == nil || k.Progress == nil || k.Progress.Number != 2 || k.Error != nil || k.QueuePosition != nil || k.NextSync != nil {
 		t.Errorf("running: %+v", k)
 	}
 	if n := by["nvd"]; n.QueuePosition == nil || *n.QueuePosition != 2 || n.Error != nil || n.StartedAt != nil || n.DurationMs == nil || n.LastSync == nil {
 		t.Errorf("waiting: %+v", n)
 	}
-	if e := by["first_epss"]; e.NextSync == nil || !e.NextSync.Equal(at.Add(6*time.Hour)) || e.LastAttempt == nil {
+	if e := by["first_epss"]; e.NextSync == nil || !e.NextSync.Equal(at.Add(6*time.Hour)) || e.LastAttempt == nil || e.Progress != nil {
 		t.Errorf("synced: %+v", e)
 	}
 	if o := by["osv"]; o.Error == nil || *o.Error != why || o.NextSync != nil {

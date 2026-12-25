@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -92,6 +94,11 @@ func (s *FeedSyncer) SyncKEV(ctx context.Context, r io.Reader) (int, error) {
 	const batchSize = 1000
 	count := 0
 	vulns := catalog.Vulnerabilities
+	if len(vulns) == 0 {
+		s.recordFeedError(ctx, "cisa_kev", errNoRecords)
+		return 0, fmt.Errorf("enrich: KEV: %w", errNoRecords)
+	}
+	listed := make([]string, 0, len(vulns))
 	textRule, textOrder := descriptionRule("'kev'", "$7::text[]"), s.order(domain.FieldDescription)
 
 	for i := 0; i < len(vulns); i += batchSize {
@@ -107,6 +114,7 @@ func (s *FeedSyncer) SyncKEV(ctx context.Context, r io.Reader) (int, error) {
 			if cve == "" {
 				continue
 			}
+			listed = append(listed, cve)
 
 			var dateAdded *time.Time
 			if v.DateAdded != "" {
@@ -153,11 +161,43 @@ func (s *FeedSyncer) SyncKEV(ctx context.Context, r io.Reader) (int, error) {
 		}
 	}
 
+	if err := s.dropFromKEV(ctx, listed); err != nil {
+		s.recordFeedError(ctx, "cisa_kev", err)
+		return count, err
+	}
 	if err := s.recordFeedSuccess(ctx, "cisa_kev", int64(count)); err != nil {
 		return count, err
 	}
 
 	return count, nil
+}
+
+// errNoRecords is a file that could be read and holds nothing: an error page, a wrong address, a changed layout. It is no
+// sync that ended well, and it must not take the place of what the last good file said (D257).
+var errNoRecords = errors.New("the file holds no record; what an earlier one said is kept")
+
+// dropFromKEV takes the mark off the vulnerabilities that the catalogue no longer lists: CISA removes one now and then, and
+// it would count as exploited for ever. A catalogue that would take off more than a tenth is taken for one that was cut
+// short, and takes off none.
+func (s *FeedSyncer) dropFromKEV(ctx context.Context, listed []string) error {
+	var marked, gone int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE id <> ALL($1::text[])) FROM vulnerability WHERE kev_date_added IS NOT NULL`,
+		listed).Scan(&marked, &gone); err != nil {
+		return fmt.Errorf("enrich: reading what KEV no longer lists: %w", err)
+	}
+	if gone == 0 {
+		return nil
+	}
+	if gone*10 > marked {
+		slog.Warn("feeds: the KEV catalogue lacks too many of the entries known before; none was taken off", "known", marked, "missing", gone)
+		return nil
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE vulnerability SET kev_date_added = NULL, kev_due_date = NULL, kev_ransomware = NULL, updated_at = NOW()
+		WHERE kev_date_added IS NOT NULL AND id <> ALL($1::text[])`, listed); err != nil {
+		return fmt.Errorf("enrich: taking off what KEV no longer lists: %w", err)
+	}
+	slog.Info("feeds: CISA took vulnerabilities off the KEV catalogue", "count", gone)
+	return nil
 }
 
 // SyncEPSS ingests FIRST EPSS CSV scores (cve, epss, percentile) into global vulnerability table (D19).
@@ -220,6 +260,9 @@ func (s *FeedSyncer) SyncEPSS(ctx context.Context, r io.Reader, epssDate ...time
 					epss_percentile = EXCLUDED.epss_percentile,
 					epss_date = EXCLUDED.epss_date,
 					updated_at = NOW()
+				-- FIRST publishes once a day and the feed is read every few hours: the same file writes nothing
+				WHERE (vulnerability.epss_score, vulnerability.epss_percentile, vulnerability.epss_date)
+				      IS DISTINCT FROM (EXCLUDED.epss_score, EXCLUDED.epss_percentile, EXCLUDED.epss_date)
 			`, cve, epssScore, percentile, date)
 			batchCount++
 		}
@@ -243,6 +286,10 @@ func (s *FeedSyncer) SyncEPSS(ctx context.Context, r io.Reader, epssDate ...time
 		}
 	}
 
+	if count == 0 {
+		s.recordFeedError(ctx, "first_epss", errNoRecords)
+		return 0, fmt.Errorf("enrich: EPSS: %w", errNoRecords)
+	}
 	if err := s.recordFeedSuccess(ctx, "first_epss", int64(count)); err != nil {
 		return count, err
 	}
@@ -416,7 +463,15 @@ func (s *FeedSyncer) recordFeedError(ctx context.Context, feed string, syncErr e
 			queue_position = NULL`, feed, errMsg)
 }
 
-// writeOSVChunk upserts up to a thousand OSV records, their aliases and their affected ranges in one round trip.
+// keepRecords says how many records are there although the sync failed: the parts that were read are kept.
+func (s *FeedSyncer) keepRecords(ctx context.Context, feed string, n int64) {
+	ctx, cancel := stateCtx(ctx)
+	defer cancel()
+	_, _ = s.pool.Exec(ctx, `UPDATE feed_state SET records = GREATEST(records, $2) WHERE feed = $1`, feed, n)
+}
+
+// writeOSVChunk upserts up to a thousand OSV records, their aliases and their affected ranges, all of them or none. The aliases
+// and the ranges are written as sets: an archive of a distribution has several ranges for each of 400,000 records.
 func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osvWrite) error {
 	if w.source == "" {
 		w.source = SourceOSV
@@ -425,6 +480,8 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 	scoreRule, scoreOrder := cvssRule("$13::text", "$15::text[]"), s.order(domain.FieldCVSS)
 	textRule.many, scoreRule.many = true, true
 	batch := &pgx.Batch{}
+	aliasOf := map[string]string{}
+	var ranges [][]any
 	sourceIDs := make([]string, 0, len(chunk))
 	for _, rec := range chunk {
 		if strings.TrimSpace(rec.ID) != "" {
@@ -504,37 +561,50 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 		}
 
 		for _, alias := range registerable {
-			batch.Queue(`
-					INSERT INTO vulnerability_alias (alias, vulnerability_id, source)
-					VALUES ($1, $2, $3)
-					ON CONFLICT (alias) DO UPDATE SET vulnerability_id = EXCLUDED.vulnerability_id, source = EXCLUDED.source
-					WHERE vulnerability_alias.source IS NULL OR vulnerability_alias.source = EXCLUDED.source
-				`, alias, id, w.source)
+			aliasOf[alias] = id // of two records that name the same alias the last one counts
 		}
 
 		withdrawn := parseWithdrawn(rec.Withdrawn)
 		for _, r := range affectedRows(rec.Affected, ids.about) {
-			batch.Queue(`
-					INSERT INTO vulnerability_affected (
-						vulnerability_id, source_id, ecosystem, package_name, package_name_normalised, purl_base,
-						range_type, introduced, fixed, last_affected, "limit", versions, withdrawn, cves, updated_at
-					) VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), $12, $13, $14, NOW())
-				`, id, osvID, r.Ecosystem, r.Name, r.NameNormalised, r.PurlBase, r.RangeType,
-				r.Introduced, r.Fixed, r.LastAffected, r.Limit, nonNilStrings(r.Versions), withdrawn, r.CVEs)
+			ranges = append(ranges, []any{id, osvID, r.Ecosystem, r.Name, r.NameNormalised, nullable(r.PurlBase), r.RangeType,
+				nullable(r.Introduced), nullable(r.Fixed), nullable(r.LastAffected), nullable(r.Limit), nonNilStrings(r.Versions), withdrawn, r.CVEs})
 		}
+	}
+	if len(aliasOf) > 0 {
+		aliases := slices.Sorted(maps.Keys(aliasOf))
+		of := make([]string, len(aliases))
+		for i, a := range aliases {
+			of[i] = aliasOf[a]
+		}
+		batch.Queue(`
+			INSERT INTO vulnerability_alias (alias, vulnerability_id, source)
+			SELECT a, v, $3 FROM unnest($1::text[], $2::text[]) AS n(a, v)
+			ON CONFLICT (alias) DO UPDATE SET vulnerability_id = EXCLUDED.vulnerability_id, source = EXCLUDED.source
+			WHERE (vulnerability_alias.source IS NULL OR vulnerability_alias.source = EXCLUDED.source)
+			  AND (vulnerability_alias.vulnerability_id, vulnerability_alias.source) IS DISTINCT FROM (EXCLUDED.vulnerability_id, EXCLUDED.source)`,
+			aliases, of, w.source)
 	}
 
-	br := s.pool.SendBatch(ctx, batch)
-	for j := 0; j < batch.Len(); j++ {
-		if _, err := br.Exec(); err != nil {
-			_ = br.Close()
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 			return fmt.Errorf("enrich: executing OSV batch: %w", err)
 		}
+		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"vulnerability_affected"}, affectedColumns, pgx.CopyFromRows(ranges)); err != nil {
+			return fmt.Errorf("enrich: writing the affected ranges: %w", err)
+		}
+		return nil
+	})
+}
+
+// affectedColumns are the columns of a row of vulnerability_affected, in the order writeOSVChunk fills them.
+var affectedColumns = []string{"vulnerability_id", "source_id", "ecosystem", "package_name", "package_name_normalised", "purl_base",
+	"range_type", "introduced", "fixed", "last_affected", "limit", "versions", "withdrawn", "cves"}
+
+func nullable(v string) *string {
+	if v == "" {
+		return nil
 	}
-	if err := br.Close(); err != nil {
-		return fmt.Errorf("enrich: closing OSV batch: %w", err)
-	}
-	return nil
+	return &v
 }
 
 func parseTime(v string) *time.Time {
@@ -561,13 +631,18 @@ const sourceDistribution = "distribution"
 // distributionUpsert writes the vulnerability that a distribution's advisory is about. The advisory says which builds of
 // the distribution are affected; what it says of the vulnerability itself is a copy, so it fills what nobody else stated
 // and changes nothing else.
+//
+// Some distributions publish an advisory for each package that a CVE is in, thousands for one CVE. The row lists the first
+// hundred of their ids (vulnerability_alias has them all), and is not written when the advisory has nothing for it:
+// writing the whole list again for each advisory made the time of an archive grow with its square (D257).
 const distributionUpsert = `
 	INSERT INTO vulnerability (id, aliases, description, published, modified, cvss, cvss_best_vector, cvss_best_score, source_payloads, updated_at,
 		description_source, cvss_source)
 	VALUES ($1, $2, NULLIF($3, ''), $4, $5, $6::jsonb, $7, $8, $9::jsonb, NOW(),
 		CASE WHEN $3 <> '' THEN $10::text END, CASE WHEN $7::text IS NOT NULL THEN $10::text END)
 	ON CONFLICT (id) DO UPDATE SET
-		aliases = ARRAY(SELECT DISTINCT a FROM unnest(vulnerability.aliases || EXCLUDED.aliases) AS a ORDER BY a),
+		aliases = CASE WHEN cardinality(vulnerability.aliases) >= 100 THEN vulnerability.aliases
+		               ELSE ARRAY(SELECT DISTINCT a FROM unnest(vulnerability.aliases || EXCLUDED.aliases) AS a ORDER BY a) END,
 		description = COALESCE(vulnerability.description, EXCLUDED.description),
 		description_source = CASE WHEN vulnerability.description IS NULL THEN EXCLUDED.description_source ELSE vulnerability.description_source END,
 		published = COALESCE(vulnerability.published, EXCLUDED.published),
@@ -578,7 +653,13 @@ const distributionUpsert = `
 		cvss_best_score = CASE WHEN vulnerability.cvss_best_vector IS NULL AND vulnerability.cvss_best_score IS NULL THEN EXCLUDED.cvss_best_score ELSE vulnerability.cvss_best_score END,
 		source_payloads = CASE WHEN EXCLUDED.source_payloads IS NULL THEN vulnerability.source_payloads
 		                       ELSE COALESCE(vulnerability.source_payloads, '{}'::jsonb) || EXCLUDED.source_payloads END,
-		updated_at = NOW()`
+		updated_at = NOW()
+	WHERE (cardinality(vulnerability.aliases) < 100 AND NOT EXCLUDED.aliases <@ vulnerability.aliases)
+	   OR (vulnerability.description IS NULL AND EXCLUDED.description IS NOT NULL)
+	   OR (vulnerability.published IS NULL AND EXCLUDED.published IS NOT NULL)
+	   OR (vulnerability.modified IS NULL AND EXCLUDED.modified IS NOT NULL)
+	   OR (vulnerability.cvss_best_vector IS NULL AND vulnerability.cvss_best_score IS NULL AND EXCLUDED.cvss_best_vector IS NOT NULL)
+	   OR EXCLUDED.source_payloads IS NOT NULL`
 
 // vulnIDs is how an OSV record is named here (canonicalVulnID).
 type vulnIDs struct {
