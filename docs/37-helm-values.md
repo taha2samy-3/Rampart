@@ -96,7 +96,16 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.backup.s3Credentials.existingSecret`, `accessKeyIdKey`, `secretAccessKeyKey` | `""`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | The Secret with the bucket's keys. Required with backup or recovery. |
 | `database.cnpg.recovery.enabled`, `sourceClusterName`, `targetTime` | `false`, `""`, `""` | Bootstrap from the archive of `sourceClusterName` (required), up to `targetTime` (RFC 3339) or the latest WAL. Creates the owner's Secret as initdb does. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
-| `database.minSchemaVersion` | `107` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.minSchemaVersion` | `108` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.maxConns` | `15` | `RAMPART_DATABASE_MAX_CONNS`. How many connections one pod may hold open as `rampart_app`. From 5 to 500. |
+| `database.systemMaxConns` | `15` | `RAMPART_DATABASE_SYSTEM_MAX_CONNS`. The same for `rampart_system`, which the background work uses. From 12 to 500: each background job holds a connection for its lock while it works on another, so with fewer they could all wait for each other. |
+
+**How many connections the database must allow.** Every pod may open `maxConns + systemMaxConns`, so with the defaults two server pods and one worker need 90, plus what else uses the database. PostgreSQL's own default
+`max_connections` is 100.
+
+**Behind PgBouncer.** `url` may go through a pool in transaction mode. `systemUrl` must not: the background work takes advisory locks, which belong to a session, so it needs a pool in session mode or a direct connection. In session mode a
+connection of Rampart holds one of the database for as long as it is open, so the pool (`pool_size`, `max_db_connections`) must be at least as large as what the pods may open. When it is smaller, requests wait in PgBouncer until they
+fail and pages do not load, although the database is idle; the log then says `database: no connection came in time`.
 
 ### 3.4 `objectStorage` and `seaweedfs`
 
@@ -290,16 +299,17 @@ Dependency-Track's do: when an SBOM is uploaded, when a person asks, and on a sc
 
 The scheduled sweep reads the SBOMs and analyzers of every tenant, which row-level security allows only the system database role: **it runs only with `database.systemUrl`**, and the
 server logs a warning when that is missing (uploads and requests still work). One replica sweeps at a time (an advisory lock). **Enabling analysis on a cluster that already holds SBOMs
-analyses them all, 50 at a time, and opens findings for applications that had none;** the matcher is off by default (below), so nothing changes until an analyzer is on.
+analyses them all, 50 at a time, and opens findings for applications that had none.** The built-in matcher is on by default since 0.4.1 (below), so an upgrade from an older version that never set it does this.
 
 #### The in-process matcher: `sbomAnalyzer`
 
 The native matcher (`ClusterSBOMAnalyzer`) matches the components of an SBOM (by package URL and version) against the affected ranges the OSV feed loaded (`vulnerability_affected`), and opens
-findings for them. It is **off by default.** It is only as good as that data: with the OSV feed not synced it matches nothing, and **Test** on the Analyzers tab says how many ranges are loaded.
+findings for them. It is **on by default** (D257; off up to 0.4.0): without an analyzer the packages are listed and nothing compares them. It is only as good as that data: with the OSV feed not synced it matches nothing,
+the application says so, and the SBOMs are compared again when the feed has loaded. **Test** on the Analyzers tab says how many ranges are loaded.
 
 | Key | Default | Effect today |
 |---|---|---|
-| `sbomAnalyzer.enabled` | `false` | Creates the resource. |
+| `sbomAnalyzer.enabled` | `true` | Creates the resource. |
 | `sbomAnalyzer.engine` | `hybrid` | Read and accepted. **Does not change the matching:** there is one matcher. |
 | `sbomAnalyzer.rules.minConfidence` | `0.8` | Read and accepted. **No effect:** a match is exact (package URL and version range), so there is no confidence to compare. |
 | `sbomAnalyzer.rules.includePreRelease` | `false` | Read and accepted. **No effect:** a pre-release version is compared by the matcher's own rule. |
@@ -317,8 +327,8 @@ feed of its own: the GHSA feed is not built (docs/33), and a GHSA id reaches Ram
 
 #### The external analyzer: `ClusterExternalAnalyzer` and `ExternalAnalyzer`
 
-The other way is a service that Rampart calls over **gRPC**: a scanner such as Snyk, Grype or Trivy, an in-house database, or Sonatype OSS Index through its own repository
-(`sonatype-analyzer`, whose chart creates the resource). It is a `ClusterExternalAnalyzer` (cluster-wide) or an `ExternalAnalyzer` (one tenant's namespace). **This chart has no value and no
+The other way is a service that Rampart calls over **gRPC**: Trivy or Sonatype OSS Index through their own repositories
+(`Rampart-Aspm/trivy-analyzer` and `Rampart-Aspm/sonatype-analyzer`, whose charts create the resource), another scanner, or an in-house database. It is a `ClusterExternalAnalyzer` (cluster-wide) or an `ExternalAnalyzer` (one tenant's namespace). **This chart has no value and no
 template for it:** you write the resource (`examples/external-analyzer/k8s-manifest.yaml` is a complete example: a Deployment, a Service and the resource) or install the analyzer's own chart.
 
 | Part | Where | State |

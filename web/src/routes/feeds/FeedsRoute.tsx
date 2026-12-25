@@ -9,10 +9,12 @@ import {
 } from '@/components';
 import { IconCopy, IconFeeds, IconPackage, IconWarning } from '@/components/icons';
 import { useAccess } from '@/app/useAccess';
-import { absoluteDateTime, shortAge } from '@/lib/format';
+import { absoluteDateTime, formatDateTime, sinceShort, tookShort } from '@/lib/format';
+import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/cn';
 import { FeedInspector } from './FeedInspector';
 import { RegistriesView } from './RegistriesView';
+import { SyncQueue } from './SyncQueue';
 import { buildManifest } from './manifest';
 
 type Filter = 'all' | 'success' | 'error' | 'disabled';
@@ -47,9 +49,9 @@ export function FeedsRoute() {
   });
   const items = useMemo(() => q.data?.items ?? [], [q.data?.items]);
   const mirror = q.data?.mirror;
-  const syncing = items.filter((f) => f.status === 'syncing').map((f) => f.display_name);
-  const queued = items.filter((f) => f.status === 'queued').length;
-  const busy = syncing.length > 0 || queued > 0 || starting;
+  const inRound = items.some((f) => f.status === 'syncing' || f.status === 'queued');
+  const busy = inRound || starting;
+  const now = useNow(inRound ? 10_000 : 60_000);
 
   const sync = async (feed?: string) => {
     if (busy) return;
@@ -89,7 +91,8 @@ export function FeedsRoute() {
   }, [items, search, filter]);
   const selectedFeed = items.find((f) => f.name === selected) ?? null;
 
-  const synced = items.filter((f) => f.status === 'success').length;
+  // A feed that is being read again still holds what it read before.
+  const synced = items.filter((f) => f.enabled && f.status !== 'error' && f.last_sync).length;
   const failed = items.filter((f) => f.status === 'error').length;
   const off = items.filter((f) => !f.enabled).length;
   const records = items.reduce((n, f) => n + (f.records || 0), 0);
@@ -130,20 +133,12 @@ export function FeedsRoute() {
           <div className="mt-4 max-w-[80ch] space-y-1 text-15 text-ink-2">
             <p>
               {t('feeds.summary', { count: items.length, synced, failed, off, records: records.toLocaleString() })}{' '}
-              {synced === 0 && items.length > 0 && t('feeds.summaryNothingSynced')}
+              {items.length > 0 && !items.some((f) => f.last_sync) && t('feeds.summaryNothingSynced')}
             </p>
-            <p>{t(mirror?.egress === 'deny' ? 'feeds.egressDeny' : 'feeds.egressAllow')} {t(full ? 'feeds.storageFull' : 'feeds.storageLightweight')}</p>
+            <p>{t(mirror?.egress === 'deny' ? 'feeds.egressDeny' : 'feeds.egressAllow')} {t(full ? 'feeds.storageFull' : 'feeds.storageLightweight')}{q.data.interval_seconds ? ` ${t('feeds.everyInterval', { every: tookShort(q.data.interval_seconds * 1000) })}` : ''}</p>
           </div>
 
-          {(syncing.length > 0 || queued > 0) && (
-            <p role="status" className="mt-3 flex items-center gap-2 text-15">
-              <Spinner size={14} />
-              <span>
-                {syncing.length > 0 ? t('feeds.syncingBanner', { names: syncing.join(', ') }) : t('feeds.queuedBanner')}
-                {syncing.length > 0 && queued > 0 && ` ${t('feeds.waitingCount', { count: queued })}`}
-              </span>
-            </p>
-          )}
+          <SyncQueue items={items} now={now} />
           {error && (
             <p role="alert" className="mt-3 flex items-center gap-2 text-15 text-critical">
               <IconWarning className="size-4 shrink-0" />
@@ -196,7 +191,7 @@ export function FeedsRoute() {
                   </THead>
                   <TBody>
                     {shown.map((f) => (
-                      <FeedRow key={f.name} feed={f} probe={probes[f.name]} selected={f.name === selected} onSelect={() => setSelected(f.name)} />
+                      <FeedRow key={f.name} feed={f} now={now} probe={probes[f.name]} selected={f.name === selected} onSelect={() => setSelected(f.name)} />
                     ))}
                   </TBody>
                 </Table>
@@ -209,6 +204,7 @@ export function FeedsRoute() {
                   probe={probes[selectedFeed.name]}
                   mayManage={mayManage}
                   busy={busy}
+                  retrySeconds={q.data.retry_seconds}
                   probing={probing === selectedFeed.name || probing === '*'}
                   onSync={(n) => void sync(n)}
                   onTest={(n) => void test(n)}
@@ -237,7 +233,7 @@ export function FeedsRoute() {
   );
 }
 
-function FeedRow({ feed, probe, selected, onSelect }: { feed: FeedItem; probe?: FeedTestResult; selected: boolean; onSelect: () => void }) {
+function FeedRow({ feed, now, probe, selected, onSelect }: { feed: FeedItem; now: number; probe?: FeedTestResult; selected: boolean; onSelect: () => void }) {
   const { t } = useTranslation();
   const failed = feed.status === 'error';
   return (
@@ -254,11 +250,21 @@ function FeedRow({ feed, probe, selected, onSelect }: { feed: FeedItem; probe?: 
           {failed && <IconWarning className="size-3.5 shrink-0" />}
           {t(`feeds.status_${feed.status}`)}
         </span>
+        {feed.status === 'queued' && feed.queue_position && <span className="block text-14 text-ink-2">{t('feeds.queuePlace', { n: feed.queue_position })}</span>}
+        {feed.status === 'syncing' && feed.started_at && <span className="block text-14 text-ink-2" title={absoluteDateTime(feed.started_at)}>{t('feeds.started', { when: sinceShort(feed.started_at, now) })}</span>}
+        {failed && feed.last_attempt && <span className="block text-14 text-ink-2" title={absoluteDateTime(feed.last_attempt)}>{t('feeds.tried', { when: sinceShort(feed.last_attempt, now) })}</span>}
         {failed && feed.error && <span className="block break-words text-14 text-ink-2" title={feed.error}>{feed.error}</span>}
         {failed && probe?.reachable && <span className="block text-14 text-ink-2">{t('feeds.addressAnswers', { code: probe.status_code })}</span>}
       </Td>
-      <Td className="text-ink-2" title={feed.last_sync ? absoluteDateTime(feed.last_sync) : undefined}>
-        {feed.last_sync ? shortAge(feed.last_sync) : t('feeds.noSync')}
+      <Td className="whitespace-normal">
+        {feed.last_sync ? (
+          <>
+            {sinceShort(feed.last_sync, now)}
+            <span className="block text-14 text-ink-2">{formatDateTime(feed.last_sync)}</span>
+          </>
+        ) : (
+          <span className="text-ink-2">{t('feeds.noSync')}</span>
+        )}
       </Td>
       <Td align="end">{feed.records.toLocaleString()}</Td>
       <Td className="text-ink-2 whitespace-normal">

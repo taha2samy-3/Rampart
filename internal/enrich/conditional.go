@@ -59,7 +59,9 @@ func (c *FeedConfig) getIfChanged(ctx context.Context, url string, max int64, pr
 // loadConditional reads what the feed remembered, or nil.
 func (s *FeedSyncer) loadConditional(ctx context.Context, feed string) *conditional {
 	st, err := s.GetFeedState(ctx, feed)
-	if err != nil || st == nil || st.Cursor == nil || st.Status != "success" {
+	// The error of the last sync stays until the next one ends, so a feed that is queued or running now still says how
+	// the one before it went.
+	if err != nil || st == nil || st.Cursor == nil || st.LastSync == nil || st.Error != nil {
 		return nil
 	}
 	var c conditional
@@ -90,7 +92,7 @@ func (s *FeedSyncer) saveCursor(ctx context.Context, feed string, cursor *string
 // recordNotModified marks a check that found nothing new: the feed is up to date as of now, with the records it had.
 func (s *FeedSyncer) recordNotModified(ctx context.Context, feed string) error {
 	var records int64
-	err := s.pool.QueryRow(ctx, `UPDATE feed_state SET last_sync = NOW(), status = 'success', error = NULL WHERE feed = $1 RETURNING records`, feed).Scan(&records)
+	err := s.pool.QueryRow(ctx, `UPDATE feed_state SET `+feedEndedWell+` WHERE feed = $1 RETURNING records`, feed).Scan(&records)
 	if err != nil {
 		return fmt.Errorf("enrich: recording an unchanged feed: %w", err)
 	}

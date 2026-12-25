@@ -8583,6 +8583,15 @@ export interface components {
             records: number;
             status: string;
             url: string;
+            duration_ms?: number;
+            /** Format: date-time */
+            last_attempt?: string;
+            /** Format: date-time */
+            next_sync?: string;
+            queue_position?: number;
+            /** Format: date-time */
+            started_at?: string;
+            progress?: components["schemas"]["FeedProgress"];
         };
         FeedMirrorSource: {
             enabled?: boolean;
@@ -8637,6 +8646,8 @@ export interface components {
         FeedsListResponse: {
             items: components["schemas"]["FeedItemResponse"][];
             mirror?: components["schemas"]["FeedMirrorSpec"];
+            interval_seconds?: number;
+            retry_seconds?: number;
         };
         FindingChange: {
             asset: string;
@@ -10521,6 +10532,13 @@ export interface components {
             state: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        FeedProgress: {
+            number?: number;
+            part?: string;
+            parts?: number;
+            records?: number;
+            total?: number;
         };
     };
     responses: never;

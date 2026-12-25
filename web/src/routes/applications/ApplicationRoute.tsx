@@ -8,6 +8,7 @@ import type { ApplicationPage } from '@/api/types';
 import { ApplicationScoreCard, BandShape, BAND_LABEL, BAND_TEXT_CLASS, DeadlineBar, EmptyState, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components';
 import { PostureGauge, PostureOverTime, RiskCharts, TimeToFix } from '@/features/risk/RiskCharts';
 import { openText, whereText, worstBand } from '@/lib/apps';
+import { PackageCheck } from './PackageCheck';
 import { ChangesSection, FindingDetailModal, type FindingDetailTarget } from './ChangesSection';
 import { ComponentsOverTime } from './ComponentsOverTime';
 import { ComplianceSummary } from './ComplianceSummary';
@@ -239,6 +240,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
             </TabsContent>
 
             <TabsContent value="cves" forceMount className="mt-4 data-[state=inactive]:hidden focus-visible:outline-none">
+              <PackageCheck appId={app.id} />
               <ChangesSection appId={app.id} onSelectFinding={(f) => setSelectedFinding(f)} />
             </TabsContent>
 

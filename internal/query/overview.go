@@ -110,7 +110,7 @@ func (a *API) handleApplicationSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return
 	}
 	detail, err := ag.ApplicationDetail(r.Context(), tenantID, id)
@@ -186,11 +186,11 @@ func (a *API) handleApplicationTrend(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return
 	}
 	if app, err := a.store.GetApplication(r.Context(), tenantID, id); err != nil || app == nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return
 	}
 	h, err := hs.ApplicationHistory(r.Context(), tenantID, id, chartDays(r))

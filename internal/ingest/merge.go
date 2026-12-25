@@ -778,6 +778,7 @@ type MemoryStore struct {
 	groupMembers          map[uuid.UUID][]uuid.UUID
 	feedMirror            *domain.FeedMirrorSpec
 	feedStates            map[string]domain.FeedState
+	feedFirst             map[string]time.Time // when each feed first had data
 	clusterParsers        []domain.StoredParserObject
 	clusterAnalyzers      []domain.StoredAnalyzerObject
 	tenantAnalyzers       map[uuid.UUID][]domain.StoredAnalyzerObject
@@ -3272,4 +3273,21 @@ func (m *MemoryStore) SetFeedState(state domain.FeedState) {
 		m.feedStates = make(map[string]domain.FeedState)
 	}
 	m.feedStates[state.Feed] = state
+	if state.LastSync != nil && m.feedFirst[state.Feed].IsZero() {
+		if m.feedFirst == nil {
+			m.feedFirst = make(map[string]time.Time)
+		}
+		m.feedFirst[state.Feed] = *state.LastSync
+	}
+}
+
+// FeedFirstSync is when the data of a feed was there for the first time (store.PostgresStore.FeedFirstSync).
+func (m *MemoryStore) FeedFirstSync(_ context.Context, feed string) (*time.Time, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	at, ok := m.feedFirst[feed]
+	if !ok {
+		return nil, nil
+	}
+	return &at, nil
 }

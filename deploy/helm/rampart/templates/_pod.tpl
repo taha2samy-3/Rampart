@@ -103,6 +103,10 @@ template:
         {{- end }}
         env:
           {{- include "rampart.dbEnv" (dict "root" . "role" "runtime") | nindent 10 }}
+          - name: RAMPART_DATABASE_MAX_CONNS
+            value: {{ .Values.database.maxConns | int | quote }}
+          - name: RAMPART_DATABASE_SYSTEM_MAX_CONNS
+            value: {{ .Values.database.systemMaxConns | int | quote }}
           # Migrations run in their own Job (D4), never in the application pod.
           - name: RAMPART_DATABASE_AUTO_MIGRATE
             value: "false"
@@ -156,6 +160,11 @@ template:
             value: {{ .Values.feeds.enabled | quote }}
           - name: RAMPART_FEEDS_INTERVAL
             value: {{ .Values.feeds.interval | quote }}
+          {{- if .Values.feeds.defaultMirror.enabled }}
+          # The chart creates a ClusterFeed, so the first sync waits for the operator to have read it (D257).
+          - name: RAMPART_FEEDS_WAIT_FOR_RESOURCE
+            value: "2m"
+          {{- end }}
           {{- with .Values.feeds.kevUrl }}
           - name: RAMPART_FEEDS_KEV_URL
             value: {{ . | quote }}

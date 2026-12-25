@@ -190,6 +190,18 @@
           "type": "integer",
           "minimum": 15
         },
+        "maxConns": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 500,
+          "description": "Connections one pod may hold open as rampart_app."
+        },
+        "systemMaxConns": {
+          "type": "integer",
+          "minimum": 12,
+          "maximum": 500,
+          "description": "Connections one pod may hold open as rampart_system. Fewer than 12 could make the background jobs wait for each other."
+        },
         "cnpg": {
           "type": "object",
           "properties": {

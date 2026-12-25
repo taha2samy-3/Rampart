@@ -31,14 +31,30 @@ type FeedItemResponse struct {
 	Records        int64      `json:"records"`
 	LastSync       *time.Time `json:"last_sync,omitempty"`
 	Error          *string    `json:"error,omitempty"`
-	License        string     `json:"license,omitempty"`
-	Attribution    string     `json:"attribution,omitempty"`
+	// QueuePosition is the feed's place among those waiting in the round that runs: 1 is the next one.
+	QueuePosition *int `json:"queue_position,omitempty"`
+	// StartedAt is when the sync that runs now began.
+	StartedAt *time.Time `json:"started_at,omitempty"`
+	// Progress is how far the sync that runs now is. A feed that is one small file has none.
+	Progress *domain.FeedProgress `json:"progress,omitempty"`
+	// LastAttempt is when the newest sync ended, well or badly; LastSync is the last one that ended well.
+	LastAttempt *time.Time `json:"last_attempt,omitempty"`
+	// DurationMs is how long the last sync that ended well took.
+	DurationMs *int64 `json:"duration_ms,omitempty"`
+	// NextSync is when the feed is due again. A feed whose last sync failed is tried at the next look of the scheduler.
+	NextSync    *time.Time `json:"next_sync,omitempty"`
+	License     string     `json:"license,omitempty"`
+	Attribution string     `json:"attribution,omitempty"`
 }
 
 // FeedsListResponse is the payload for GET /api/v1/feeds.
 type FeedsListResponse struct {
 	Mirror *domain.FeedMirrorSpec `json:"mirror,omitempty"`
 	Items  []FeedItemResponse     `json:"items"`
+	// IntervalSeconds is how often a feed is synced, and RetrySeconds how soon one that failed is tried again. Both are
+	// absent on a server that does not sync feeds.
+	IntervalSeconds int64 `json:"interval_seconds,omitempty"`
+	RetrySeconds    int64 `json:"retry_seconds,omitempty"`
 }
 
 // FeedTestResult represents the real-time connectivity status of an upstream feed.
@@ -94,10 +110,12 @@ func (a *API) handleListFeeds(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Any signed-in user reads this page. Where a token is read from is a fact about the server, so it is not sent.
-	writeJSON(w, http.StatusOK, FeedsListResponse{
-		Mirror: mirror.Redacted(),
-		Items:  items,
-	})
+	res := FeedsListResponse{Mirror: mirror.Redacted(), Items: items}
+	if sch, ok := a.feedSync.(FeedScheduled); ok {
+		every, retry := sch.Schedule()
+		res.IntervalSeconds, res.RetrySeconds = int64(every/time.Second), int64(retry/time.Second)
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 // handleTestFeedsConnection performs live reachability probes against upstream threat intelligence endpoints.
@@ -164,6 +182,11 @@ type FeedSyncer interface {
 // FeedExplainer says why the server's configuration does not run a feed ("" when it does). enrich.OnDemand implements it.
 type FeedExplainer interface {
 	Why(ctx context.Context, feed string) string
+}
+
+// FeedScheduled says how often a feed is synced and how soon one that failed is tried again. enrich.OnDemand implements it.
+type FeedScheduled interface {
+	Schedule() (every, retry time.Duration)
 }
 
 // SetFeedSyncer wires the on-demand sync. Without it (no database.systemUrl, or feeds off) the sync button answers 501.
@@ -388,6 +411,15 @@ func (a *API) getFeedItemsAndMirror(ctx context.Context) (*domain.FeedMirrorSpec
 		}
 	}
 
+	if sch, ok := a.feedSync.(FeedScheduled); ok {
+		every, _ := sch.Schedule()
+		for i := range items {
+			if it := &items[i]; it.Status == "success" && it.LastSync != nil {
+				at := it.LastSync.Add(every)
+				it.NextSync = &at
+			}
+		}
+	}
 	return mirror, items, nil
 }
 
@@ -472,7 +504,7 @@ func buildFeedItem(name, displayName, category, description, targetURL string, i
 	}
 
 	lic, attr := feedAttribution(name)
-	return FeedItemResponse{
+	it := FeedItemResponse{
 		Name:           name,
 		DisplayName:    displayName,
 		Category:       category,
@@ -484,10 +516,22 @@ func buildFeedItem(name, displayName, category, description, targetURL string, i
 		Status:         status,
 		Records:        st.Records,
 		LastSync:       st.LastSync,
-		Error:          st.Error,
+		LastAttempt:    st.FinishedAt,
+		DurationMs:     st.DurationMs,
 		License:        lic,
 		Attribution:    attr,
 	}
+	// What is kept about an earlier sync is not the state of this one.
+	switch status {
+	case "error":
+		it.Error = st.Error
+	case "queued":
+		it.QueuePosition = st.QueuePosition
+	case "syncing":
+		it.StartedAt = st.StartedAt
+		it.Progress = st.Progress
+	}
+	return it
 }
 
 func feedAttribution(name string) (license, attribution string) {

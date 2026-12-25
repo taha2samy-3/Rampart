@@ -5600,3 +5600,78 @@ The address in the commands is the one the reader has open.
 **Tests.** `TestParseFeedMirrorSpec_DenyRefusesPublicAddresses` (the new address), `TestDefaultKEVAddressIsOneEverywhere`, and `internal/operator/connector_delete_test.go`.
 
 **Limits.** The 403 was seen from one provider. That the cluster reaches the new address is not proven until it runs there; the Metasploit feed already reads from the same host.
+
+## D256: Trivy is an external analyzer, with Trivy inside it (2026-12-25)
+
+**Context.** The owner asked for Trivy as an analyzer in Go: Rampart's contract on one side, Trivy run inside the container on the other, published on the organisation as the Sonatype analyzer is.
+
+**Decision.** It has its own repository, `Rampart-Aspm/trivy-analyzer` (image `ghcr.io/rampart-aspm/analyzers/trivy`, chart `rampart-analyzer-trivy`). Nothing in Rampart names it: it is one more `ClusterExternalAnalyzer` or `ExternalAnalyzer`.
+
+| Choice | Why |
+|---|---|
+| Trivy's own server runs in the container, and each SBOM is a `trivy sbom` against it. | The server downloads the database, replaces it when a new one is due and swaps it safely between scans. That code is Trivy's, so the analyzer has no database of its own to look after. |
+| An address turns the inner Trivy off and uses a Trivy server that already runs. | Many clusters have one. Two databases of 2 GiB for the same answers are waste. |
+| The answer is complete or it is an error. | Rampart closes what an analyzer no longer reports. A scan that fails, a server with no database, or a file of which Trivy read nothing is an error. |
+| Names are translated, and what cannot be is counted. | Trivy answers nothing, without an error, for a distribution or a package namespace it does not know. Comparing it with Trivy's own scan of the same image found this for AlmaLinux, Oracle, Amazon and Mariner. |
+| CI compares it with Trivy itself, on 20 real images. | The only proof that nothing is lost between an SBOM and Trivy. |
+
+**Found on the way.** A package of a RHEL 8 module stream has the advisories of its stream. Syft writes the stream beside the package URL and Rampart keeps the package URL only, so neither the Trivy analyzer nor the built-in matcher can tell. The analyzer counts these packages and does not look them up. Rampart's own matcher does not look at modules yet: this is on the list.
+
+**Not verified.** The analyzer called by a running Rampart in a cluster. The chart runs on kind in its own CI, and is called there as Rampart calls it.
+
+## D257: an installation says what it is doing, and compares packages from the start (2026-12-25)
+
+**Context.** The first real installation read an SBOM of 240 packages and showed no CVE. The page said "None open" for each package, which reads as "nothing is wrong". Three things were true at once, and no page said any of them: no analyzer was installed, the vulnerability database was not loaded, and the feeds had started with the wrong addresses. Now and then a page also said that an application was "not found", and the server's log had nothing about it.
+
+### Packages
+
+| Decision | Why |
+|---|---|
+| The built-in matcher is on by default (`sbomAnalyzer.enabled: true`). | An SBOM tool that compares nothing until somebody finds a setting is wrong by default. It uses the OSV data that the feeds load anyway. |
+| "Are the packages checked?" is a table above the CVEs of an application: the list of packages, the database, and each comparison, with its state and time. | A CVE needs all three. The table shows which one is missing and links to where it is set. |
+| A package says "Not compared", not "None open", when nothing compared it. | "None" is an answer, and there was none. |
+| A comparison made before the database was loaded has the state `no_data`. | It ends well and finds nothing, which is not an answer either. |
+| The sweep compares again when the OSV data is there for the first time. | Else the first SBOMs would wait for `analysis.maxAge`, 24 hours. |
+| The counts of two analyzers are not added up. | Both may have found the same vulnerability. |
+
+### Feeds
+
+| Decision | Why |
+|---|---|
+| The first round waits for the ClusterFeed (`feeds.waitForResource`; the chart sets 2 minutes when it makes one). | The server started before the operator had stored the resource, read the default addresses, and was then busy with NVD. |
+| The scheduler looks every 30 seconds whether the ClusterFeed changed, and syncs only the feeds that it changes. | A corrected address had no effect until the interval had passed. |
+| A round is planned before it starts. The page shows what runs, since when, what waits and in which order, how long each took last, and between rounds the last one and the next. | The owner asked for it. "8 waiting" with no order and no time looks stuck. |
+| NVD runs last. | Without an API key it is by far the slowest, and the others waited behind it. |
+| A first failure is not a "last sync". Migration 108 clears the ones that were written. | A feed that had never worked said "synced today". |
+| A feed that was still waiting when the server stopped goes back to what it was. | Nothing had happened to it, and it was shown as failed. |
+
+### What the OSV feed did wrong, and the review of all feeds
+
+On the same installation OSV failed after 45 minutes, and the page said "0 records". Making it try again would not have helped: the logic was wrong in several places.
+
+| What was wrong | Now |
+|---|---|
+| *An advisory wrote the row of its CVE again, with the list of all its names (D215).* Wolfi's archive has 402,733 records, and up to about 3,800 are about one CVE, so the work grew with the square of that number. D215 was right about the name, and was tried only on distributions with few advisories for each CVE. | The row lists the first hundred names (`vulnerability_alias` has all) and is written only when an advisory has something new for it. Aliases and ranges are written as sets. |
+| *The limit of 45 minutes counted from the start, for all ecosystems together.* It was set with NVD in mind, and NVD took 40 of the 45. | Each ecosystem is a step. `StepTimeout` counts from the last time something was read or written. The most for a step is 4 hours. |
+| *The first ecosystem that failed ended the feed.* | The others are read. The error names what is missing, and the next round reads only that. |
+| *What was loaded was not told.* | The page says which ecosystem is read, which of how many, and how many records. A feed that failed in part shows what it holds. |
+| *NVD showed 36 records.* A later sync writes only what changed, and that number replaced the total. | The feed asks the NVD how many it holds, with one small request. |
+| *A file that held nothing was "synced, 0 records".* For the exploitation sources it removed every row, and for NVD it stored a cursor, so the first full read never came. | It is a failure, and what the last good file said stays. |
+| *A CVE that CISA takes off KEV stayed "exploited".* | The mark is taken off. A catalogue that lacks more than a tenth of what is known is taken for a cut one, and takes off none. |
+| *EPSS wrote 434,000 rows every six hours,* although FIRST publishes once a day. | A row is written when its score, percentile or day changed. |
+| *The alert for a stale feed did not see a feed that fails,* after a restart. | The time of the last good sync is reported whatever the state is now. |
+| *A server that stopped during a sync asked for on the page* marked the waiting feeds as failed. | They go back to what they were, as in a scheduled round. |
+
+**Measured** on 8,000 records of Wolfi for 503 CVEs, on one machine: the first read took 14.0 s and takes 7.8 s, the second took 25.9 s and takes 3.8 s. The write-ahead log went from 153 and 441 MB to 19 and 11 MB. The whole archive was not loaded.
+
+**Left for later.** The ranges of an ecosystem that is taken off the list stay in the database. The first full read of the NVD starts again when the server restarts during it. Vulnrichment is downloaded whole each time.
+
+### A database that does not answer
+
+The two pools were fixed at 15 connections each, and PgBouncer in front of the database allowed fewer. Requests waited until they were given up. The handlers turned every error into 404.
+
+- A request that the database did not answer is now 503 with `Retry-After`. The web app tries a 5xx again by itself, so a short failure is not seen. A 404 means that the thing is not there.
+- `database.maxConns` (from 5) and `database.systemMaxConns` (from 12) set the pools. The second has a higher floor because a background job holds one connection for its lock while it works on another. docs/37 says how many connections the database must allow, and what PgBouncer needs.
+- The log has a line for every 5xx, every failed statement, and every wait for a connection that ended without one, with the request's id. It never has the values of a statement.
+
+**Limits.** An upgrade turns the matcher on where the setting was never made: it analyses every SBOM, 50 at a time, and opens findings, with their notifications and tickets. `sbomAnalyzer.enabled: false` keeps it off. Its resource is one for the whole cluster, so an upgrade stops where it was made by hand, and a second release in the cluster must leave it out (docs/38). The new order and the wait were tested on PostgreSQL and in the chart's rendering, not yet on the installation where the problem was seen.

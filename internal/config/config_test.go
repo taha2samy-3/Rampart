@@ -359,3 +359,28 @@ func TestJobsConfig(t *testing.T) {
 		t.Errorf("environment: %+v, %v", got, err)
 	}
 }
+
+// D257: how many connections a process may open, and how long the first sync waits for the ClusterFeed.
+func TestDatabaseConnsAndFeedWait(t *testing.T) {
+	cfg, err := config.Load(nil)
+	if err != nil || cfg.Database.MaxConns != 15 || cfg.Database.SystemMaxConns != 15 || cfg.Feeds.WaitForResource != 0 {
+		t.Fatalf("defaults: %+v, %v", cfg, err)
+	}
+	t.Setenv("RAMPART_DATABASE_MAX_CONNS", "8")
+	t.Setenv("RAMPART_DATABASE_SYSTEM_MAX_CONNS", "12")
+	t.Setenv("RAMPART_FEEDS_WAIT_FOR_RESOURCE", "2m")
+	if cfg, err = config.Load(nil); err != nil || cfg.Database.MaxConns != 8 || cfg.Database.SystemMaxConns != 12 || cfg.Feeds.WaitForResource != 2*time.Minute {
+		t.Fatalf("from the environment: %+v, %v", cfg, err)
+	}
+	for _, bad := range [][3]string{
+		{"RAMPART_DATABASE_MAX_CONNS", "4", "database.maxConns"}, {"RAMPART_DATABASE_MAX_CONNS", "501", "database.maxConns"},
+		{"RAMPART_DATABASE_SYSTEM_MAX_CONNS", "11", "database.systemMaxConns"}, {"RAMPART_FEEDS_WAIT_FOR_RESOURCE", "31m", "feeds.waitForResource"},
+	} {
+		t.Run(bad[0]+"="+bad[1], func(t *testing.T) {
+			t.Setenv(bad[0], bad[1])
+			if _, err := config.Load(nil); err == nil || !strings.Contains(err.Error(), bad[2]) {
+				t.Errorf("want a refusal that names %s, got %v", bad[2], err)
+			}
+		})
+	}
+}

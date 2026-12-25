@@ -54,7 +54,7 @@ func (a *API) running(w http.ResponseWriter, r *http.Request, missing string, re
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", missing)
+		notFound(w, err, missing)
 		return
 	}
 	res := RunningImagesResponse{Items: []domain.RunningImageView{}}

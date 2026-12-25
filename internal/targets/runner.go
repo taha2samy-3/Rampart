@@ -121,7 +121,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		// No silent fallback: a configured database that is unreachable is a startup
 		// failure, not a reason to keep running on an in-memory store that loses data.
 		var err error
-		pgStore, err = store.ConnectPostgres(ctx, r.cfg.Database.URL)
+		pgStore, err = store.ConnectPostgresPool(ctx, r.cfg.Database.URL, r.cfg.Database.MaxConns)
 		if err != nil {
 			return fmt.Errorf("connecting to postgres: %w", err)
 		}
@@ -130,7 +130,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		r.logger.Info("connected to postgres (row-level security enforced)")
 
 		if r.cfg.Database.SystemURL != "" {
-			sysStore, err = store.ConnectPostgres(ctx, r.cfg.Database.SystemURL)
+			sysStore, err = store.ConnectPostgresPool(ctx, r.cfg.Database.SystemURL, r.cfg.Database.SystemMaxConns)
 			if err != nil {
 				return fmt.Errorf("connecting to postgres as rampart_system: %w", err)
 			}
@@ -551,7 +551,8 @@ func (r *Runner) Run(ctx context.Context) error {
 				KEVURL: r.cfg.Feeds.KEVURL, EPSSURL: r.cfg.Feeds.EPSSURL, OSVBaseURL: r.cfg.Feeds.OSVBaseURL,
 				OSVEcosystems: r.cfg.Feeds.OSVEcosystems, Interval: r.cfg.Feeds.Interval,
 				NVDURL: r.cfg.Feeds.NVDURL, NVDDisabled: r.cfg.Feeds.NVDDisabled,
-				Mirror: sysStore.GetClusterFeedMirror, // the ClusterFeedMirror resource, read every round (D86)
+				AwaitMirror: r.cfg.Feeds.WaitForResource,
+				Mirror:      sysStore.GetClusterFeedMirror, // the ClusterFeedMirror resource, read every round (D86)
 			}
 			if r.cfg.Feeds.NVDAPIKeyFile != "" { // the key is a file, like every other secret (D34)
 				if key, kerr := readSecretFile(r.cfg.Feeds.NVDAPIKeyFile); kerr == nil {
@@ -628,7 +629,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	httpServer := &http.Server{
 		Addr:              r.cfg.Server.HTTPAddr,
-		Handler:           telemetry.RequestIDMiddleware(telemetry.HTTPMiddleware(rlMiddleware.Wrap(queryAPI.Audited(mux)))),
+		Handler:           telemetry.RequestIDMiddleware(telemetry.LogFailuresMiddleware(telemetry.HTTPMiddleware(rlMiddleware.Wrap(queryAPI.Audited(mux))))),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

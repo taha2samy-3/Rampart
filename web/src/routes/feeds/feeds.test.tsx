@@ -173,7 +173,7 @@ describe('Sync', () => {
     expect(within(rows.find((r) => within(r).queryByText('FIRST EPSS'))!).getByText('Waiting for its turn')).toBeInTheDocument();
     expect(within(rows.find((r) => within(r).queryByText('NVD'))!).getByText('Waiting for its turn')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Syncing CISA KEV');
-    expect(screen.getByRole('status')).toHaveTextContent('2 more are waiting their turn');
+    expect(screen.getByText('2 more are waiting their turn, in this order:')).toBeInTheDocument();
   });
 
   it('syncs one feed from the inspector, by its name', async () => {

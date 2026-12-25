@@ -11,6 +11,7 @@ import {
   EmptyState,
   IconChevronDown,
   IconRefresh,
+  IconWarning,
   Input,
   Menu,
   MenuContent,
@@ -41,6 +42,7 @@ import { licenceLabel } from '@/lib/license';
 import { analyzerFailed, ApplicationFreshnessSection, useApplicationFreshness } from './ApplicationFreshnessSection';
 import { ApplicationSBOMHistorySection } from './ApplicationSBOMHistorySection';
 import { FindingDetailModal, type FindingDetailTarget } from './ChangesSection';
+import { checkState } from './PackageCheck';
 import { appQuery, PackageDetail } from './PackageDetail';
 
 const VIEWS = ['packages', 'history', 'analyzers'] as const;
@@ -53,6 +55,7 @@ export function ApplicationSBOMSection({ app, onSelectFinding }: { app: Applicat
   const [localFinding, setLocalFinding] = useState<FindingDetailTarget | null>(null);
   const freshness = useApplicationFreshness(app.id);
   const sbom = freshness.data?.sbom;
+  const check = freshness.data ? checkState(freshness.data) : undefined;
   const failing = (freshness.data?.analyzers ?? []).filter(analyzerFailed).length;
 
   return (
@@ -63,6 +66,14 @@ export function ApplicationSBOMSection({ app, onSelectFinding }: { app: Applicat
           {freshness.data && (
             <p className="m-0 mt-0.5 text-15 text-ink-2" title={sbom ? absoluteDateTime(sbom.at) : undefined}>
               {sbom ? t('appSbom.newest', { count: sbom.components, when: relativeDays(sbom.at) }) : t('appSbom.noSbom')}
+            </p>
+          )}
+          {check && check !== 'done' && check !== 'noSbom' && check !== 'failed' && (
+            <p className="m-0 max-w-[80ch] text-15">
+              {(check === 'noAnalyzer' || check === 'noData') && <IconWarning className="me-1.5 inline size-4 align-[-0.15em] text-critical" aria-hidden />}
+              {t(`check.${check}`)}{' '}
+              {check === 'noAnalyzer' && <Link to="/parsers" search={{ tab: 'analyzers' }}>{t('check.openAnalyzers')}</Link>}
+              {check === 'noData' && <Link to="/feeds">{t('check.openFeeds')}</Link>}
             </p>
           )}
           {failing > 0 && (
@@ -82,7 +93,7 @@ export function ApplicationSBOMSection({ app, onSelectFinding }: { app: Applicat
           <TabsTrigger value="analyzers" icon={IconSearch}>{t('appSbom.viewAnalyzers')}</TabsTrigger>
         </TabsList>
         <TabsContent value="packages" className="focus-visible:outline-none">
-          <Packages app={app} onSelectFinding={onSelectFinding ?? setLocalFinding} />
+          <Packages app={app} compared={check === undefined || check === 'done'} onSelectFinding={onSelectFinding ?? setLocalFinding} />
         </TabsContent>
         <TabsContent value="history" className="focus-visible:outline-none">
           <ApplicationSBOMHistorySection appId={app.id} />
@@ -172,7 +183,7 @@ const STEP = 200;
 const matches = (p: PackageRow, needle: string) =>
   !needle || [p.name, p.purl, p.version, p.asset_name, p.track, licenceLabel(p)].some((v) => (v ?? '').toLowerCase().includes(needle));
 
-function Packages({ app, onSelectFinding }: { app: ApplicationPage; onSelectFinding: (f: FindingDetailTarget) => void }) {
+function Packages({ app, compared, onSelectFinding }: { app: ApplicationPage; compared: boolean; onSelectFinding: (f: FindingDetailTarget) => void }) {
   const { t } = useTranslation();
   const query = useApplicationPackages(app.id);
   const [search, setSearch] = useState('');
@@ -187,6 +198,9 @@ function Packages({ app, onSelectFinding }: { app: ApplicationPage; onSelectFind
 
   const vulnerable = all.filter((p) => p.vulnerabilities > 0).length;
   const behind = all.filter(isBehind).length;
+  // A package with an open vulnerability was compared by something, a scanner whose report was uploaded: "none open" then
+  // says what is known. With no analysis and no vulnerability at all, "none" would be a promise nobody checked.
+  const none = compared || vulnerable > 0 ? t('appSbom.none') : t('appSbom.notCompared');
   const manyAssets = new Set(all.map((p) => `${p.asset_id ?? ''}|${p.track ?? ''}`)).size > 1;
   const needle = search.trim().toLowerCase();
   const rows = all.filter((p) => matches(p, needle) && (which === 'vulnerable' ? p.vulnerabilities > 0 : which === 'behind' ? isBehind(p) : true));
@@ -252,7 +266,7 @@ function Packages({ app, onSelectFinding }: { app: ApplicationPage; onSelectFind
                       )}
                       <Td className="@max-[731px]/list:hidden" title={licence}>{licence}</Td>
                       <Td align="end" className={p.vulnerabilities > 0 ? 'font-semibold' : 'text-ink-2'}>
-                        {p.vulnerabilities > 0 ? t('appSbom.open', { count: p.vulnerabilities }) : t('appSbom.none')}
+                        {p.vulnerabilities > 0 ? t('appSbom.open', { count: p.vulnerabilities }) : none}
                       </Td>
                     </Tr>
                   );
@@ -265,7 +279,7 @@ function Packages({ app, onSelectFinding }: { app: ApplicationPage; onSelectFind
           </div>
           {selected && (
             <SidePane flow label={t('appSbom.detail')} rowId={keyOf(selected)} onClose={() => setPicked(null)}>
-              <PackageDetail key={keyOf(selected)} app={app} pkg={selected} onSelectFinding={onSelectFinding} />
+              <PackageDetail key={keyOf(selected)} app={app} pkg={selected} compared={compared || vulnerable > 0} onSelectFinding={onSelectFinding} />
             </SidePane>
           )}
         </div>

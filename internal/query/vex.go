@@ -26,7 +26,7 @@ func (a *API) handleExportVEX(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "No such application or asset")
+		notFound(w, err, "No such application or asset")
 		return
 	}
 	format := r.URL.Query().Get("format")

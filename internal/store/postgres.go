@@ -49,8 +49,16 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
 }
 
-// ConnectPostgres establishes a pooled connection to PostgreSQL using pgx.
+// ConnectPostgres establishes a pooled connection to PostgreSQL using pgx, for a command or a test. The server says how
+// many connections it may open (ConnectPostgresPool).
 func ConnectPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
+	return ConnectPostgresPool(ctx, dsn, 25)
+}
+
+// ConnectPostgresPool is ConnectPostgres with at most maxConns connections open at once. A caller that finds them all in
+// use waits for one here, in the process, where its own deadline holds; a proxy in front of the database that allows fewer
+// makes it wait there instead, and the request fails (D257).
+func ConnectPostgresPool(ctx context.Context, dsn string, maxConns int) (*PostgresStore, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: failed to parse database connection URL: %w", err)
@@ -58,8 +66,9 @@ func ConnectPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
 	// D4: the pooled URL goes through PgBouncer in transaction mode, where
 	// cached server-side prepared statements break across connections.
 	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe
-	cfg.MaxConns = 25
+	cfg.MaxConns = int32(maxConns) //nolint:gosec // the configuration allows at most 500
 	cfg.MinConns = 2
+	cfg.ConnConfig.Tracer = queryLog{}
 	cfg.MaxConnLifetime = 30 * time.Minute
 	cfg.MaxConnIdleTime = 5 * time.Minute
 
@@ -2791,7 +2800,7 @@ func (s *PostgresStore) GetClusterFeedMirror(ctx context.Context) (*domain.FeedM
 // ListFeedStates returns the status of all tracked threat feeds.
 func (s *PostgresStore) ListFeedStates(ctx context.Context) ([]domain.FeedState, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT feed, cursor, last_sync, records, status, error
+		SELECT feed, cursor, last_sync, records, status, error, queue_position, started_at, finished_at, duration_ms, progress
 		FROM feed_state ORDER BY feed ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("listing feed states: %w", err)
@@ -2801,12 +2810,23 @@ func (s *PostgresStore) ListFeedStates(ctx context.Context) ([]domain.FeedState,
 	var states []domain.FeedState
 	for rows.Next() {
 		var st domain.FeedState
-		if err := rows.Scan(&st.Feed, &st.Cursor, &st.LastSync, &st.Records, &st.Status, &st.Error); err != nil {
+		if err := rows.Scan(&st.Feed, &st.Cursor, &st.LastSync, &st.Records, &st.Status, &st.Error, &st.QueuePosition, &st.StartedAt, &st.FinishedAt, &st.DurationMs, &st.Progress); err != nil {
 			return nil, err
 		}
 		states = append(states, st)
 	}
 	return states, rows.Err()
+}
+
+// FeedFirstSync is when the data of a feed was there for the first time: nil when it never was, or when that was before
+// Rampart recorded it (schema 108).
+func (s *PostgresStore) FeedFirstSync(ctx context.Context, feed string) (*time.Time, error) {
+	var at *time.Time
+	err := s.pool.QueryRow(ctx, `SELECT first_sync FROM feed_state WHERE feed = $1`, feed).Scan(&at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return at, err
 }
 
 // DeleteClusterPolicy removes a cluster policy; every tenant is re-scored against what is left.

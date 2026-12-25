@@ -85,7 +85,7 @@ func (a *API) handleGate(w http.ResponseWriter, r *http.Request) {
 	}
 	source, err := a.store.EnsureScanSource(r.Context(), tenantID, req.Source)
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Scan source not found")
+		notFound(w, err, "Scan source not found")
 		return
 	}
 	timeout := time.Duration(req.TimeoutSeconds) * time.Second

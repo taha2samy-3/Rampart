@@ -21,7 +21,7 @@ const LIMIT = 50;
 export const appQuery = (app: ApplicationPage) => `app:${app.slug || `"${app.name}"`}`;
 
 /** One package of an application: its versions, what its SBOM states of it, and its open vulnerabilities. */
-export function PackageDetail({ app, pkg, onSelectFinding }: { app: ApplicationPage; pkg: PackageRow; onSelectFinding: (f: FindingDetailTarget) => void }) {
+export function PackageDetail({ app, pkg, compared = true, onSelectFinding }: { app: ApplicationPage; pkg: PackageRow; compared?: boolean; onSelectFinding: (f: FindingDetailTarget) => void }) {
   const { t } = useTranslation();
   const base = purlBase(pkg.purl);
   const q = `${appQuery(app)} ${OPEN} purl:"${base}"`;
@@ -60,7 +60,7 @@ export function PackageDetail({ app, pkg, onSelectFinding }: { app: ApplicationP
 
       <section aria-labelledby="pkg-vulns" className="mt-5">
         <h4 id="pkg-vulns" className="m-0 text-15 font-semibold">{t('appSbom.openVulns')}</h4>
-        {pkg.vulnerabilities === 0 ? <p className="m-0 mt-1 text-15 text-ink-2">{t('appSbom.noneOpen')}</p> : <Vulnerabilities q={q} appId={app.id} base={base} asset={pkg.asset_name} onSelectFinding={onSelectFinding} />}
+        {pkg.vulnerabilities === 0 ? <p className="m-0 mt-1 text-15 text-ink-2">{t(compared ? 'appSbom.noneOpen' : 'appSbom.notComparedWhy')}</p> : <Vulnerabilities q={q} appId={app.id} base={base} asset={pkg.asset_name} onSelectFinding={onSelectFinding} />}
       </section>
     </div>
   );

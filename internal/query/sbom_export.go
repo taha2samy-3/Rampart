@@ -56,7 +56,7 @@ func (a *API) exportAssetSBOM(w http.ResponseWriter, r *http.Request, tenantID, 
 	}
 	sbom, comps, err := a.store.GetSBOM(r.Context(), tenantID, assetID)
 	if err != nil || sbom == nil {
-		problem(w, http.StatusNotFound, "not-found", "No SBOM for this asset")
+		notFound(w, err, "No SBOM for this asset")
 		return
 	}
 	name := "asset " + assetID.String()
@@ -77,12 +77,12 @@ func (a *API) handleApplicationSBOM(w http.ResponseWriter, r *http.Request) {
 	}
 	appID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return
 	}
 	app, err := a.store.GetApplication(r.Context(), tenantID, appID)
 	if err != nil || app == nil {
-		problem(w, http.StatusNotFound, "not-found", "Application not found")
+		notFound(w, err, "Application not found")
 		return
 	}
 	lister, ok := a.store.(appAssetLister)
