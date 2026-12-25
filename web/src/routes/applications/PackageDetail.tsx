@@ -6,6 +6,7 @@ import { listFindings, qk, toProblem } from '@/api';
 import type { ApplicationPage, FindingRow } from '@/api/types';
 import { BandShape, ProblemMessage, Skeleton } from '@/components';
 import { InstalledVersion, LatestVersion } from '@/features/packages/VersionCells';
+import { NotComparedWhy } from '@/features/packages/NotCompared';
 import { purlBase, type PackageRow } from '@/features/packages/packages';
 import { toBand } from '@/lib/band';
 import { isNotRecognised, licenceLabel } from '@/lib/license';
@@ -60,7 +61,7 @@ export function PackageDetail({ app, pkg, compared = true, onSelectFinding }: { 
 
       <section aria-labelledby="pkg-vulns" className="mt-5">
         <h4 id="pkg-vulns" className="m-0 text-15 font-semibold">{t('appSbom.openVulns')}</h4>
-        {pkg.vulnerabilities === 0 ? <p className="m-0 mt-1 text-15 text-ink-2">{t(compared ? 'appSbom.noneOpen' : 'appSbom.notComparedWhy')}</p> : <Vulnerabilities q={q} appId={app.id} base={base} asset={pkg.asset_name} onSelectFinding={onSelectFinding} />}
+        {pkg.vulnerabilities === 0 ? <p className="m-0 mt-1 text-15 text-ink-2">{compared && pkg.not_compared ? <NotComparedWhy gap={pkg.not_compared} /> : t(compared ? 'appSbom.noneOpen' : 'appSbom.notComparedWhy')}</p> : <Vulnerabilities q={q} appId={app.id} base={base} asset={pkg.asset_name} onSelectFinding={onSelectFinding} />}
       </section>
     </div>
   );

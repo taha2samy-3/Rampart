@@ -1063,10 +1063,15 @@ const server = http.createServer((req, res) => {
             direct: false,
             depth: 2,
             vulnerabilities: 0,
+            not_compared: { reason: 'unsupported' },
             application_name: 'Checkout'
-          }
+          },
+          ...[['bash', '5.2.15-2'], ['libssl3', '3.0.17-1'], ['zlib1g', '1.2.13']].map(([name, version]) => ({
+            name, version, purl: `pkg:deb/debian/${name}@${version}?arch=amd64&distro=debian-12`, type: 'deb', license: 'GPL-3.0-or-later', direct: false, vulnerabilities: 0,
+            not_compared: { reason: 'no_data', ecosystem: 'Debian' }, application_name: 'Checkout',
+          })),
         ],
-        total: 6,
+        total: 9,
         truncated: false
       });
     }
@@ -1440,6 +1445,7 @@ const server = http.createServer((req, res) => {
           records: 48920,
           last_sync: new Date(Date.now() - 7200000).toISOString(),
           error: null,
+          ecosystems: [{ name: 'npm', loaded: true, records: 31204 }, { name: 'Go', loaded: true, records: 5410 }, { name: 'Maven', loaded: true, records: 6832 }, { name: 'PyPI', loaded: true, records: 5474 }, { name: 'Alpine', loaded: false, records: 0 }],
         },
       ],
     }));

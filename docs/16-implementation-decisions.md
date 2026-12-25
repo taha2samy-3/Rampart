@@ -5703,3 +5703,30 @@ The two pools were fixed at 15 connections each, and PgBouncer in front of the d
 **Limits.** "Not certain" stays until a tool of that kind alone reports, or the tool finds something: a repository without secrets that only Trivy reads stays "not certain" for secrets. The Compliance page and `GET /api/v1/coverage` still take a scan by a tool of several kinds as evidence for all of them.
 
 Code: `internal/query/scan_coverage.go`, `internal/compliance/compliance.go` (`Checks`), `internal/store/aggregates.go` (`OpenPackagesOnImages`), `web/src/routes/applications/ScanCoverage.tsx`.
+
+## D259: a package that nothing could compare says so, and why (2026-12-25)
+
+**Context.** OSV has 47 ecosystems and the feed reads the ones that are named, four by default. A package of any other ecosystem, such as one of Debian on an installation that does not load Debian, was listed with "None open". The analysis had completed (D257), so the page took its silence for an answer. Looking for the same mistake elsewhere found two more:
+1. An ecosystem that was added later was used only when the analyses were a day old. D257 made them due when the first data arrived, not when more did.
+2. The archive of one ecosystem can hold a few advisories of another: Wolfi's has some of Chainguard. Counting what is in the table would have called Chainguard loaded.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| The matcher itself says why it cannot compare a package (`matcher.GapOf`): `no_data` (its ecosystem, or its release of a distribution, is not loaded), `no_release`, `no_version`, `unsupported`. | The rules of what it can compare are in one place. A test holds the two together: a vulnerable package without a gap is found, and one with a gap is not. |
+| `GET /api/v1/applications/{id}/components` has `not_compared` on such a package. The page says "Not compared" with the reason, counts them, and can show only these. The table on the CVEs tab has a row for them. | "None" is an answer, and there was none. |
+| It is not said where an external analyzer completed or a scanner of packages reported on the asset, or where a vulnerability of the package is open. | They have their own databases, and what they compare is not known here. |
+| An ecosystem counts as loaded when its own archive was read. With a custom feed of advisories, everything in the table counts. | What a custom feed brings cannot be told apart. |
+| The feed notes when a round ended that read an ecosystem for the first time, and the sweep compares again what was compared before. | Else a package of the new ecosystem reads "none" for up to a day. Once a round, not once for each ecosystem. |
+| The Feeds page names the ecosystems of OSV, and which are not loaded yet. | Nothing on the page said which they are. |
+
+**Found and not changed: GitHub Actions.** OSV gives no package URL for them, and the matcher looks packages up by one, so loading `GitHub Actions` finds nothing. The page says so now ("a kind that cannot be compared"). To match them, the reference of a workflow has to be read as a version: `v4` is a tag that moves, and a commit says no version at all. Taking `v4` for 4.0.0 would report flaws that are fixed.
+
+**Limits.**
+- An external analyzer or a scanner that does not know a kind of package hides the gap: with Sonatype OSS Index alone, a Debian package still reads "None open".
+- Between the load of a new ecosystem and the next comparison, a few minutes and longer where many SBOMs wait, its packages read "None open".
+- With `rules.matchDirectOnly`, packages that are not direct dependencies are not compared, and the page does not say so.
+- Changing the storage mode, or a release that changes how rows are written, reads every archive again, and every SBOM is compared again.
+
+Code: `internal/analyzer/matcher/gap.go`, `internal/query/inventory.go` (`markNotCompared`), `internal/enrich/fetch.go` (`noteAddedEcosystems`), `internal/analysis/service.go` (`advisoriesSince`), `web/src/features/packages/NotCompared.tsx`.

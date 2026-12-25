@@ -3,6 +3,7 @@ package enrich
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"rampart/internal/domain"
@@ -35,5 +36,32 @@ func TestOnDemandWhy(t *testing.T) {
 	}}, log)
 	if got := fromResource.Why(context.Background(), "osv"); got != "" {
 		t.Errorf("OSV with an ecosystem from the ClusterFeed runs: %q", got)
+	}
+}
+
+// D259: the page names the ecosystems that a round reads, which are the ClusterFeed's when it says so.
+func TestOnDemandEcosystems(t *testing.T) {
+	ctx := context.Background()
+	var mirror *domain.FeedMirrorSpec
+	o := NewOnDemand(ctx, nil, FeedConfig{OSVEcosystems: []string{"Go"}, Mirror: func(context.Context) (*domain.FeedMirrorSpec, error) { return mirror, nil }}, slog.Default())
+	if got := strings.Join(o.Ecosystems(ctx), ","); got != "Go" {
+		t.Errorf("the server's own: %q", got)
+	}
+	mirror = &domain.FeedMirrorSpec{OSV: &domain.OSVSource{Ecosystems: []string{"npm", "Debian"}}}
+	if got := strings.Join(o.Ecosystems(ctx), ","); got != "npm,Debian" {
+		t.Errorf("the ClusterFeed's: %q", got)
+	}
+}
+
+func TestOSVProgress(t *testing.T) {
+	str := func(s string) *string { return &s }
+	for name, c := range map[string]*string{"none": nil, "not JSON": str("etag-1"), "another version": str(`{"v":99,"ecosystems":{"Go":{"records":1}}}`)} {
+		if records, added := OSVProgress(c); len(records) != 0 || records == nil || !added.IsZero() {
+			t.Errorf("%s: %v %v", name, records, added)
+		}
+	}
+	records, added := OSVProgress(str(`{"v":1,"ecosystems":{"Go":{"records":7}},"added":"2026-12-25T10:00:00Z"}`))
+	if records["Go"] != 7 || added.Hour() != 10 {
+		t.Errorf("%v %v", records, added)
 	}
 }

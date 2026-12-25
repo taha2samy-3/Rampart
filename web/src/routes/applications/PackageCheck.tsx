@@ -4,6 +4,8 @@ import { Link } from '@tanstack/react-router';
 import { toProblem } from '@/api';
 import type { ApplicationFreshness, FreshnessAnalyzer } from '@/api/types';
 import { IconWarning, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr } from '@/components';
+import { NotCompared } from '@/features/packages/NotCompared';
+import { useApplicationPackages } from '@/features/packages/packages';
 import { absoluteDateTime, sinceShort } from '@/lib/format';
 import { analyzerFailed, useApplicationFreshness } from './ApplicationFreshnessSection';
 
@@ -30,6 +32,7 @@ export function checkState({ sbom, analyzers }: Pick<ApplicationFreshness, 'sbom
 export function PackageCheck({ appId }: { appId: string }) {
   const { t } = useTranslation();
   const q = useApplicationFreshness(appId);
+  const packages = useApplicationPackages(appId);
   if (q.isPending) return <Skeleton className="h-36 w-full" />;
   if (q.isError) return <ProblemMessage problem={toProblem(q.error)} title={t('check.loadFailed')} onRetry={() => void q.refetch()} />;
 
@@ -42,6 +45,7 @@ export function PackageCheck({ appId }: { appId: string }) {
   // Only the built-in matcher reads the database of the feeds; an external analyzer has its own.
   const osv = analyzers.length === 0 || analyzers.some((a) => a.kind === 'sbom') ? feeds.find((f) => f.name === 'osv') : undefined;
   const loaded = Boolean(osv?.last_sync);
+  const left = state === 'done' ? (packages.data?.rows ?? []).filter((p) => p.not_compared) : [];
 
   return (
     <section aria-labelledby="app-check">
@@ -50,7 +54,7 @@ export function PackageCheck({ appId }: { appId: string }) {
         {bad && <IconWarning className="mt-0.5 size-4 shrink-0 text-critical" aria-hidden />}
         <span>
           {state === 'done'
-            ? `${t('check.done', { count: sbom?.components ?? 0 })} ${found === undefined ? '' : t('check.found', { count: found })}`
+            ? `${left.length > 0 ? t('check.doneExcept', { count: left.length }) : t('check.done', { count: sbom?.components ?? 0 })} ${found === undefined ? '' : t('check.found', { count: found })}`
             : t(`check.${state}`)}
           {bad && state !== 'noSbom' && ` ${t('check.below')}`}
         </span>
@@ -86,6 +90,7 @@ export function PackageCheck({ appId }: { appId: string }) {
               at={a.last_analysed_at}
             />
           ))}
+          {left.length > 0 && <Row what={t('check.left')} missing state={t('check.leftCount', { count: left.length })} why={<NotCompared rows={left} />} at={null} />}
           {analyzers.length === 0 && (
             <Row what={t('check.comparison')} missing state={t('check.noneInstalled')} link={<Link to="/parsers" search={{ tab: 'analyzers' }}>{t('check.openAnalyzers')}</Link>} />
           )}
@@ -95,7 +100,7 @@ export function PackageCheck({ appId }: { appId: string }) {
   );
 }
 
-function Row({ what, state, why, at, link, missing }: { what: string; state: string; why?: string | null; at?: string | null; link?: ReactNode; missing?: boolean }) {
+function Row({ what, state, why, at, link, missing }: { what: string; state: string; why?: ReactNode; at?: string | null; link?: ReactNode; missing?: boolean }) {
   const { t } = useTranslation();
   return (
     <Tr className="h-10 align-top [&>td]:py-2">
@@ -106,7 +111,7 @@ function Row({ what, state, why, at, link, missing }: { what: string; state: str
         {at && <span className="block text-14 text-ink-2 sm:hidden">{sinceShort(at)}</span>}
         {why && <span className="block text-14 text-ink-2 [overflow-wrap:anywhere]">{why}</span>}
       </Td>
-      <Td className="text-ink-2 max-sm:hidden" title={at ? absoluteDateTime(at) : undefined}>{at ? sinceShort(at) : t('freshness.never')}</Td>
+      <Td className="text-ink-2 max-sm:hidden" title={at ? absoluteDateTime(at) : undefined}>{at ? sinceShort(at) : at === null ? '' : t('freshness.never')}</Td>
     </Tr>
   );
 }

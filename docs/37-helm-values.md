@@ -182,8 +182,11 @@ Every source has `enabled` and `url` (empty: the public address, or your mirror'
 **The OSV ecosystems** (the names in `ecosystems.txt` of the OSV bucket, 47 at the time of writing; write one exactly as it appears, case included):
 `AlmaLinux`, `Alpaquita`, `Alpine`, `Android`, `Azure Linux`, `BellSoft Hardened Containers`, `Bitnami`, `CRAN`, `Chainguard`, `CleanStart`, `Debian`, `Docker Hardened Images`, `Echo`, `GHC`, `GIT`, `GSD`, `GitHub Actions`, `Go`, `Hackage`, `Hex`, `Julia`, `Linux`, `Mageia`, `Maven`, `MinimOS`, `NuGet`, `OSS-Fuzz`, `Packagist`, `Pub`, `PyPI`, `Red Hat`, `Red Hat Lightwell`, `Rocky Linux`, `Root`, `RubyGems`, `SUSE`, `SwiftURL`, `TuxCare`, `UVI`, `Ubuntu`, `VSCode`, `Wolfi`, `crates.io`, `npm`, `opam`, `openEuler`, `openSUSE`.
 The default has four of them. A package of an ecosystem that is not named has none of its OSV advisories in Rampart, so a deployment that scans .NET, Ruby, PHP, Rust or
-container images should add `NuGet`, `RubyGems`, `Packagist`, `crates.io`, or the distribution (`Debian`, `Alpine`, `Ubuntu`, and so on). Whether that default should be
-wider is a decision about download size and disk, which was not measured here.
+container images should add `NuGet`, `RubyGems`, `Packagist`, `crates.io`, or the distribution (`Debian`, `Alpine`, `Ubuntu`, and so on). The page of an
+application says which of its packages were not compared for that reason, and the Feeds page lists what is loaded (D259). The size of some archives on 2026-12-25: RubyGems 5 MB,
+crates.io 4 MB, Packagist 12 MB, Alpine 10 MB, Red Hat 32 MB, Debian 95 MB, Wolfi 340 MB, Ubuntu 1 GB. `GitHub Actions` can be loaded, but nothing is compared with it: OSV gives no
+package URL for them. Whether that default should be
+wider is a decision about download size and disk; the space in the database was not measured.
 
 ### 3.7 `retention`
 

@@ -4,13 +4,17 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"rampart/internal/analyzer/matcher"
+	"rampart/internal/compliance"
 	"rampart/internal/domain"
+	"rampart/internal/enrich"
 	"rampart/internal/httpjson"
 	"rampart/internal/store"
 )
@@ -125,11 +129,91 @@ func (a *API) handleApplicationComponents(w http.ResponseWriter, r *http.Request
 	}
 	withLicences(out, groups)
 	a.markInternal(r, tenantID, out)
+	if err := a.markNotCompared(r.Context(), tenantID, appID, out); err != nil {
+		if store.Unavailable(err) {
+			unavailable(w) // not "none open"
+			return
+		}
+		problem(w, http.StatusInternalServerError, "internal", "Failed to read which advisories are loaded")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"components": out,
 		"total":      total,
 		"truncated":  total > len(out),
 	})
+}
+
+// markNotCompared says of each package without an open vulnerability whether the built-in matcher has the advisories to compare
+// it with (D259). What another analyzer or a scanner compares is not known here, so an asset that one of them looked at is left
+// as it is.
+func (a *API) markNotCompared(ctx context.Context, tenantID, appID uuid.UUID, rows []store.InventoryComponent) error {
+	rd, ok := a.store.(interface {
+		LoadedEcosystems(ctx context.Context) ([]string, error)
+		AssetsComparedByOthers(ctx context.Context, tenantID, appID uuid.UUID) (map[uuid.UUID][]string, error)
+	})
+	if !ok || len(rows) == 0 {
+		return nil
+	}
+	ecosystems, err := rd.LoadedEcosystems(ctx)
+	if err != nil {
+		return err
+	}
+	if ecosystems, err = a.wholeEcosystems(ctx, ecosystems); err != nil {
+		return err
+	}
+	others, err := rd.AssetsComparedByOthers(ctx, tenantID, appID)
+	if err != nil {
+		return err
+	}
+	loaded := matcher.NewLoaded(ecosystems)
+	for i := range rows {
+		if rows[i].Vulnerabilities == 0 && !slices.ContainsFunc(others[rows[i].AssetID], comparesPackages) {
+			rows[i].NotCompared = loaded.GapOf(domain.SBOMComponent{Purl: rows[i].Purl, Version: rows[i].Version})
+		}
+	}
+	return nil
+}
+
+// wholeEcosystems leaves out the ecosystems that only came along with another one: the archive of Wolfi also holds some advisories
+// of Chainguard, and that is not all there is. Only what a feed of the organisation's own brings cannot be told apart, so where
+// there is one, every ecosystem counts.
+func (a *API) wholeEcosystems(ctx context.Context, ecosystems []string) ([]string, error) {
+	mirror, err := a.store.GetClusterFeedMirror(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if mirror != nil && slices.ContainsFunc(mirror.Custom, func(c domain.CustomFeed) bool { return c.Format == domain.CustomFeedOSVZip }) {
+		return ecosystems, nil
+	}
+	states, err := a.store.ListFeedStates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, st := range states {
+		if st.Feed != enrich.SourceOSV {
+			continue
+		}
+		if read, _ := enrich.OSVProgress(st.Cursor); len(read) > 0 {
+			return slices.DeleteFunc(ecosystems, func(e string) bool {
+				name, _, _ := strings.Cut(e, ":")
+				_, whole := read[name]
+				return !whole
+			}), nil
+		}
+	}
+	return ecosystems, nil // loaded before the feed kept a list of what it read
+}
+
+// comparesPackages says whether what completed on an asset compares packages with vulnerabilities. An SBOM only lists them.
+func comparesPackages(by string) bool {
+	switch by {
+	case store.ComparedByExternal:
+		return true
+	case "cyclonedx", "spdx", "syft":
+		return false
+	}
+	return slices.Contains(compliance.CategoriesOf(by, nil), string(domain.CategorySCA))
 }
 
 // markInternal sets Internal on each row from the tenant's internalPackages as they are now (docs/54 W7, D160): it is

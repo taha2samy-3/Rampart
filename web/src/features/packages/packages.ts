@@ -2,6 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 import { get, qk } from '@/api';
 import type { LicensedPackage } from '@/lib/license';
 
+/** Why the built-in matcher could not compare a package (D259); `ecosystem` and `release` are what is missing, as OSV names them. */
+export interface Gap {
+  reason: 'no_data' | 'no_release' | 'no_version' | 'unsupported';
+  ecosystem?: string;
+  release?: string;
+}
+
 /** A package of an SBOM as the lists send it (InventoryComponent in the API description). */
 export interface PackageRow extends LicensedPackage {
   asset_id?: string;
@@ -35,6 +42,8 @@ export interface PackageRow extends LicensedPackage {
   component_type?: string;
   external_refs?: { type: string; url: string }[];
   internal?: boolean;
+  /** Set when nothing could compare this package: that none is open is then not known. */
+  not_compared?: Gap;
 }
 
 /** The package url without its version and qualifiers, which is what the purl: filter matches by prefix. */

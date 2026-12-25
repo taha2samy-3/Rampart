@@ -53,6 +53,21 @@ export function FeedInspector({
         )}
       </section>
 
+      {(feed.ecosystems ?? []).length > 0 && (
+        <section aria-labelledby="f-eco">
+          <h4 id="f-eco" className="font-semibold">{t('feeds.ecosystems')}</h4>
+          <ul className="m-0 mt-1 list-none p-0">
+            {feed.ecosystems?.map((e) => (
+              <li key={e.name} className="flex justify-between gap-3 border-b border-rule py-1">
+                <span>{e.name}</span>
+                <span className="text-14 text-ink-2 tnum">{e.loaded ? t('feeds.ecosystemRecords', { count: e.records, n: e.records.toLocaleString() }) : t('feeds.ecosystemMissing')}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-14 text-ink-2">{t('feeds.ecosystemsWhy')}</p>
+        </section>
+      )}
+
       <section aria-labelledby="f-last">
         <h4 id="f-last" className="font-semibold">{t('feeds.lastResult')}</h4>
         <p className="mt-1">{t(`feeds.status_${feed.status}`)}</p>

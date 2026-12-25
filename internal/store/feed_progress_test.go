@@ -494,3 +494,75 @@ func TestOnDemandRound_AServerThatStopsLeavesTheWaitingFeeds_OnPostgreSQL(t *tes
 		t.Errorf("the one being read was cut off: %+v", k)
 	}
 }
+
+// D259: an ecosystem that is added is noted once, at the end of its round, so that the packages are compared again. A later round
+// that reads the same ones is no reason to.
+func TestOSV_AnAddedEcosystemIsNoted_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, sys := setupStores(t, ctx)
+	resetOSV(ctx, t, sys.Pool())
+	n := uuid.NewString()[:6]
+	var broken atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		eco := strings.Split(strings.Trim(r.URL.Path, "/"), "/")[0]
+		if eco == "Go" && broken.Load() {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write(osvZip(t, "GHSA-"+n+"-"+eco, strings.ToUpper("CVE-2096-"+n+eco)))
+	}))
+	defer srv.Close()
+	round := func(ecosystems ...string) (map[string]int, time.Time) {
+		t.Helper()
+		_ = enrich.NewFeedSyncer(sys.Pool()).SyncAll(ctx, enrich.FeedConfig{AllowLoopback: true, Only: "osv", OSVBaseURL: srv.URL, OSVEcosystems: ecosystems}, slog.Default())
+		return enrich.OSVProgress(feedStates(ctx, t, sys)["osv"].Cursor)
+	}
+	read, first := round("npm")
+	if len(read) != 1 || read["npm"] != 1 || first.IsZero() {
+		t.Fatalf("after the first round: %v, %v", read, first)
+	}
+	if _, again := round("npm"); !again.Equal(first) {
+		t.Errorf("the same ecosystem again is not an added one: %v, was %v", again, first)
+	}
+	// one is added while another fails: what was read counts
+	broken.Store(true)
+	read, second := round("npm", "Wolfi", "Go")
+	if len(read) != 2 || !second.After(first) {
+		t.Errorf("Wolfi was added: %v, %v", read, second)
+	}
+	broken.Store(false)
+	if _, third := round("npm", "Wolfi", "Go"); !third.After(second) {
+		t.Errorf("Go was added: %v", third)
+	}
+}
+
+// The ecosystems are read from the index, each release of a distribution on its own, and none is left out.
+func TestLoadedEcosystems_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	appStore, sys := setupStores(t, ctx)
+	n := uuid.NewString()[:8]
+	want := []string{"T" + n, "T" + n + ":11", "T" + n + ":12"}
+	for i, eco := range append(want, want[2], want[0]) {
+		if _, err := sys.Pool().Exec(ctx, `INSERT INTO vulnerability_affected (vulnerability_id, source_id, ecosystem, package_name, package_name_normalised, range_type) VALUES ($1, $1, $2, 'p', 'p', 'ECOSYSTEM')`, fmt.Sprintf("T-%s-%d", n, i), eco); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = sys.Pool().Exec(context.Background(), `DELETE FROM vulnerability_affected WHERE source_id LIKE $1`, "T-"+n+"-%")
+	})
+	all, err := appStore.LoadedEcosystems(ctx) // the role of the API may read it
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range all {
+		if strings.HasPrefix(e, "T"+n) {
+			got = append(got, e)
+		}
+	}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

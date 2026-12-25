@@ -10326,6 +10326,12 @@
           },
           "progress": {
             "$ref": "#/components/schemas/FeedProgress"
+          },
+          "ecosystems": {
+            "items": {
+              "$ref": "#/components/schemas/FeedEcosystem"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -11403,6 +11409,9 @@
           "published_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "not_compared": {
+            "$ref": "#/components/schemas/Gap"
           }
         },
         "required": [
@@ -17294,6 +17303,44 @@
         },
         "type": "object",
         "x-schema-from": "rampart/internal/domain.FeedProgress"
+      },
+      "FeedEcosystem": {
+        "properties": {
+          "loaded": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "records": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "loaded",
+          "name",
+          "records"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.FeedEcosystem"
+      },
+      "Gap": {
+        "properties": {
+          "ecosystem": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "release": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/analyzer/matcher.Gap"
       }
     }
   }

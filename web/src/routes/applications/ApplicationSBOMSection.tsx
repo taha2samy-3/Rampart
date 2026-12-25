@@ -35,6 +35,7 @@ import {
   Tr,
 } from '@/components';
 import { InstalledVersion, LatestVersion } from '@/features/packages/VersionCells';
+import { NotCompared } from '@/features/packages/NotCompared';
 import { isBehind, useApplicationPackages, type PackageRow } from '@/features/packages/packages';
 import { cn } from '@/lib/cn';
 import { relativeDays, absoluteDateTime } from '@/lib/format';
@@ -198,14 +199,16 @@ function Packages({ app, compared, onSelectFinding }: { app: ApplicationPage; co
 
   const vulnerable = all.filter((p) => p.vulnerabilities > 0).length;
   const behind = all.filter(isBehind).length;
+  // Before any comparison the line above the tabs says that nothing was compared; this is for the ones a comparison left out.
+  const left = compared ? all.filter((p) => p.not_compared).length : 0;
   // A package with an open vulnerability was compared by something, a scanner whose report was uploaded: "none open" then
   // says what is known. With no analysis and no vulnerability at all, "none" would be a promise nobody checked.
   const none = compared || vulnerable > 0 ? t('appSbom.none') : t('appSbom.notCompared');
   const manyAssets = new Set(all.map((p) => `${p.asset_id ?? ''}|${p.track ?? ''}`)).size > 1;
   const needle = search.trim().toLowerCase();
-  const rows = all.filter((p) => matches(p, needle) && (which === 'vulnerable' ? p.vulnerabilities > 0 : which === 'behind' ? isBehind(p) : true));
+  const rows = all.filter((p) => matches(p, needle) && (which === 'vulnerable' ? p.vulnerabilities > 0 : which === 'behind' ? isBehind(p) : which === 'left' ? Boolean(p.not_compared) : true));
   const selected = all.find((p) => keyOf(p) === picked);
-  const counts = [t('appSbom.count', { count: total }), vulnerable > 0 && t('appSbom.vulnerable', { count: vulnerable }), behind > 0 && t('appSbom.behind', { count: behind })].filter(Boolean).join(', ');
+  const counts = [t('appSbom.count', { count: total }), vulnerable > 0 && t('appSbom.vulnerable', { count: vulnerable }), behind > 0 && t('appSbom.behind', { count: behind }), left > 0 && t('appSbom.left', { count: left })].filter(Boolean).join(', ');
 
   return (
     <>
@@ -215,11 +218,12 @@ function Packages({ app, compared, onSelectFinding }: { app: ApplicationPage; co
           label={t('appSbom.show')}
           value={which}
           onValueChange={(v) => { setWhich(v); setLimit(STEP); }}
-          options={[{ value: 'all', label: t('appSbom.showAll') }, { value: 'vulnerable', label: t('appSbom.showVulnerable') }, { value: 'behind', label: t('appSbom.showBehind') }]}
+          options={[{ value: 'all', label: t('appSbom.showAll') }, { value: 'vulnerable', label: t('appSbom.showVulnerable') }, { value: 'behind', label: t('appSbom.showBehind') }, ...(left > 0 ? [{ value: 'left', label: t('appSbom.showLeft') }] : [])]}
         />
         <p className="m-0 text-15 text-ink-2">{counts}</p>
         {vulnerable > 0 && <Link to="/findings" search={{ q: `${appQuery(app)} state:open,under_investigation,affected` }} className="text-15 sm:ms-auto">{t('appSbom.allFindings')}</Link>}
       </div>
+      {left > 0 && <p className="m-0 mt-2 max-w-[90ch] text-15 text-ink-2"><NotCompared rows={all} /></p>}
       {truncated && <p className="m-0 mt-2 text-15">{t('appSbom.truncated', { shown: all.length, total })}</p>}
 
       {rows.length === 0 ? (
@@ -266,7 +270,7 @@ function Packages({ app, compared, onSelectFinding }: { app: ApplicationPage; co
                       )}
                       <Td className="@max-[731px]/list:hidden" title={licence}>{licence}</Td>
                       <Td align="end" className={p.vulnerabilities > 0 ? 'font-semibold' : 'text-ink-2'}>
-                        {p.vulnerabilities > 0 ? t('appSbom.open', { count: p.vulnerabilities }) : none}
+                        {p.vulnerabilities > 0 ? t('appSbom.open', { count: p.vulnerabilities }) : p.not_compared ? t('appSbom.notCompared') : none}
                       </Td>
                     </Tr>
                   );

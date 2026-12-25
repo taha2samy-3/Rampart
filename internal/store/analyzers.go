@@ -116,6 +116,57 @@ func durationMs(ms int) time.Duration { return time.Duration(ms) * time.Millisec
 
 var _ domain.AdvisorySummarizer = (*PostgresStore)(nil)
 
+// LoadedEcosystems lists the ecosystems that there are advisories of, a release of a distribution each on its own (Debian:12). It
+// steps through the index from one ecosystem to the next, and does not read the millions of rows between them.
+func (s *PostgresStore) LoadedEcosystems(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+		WITH RECURSIVE eco AS (
+			(SELECT ecosystem FROM vulnerability_affected ORDER BY ecosystem LIMIT 1)
+			UNION ALL
+			SELECT (SELECT va.ecosystem FROM vulnerability_affected va WHERE va.ecosystem > eco.ecosystem ORDER BY va.ecosystem LIMIT 1)
+			  FROM eco WHERE eco.ecosystem IS NOT NULL
+		) SELECT ecosystem FROM eco WHERE ecosystem IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// ComparedByExternal stands for any external analyzer in the answer of AssetsComparedByOthers.
+const ComparedByExternal = "external"
+
+// AssetsComparedByOthers lists, for the assets of an application, what else than the built-in matcher completed there: the
+// external analyzers of its SBOMs (ComparedByExternal) and the scanners whose reports were read.
+func (s *PostgresStore) AssetsComparedByOthers(ctx context.Context, tenantID, appID uuid.UUID) (map[uuid.UUID][]string, error) {
+	out := map[uuid.UUID][]string{}
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT b.asset_id, '`+ComparedByExternal+`' FROM sbom_analysis n
+			  JOIN sbom b ON b.id = n.sbom_id AND b.tenant_id = n.tenant_id
+			  JOIN asset a ON a.id = b.asset_id AND a.tenant_id = b.tenant_id
+			 WHERE n.tenant_id = $1 AND a.application_id = $2 AND n.analyzer_kind = 'external' AND n.state = 'completed'
+			UNION
+			SELECT sc.asset_id, sc.scanner_family FROM ingest_run_scope sc
+			  JOIN ingest_run r ON r.id = sc.ingest_run_id AND r.tenant_id = sc.tenant_id
+			 WHERE sc.tenant_id = $1 AND r.application_id = $2 AND r.format <> 'sbom-analysis' AND r.status IN ('completed', 'completed_with_errors')
+			ORDER BY 1, 2`, tenantID, appID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var asset uuid.UUID
+			var by string
+			if err := rows.Scan(&asset, &by); err != nil {
+				return err
+			}
+			out[asset] = append(out[asset], by)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // AdvisorySummary counts the affected ranges the matcher can match against, by ecosystem, leaving out advisories their source withdrew. The table is
 // global (no tenant's data), so the question is the same for everyone.
 func (s *PostgresStore) AdvisorySummary(ctx context.Context) (domain.AdvisorySummary, error) {
