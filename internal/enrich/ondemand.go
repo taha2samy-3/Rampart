@@ -118,7 +118,7 @@ func (o *OnDemand) Start(ctx context.Context, feed string, names []string) error
 		return err
 	}
 	var got bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, fnvKey("rampart/feed-sync")).Scan(&got); err != nil || !got {
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, FeedLock).Scan(&got); err != nil || !got {
 		conn.Release()
 		if err != nil {
 			return err
@@ -128,7 +128,7 @@ func (o *OnDemand) Start(ctx context.Context, feed string, names []string) error
 	syncer := NewFeedSyncer(o.pool)
 	syncer.clearStaleSyncing(ctx) // the lock is ours: whatever still says syncing is left over
 	if err := syncer.markSyncing(ctx, names); err != nil {
-		unlockAndRelease(o.base, conn, fnvKey("rampart/feed-sync"))
+		unlockAndRelease(o.base, conn, FeedLock)
 		return fmt.Errorf("marking the feeds as syncing: %w", err)
 	}
 	cfg := o.cfg
@@ -148,7 +148,7 @@ func (o *OnDemand) Start(ctx context.Context, feed string, names []string) error
 				syncer.clearStaleSyncing(cctx) // the server stops: the feeds that were waiting are what they were
 			}
 			syncer.clearSyncing(cctx, names)
-			unlockAndRelease(cctx, conn, fnvKey("rampart/feed-sync"))
+			unlockAndRelease(cctx, conn, FeedLock)
 		}()
 		if err := syncer.SyncAll(bg, cfg, o.log); err != nil {
 			o.log.Warn("feed sync (on demand) finished with errors", "feed", feed, "error", err)

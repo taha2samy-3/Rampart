@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/domain"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 )
 
@@ -56,6 +57,7 @@ func ProcessAttestationTickets(ctx context.Context, st AttestationTicketStore, t
 	work, err := st.ListAttestationTicketWork(ctx, now, AttestationTicketWindow, ticketBatch)
 	if err != nil {
 		log.Warn("attestation tickets: listing the work failed", "error", err)
+		schedule.Fail(ctx, err)
 		return 0, 0, 0
 	}
 	for _, w := range work {

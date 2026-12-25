@@ -17,6 +17,7 @@ import (
 	"rampart/internal/integrations"
 	"rampart/internal/jobs"
 	"rampart/internal/objectstore"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 	"rampart/internal/wasmstore"
 )
@@ -188,12 +189,14 @@ func ReportIngestRound(ctx context.Context, g *Gateway, src ReportIngestSource, 
 	tenants, err := src.ListTenantIDs(ctx)
 	if err != nil {
 		log.Warn("report ingest: listing tenants failed", "error", err)
+		schedule.Fail(ctx, err)
 		return
 	}
 	for _, t := range tenants {
 		objs, err := src.ListPoliciesByKind(ctx, t, domain.ReportIngestKind)
 		if err != nil {
 			log.Warn("report ingest: listing resources failed", "tenant", t, "error", err)
+			schedule.FailFor(ctx, t, err)
 			continue
 		}
 		for _, o := range objs {
@@ -220,12 +223,14 @@ func ReportIngestRound(ctx context.Context, g *Gateway, src ReportIngestSource, 
 			default:
 				state.Reason, state.Message = ReportIngestFailed, "the run could not be started; it is tried again"
 				log.Warn("report ingest: starting the run failed", "tenant", t, "namespace", o.Namespace, "name", o.Name, "error", err)
+				schedule.FailFor(ctx, t, err)
 			}
 			if prev != nil && prev.UploadKey == state.UploadKey && prev.Reason == state.Reason && prev.Message == state.Message && state.IngestRunID == nil {
 				continue // nothing new to say
 			}
 			if err := src.SaveReportIngestState(ctx, t, state); err != nil {
 				log.Warn("report ingest: recording the state failed", "tenant", t, "error", err)
+				schedule.FailFor(ctx, t, err)
 			}
 		}
 	}
@@ -233,31 +238,6 @@ func ReportIngestRound(ctx context.Context, g *Gateway, src ReportIngestSource, 
 
 // RunReportIngestLoop runs ReportIngestRound every interval while ctx lives; with a pool, one replica at a time.
 func RunReportIngestLoop(ctx context.Context, g *Gateway, src ReportIngestSource, pool *pgxpool.Pool, interval time.Duration, log *slog.Logger) {
-	const lockKey = int64(0x52414d50_52494e47) // "RAMPRING"
-	round := func() {
-		if pool != nil {
-			conn, err := pool.Acquire(ctx)
-			if err != nil {
-				return
-			}
-			defer conn.Release()
-			var got bool
-			if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&got); err != nil || !got {
-				return
-			}
-			defer func() { _, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, lockKey) }()
-		}
-		ReportIngestRound(ctx, g, src, log)
-	}
-	round()
-	tick := time.NewTicker(interval)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			round()
-		}
-	}
+	t := schedule.Task{ID: schedule.ReportIngest, Lock: 0x52414d50_52494e47, Every: interval, Pool: pool, Log: log} // "RAMPRING"
+	t.Loop(ctx, func(ctx context.Context) { ReportIngestRound(ctx, g, src, log) })
 }

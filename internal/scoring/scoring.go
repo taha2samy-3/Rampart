@@ -14,6 +14,7 @@ import (
 	"rampart/internal/domain"
 	"rampart/internal/enrich"
 	"rampart/internal/risk"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 )
 
@@ -410,6 +411,7 @@ var recomputeCheckEvery = 30 * time.Second
 func RecomputeChanged(ctx context.Context, sc *Scorer, sys store.Store, log *slog.Logger) int {
 	changed, err := sys.TenantsNeedingSLARecompute(ctx)
 	if err != nil {
+		schedule.Fail(ctx, err)
 		return 0
 	}
 	done := 0
@@ -417,10 +419,12 @@ func RecomputeChanged(ctx context.Context, sc *Scorer, sys store.Store, log *slo
 		n, err := sc.RecomputeSLA(ctx, t)
 		if err != nil {
 			log.Warn("sla recompute failed", "tenant", t, "error", err)
+			schedule.FailFor(ctx, t, err)
 			continue
 		}
 		if err := sc.store.ClearSLARecompute(ctx, t); err != nil {
 			log.Warn("sla recompute: clearing the flag failed", "tenant", t, "error", err)
+			schedule.FailFor(ctx, t, err)
 		}
 		log.Info("sla due dates recomputed after a policy change", "tenant", t, "findings", n)
 		done++
@@ -431,26 +435,12 @@ func RecomputeChanged(ctx context.Context, sc *Scorer, sys store.Store, log *slo
 // RunSweeper recomputes after a policy change every 30 seconds and marks breaches for every tenant every interval.
 // One replica works at a time (an advisory lock).
 func RunSweeper(ctx context.Context, sc *Scorer, sys store.Store, pool *pgxpool.Pool, interval time.Duration, log *slog.Logger) {
-	const lockKey = int64(0x52414d50_534c4121) // "RAMPSLA!"
-	locked := func(fn func()) {
-		if pool != nil {
-			conn, err := pool.Acquire(ctx)
-			if err != nil {
-				return
-			}
-			defer conn.Release()
-			var got bool
-			if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&got); err != nil || !got {
-				return
-			}
-			defer func() { _, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, lockKey) }()
-		}
-		fn()
-	}
-	sweep := func() {
+	task := schedule.Task{ID: schedule.Deadlines, Lock: 0x52414d50_534c4121, Every: interval, Pool: pool, Log: log} // "RAMPSLA!"
+	sweep := func(ctx context.Context) {
 		tenants, err := sys.ListTenantIDs(ctx)
 		if err != nil {
 			log.Warn("sla sweep: listing tenants failed", "error", err)
+			schedule.Fail(ctx, err)
 			return
 		}
 		// A tenant whose policy changed has every due date recomputed first, so the breaches below follow it.
@@ -459,21 +449,25 @@ func RunSweeper(ctx context.Context, sc *Scorer, sys store.Store, pool *pgxpool.
 		for _, t := range tenants {
 			if n, err := sc.MarkBreaches(ctx, t, now); err != nil {
 				log.Warn("sla sweep failed", "tenant", t, "error", err)
+				schedule.FailFor(ctx, t, err)
 			} else if n > 0 {
 				log.Info("sla breaches marked", "tenant", t, "count", n)
 			}
 			if _, err := sc.WarnDueSoon(ctx, t, now); err != nil {
 				log.Warn("sla warning failed", "tenant", t, "error", err)
+				schedule.FailFor(ctx, t, err)
 			}
 			if _, err := sc.WarnExpiringAcceptances(ctx, t, now); err != nil {
 				log.Warn("acceptance expiry warning failed", "tenant", t, "error", err)
+				schedule.FailFor(ctx, t, err)
 			}
 			if _, err := sc.WarnExpiringAttestations(ctx, t, now); err != nil {
 				log.Warn("attestation expiry warning failed", "tenant", t, "error", err)
+				schedule.FailFor(ctx, t, err)
 			}
 		}
 	}
-	locked(sweep)
+	task.Once(ctx, sweep)
 	fast := time.NewTicker(min(recomputeCheckEvery, interval))
 	defer fast.Stop()
 	slow := time.NewTicker(interval)
@@ -483,12 +477,12 @@ func RunSweeper(ctx context.Context, sc *Scorer, sys store.Store, pool *pgxpool.
 		case <-ctx.Done():
 			return
 		case <-fast.C:
-			locked(func() {
+			task.Locked(ctx, func(ctx context.Context) {
 				RecomputeChanged(ctx, sc, sys, log)
 				announceCampaigns(ctx, sc, sys, log)
 			})
 		case <-slow.C:
-			locked(sweep)
+			task.Once(ctx, sweep)
 		}
 	}
 }

@@ -31,6 +31,7 @@ const ComplianceRoute = lazy(() => import('@/routes/compliance/ComplianceRoute')
 const IngestionRoute = lazy(() => import('@/routes/ingestion/IngestionRoute').then((m) => ({ default: m.IngestionRoute })));
 const AboutRoute = lazy(() => import('@/routes/about/AboutRoute').then((m) => ({ default: m.AboutRoute })));
 const FeedsRoute = lazy(() => import('@/routes/feeds/FeedsRoute').then((m) => ({ default: m.FeedsRoute })));
+const JobsRoute = lazy(() => import('@/routes/jobs/JobsRoute').then((m) => ({ default: m.JobsRoute })));
 const TicketingRoute = lazy(() => import('@/routes/ticketing/TicketingRoute').then((m) => ({ default: m.TicketingRoute })));
 const NotifiersRoute = lazy(() => import('@/routes/notifiers/NotifiersRoute').then((m) => ({ default: m.NotifiersRoute })));
 const InventoryRoute = lazy(() => import('@/routes/inventory/InventoryRoute').then((m) => ({ default: m.InventoryRoute })));
@@ -213,6 +214,7 @@ const complianceRoute = createRoute({
 const reportsRoute = createRoute({ getParentRoute: () => appRoute, path: '/reports', component: ReportsRoute });
 const policiesRoute = createRoute({ getParentRoute: () => appRoute, path: '/policies', component: PoliciesRoute });
 const aboutRoute = createRoute({ getParentRoute: () => appRoute, path: '/about', component: AboutRoute });
+const jobsRoute = createRoute({ getParentRoute: () => appRoute, path: '/jobs', component: JobsRoute });
 const feedsRoute = createRoute({ getParentRoute: () => appRoute, path: '/feeds', component: FeedsRoute });
 const ticketingRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -248,7 +250,7 @@ const vulnerabilityRoute = createRoute({
   },
 });
 
-const BUILT = new Set(['reports', 'parsers', 'policies', 'findings', 'ingestion', 'workflow', 'overview', 'applications', 'administration', 'compliance', 'feeds', 'ticketing', 'notifiers', 'inventory', 'vulnerabilities']);
+const BUILT = new Set(['reports', 'parsers', 'policies', 'findings', 'ingestion', 'workflow', 'overview', 'applications', 'administration', 'compliance', 'feeds', 'jobs', 'ticketing', 'notifiers', 'inventory', 'vulnerabilities']);
 const placeholderRoutes = NAV_ITEMS.filter((n) => !BUILT.has(n.id)).map((item) =>
   createRoute({ getParentRoute: () => appRoute, path: item.path, component: () => <NotBuilt item={item} /> }),
 );
@@ -278,6 +280,7 @@ const routeTree = rootRoute.addChildren([
     policiesRoute,
     reportsRoute,
     feedsRoute,
+    jobsRoute,
     ticketingRoute,
     notifiersRoute,
     identityProvidersRoute,

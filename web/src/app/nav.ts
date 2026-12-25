@@ -1,6 +1,6 @@
 import type { ComponentType, SVGProps } from 'react';
 import {
-  IconAdmin, IconApplications, IconCompliance, IconFeeds, IconFindings, IconIngestion, IconInventory,
+  IconAdmin, IconApplications, IconCompliance, IconFeeds, IconFindings, IconIngestion, IconInventory, IconJobs,
   IconNotifiers, IconOverview, IconParsers, IconPolicies, IconReports, IconTicketing, IconVulnerabilities, IconWorkflow,
 } from '@/components/icons';
 
@@ -28,6 +28,7 @@ export const NAV_GROUPS: NavItem[][] = [
     { id: 'compliance', path: '/compliance', icon: IconCompliance, phase: 2, what: 'Framework views with per-control status.' },
     { id: 'ingestion', path: '/ingestion', icon: IconIngestion, phase: 1, what: 'Ingest runs and what each one changed.' },
     { id: 'parsers', path: '/parsers', icon: IconParsers, phase: 1, what: 'The parsers that read reports and SBOMs, and the analyzers that look for vulnerabilities.' },
+    { id: 'jobs', path: '/jobs', icon: IconJobs, phase: 5, what: 'What works in the background: the queue and the schedule.' },
   ],
   [
     { id: 'policies', path: '/policies', icon: IconPolicies, phase: 2, what: 'Risk and SLA policies; automation rules and exceptions follow in Phase 5.' },

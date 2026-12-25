@@ -8,6 +8,7 @@ import {
   IconBell, IconChevronDown, Logo, Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem,
   MenuSeparator, MenuTrigger, SearchField, useToast,
 } from '@/components';
+import { JobsMenu } from '@/features/jobs/JobsMenu';
 import { shortAge } from '@/lib/format';
 import { useTheme, type ThemePreference } from '@/lib/theme';
 import { useSession } from './session';
@@ -221,6 +222,7 @@ export function TopBar() {
       <div className="flex min-w-0 flex-1 justify-center" aria-label={t('shell.search')}>
         <GlobalSearch />
       </div>
+      <JobsMenu />
       <Notifications />
       <UserMenu />
     </header>

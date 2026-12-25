@@ -1,7 +1,7 @@
 const NAME: Record<string, string> = {
   actionlint: 'actionlint', bandit: 'Bandit', checkov: 'Checkov', codeql: 'CodeQL', cyclonedx: 'CycloneDX', 'dependency-check': 'Dependency-Check',
   dependencycheck: 'Dependency-Check', eslint: 'ESLint', gitleaks: 'Gitleaks', gosec: 'gosec', grype: 'Grype', kics: 'KICS', 'kube-bench': 'kube-bench',
-  kubebench: 'kube-bench', nuclei: 'Nuclei', openvex: 'OpenVEX', policyreport: 'Policy reports', prowler: 'Prowler', semgrep: 'Semgrep', snyk: 'Snyk',
+  kubebench: 'kube-bench', nuclei: 'Nuclei', openvex: 'OpenVEX', policyreport: 'Policy reports', prowler: 'Prowler', sarif: 'SARIF', semgrep: 'Semgrep', snyk: 'Snyk',
   sonarqube: 'SonarQube', 'sonarqube-hotspots': 'SonarQube hotspots', spdx: 'SPDX', syft: 'Syft', trivy: 'Trivy', trivyoperator: 'Trivy Operator',
   trufflehog: 'TruffleHog', zap: 'ZAP',
 };

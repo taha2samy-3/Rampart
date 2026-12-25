@@ -49,7 +49,7 @@ No global client-state library. URL holds view state, TanStack Query holds serve
 
 ## 4. Information architecture
 
-Top bar: tenant switcher, hierarchy scope picker (business unit filter applied to every page), global search (`/`), command palette (`Ctrl/⌘+K`), notifications, user menu.
+Top bar: tenant switcher, hierarchy scope picker (business unit filter applied to every page), global search (`/`), command palette (`Ctrl/⌘+K`), what runs in the background (D261), notifications, user menu.
 
 Left navigation, in this order:
 
@@ -65,8 +65,9 @@ Left navigation, in this order:
 | **Compliance** | Frameworks (OWASP Top 10, CWE Top 25, PCI DSS, ISO 27001, SSDF, ASVS), per-control status, evidence export |
 | **Ingestion** | Ingest runs and the upload, the reports asked for from object storage (D249), and those read in a cluster (D236). Scan sources are on the application page (Sources tab) |
 | **Parsers** | Report parsers by category, SBOM readers, analyzers (services and the built-in matcher) with Test and history; a mapping parser's package (runtime, version, error, used by) in its inspector (D141, D143, D154) |
+| **Jobs** | What works in the background, for every member. *Queue*: for reports, SBOM analyses and notifications, what runs, how much waits, and the last twenty jobs that ended, each with its result, its error and a link to what it made. *Schedule*: each task that Rampart repeats by itself, how its last run went, its runs of the last six hours and when it is due. The icon in the top bar has the short form on every screen (D261) |
 | **Policies** | Risk, SLA, Automation (with simulate results), Dedup, Exceptions, Retention |
-| **Feeds** | Where the vulnerability data comes from: each feed, its last sync, its records, Sync and Test, the ClusterFeed in force (D135); advisory sources |
+| **Feeds** | Where the vulnerability data comes from: each feed, its last sync, its records, Sync and Test, the ClusterFeed in force (D135); which feed is read now, how far it is and in which order the others follow (D257); the ecosystems of OSV and which are not loaded (D259); advisory sources; the package registries (D175) |
 | **Ticketing** | Trackers (`ClusterExternalTracker`, `ExternalTracker`) with Test, connections to them (filtered by the connector `kind` the server sends), and the tickets: waiting, failed, opened (docs/49, D152, D253) |
 | **Notifiers** | Notifier connectors (Slack, Teams, email, webhook, plugin), notifier packages, and the catalogue filtered to notifiers. `/integrations` redirects here. Not called "Notifications": that is the person's inbox under the bell (D45, D154) |
 | **Administration** | Users, Teams, Access bindings, Identity providers, Audit log, Tenant settings, AI assistants (how to connect one, who has, and an end to it, D242), API access (guidance; there is no token API, D82) |
@@ -90,8 +91,8 @@ Objects managed by a CRD show a "Managed by Kubernetes" badge with the namespace
 
 ### Application page
 - Summary cards (open by band, risk, SLA adherence, MTTR, last scan per category), trend chart, top findings, owners, business context tags.
-- Coverage tab: a matrix of assets × scan categories with last-scan age.
-- SBOM tab: components table, licence summary, dependency tree, link to the Dependency-Track project when mapped.
+- Scan coverage, on the Overview tab: one side of a drawing and one row of a table for each kind of testing, with the tools that did it and when. It tells apart: something is open, clean, not certain (the tool can check this kind and its report does not say that it did), not tested, and older than 30 days (D258).
+- SBOM tab: the packages with their newest version, age, licence and open vulnerabilities, the licence summary, the dependency tree and the history. A package that nothing could compare says "Not compared" and why, and can be filtered for (D259).
 
 ### Dependency-Track source page
 Removed with Dependency-Track (D129). Matching packages to vulnerabilities is the analyzers' work (D143); the page that shows it is the Analyzers tab on Parsers.

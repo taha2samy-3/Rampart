@@ -764,7 +764,7 @@ func RunScheduler(ctx context.Context, pool *pgxpool.Pool, cfg FeedConfig, log *
 	cfg.defaults()
 	cfg.OnlyDue = true
 	syncer := NewFeedSyncer(pool)
-	lockKey := int64(fnvKey("rampart/feed-sync"))
+	lockKey := FeedLock
 	every := cfg.checkEvery()
 
 	// round reports whether it ran: not when another replica is syncing.

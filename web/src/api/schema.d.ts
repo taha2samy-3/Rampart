@@ -3804,6 +3804,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What works in the background: the queue of the tenant, and the tasks that run on a schedule */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobsResponse"];
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/feeds": {
         parameters: {
             query?: never;
@@ -10553,6 +10616,59 @@ export interface components {
             ecosystem?: string;
             reason: string;
             release?: string;
+        };
+        BackgroundJob: {
+            /** Format: uuid */
+            application_id?: string;
+            application_name?: string;
+            application_slug?: string;
+            /** Format: date-time */
+            at: string;
+            attempt: number;
+            duration_ms?: number;
+            error?: string;
+            id: number;
+            kind: string;
+            max_attempts: number;
+            name: string;
+            /** Format: date-time */
+            next_try_at?: string;
+            /** Format: uuid */
+            run_id?: string;
+            state: string;
+        };
+        JobLane: {
+            kind: string;
+            last?: components["schemas"]["BackgroundJob"];
+            retrying: number;
+            running: number;
+            waiting: number;
+        };
+        JobsResponse: {
+            lanes: components["schemas"]["JobLane"][];
+            recent: components["schemas"]["BackgroundJob"][];
+            running: components["schemas"]["BackgroundJob"][];
+            schedule: components["schemas"]["ScheduledTask"][];
+        };
+        ScheduledTask: {
+            duration_ms?: number;
+            every_seconds: number;
+            id: string;
+            /** Format: date-time */
+            last_at?: string;
+            last_ok?: boolean;
+            /** Format: date-time */
+            next_at?: string;
+            reason?: string;
+            runs: components["schemas"]["ScheduledTaskRun"][];
+            state: string;
+            /** Format: date-time */
+            steady_since?: string;
+        };
+        ScheduledTaskRun: {
+            /** Format: date-time */
+            at: string;
+            ok: boolean;
         };
     };
     responses: never;

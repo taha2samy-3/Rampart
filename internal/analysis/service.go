@@ -29,6 +29,7 @@ import (
 	"rampart/internal/ingest"
 	"rampart/internal/integrations"
 	"rampart/internal/jobs"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 	"rampart/internal/telemetry"
 )
@@ -345,6 +346,7 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 		all, err := s.analyzers(ctx, tenantID)
 		if err != nil {
 			s.log.Warn("analysis sweep: listing the analyzers failed", "tenant", tenantID, "error", err)
+			schedule.FailFor(ctx, tenantID, err)
 			continue
 		}
 		for _, e := range usable(all) {
@@ -358,12 +360,14 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 			due, err := s.store.ListDueSBOMs(ctx, tenantID, e.ref, before, now.Add(-s.cfg.FailedRetryAfter), budget)
 			if err != nil {
 				s.log.Warn("analysis sweep: finding the SBOMs that are due failed", "tenant", tenantID, "analyzer", e.ref.Name, "error", err)
+				schedule.FailFor(ctx, tenantID, err)
 				continue
 			}
 			for _, id := range due {
 				ok, err := s.enqueueOne(ctx, tenantID, id, e.ref, domain.TriggerScheduled)
 				if err != nil {
 					s.log.Warn("analysis sweep: queueing failed", "tenant", tenantID, "analyzer", e.ref.Name, "error", err)
+					schedule.FailFor(ctx, tenantID, err)
 					break
 				}
 				if ok {

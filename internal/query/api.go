@@ -309,6 +309,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/connectors", a.handleListConnectors)
 	routes.HandleFunc("GET /api/v1/connectors/catalogue", a.handleConnectorCatalogue)
 	routes.HandleFunc("GET /api/v1/integration-packages", a.handleListPackages)
+	routes.HandleFunc("GET /api/v1/jobs", a.handleListJobs)
 	routes.HandleFunc("GET /api/v1/feeds", a.handleListFeeds)
 	routes.HandleFunc("POST /api/v1/feeds/test-connection", a.handleTestFeedsConnection)
 	routes.HandleFunc("GET /api/v1/feeds/test-connection", a.handleTestFeedsConnection)

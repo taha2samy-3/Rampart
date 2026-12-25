@@ -16,6 +16,7 @@ import (
 
 	"rampart/internal/domain"
 	"rampart/internal/registry"
+	"rampart/internal/schedule"
 	"rampart/internal/store"
 )
 
@@ -274,45 +275,24 @@ func truncate(s string, n int) string {
 
 // Run sweeps every tenant every interval while ctx lives. With a pool, an advisory lock keeps one replica sweeping.
 func Run(ctx context.Context, s *Sweeper, pool *pgxpool.Pool, interval time.Duration) {
-	const lockKey = int64(0x52414d50_504b4721) // "RAMPPKG!"
-	round := func() {
-		if pool != nil {
-			conn, err := pool.Acquire(ctx)
-			if err != nil {
-				return
-			}
-			defer conn.Release()
-			var got bool
-			if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&got); err != nil || !got {
-				return
-			}
-			defer func() { _, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, lockKey) }()
-		}
+	task := schedule.Task{ID: schedule.PackageVersions, Lock: 0x52414d50_504b4721, Every: interval, Pool: pool, Log: s.Log} // "RAMPPKG!"
+	task.Loop(ctx, func(ctx context.Context) {
 		tenants, err := s.Store.ListTenantIDs(ctx)
 		if err != nil {
 			s.Log.Warn("package registry sweep: listing tenants failed", "error", err)
+			schedule.Fail(ctx, err)
 			return
 		}
 		for _, t := range tenants {
 			n, err := s.Tenant(ctx, t)
 			if err != nil {
 				s.Log.Warn("package registry sweep failed", "tenant", t, "error", err)
+				schedule.FailFor(ctx, t, err)
 				continue
 			}
 			if n > 0 {
 				s.Log.Info("package registry sweep", "tenant", t, "packages", n)
 			}
 		}
-	}
-	round()
-	tick := time.NewTicker(interval)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			round()
-		}
-	}
+	})
 }

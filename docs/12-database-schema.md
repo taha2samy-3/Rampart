@@ -74,6 +74,43 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | `sbom_component.license_expression` (valid SPDX expression or null) and `license_ids` (SPDX ids named), beside the raw `licenses` (66) | D158 |
 > | Kind `license_group` in `cluster_policy` and `policy_object` (67) | D158 |
 > | `sbom_component.cpe`, `supplier`, `authors` (text[]), `publisher`, `copyright`, `component_type`, `external_refs` (JSONB), all nullable; `tenant.internal_packages` (text[], default empty), written by the system role (68) | D160 |
+> | `ticket_tracker`, the `TicketTracker` resources of a tenant (69) | docs/49, D152 |
+> | `application.type` admits `machine`; kinds `package_registry` and `component_policy`; `tenant_snapshot`, one row for each day, tenant and application (70) | D175, D201, D202, D207 |
+> | Kind `ReportIngest`; `application.team`, `on_call`, `labels` (71) | D176, D177 |
+> | `saml_assertion_seen`, global: an assertion is accepted once (72) | D172 |
+> | `application.release_tags`; `application_release`, one row for each release (73) | D173 |
+> | `package_latest`: the newest version of a package, as the tenant's registries say it; `package_metadata` of 70, which nothing used, is dropped (74) | D175 |
+> | `report_ingest_state`: what the server last did with a `ReportIngest` (75) | D177 |
+> | `application_codeowners`; `finding.codeowners`, `owner_source` (76) | D186 |
+> | `notification.recipient`: one member, or null for everybody (77) | D188 |
+> | The runtime roles lose their rights on the partitions of `finding_event` and `audit_event`: only the parents have row-level security (78) | D191 |
+> | `application_catalog_entity`: the Backstage entity of an application (79) | D193 |
+> | `build_provenance`: provenance that was verified; `application.provenance_signers` (80) | D194 |
+> | Indexes of `rule:` and `cve:` (81), again after row-level security kept one from being used (89), and those a page of findings is read from (90) | D197, D218, D219 |
+> | `identity_provider.sealed_secrets` (82) | D198 |
+> | `session.idp_id`, `idp_name`, `idp_subject`, `idp_session`, `idp_token` for logout from either side (83); `idp_groups` (88); `idle_timeout_seconds` (94) | D199, D213, D227 |
+> | `sbom_analysis` also for component policies, with `input_digest` (84) | D202 |
+> | `vulnerability.description_source`, `cvss_source`, `cwes_source` (85) | D203 |
+> | `spdx_license`, global (86) | D204 |
+> | `application.hostname` for a machine (87) | D207 |
+> | Kinds `AccessBinding` and `ClusterAccessBinding` (88) | D213 |
+> | `tenant_snapshot.components_direct`, `components_vulnerable`, `license_groups`; null on days counted before (91) | D221 |
+> | `package_version_published`: when each installed version was published (92) | D222 |
+> | `vulnerability_affected.cves`: which CVEs of an advisory concern a release (93) | D216 |
+> | Kinds of the automation policies; `automation_match`: what a policy did, or would have done, to a finding (95); `notify_batch`, and `gate_policy` and `gate_reason` on `ingest_run_result` (96) | D228, D230 |
+> | Kind `Exception`; `exception_state`; `risk_acceptance.exception_ref` (97) | D231 |
+> | Kind `CustomRole`; `access_binding.role` admits `custom:<name>` (98) | D234 |
+> | `scim_user`, `scim_group`, `scim_group_member`; `tenant_member.last_sign_in_at` (99) | D235 |
+> | Kind `ClusterScanSource`; `cluster_report_state` for each workload and resource, `cluster_scan_source_status` (100) | D236 |
+> | Kinds of the dedup policies; `finding.cross_tool`; `dedup_state` (101) | D237 |
+> | `running_image`: which workload runs which image, replaced at every look (102) | D238 |
+> | `finding.decision`: the row of the SLA policy's decision table that holds (103) | D239 |
+> | `finding_group.due_on`, `contact`, `query`, `closed_at`, `closed_by`, `announced`: a group with a date is a campaign (104) | D240 |
+> | Kind `ScheduledReport`; `report_schedule`, `report` (105) | D241 |
+> | `assistant_grant`: what a person lets an AI assistant do, with hashes of its secrets (106) | D242 |
+> | Kinds of the retention policies and `HierarchyNode`; `hierarchy_node.managed_by`, `resource_namespace`, `resource_name` (107) | D244 |
+> | `feed_state.queue_position`, `started_at`, `finished_at`, `duration_ms`, `progress`, `first_sync` (108) | D257 |
+> | `scheduled_task`, one row for each task that repeats by itself, and `scheduled_task_run`, its runs of the last day; both are the platform's, written by the system role (109) | D261 |
 >
 > From schema version 6 on, each decision in 16 names its migration; `internal/store/migrations` is the DDL.
 
@@ -327,7 +364,7 @@ control_status (tenant_id, application_id, taxonomy_id text, taxon_id text, open
 
 ## Jobs
 
-River's own tables (`river_job`, `river_queue`, `river_leader`) live in schema `river`. Queues: `parse`, `enrich`, `policy`, `notify`, `dtrack-sync`, `dtrack-push`, `maintenance`.
+River's own tables (`river_job`, `river_queue`, `river_leader`) live in the schema `river`. They have no row-level security: a query for a tenant names it, `args @> {"tenant_id": …}`. The kinds of jobs are `parse` (a report), `analyze_sbom` and `notify_delivery`. A job that ended is kept for a day, one that was given up for a week. What repeats by itself is not a job of River: it is a loop under an advisory lock, one replica at a time, recorded in `scheduled_task` (D261).
 
 ## Sizing notes
 

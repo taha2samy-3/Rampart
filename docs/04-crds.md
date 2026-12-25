@@ -634,8 +634,50 @@ spec:
       X-Environment: "production"
 ```
 
-### Dependency-Track (`Connector` type `dependencyTrack` + `ScanSource` type `apiPull`)
-The connector holds the API endpoint and key; the scan source holds project filters, mapping rules, webhook, triage sync and SBOM forwarding settings. Full example and field reference: [10-dependency-track-integration.md](10-dependency-track-integration.md) §8. Status reports discovered, mapped and unmapped project counts, last event time, missing DT permissions and pending write-backs.
+### `ExternalAnalyzer` / `ClusterExternalAnalyzer`
+A service that looks for vulnerabilities in the packages of an SBOM, for example `sonatype-analyzer` or `trivy-analyzer`. Rampart sends it packages over gRPC and keeps what it answers. Full account: [38-analyzers.md](38-analyzers.md) (D143, D256).
+```yaml
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterExternalAnalyzer
+metadata: {name: trivy}
+spec:
+  service: {name: trivy-analyzer, namespace: rampart-system, port: 50051}   # or endpoint, for one that is not a Service
+  timeoutSeconds: 60
+  tls: {caSecretRef: {name: analyzer-ca}}
+  auth: {secretRef: {name: analyzer-token}}
+```
+
+### `SBOMAnalyzer` / `ClusterSBOMAnalyzer`
+The matcher inside the server: it compares packages with the advisories that the feeds loaded, and calls nobody. `engine` is `hybrid` by default; `rules` has `minConfidence`, `includePreRelease` and `matchDirectOnly`; `sources` says which advisories count. The chart installs one for every tenant (D144, D257).
+
+### `SBOMParser` / `ClusterSBOMParser`
+A reader of one SBOM or VEX format (`cyclonedx`, `spdx`, `syft`, `openvex`), as a WebAssembly module like a `ClusterParser`. `options.extractVulnerabilities` turns the vulnerabilities that a document states into findings, and `options.extractVEX` its statements; both are off unless the resource switches them on, and the chart does so for the second one where the format has statements. Full account: [47-crd-driven-sbom-and-openvex-parsers-architecture.md](47-crd-driven-sbom-and-openvex-parsers-architecture.md).
+
+### `PackageRegistry` / `ClusterPackageRegistry`
+Where the newest version of a package, and the date of the installed one, are asked (D175, D222). A tenant that declares none is asked about nothing.
+```yaml
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: PackageRegistry
+metadata: {name: npm-internal, namespace: acme-shop}
+spec:
+  ecosystem: npm                       # npm | pypi | maven | golang | cargo | nuget | rubygems
+  url: https://npm.acme.example        # omitted: the public registry of the ecosystem
+  internal: true                       # these packages are asked here only: their names never reach a public registry
+  packages: ["@acme/*"]
+  resolutionOrder: 0                   # lower is asked first; the first that has the package answers
+  cacheValidity: 24h
+  rateLimitPerMinute: 60
+  credentialsSecretRef: {name: npm-reader}
+```
+
+### `LicenseGroup` / `ClusterLicenseGroup`
+A named set of SPDX licence ids, with `basis` for where the grouping comes from. A component is in the group when every way to comply with its expression involves a licence of the group: for `A OR B` both have to be in it, for `A AND B` one is enough (D158). Example: [examples/license-groups.yaml](examples/license-groups.yaml).
+
+### `ExternalTracker` / `ClusterExternalTracker`, and `TicketTracker`
+The first two name a container that talks to one ticket platform, over gRPC or HTTP; a tenant's own has to be a `service`, never an `endpoint`. `TicketTracker` binds a tenant to one: its credentials, the project, which findings get a ticket (`ticketing.onCritical`, `minBand`, `maxPerHour`) and whether the platform's changes come back (`twoWaySync`). Full account: [49-containerized-ticketing-architecture.md](49-containerized-ticketing-architecture.md) (D152).
+
+### Dependency-Track
+Removed (D129, D156). Its work is done by the analyzers above.
 
 ### `IdentityProvider` / `ClusterIdentityProvider`
 OIDC or SAML configuration per tenant or platform-wide. Full reference: [14-sso-and-identity.md](14-sso-and-identity.md) §7.
