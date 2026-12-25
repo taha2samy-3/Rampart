@@ -9,12 +9,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"rampart/internal/domain"
 	"rampart/internal/enrich"
@@ -393,5 +397,100 @@ func TestEPSS_TheSameFileWritesNothing_OnPostgreSQL(t *testing.T) {
 	}
 	if next := load("2026-12-02", "0.123456"); next == first {
 		t.Error("the scores of a new day were not written")
+	}
+}
+
+// metricReader reads the metrics of this process. The instruments bind to the first provider that is set, so there is one.
+var metricReader = sync.OnceValue(func() *metric.ManualReader {
+	r := metric.NewManualReader()
+	otel.SetMeterProvider(metric.NewMeterProvider(metric.WithReader(r)))
+	return r
+})
+
+// The alert for a stale feed reads when each feed last synced. A feed that fails since is the one to be told about, so it is
+// reported too, also by a server that started after its last good sync.
+func TestFeeds_AFailingFeedStillSaysWhenItLastSynced_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, sys := setupStores(t, ctx)
+	resetFeedState(ctx, t, sys.Pool())
+	last := time.Now().Add(-20 * time.Hour).Truncate(time.Second)
+	if _, err := sys.Pool().Exec(ctx, `INSERT INTO feed_state (feed, status, error, last_sync) VALUES ('cisa_kev', 'error', 'status 403', $1)`, last); err != nil {
+		t.Fatal(err)
+	}
+	reader := metricReader()
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no", http.StatusForbidden) }))
+	defer down.Close()
+	run, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		enrich.RunScheduler(run, sys.Pool(), enrich.FeedConfig{AllowLoopback: true, NVDDisabled: true, Interval: time.Hour, KEVURL: down.URL, EPSSURL: down.URL}, slog.Default())
+	}()
+	defer func() { stop(); <-done }()
+	reported := func() (at float64) {
+		var rm metricdata.ResourceMetrics
+		if err := reader.Collect(ctx, &rm); err != nil {
+			t.Fatal(err)
+		}
+		for _, sm := range rm.ScopeMetrics {
+			for _, m := range sm.Metrics {
+				g, ok := m.Data.(metricdata.Gauge[float64])
+				if m.Name != "rampart.feed.last.success" || !ok {
+					continue
+				}
+				for _, p := range g.DataPoints {
+					if v, _ := p.Attributes.Value("feed"); v.AsString() == "cisa_kev" {
+						at = p.Value
+					}
+				}
+			}
+		}
+		return at
+	}
+	for end := time.Now().Add(10 * time.Second); reported() != float64(last.Unix()); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the last good sync of a feed that fails is reported as %v, want %d", reported(), last.Unix())
+		}
+	}
+}
+
+// A server that stops during a sync asked for on the page: the feed being read failed, and one that was waiting is what it was.
+func TestOnDemandRound_AServerThatStopsLeavesTheWaitingFeeds_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, sys := setupStores(t, ctx)
+	resetFeedState(ctx, t, sys.Pool())
+	if _, err := sys.Pool().Exec(ctx, `INSERT INTO feed_state (feed, status, records, last_sync) VALUES ('first_epss', 'success', 7, NOW())`); err != nil {
+		t.Fatal(err)
+	}
+	inKEV := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(inKEV)
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	server, stop := context.WithCancel(ctx)
+	defer stop()
+	od := enrich.NewOnDemand(server, sys.Pool(), enrich.FeedConfig{AllowLoopback: true, NVDDisabled: true, KEVURL: srv.URL, EPSSURL: srv.URL}, slog.Default())
+	if err := od.Start(ctx, "", []string{"cisa_kev", "first_epss"}); err != nil {
+		t.Fatal(err)
+	}
+	<-inKEV
+	if e := feedStates(ctx, t, sys)["first_epss"]; e.Status != "queued" {
+		t.Fatalf("it waits: %+v", e)
+	}
+	stop()
+	for end := time.Now().Add(10 * time.Second); feedStates(ctx, t, sys)["first_epss"].Status == "queued"; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the feed is still in the queue of a server that stopped")
+		}
+	}
+	got := feedStates(ctx, t, sys)
+	if e := got["first_epss"]; e.Status != "success" || e.Error != nil || e.Records != 7 {
+		t.Errorf("nothing happened to the one that waited: %+v", e)
+	}
+	if k := got["cisa_kev"]; k.Status != "error" {
+		t.Errorf("the one being read was cut off: %+v", k)
 	}
 }
