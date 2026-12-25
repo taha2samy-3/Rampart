@@ -17,6 +17,7 @@ import (
 	"rampart/internal/config/apply"
 	"rampart/internal/crosstool"
 	"rampart/internal/domain"
+	"rampart/internal/store"
 	"rampart/internal/exception"
 	"rampart/internal/report"
 	"rampart/internal/risk"
@@ -1628,7 +1629,9 @@ func (r *ConnectorReconciler) Finalize(ctx context.Context, cr *ConnectorCR) (*C
 		}
 	}
 
-	if err := r.store.DeleteConnector(ctx, tenant.ID, cr.Metadata.Name); err != nil {
+	// A connector that was refused was never stored, and one whose removal was cut short is gone already. Both are done: an
+	// error here would keep the finalizer, and the resource could never be deleted.
+	if err := r.store.DeleteConnector(ctx, tenant.ID, cr.Metadata.Name); err != nil && !errors.Is(err, store.ErrConnectorNotFound) {
 		return nil, false, err
 	}
 	return nil, true, nil

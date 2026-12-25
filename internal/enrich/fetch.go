@@ -22,7 +22,7 @@ import (
 
 // Default upstream locations. Each can be pointed at an internal mirror (air-gapped installs, doc 15).
 const (
-	DefaultKEVURL     = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+	DefaultKEVURL     = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 	DefaultEPSSURL    = "https://epss.cyentia.com/epss_scores-current.csv.gz"
 	DefaultOSVBaseURL = "https://osv-vulnerabilities.storage.googleapis.com"
 )

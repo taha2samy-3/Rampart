@@ -9,7 +9,7 @@ spec:
   egress: allow                     # allow (default) | deny: with deny, a feed runs only if it names a mirror url
   storageMode: lightweight          # lightweight (default) | full | standalone
   kev:                              # CISA Known Exploited Vulnerabilities  -> factor KEV, and the CISA due date of the SLA
-    url: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"   # required, http(s)
+    url: "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"   # required, http(s)
   epss:                             # FIRST EPSS  -> factors EPSS_HIGH and EPSS_MODERATE
     url: "https://epss.cyentia.com/epss_scores-current.csv.gz"                                    # required, http(s)
   nvd:                              # NVD: CVE descriptions, CVSS, CWE

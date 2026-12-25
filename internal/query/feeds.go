@@ -67,7 +67,7 @@ type FeedSyncResponse struct {
 }
 
 const (
-	defaultKEVURL  = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+	defaultKEVURL  = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 	defaultEPSSURL = "https://epss.cyentia.com/epss_scores-current.csv.gz"
 	defaultNVDURL  = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 	defaultOSVURL  = "https://osv-vulnerabilities.storage.googleapis.com"

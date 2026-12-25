@@ -153,6 +153,9 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 		skip := true
 		opts.Controller.SkipNameValidation = &skip
 	}
+	// The libraries under controller-runtime log through its global logger, not the manager's. Unset, their messages are lost and
+	// a stack trace that looks like a crash is printed.
+	ctrl.SetLogger(opts.Logger)
 	mgr, err := ctrl.NewManager(cfg.REST, opts)
 	if err != nil {
 		return nil, fmt.Errorf("operator: creating manager: %w", err)

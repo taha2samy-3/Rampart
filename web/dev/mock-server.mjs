@@ -1345,7 +1345,7 @@ const server = http.createServer((req, res) => {
     if (p === '/api/v1/feeds/test-connection') {
       const feedParam = url.searchParams.get('feed');
       const allResults = [
-        { name: 'cisa_kev', url: 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json', reachable: true, status_code: 200, latency_ms: 64, message: 'Upstream reachable (HTTP 200 OK)' },
+        { name: 'cisa_kev', url: 'https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json', reachable: true, status_code: 200, latency_ms: 64, message: 'Upstream reachable (HTTP 200 OK)' },
         { name: 'first_epss', url: 'https://epss.cyentia.com/epss_scores-current.csv.gz', reachable: true, status_code: 200, latency_ms: 110, message: 'Upstream reachable (HTTP 200 OK)' },
         { name: 'nvd', url: 'https://services.nvd.nist.gov/rest/json/cves/2.0', reachable: true, status_code: 200, latency_ms: 180, message: 'Upstream reachable (HTTP 200 OK)' },
         { name: 'osv', url: 'https://osv-vulnerabilities.storage.googleapis.com', reachable: true, status_code: 200, latency_ms: 85, message: 'Upstream reachable (HTTP 200 OK)' },
@@ -1359,7 +1359,7 @@ const server = http.createServer((req, res) => {
       mirror: {
         egress: 'allow',
         storageMode: 'lightweight',
-        kev: { url: 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json' },
+        kev: { url: 'https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json' },
         epss: { url: 'https://epss.cyentia.com/epss_scores-current.csv.gz' },
         nvd: { url: 'https://services.nvd.nist.gov/rest/json/cves/2.0' },
         osv: { url: 'https://osv-vulnerabilities.storage.googleapis.com' },
@@ -1370,7 +1370,7 @@ const server = http.createServer((req, res) => {
           display_name: 'CISA KEV',
           category: 'Threat Intelligence',
           description: 'Known Exploited Vulnerabilities catalog published by CISA tracking actively exploited CVEs.',
-          url: 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json',
+          url: 'https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json',
           is_mirror: false,
           enabled: true,
           status: 'success',

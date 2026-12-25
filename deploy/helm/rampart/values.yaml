@@ -203,7 +203,8 @@ feeds:
     # address, or give your mirror's. With egress deny each url must be your mirror's, never a public address.
     kev:
       enabled: true
-      url: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+      # CISA's own copy on GitHub. www.cisa.gov has the same file and answers 403 to some cloud networks (docs/16 D255).
+      url: "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
     epss:
       enabled: true
       url: "https://epss.cyentia.com/epss_scores-current.csv.gz"
