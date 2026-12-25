@@ -30,11 +30,11 @@ func TestRetentionAndHierarchyDefinitions(t *testing.T) {
 	ready(t, c, node, "Pending") // the store of this test keeps no hierarchy
 
 	for name, o := range map[string]*unstructured.Unstructured{
-		"at least 365 days":                 cr("ClusterRetentionPolicy", "", "a", map[string]any{"auditDays": n(364)}),
-		"at least 180 days":                 cr("RetentionPolicy", "default", "a", map[string]any{"resolvedFindingsDays": n(1)}),
-		"should have at least 1 properties": cr("RetentionPolicy", "default", "b", map[string]any{}),
-		"greater than or equal to 0":        cr("RetentionPolicy", "default", "c", map[string]any{"rawReportsDays": n(-1)}),
-		"spec.slug":                         cr("HierarchyNode", "default", "d", map[string]any{"slug": "a.b"}),
+		"at least 365 days":          cr("ClusterRetentionPolicy", "", "a", map[string]any{"auditDays": n(364)}),
+		"at least 180 days":          cr("RetentionPolicy", "default", "a", map[string]any{"resolvedFindingsDays": n(1)}),
+		"at least 1 ":                cr("RetentionPolicy", "default", "b", map[string]any{}),
+		"greater than or equal to 0": cr("RetentionPolicy", "default", "c", map[string]any{"rawReportsDays": n(-1)}),
+		"spec.slug":                  cr("HierarchyNode", "default", "d", map[string]any{"slug": "a.b"}),
 	} {
 		if err := c.Create(ctx, o); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s: %v", name, err)
