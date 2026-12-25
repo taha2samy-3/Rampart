@@ -98,22 +98,24 @@ export function ComplianceRoute({ search }: { search?: ComplianceSearch } = {}) 
             )}
             {status.isError && <StatusError problem={toProblem(status.error)} onRetry={() => void status.refetch()} />}
             {st && (
-              <Table aria-label={t('compliance.tableLabel')}>
-                <colgroup><col className="w-[100px]" /><col /><col className="w-[300px]" /><col className="w-[230px]" /></colgroup>
-                <THead>
-                  <tr>
-                    <Th>{t('compliance.colControl')}</Th>
-                    <Th><span className="sr-only">{t('compliance.colControl')}</span></Th>
-                    <Th>{t('compliance.colStatus')}</Th>
-                    <Th>{t('compliance.colOpen')}</Th>
-                  </tr>
-                </THead>
-                <TBody>
-                  {st.status.map((c) => (
-                    <ControlRow key={c.id} c={c} onAttest={mayAttest && c.manual ? () => setAttesting(c) : undefined} />
-                  ))}
-                </TBody>
-              </Table>
+              <div className="overflow-x-auto">
+                <Table aria-label={t('compliance.tableLabel')} className="min-w-[680px]">
+                  <colgroup><col className="w-[100px]" /><col /><col className="w-[300px]" /><col className="w-[230px]" /></colgroup>
+                  <THead>
+                    <tr>
+                      <Th>{t('compliance.colControl')}</Th>
+                      <Th><span className="sr-only">{t('compliance.colControl')}</span></Th>
+                      <Th>{t('compliance.colStatus')}</Th>
+                      <Th>{t('compliance.colOpen')}</Th>
+                    </tr>
+                  </THead>
+                  <TBody>
+                    {st.status.map((c) => (
+                      <ControlRow key={c.id} c={c} onAttest={mayAttest && c.manual ? () => setAttesting(c) : undefined} />
+                    ))}
+                  </TBody>
+                </Table>
+              </div>
             )}
           </div>
           {attesting && <AttestDialog framework={fw} control={attesting} application={app} onClose={() => setAttesting(null)} />}

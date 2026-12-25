@@ -70,33 +70,35 @@ export function AdministrationRoute() {
               {q.isError && <ProblemMessage problem={toProblem(q.error)} title={t('admin.failed')} onRetry={() => void q.refetch()} />}
               {q.data && rows.length === 0 && <EmptyState className="p-0 text-left" title={t('admin.empty')} />}
               {rows.length > 0 && (
-                <Table aria-label={t('admin.tableLabel')}>
-                  <colgroup><col className="w-[170px]" /><col className="w-[210px]" /><col /><col className="w-[64px]" /></colgroup>
-                  <THead>
-                    <tr>
-                      <Th>{t('admin.when')}</Th>
-                      <Th>{t('admin.actor')}</Th>
-                      <Th>{t('admin.action')}</Th>
-                      <Th align="end">{t('admin.result')}</Th>
-                    </tr>
-                  </THead>
-                  <TBody>
-                    {rows.map((e) => {
-                      const status = e.detail?.status;
-                      return (
-                        <Tr key={e.id}>
-                          <Td><time dateTime={e.at} title={e.at}>{new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></Td>
-                          <Td className="truncate">{e.actor.replace(/^user:/, '')}</Td>
-                          <Td>
-                            <span className="block truncate font-mono text-12" title={e.action}>{shortAction(e.action)}</span>
-                            {e.resource_id && <span className="block truncate text-12 text-ink-2">{e.resource_type} {e.resource_id}</span>}
-                          </Td>
-                          <Td align="end" className={cn(status !== undefined && status >= 400 && 'font-semibold')}>{status ?? ''}</Td>
-                        </Tr>
-                      );
-                    })}
-                  </TBody>
-                </Table>
+                <div className="overflow-x-auto">
+                  <Table aria-label={t('admin.tableLabel')} className="min-w-[680px]">
+                    <colgroup><col className="w-[170px]" /><col className="w-[210px]" /><col /><col className="w-[64px]" /></colgroup>
+                    <THead>
+                      <tr>
+                        <Th>{t('admin.when')}</Th>
+                        <Th>{t('admin.actor')}</Th>
+                        <Th>{t('admin.action')}</Th>
+                        <Th align="end">{t('admin.result')}</Th>
+                      </tr>
+                    </THead>
+                    <TBody>
+                      {rows.map((e) => {
+                        const status = e.detail?.status;
+                        return (
+                          <Tr key={e.id}>
+                            <Td><time dateTime={e.at} title={e.at}>{new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></Td>
+                            <Td className="truncate">{e.actor.replace(/^user:/, '')}</Td>
+                            <Td>
+                              <span className="block truncate font-mono text-12" title={e.action}>{shortAction(e.action)}</span>
+                              {e.resource_id && <span className="block truncate text-12 text-ink-2">{e.resource_type} {e.resource_id}</span>}
+                            </Td>
+                            <Td align="end" className={cn(status !== undefined && status >= 400 && 'font-semibold')}>{status ?? ''}</Td>
+                          </Tr>
+                        );
+                      })}
+                    </TBody>
+                  </Table>
+                </div>
               )}
               {q.hasNextPage && (
                 <div className="py-3">

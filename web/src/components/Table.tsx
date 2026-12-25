@@ -19,6 +19,7 @@ export const Tr = forwardRef<HTMLTableRowElement, HTMLAttributes<HTMLTableRowEle
   );
 });
 
+// Cells are positioned so that a label for screen readers stays in the table's scroll box and does not widen the page.
 export function Th({
   className,
   align = 'start',
@@ -35,7 +36,7 @@ export function Th({
     <th
       scope="col"
       aria-sort={sort}
-      className={cn('h-8 border-b border-rule bg-surface px-3 text-12 font-medium text-ink-2', align === 'end' ? 'text-end' : 'text-start', className)}
+      className={cn('relative h-8 border-b border-rule bg-surface px-3 text-12 font-medium text-ink-2', align === 'end' ? 'text-end' : 'text-start', className)}
       {...p}
     >
       {onSort ? (
@@ -50,5 +51,5 @@ export function Th({
   );
 }
 export function Td({ className, align = 'start', ...p }: Omit<TdHTMLAttributes<HTMLTableCellElement>, 'align'> & { align?: 'start' | 'end' }) {
-  return <td className={cn('overflow-hidden text-ellipsis whitespace-nowrap px-3', align === 'end' ? 'text-end tnum' : 'text-start', className)} {...p} />;
+  return <td className={cn('relative overflow-hidden text-ellipsis whitespace-nowrap px-3', align === 'end' ? 'text-end tnum' : 'text-start', className)} {...p} />;
 }

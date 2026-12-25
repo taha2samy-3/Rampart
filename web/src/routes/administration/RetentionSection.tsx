@@ -27,25 +27,27 @@ export function RetentionSection() {
           ))}
           {q.data.periods.length > 0 && (
             <div className="mt-3 max-w-[760px]">
-              <Table aria-label={t('retention.title')}>
-                <colgroup><col /><col className="w-[140px]" /><col className="w-[230px]" /></colgroup>
-                <THead>
-                  <tr>
-                    <Th>{t('retention.kind')}</Th>
-                    <Th>{t('retention.kept')}</Th>
-                    <Th>{t('retention.setBy')}</Th>
-                  </tr>
-                </THead>
-                <TBody>
-                  {q.data.periods.map((p) => (
-                    <Tr key={p.name}>
-                      <Td>{t(`retention.field.${p.name.replace('.', '_')}`)}</Td>
-                      <Td className="tnum">{kept(p)}</Td>
-                      <Td className={p.set_by === 'configuration' ? 'text-ink-2' : undefined}>{t(`retention.by_${p.set_by}`)}</Td>
-                    </Tr>
-                  ))}
-                </TBody>
-              </Table>
+              <div className="overflow-x-auto">
+                <Table aria-label={t('retention.title')} className="min-w-[620px]">
+                  <colgroup><col /><col className="w-[140px]" /><col className="w-[230px]" /></colgroup>
+                  <THead>
+                    <tr>
+                      <Th>{t('retention.kind')}</Th>
+                      <Th>{t('retention.kept')}</Th>
+                      <Th>{t('retention.setBy')}</Th>
+                    </tr>
+                  </THead>
+                  <TBody>
+                    {q.data.periods.map((p) => (
+                      <Tr key={p.name}>
+                        <Td>{t(`retention.field.${p.name.replace('.', '_')}`)}</Td>
+                        <Td className="tnum">{kept(p)}</Td>
+                        <Td className={p.set_by === 'configuration' ? 'text-ink-2' : undefined}>{t(`retention.by_${p.set_by}`)}</Td>
+                      </Tr>
+                    ))}
+                  </TBody>
+                </Table>
+              </div>
             </div>
           )}
           {q.data.resources.length > 0 && <p className="m-0 mt-2 text-12 text-ink-2">{t('retention.inForce', { resources: q.data.resources.join(', ') })}</p>}
