@@ -5424,3 +5424,19 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Limits.** The nightly speed run reports the time of the charts and of the vulnerability list (D246) on 5 million findings; neither has a budget yet. A finding is counted in the band it has today, as before (D93), and the page says so. Days are UTC days.
 
 **Tests.** `internal/store/risk_history_test.go` compares every day of the charts with a count of 300 findings one by one, and the numbers with what their links list. It also covers deadlines, teams, the period, and another tenant. `internal/risk` checks that the score and the lost points are always 1000. `web/src/routes/overview/overview.test.tsx` covers the page.
+
+## D248: larger text and icons, and details only when a row is picked (2026-12-25)
+
+**Decision.** Everything on the screen is one step larger, and a list keeps the whole width until somebody picks a row.
+
+**Why.** The owner found the text and the icons small. The table text was 13 px and most icons 16 px. Making them larger left too little room for the lists: on a 1280 px window the pane that says "Select a finding" took a quarter to 40 percent of the width to say nothing, and the titles beside it were cut.
+
+- Text sizes are now 13, 14, 15, 16, 18, 22 and 32 px, each 8/7 of what it was (rounded). Table rows are 15 px. Icons are 20 px, and 16 px inside a line. Widths, heights and the points where a list drops a column grew by the same ratio, so the layout is the one it was. Heights and gaps are in rem on a 16 px root, and follow the size a person sets in the browser.
+- The details of a finding, a run, a risk acceptance, a held close, a group, a parser, an analyzer and a feed are one component, `SidePane`. It is there while a row is picked. A button and Escape close it, and the focus goes back to the row. Escape in a field or in an open dialog does not close it. This changes the "always docked" pane of docs/13; it is still beside the list and never over it.
+- A list that gets narrow leaves out columns that the details repeat, and never the name. On a 390 px phone the name columns of Applications and of the Workflow lists had no width at all, and the filter field of Findings was 20 px wide.
+- An address with an id that is not found says so, and not "Select a finding".
+- The three lists of Workflow have the same tab names whichever is open. The third was "Finding Groups" on two of them and "Groups and campaigns" on the other.
+
+**Limits.** The tracker containers page still opens with its first row picked. Long lists of vulnerabilities, groups and feeds still scroll sideways on a phone. There is no setting for the size in Rampart; the browser's zoom and font size do that.
+
+**Tests.** `web/src/app/app.test.tsx` covers no pane at first, both ways to close, the focus, and Escape in a field and in a dialog; `parsers.test.tsx` covers the pane inside a page. `web/e2e/phone.spec.ts` opens every screen at phone width.

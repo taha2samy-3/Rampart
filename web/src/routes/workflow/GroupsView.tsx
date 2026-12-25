@@ -22,8 +22,10 @@ import {
   Dialog,
   DialogContent,
   EmptyState,
+  PaneLoading,
   ProblemMessage,
   Select,
+  SidePane,
   Skeleton,
   Table,
   TBody,
@@ -41,6 +43,7 @@ import { counted, left, NO_PROGRESS } from '@/features/campaigns/progress';
 import { cn } from '@/lib/cn';
 import { absoluteDate } from '@/lib/format';
 import type { WorkflowSearch } from './WorkflowRoute';
+import { WorkflowTabs } from './WorkflowTabs';
 
 export function GroupsView({
   search,
@@ -65,7 +68,7 @@ export function GroupsView({
     list = (
       <div className="flex-1" aria-busy="true" aria-label={t('common.loading')}>
         {Array.from({ length: 5 }, (_, i) => (
-          <div key={i} className="flex h-[46px] items-center gap-3 border-b border-rule px-3">
+          <div key={i} className="flex h-[53px] items-center gap-3 border-b border-rule px-3">
             <Skeleton className="h-3 flex-1" />
           </div>
         ))}
@@ -98,13 +101,13 @@ export function GroupsView({
     const tabbable = selected?.id ?? rows[0]?.id;
     list = (
       <div className="min-h-0 flex-1 overflow-auto">
-        <Table role="grid" aria-label="Finding groups table" aria-rowcount={rows.length} className="min-w-[720px]">
+        <Table role="grid" aria-label="Finding groups table" aria-rowcount={rows.length} className="min-w-[823px]">
           <colgroup>
             <col />
-            <col className="w-[130px]" />
-            <col className="w-[150px]" />
-            <col className="w-[100px]" />
-            <col className="w-[110px]" />
+            <col className="w-[149px]" />
+            <col className="w-[171px]" />
+            <col className="w-[114px]" />
+            <col className="w-[126px]" />
           </colgroup>
           <THead className="sticky top-0 z-10">
             <tr role="row">
@@ -130,20 +133,20 @@ export function GroupsView({
                     set({ sel: r.id });
                   }
                 }}
-                className="h-[46px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
+                className="h-[53px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
               >
                 <Td className={cn('py-0', r.id === selected?.id && 'shadow-[inset_3px_0_0_var(--accent)]')}>
                   <span className="block truncate font-medium">{r.name}</span>
                   {r.description && (
-                    <span className="block truncate text-[11.5px] leading-4 text-ink-2">
+                    <span className="block truncate text-13 leading-4 text-ink-2">
                       {r.description}
                     </span>
                   )}
                 </Td>
-                <Td className="truncate text-12 text-ink-2">{appName(r.application_id)}</Td>
+                <Td className="truncate text-14 text-ink-2">{appName(r.application_id)}</Td>
                 <Td className="py-0"><Progress group={r} /></Td>
-                <Td className="truncate text-12"><Due group={r} /></Td>
-                <Td className="truncate text-12 text-ink-2">{ticketShort(r.ticket)}</Td>
+                <Td className="truncate text-14"><Due group={r} /></Td>
+                <Td className="truncate text-14 text-ink-2">{ticketShort(r.ticket)}</Td>
               </Tr>
             ))}
           </TBody>
@@ -155,45 +158,25 @@ export function GroupsView({
   return (
     <div className="flex h-full min-h-0 flex-col tablet:flex-row">
       <section aria-label="Finding groups" className="flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
-        <div className="flex items-center justify-between border-b border-rule px-3 py-2">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => set({ tab: 'acceptances', sel: undefined })}
-              className="rounded-ctl px-2.5 py-1 text-13 font-medium text-ink-2 transition-colors hover:text-ink"
-            >
-              {t('acceptance.tabAcceptances', { defaultValue: 'Risk Acceptances' })}
-            </button>
-            <button
-              type="button"
-              onClick={() => set({ tab: 'held_closes', sel: undefined })}
-              className="rounded-ctl px-2.5 py-1 text-13 font-medium text-ink-2 transition-colors hover:text-ink"
-            >
-              {t('acceptance.tabHeldCloses', { defaultValue: 'Held Closes' })}
-            </button>
-            <button
-              type="button"
-              onClick={() => set({ tab: 'groups', sel: undefined })}
-              className="rounded-ctl bg-surface px-2.5 py-1 text-13 font-semibold text-ink"
-            >
-              {t('campaign.tab')}
-            </button>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-3 py-2">
+          <WorkflowTabs tab="groups" set={set} />
           <Button variant="secondary" onClick={() => setCreateOpen(true)}>
             New group
           </Button>
         </div>
         {list}
       </section>
-      <div className="min-h-[200px] shrink-0 basis-2/5 border-t border-rule bg-chrome tablet:min-h-0 tablet:w-[360px] tablet:basis-auto tablet:border-s tablet:border-t-0">
-        <aside aria-label="Finding group details" className="h-full overflow-y-auto">
+      {search.sel && (
+        <SidePane label="Finding group details" rowId={search.sel} onClose={() => set({ sel: undefined })}>
           {selected ? (
             <GroupDetail key={selected.id} group={selected} appName={appName(selected.application_id)} onDeleted={() => set({ sel: undefined })} />
+          ) : q.isPending ? (
+            <PaneLoading />
           ) : (
-            <EmptyState title="Select a group">Its findings and its ticket show here.</EmptyState>
+            <EmptyState title="Not in this list">This group is not here. It may have been deleted.</EmptyState>
           )}
-        </aside>
-      </div>
+        </SidePane>
+      )}
       <CreateGroupDialog open={createOpen} onOpenChange={setCreateOpen} apps={appsQ.data ?? []} />
     </div>
   );
@@ -205,11 +188,11 @@ const rank = (g: FindingGroup) => (g.closed_at ? 2 : g.due_on ? 0 : 1);
 function Progress({ group: g }: { group: FindingGroup }) {
   const { t } = useTranslation();
   const p = g.progress ?? NO_PROGRESS;
-  if (!counted(p)) return <span className="text-12 text-ink-2">{t('campaign.noFindings')}</span>;
+  if (!counted(p)) return <span className="text-14 text-ink-2">{t('campaign.noFindings')}</span>;
   return (
     <>
       <ProgressBar progress={p} />
-      <span className="mt-1 block text-12 leading-4 text-ink-2">{t('campaign.doneOf', { done: p.fixed + p.dismissed, all: counted(p) })}</span>
+      <span className="mt-1 block text-14 leading-4 text-ink-2">{t('campaign.doneOf', { done: p.fixed + p.dismissed, all: counted(p) })}</span>
     </>
   );
 }
@@ -307,10 +290,10 @@ function GroupDetail({
 
   return (
     <article aria-label="Finding group detail" className="px-4 py-3">
-      <h2 className="display text-16 leading-snug [overflow-wrap:anywhere]">{group.name}</h2>
-      {group.description && <p className="mt-1 text-13 text-ink-2">{group.description}</p>}
+      <h2 className="display text-18 leading-snug [overflow-wrap:anywhere]">{group.name}</h2>
+      {group.description && <p className="mt-1 text-15 text-ink-2">{group.description}</p>}
 
-      <dl className="m-0 mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-13">
+      <dl className="m-0 mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-15">
         <dt className="text-ink-2">Application</dt>
         <dd className="m-0">{appName}</dd>
         <dt className="text-ink-2">{t('campaign.owner')}</dt>
@@ -324,14 +307,14 @@ function GroupDetail({
         <dt className="text-ink-2">Created</dt>
         <dd className="m-0">{group.created_at ? absoluteDate(group.created_at) : '—'}</dd>
       </dl>
-      {contactHref(group.contact) && <a href={contactHref(group.contact)} target="_blank" rel="noreferrer" className="mt-1 inline-block text-13">{t('campaign.ask')}</a>}
-      {group.closed_at && <p className="m-0 mt-2 text-13 text-ink-2">{t('campaign.closedNote', { date: absoluteDate(group.closed_at), who: (group.closed_by ?? '').replace(/^user:/, '') })}</p>}
+      {contactHref(group.contact) && <a href={contactHref(group.contact)} target="_blank" rel="noreferrer" className="mt-1 inline-block text-15">{t('campaign.ask')}</a>}
+      {group.closed_at && <p className="m-0 mt-2 text-15 text-ink-2">{t('campaign.closedNote', { date: absoluteDate(group.closed_at), who: (group.closed_by ?? '').replace(/^user:/, '') })}</p>}
 
       {counted(progress) > 0 && (
         <section className="mt-5" aria-labelledby="group-progress">
-          <h3 id="group-progress" className="m-0 mb-2 text-13 font-semibold">{t('campaign.progress')}</h3>
+          <h3 id="group-progress" className="m-0 mb-2 text-15 font-semibold">{t('campaign.progress')}</h3>
           <ProgressBar progress={progress} />
-          <dl className="m-0 mt-2 grid grid-cols-[auto_auto_1fr] items-center gap-x-2 gap-y-0.5 text-13">
+          <dl className="m-0 mt-2 grid grid-cols-[auto_auto_1fr] items-center gap-x-2 gap-y-0.5 text-15">
             {LEGEND.map(([key, label, color]) => (
               <Fragment key={key}>
                 <span aria-hidden="true" className={cn('h-2 w-2 rounded-ctl', color)} />
@@ -340,15 +323,15 @@ function GroupDetail({
               </Fragment>
             ))}
           </dl>
-          {!!progress.gone && <p className="m-0 mt-1 text-12 text-ink-2">{t('campaign.gone', { count: progress.gone })}</p>}
+          {!!progress.gone && <p className="m-0 mt-1 text-14 text-ink-2">{t('campaign.gone', { count: progress.gone })}</p>}
         </section>
       )}
 
       {apps.length > 1 && (
         <section className="mt-5" aria-labelledby="group-apps">
-          <h3 id="group-apps" className="m-0 mb-1 text-13 font-semibold">{t('campaign.byApplication')}</h3>
+          <h3 id="group-apps" className="m-0 mb-1 text-15 font-semibold">{t('campaign.byApplication')}</h3>
           <Table aria-labelledby="group-apps">
-            <colgroup><col /><col className="w-[60px]" /><col className="w-[60px]" /></colgroup>
+            <colgroup><col /><col className="w-[69px]" /><col className="w-[69px]" /></colgroup>
             <THead><tr><Th>{t('campaign.colApplication')}</Th><Th align="end">{t('campaign.colLeft')}</Th><Th align="end">{t('campaign.colDone')}</Th></tr></THead>
             <TBody>
               {apps.map((a) => (
@@ -365,19 +348,19 @@ function GroupDetail({
 
       {group.query && (
         <section className="mt-5" aria-labelledby="group-filter">
-          <h3 id="group-filter" className="m-0 mb-1 text-13 font-semibold">{t('campaign.madeFrom')}</h3>
-          <code className="block font-mono text-12 text-ink-2 [overflow-wrap:anywhere]">{group.query}</code>
+          <h3 id="group-filter" className="m-0 mb-1 text-15 font-semibold">{t('campaign.madeFrom')}</h3>
+          <code className="block font-mono text-14 text-ink-2 [overflow-wrap:anywhere]">{group.query}</code>
           {mayTriage && !group.closed_at && <Button className="mt-2" loading={addMutation.isPending} onClick={() => addMutation.mutate()}>{t('campaign.addNew')}</Button>}
         </section>
       )}
 
       <section className="mt-5" aria-labelledby="group-ticket">
-        <h3 id="group-ticket" className="m-0 mb-1 text-13 font-semibold">
+        <h3 id="group-ticket" className="m-0 mb-1 text-15 font-semibold">
           Ticket
         </h3>
-        <p className="m-0 text-13 text-ink-2">{ticketSentence(ticket)}</p>
+        <p className="m-0 text-15 text-ink-2">{ticketSentence(ticket)}</p>
         {ticket?.status === 'done' && ticket.url && (
-          <a href={ticket.url} target="_blank" rel="noreferrer" className="text-13 text-accent hover:underline">
+          <a href={ticket.url} target="_blank" rel="noreferrer" className="text-15 text-accent hover:underline">
             Open {ticket.external_ref} in the tracker
           </a>
         )}
@@ -389,7 +372,7 @@ function GroupDetail({
       </section>
 
       <section className="mt-5">
-        <h3 className="m-0 mb-2 text-13 font-semibold">Findings ({findings.length})</h3>
+        <h3 className="m-0 mb-2 text-15 font-semibold">Findings ({findings.length})</h3>
         {detailQuery.isPending && (
           <div className="flex flex-col gap-1 py-2">
             <Skeleton className="h-4 w-3/4" />
@@ -397,23 +380,23 @@ function GroupDetail({
           </div>
         )}
         {findings.length === 0 && !detailQuery.isPending && (
-          <p className="m-0 text-12 text-ink-2">No findings have been added to this group yet.</p>
+          <p className="m-0 text-14 text-ink-2">No findings have been added to this group yet.</p>
         )}
         {membersQuery.isError && <ProblemMessage problem={toProblem(membersQuery.error)} title={t('campaign.findingsFailed')} />}
         {members.length > 0 && (
-          <ul className="m-0 list-none p-0 text-13">
+          <ul className="m-0 list-none p-0 text-15">
             {members.map(({ finding: f }) => (
               <li key={f.id} className="flex items-start justify-between gap-3 border-b border-rule py-1.5">
                 <span className="min-w-0">
                   <Link to="/findings" search={{ q: inGroup, sel: f.id }} className="block [overflow-wrap:anywhere]">{f.title}</Link>
-                  <span className="text-12 text-ink-2">{t(`state.${f.state}`, { defaultValue: f.state })}</span>
+                  <span className="text-14 text-ink-2">{t(`state.${f.state}`, { defaultValue: f.state })}</span>
                 </span>
                 {mayTriage && !group.closed_at && (
                   <button
                     type="button"
                     onClick={() => removeMemberMutation.mutate(f.id)}
                     disabled={removeMemberMutation.isPending}
-                    className="shrink-0 text-12 text-critical hover:underline"
+                    className="shrink-0 text-14 text-critical hover:underline"
                     aria-label={`Remove finding ${f.title} from group`}
                   >
                     Remove
@@ -423,7 +406,7 @@ function GroupDetail({
             ))}
           </ul>
         )}
-        {findings.length > 0 && <Link to="/findings" search={{ q: inGroup }} className="mt-2 inline-block text-13">{t('campaign.seeAll', { count: findings.length })}</Link>}
+        {findings.length > 0 && <Link to="/findings" search={{ q: inGroup }} className="mt-2 inline-block text-15">{t('campaign.seeAll', { count: findings.length })}</Link>}
       </section>
 
       {problem && <ProblemMessage className="mt-3" problem={problem} title="Action failed" />}
@@ -509,7 +492,7 @@ function CreateGroupDialog({
           className="flex flex-col gap-4 p-4"
         >
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={nameId} className="text-13 font-medium">
+            <label htmlFor={nameId} className="text-15 font-medium">
               Name
             </label>
             <input
@@ -520,12 +503,12 @@ function CreateGroupDialog({
               placeholder="Spring4Shell in payments"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="rounded-ctl border border-rule bg-surface px-3 py-1.5 text-13 text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+              className="rounded-ctl border border-rule bg-surface px-3 py-1.5 text-15 text-ink focus:outline-none focus:ring-1 focus:ring-accent"
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={descId} className="text-13 font-medium">
+            <label htmlFor={descId} className="text-15 font-medium">
               Description
             </label>
             <textarea
@@ -534,14 +517,14 @@ function CreateGroupDialog({
               placeholder="Why these findings belong together"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="resize-y rounded-ctl border border-rule bg-surface px-3 py-1.5 text-13 text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+              className="resize-y rounded-ctl border border-rule bg-surface px-3 py-1.5 text-15 text-ink focus:outline-none focus:ring-1 focus:ring-accent"
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-13 font-medium">Application</span>
+            <span className="text-15 font-medium">Application</span>
             {choices.length === 0 ? (
-              <p className="m-0 text-13 text-ink-2">You are not a maintainer of any application, so you cannot create a group.</p>
+              <p className="m-0 text-15 text-ink-2">You are not a maintainer of any application, so you cannot create a group.</p>
             ) : (
               <Select label="Application" value={app} onValueChange={setAppChoice} options={choices} />
             )}

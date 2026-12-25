@@ -32,19 +32,19 @@ export function AssistantsSection() {
   const data = q.data;
   return (
     <section className="mt-8" aria-labelledby="assistants-h">
-      <h2 id="assistants-h" className="text-13 font-semibold">{t('admin.assistantsTitle')}</h2>
-      <p className="m-0 mt-1 max-w-[72ch] text-13 text-ink-2">{t('admin.assistantsIntro')}</p>
-      {q.isPending && <div className="mt-3" aria-busy="true" aria-label={t('common.loading')}><Skeleton className="h-24 max-w-[640px]" /></div>}
+      <h2 id="assistants-h" className="text-15 font-semibold">{t('admin.assistantsTitle')}</h2>
+      <p className="m-0 mt-1 max-w-[72ch] text-15 text-ink-2">{t('admin.assistantsIntro')}</p>
+      {q.isPending && <div className="mt-3" aria-busy="true" aria-label={t('common.loading')}><Skeleton className="h-24 max-w-[731px]" /></div>}
       {q.isError && <div className="mt-3"><ProblemMessage problem={toProblem(q.error)} title={t('admin.assistantsFailed')} onRetry={() => void q.refetch()} /></div>}
       {data && (
         <>
-          <dl className="m-0 mt-3 grid max-w-[640px] grid-cols-[minmax(0,1fr)] gap-3">
+          <dl className="m-0 mt-3 grid max-w-[731px] grid-cols-[minmax(0,1fr)] gap-3">
             <div>
-              <dt className="mb-1 text-13">{t(data.url ? 'admin.assistantsUrl' : 'admin.assistantsOff')}</dt>
+              <dt className="mb-1 text-15">{t(data.url ? 'admin.assistantsUrl' : 'admin.assistantsOff')}</dt>
               {data.url && <dd className="m-0"><CommandLine command={data.url} /></dd>}
             </div>
             <div>
-              <dt className="mb-1 text-13">{t('admin.assistantsCli')}</dt>
+              <dt className="mb-1 text-15">{t('admin.assistantsCli')}</dt>
               <dd className="m-0"><CommandLine command="rampart mcp" /></dd>
             </div>
           </dl>
@@ -52,8 +52,8 @@ export function AssistantsSection() {
             {data.items.length === 0 ? (
               data.url && <EmptyState className="p-0 text-left" title={t(data.everyone ? 'admin.assistantsNone' : 'admin.assistantsNoneOwn')} />
             ) : (
-              <Table aria-label={t('admin.assistantsTitle')} className="min-w-[820px]">
-                <colgroup><col />{data.everyone && <col className="w-[200px]" />}<col className="w-[150px]" /><col className="w-[170px]" /><col className="w-[120px]" /><col className="w-[120px]" /></colgroup>
+              <Table aria-label={t('admin.assistantsTitle')} className="min-w-[937px]">
+                <colgroup><col />{data.everyone && <col className="w-[229px]" />}<col className="w-[171px]" /><col className="w-[194px]" /><col className="w-[137px]" /><col className="w-[137px]" /></colgroup>
                 <THead>
                   <tr>
                     <Th>{t('admin.assistant')}</Th>
@@ -71,7 +71,7 @@ export function AssistantsSection() {
                       <Tr key={a.id}>
                         <Td className="py-1.5" title={a.address}>
                           <span className="block truncate">{name}</span>
-                          <span className="block truncate text-12 text-ink-2">{hostOf(a.address) ?? t('admin.assistantLocal')}</span>
+                          <span className="block truncate text-14 text-ink-2">{hostOf(a.address) ?? t('admin.assistantLocal')}</span>
                         </Td>
                         {data.everyone && <Td className="truncate" title={a.person}>{a.person}</Td>}
                         <Td>{t(a.may_write ? 'admin.assistantWrites' : 'admin.assistantReads')}</Td>

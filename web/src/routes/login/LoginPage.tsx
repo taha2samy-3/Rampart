@@ -64,24 +64,24 @@ export function LoginPage({ tenant: tenantParam, search }: { tenant?: string; se
   };
 
   return (
-    <div className="grid min-h-dvh grid-cols-1 tablet:grid-cols-[minmax(320px,38%)_1fr]">
+    <div className="grid min-h-dvh grid-cols-1 tablet:grid-cols-[minmax(366px,38%)_1fr]">
       <aside className="hidden flex-col justify-between border-e border-rule bg-chrome p-8 tablet:flex">
         <Logo size={28} />
         <div className="max-w-[34ch]">
-          <p className="display text-20 leading-tight">{t('login.positioning')}</p>
+          <p className="display text-22 leading-tight">{t('login.positioning')}</p>
           <div className="mt-5">
             <ScoreBar breakdown={SAMPLE} score={950} size="full" />
           </div>
-          <p className="mt-2 text-13 text-ink-2">{t('login.legend')}</p>
+          <p className="mt-2 text-15 text-ink-2">{t('login.legend')}</p>
         </div>
         <span />
       </aside>
       <main className="flex items-center px-6 py-10 tablet:px-16">
-        <div className="w-full max-w-[380px]">
+        <div className="w-full max-w-[434px]">
           <div className="mb-8 tablet:hidden">
             <Logo size={28} />
           </div>
-          <h1 className="display text-28">
+          <h1 className="display text-32">
             {tenantParam ? t('login.tenantTitle', { tenant: tenantParam }) : t('login.title')}
           </h1>
           {code && (
@@ -99,23 +99,23 @@ export function LoginPage({ tenant: tenantParam, search }: { tenant?: string; se
           )}
           {tenantParam !== undefined && (
             <div className="mt-6">
-              <label htmlFor="tenant" className="mb-1 block text-13 font-medium">
+              <label htmlFor="tenant" className="mb-1 block text-15 font-medium">
                 {t('login.tenantField')}
               </label>
               <Input id="tenant" value={tenant} onChange={(e) => setTenant(e.target.value)} onBlur={() => setAsked(tenant.trim())} autoComplete="organization" spellCheck={false} aria-describedby="tenant-help" />
-              <p id="tenant-help" className="mt-1 text-12 text-ink-2">
+              <p id="tenant-help" className="mt-1 text-14 text-ink-2">
                 {t('login.tenantHelp')}
               </p>
             </div>
           )}
-          {methods.length === 0 && <p className="mt-6 text-13 text-ink-2">{t('login.noMethods')}</p>}
+          {methods.length === 0 && <p className="mt-6 text-15 text-ink-2">{t('login.noMethods')}</p>}
           {sso.length > 0 && (
             <form onSubmit={submit} noValidate>
               {sso.length > 1 && (
                 <fieldset className="m-0 mt-6 border-0 p-0">
-                  <legend className="mb-1 p-0 text-13 font-medium">{t('login.chooser')}</legend>
+                  <legend className="mb-1 p-0 text-15 font-medium">{t('login.chooser')}</legend>
                   {sso.map((m) => (
-                    <label key={m.id} className="flex h-8 cursor-pointer items-center gap-2 text-13">
+                    <label key={m.id} className="flex h-8 cursor-pointer items-center gap-2 text-15">
                       <input type="radio" name="idp" className="accent-[var(--accent)]" checked={idp === m.id} onChange={() => setChosen(m.id)} />
                       {m.name}
                     </label>
@@ -127,7 +127,7 @@ export function LoginPage({ tenant: tenantParam, search }: { tenant?: string; se
               </Button>
             </form>
           )}
-          {password && sso.length > 0 && <p className="mt-8 border-t border-rule pt-4 text-13 text-ink-2">{t('login.password.or')}</p>}
+          {password && sso.length > 0 && <p className="mt-8 border-t border-rule pt-4 text-15 text-ink-2">{t('login.password.or')}</p>}
           {password && <PasswordForm tenant={tenantParam !== undefined ? tenant.trim() : ''} returnTo={returnTo} primary={sso.length === 0} />}
         </div>
       </main>
@@ -170,7 +170,7 @@ function PasswordForm({ tenant, returnTo, primary }: { tenant: string; returnTo:
   const key = failure && ['401', '403', '429'].includes(String(failure.status)) ? String(failure.status) : 'default';
   return (
     <form onSubmit={onSubmit} className={primary ? 'mt-6' : 'mt-3'} aria-label={t('login.password.or')}>
-      {primary && <p className="mb-4 text-13 text-ink-2">{t('login.password.intro')}</p>}
+      {primary && <p className="mb-4 text-15 text-ink-2">{t('login.password.intro')}</p>}
       {failure && (
         <ProblemMessage
           className="mb-4"
@@ -179,9 +179,9 @@ function PasswordForm({ tenant, returnTo, primary }: { tenant: string; returnTo:
           next={t(`login.password.next.${key}`)}
         />
       )}
-      <label htmlFor="local-username" className="mb-1 block text-13 font-medium">{t('login.password.username')}</label>
+      <label htmlFor="local-username" className="mb-1 block text-15 font-medium">{t('login.password.username')}</label>
       <Input id="local-username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" spellCheck={false} autoCapitalize="none" required />
-      <label htmlFor="local-password" className="mb-1 mt-3 block text-13 font-medium">{t('login.password.password')}</label>
+      <label htmlFor="local-password" className="mb-1 mt-3 block text-15 font-medium">{t('login.password.password')}</label>
       <Input id="local-password" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required />
       <Button type="submit" variant={primary ? 'primary' : 'secondary'} loading={busy} className="mt-5 h-9 w-full">
         {t('login.password.submit')}

@@ -12,6 +12,7 @@ export * from './Menu';
 export * from './Problem';
 export * from './ScoreBar';
 export * from './Select';
+export * from './SidePane';
 export * from './Spinner';
 export * from './Table';
 export * from './Tabs';

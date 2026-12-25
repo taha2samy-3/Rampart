@@ -195,7 +195,7 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
         spdxVersion={groupsQuery.data?.spdx_list_version ?? ''}
       />
 
-      <p className="max-w-[72ch] text-12 text-ink-2">
+      <p className="max-w-[72ch] text-14 text-ink-2">
         {hasSpdx
           ? `Whether the OSI approved a licence and the FSF calls it free is what the SPDX licence list ${spdxQuery.data?.list_version ?? ''} says.`
           : spdxQuery.isError
@@ -238,23 +238,23 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
                     const isSelected = selectedLicense === row.label;
                     return (
                       <Tr key={row.label} className={isSelected ? 'bg-chrome' : undefined}>
-                        <Td className="text-13 text-ink">
+                        <Td className="text-15 text-ink">
                           <span className={row.none ? 'text-ink-2' : 'font-mono font-semibold'}>{row.label}</span>
-                          {row.notRecognised && <span className="ms-2 text-12 text-ink-2">Not recognised as SPDX</span>}
+                          {row.notRecognised && <span className="ms-2 text-14 text-ink-2">Not recognised as SPDX</span>}
                         </Td>
                         {hasGroups && (
-                          <Td className="text-13 text-ink-2">{groupWords(row.packages[0]!)}</Td>
+                          <Td className="text-15 text-ink-2">{groupWords(row.packages[0]!)}</Td>
                         )}
-                        {hasSpdx && <Td className="text-13 text-ink-2">{osiWords(row.packages[0]!, spdx)}</Td>}
-                        {hasSpdx && <Td className="text-13 text-ink-2">{fsfWords(row.packages[0]!, spdx)}</Td>}
-                        <Td align="end" className="text-13 text-ink">
+                        {hasSpdx && <Td className="text-15 text-ink-2">{osiWords(row.packages[0]!, spdx)}</Td>}
+                        {hasSpdx && <Td className="text-15 text-ink-2">{fsfWords(row.packages[0]!, spdx)}</Td>}
+                        <Td align="end" className="text-15 text-ink">
                           {row.packages.length}
                         </Td>
                         <Td align="end">
                           <button
                             type="button"
                             onClick={() => setSelectedLicense(isSelected ? null : row.label)}
-                            className="text-12 font-medium text-accent hover:underline"
+                            className="text-14 font-medium text-accent hover:underline"
                           >
                             {isSelected ? 'Hide Packages' : 'View Packages'}
                           </button>
@@ -272,12 +272,12 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
               <div className="rounded-ctl border border-rule bg-surface p-4">
                 <div className="mb-3 flex items-center justify-between border-b border-rule pb-3">
                   <div>
-                    <h3 className="text-14 font-semibold text-ink">{activeRow.label}</h3>
-                    <p className="text-12 text-ink-2">
+                    <h3 className="text-16 font-semibold text-ink">{activeRow.label}</h3>
+                    <p className="text-14 text-ink-2">
                       {activeRow.packages.length} package{activeRow.packages.length === 1 ? '' : 's'} with this licence
                     </p>
                   </div>
-                  <button type="button" onClick={() => setSelectedLicense(null)} className="text-12 text-ink-2 hover:text-ink">
+                  <button type="button" onClick={() => setSelectedLicense(null)} className="text-14 text-ink-2 hover:text-ink">
                     Close
                   </button>
                 </div>
@@ -288,21 +288,21 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
                     return (
                       <div
                         key={pkg.purl || `${pkg.name}@${pkg.version}-${idx}`}
-                        className="rounded-ctl border border-rule/60 bg-chrome p-2.5 text-12"
+                        className="rounded-ctl border border-rule/60 bg-chrome p-2.5 text-14"
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-ink">{pkg.name}</span>
-                          <span className="font-mono text-12 text-ink-2">{pkg.version}</span>
+                          <span className="font-mono text-14 text-ink-2">{pkg.version}</span>
                         </div>
                         {pkg.purl && (
-                          <p className="mt-1 truncate font-mono text-12 text-ink-2" title={pkg.purl}>
+                          <p className="mt-1 truncate font-mono text-14 text-ink-2" title={pkg.purl}>
                             {pkg.purl}
                           </p>
                         )}
                         {raw !== '' && raw !== activeRow.label && (
-                          <p className="mt-1 text-12 text-ink-2">As the SBOM gives it: {raw}</p>
+                          <p className="mt-1 text-14 text-ink-2">As the SBOM gives it: {raw}</p>
                         )}
-                        <div className="mt-2 flex items-center justify-between text-12 text-ink-2">
+                        <div className="mt-2 flex items-center justify-between text-14 text-ink-2">
                           <span>{pkg.type || 'library'}</span>
                           {pkg.vulnerabilities > 0 ? (
                             <span className="font-medium text-critical">
@@ -328,9 +328,9 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
 function Metric({ label, value, unit }: { label: string; value: number; unit?: string }) {
   return (
     <div className="rounded-ctl border border-rule bg-surface p-3.5">
-      <span className="text-12 font-medium text-ink-2">{label}</span>
-      <p className="mt-1 text-20 font-semibold text-ink">
-        {value} {unit && <span className="text-12 font-normal text-ink-2">{unit}</span>}
+      <span className="text-14 font-medium text-ink-2">{label}</span>
+      <p className="mt-1 text-22 font-semibold text-ink">
+        {value} {unit && <span className="text-14 font-normal text-ink-2">{unit}</span>}
       </p>
     </div>
   );
@@ -355,11 +355,11 @@ function LicenceGroupsSummary({
   spdxVersion: string;
 }) {
   if (state === 'loading') {
-    return <p className="text-13 text-ink-2">Reading the licence groups…</p>;
+    return <p className="text-15 text-ink-2">Reading the licence groups…</p>;
   }
   if (state === 'error') {
     return (
-      <p className="text-13 text-ink-2">
+      <p className="text-15 text-ink-2">
         The licence groups could not be read.{' '}
         <button type="button" onClick={onRetry} className="font-medium text-accent hover:underline">
           Try again
@@ -369,11 +369,11 @@ function LicenceGroupsSummary({
   }
   return (
     <section aria-labelledby="licence-groups-heading" className="space-y-2">
-      <h3 id="licence-groups-heading" className="text-14 font-semibold text-ink">
+      <h3 id="licence-groups-heading" className="text-16 font-semibold text-ink">
         Licence groups
       </h3>
       {ready.length === 0 ? (
-        <div className="max-w-[72ch] text-13 text-ink-2">
+        <div className="max-w-[72ch] text-15 text-ink-2">
           <p className="font-medium text-ink">No licence groups installed</p>
           <p className="mt-1">
             Licences are listed as the SBOM gives them, read as SPDX. To sort them into groups, install ClusterLicenseGroup or
@@ -394,27 +394,27 @@ function LicenceGroupsSummary({
             <TBody>
               {ready.map((g) => (
                 <Tr key={g.key}>
-                  <Td className="text-13 font-medium text-ink">
+                  <Td className="text-15 font-medium text-ink">
                     {g.key}
-                    {g.scope === 'tenant' && <span className="ms-2 text-12 font-normal text-ink-2">this tenant</span>}
+                    {g.scope === 'tenant' && <span className="ms-2 text-14 font-normal text-ink-2">this tenant</span>}
                   </Td>
-                  <Td className="text-13 text-ink-2">
+                  <Td className="text-15 text-ink-2">
                     {g.description || `${g.licenses.length} licence${g.licenses.length === 1 ? '' : 's'}`}
-                    <span className="mt-0.5 block font-mono text-12">{g.licenses.join(', ')}</span>
+                    <span className="mt-0.5 block font-mono text-14">{g.licenses.join(', ')}</span>
                   </Td>
-                  <Td className="text-13 text-ink-2">{g.basis || 'Not stated'}</Td>
-                  <Td align="end" className="text-13 text-ink">
+                  <Td className="text-15 text-ink-2">{g.basis || 'Not stated'}</Td>
+                  <Td align="end" className="text-15 text-ink">
                     {counts.get(g.key) ?? 0}
                   </Td>
                 </Tr>
               ))}
               <Tr>
-                <Td className="text-13 text-ink-2">In no group</Td>
-                <Td className="text-13 text-ink-2">
+                <Td className="text-15 text-ink-2">In no group</Td>
+                <Td className="text-15 text-ink-2">
                   A component is in a group when every way of complying with its licence involves a licence of the group.
                 </Td>
                 <Td />
-                <Td align="end" className="text-13 text-ink">
+                <Td align="end" className="text-15 text-ink">
                   {noGroup}
                 </Td>
               </Tr>
@@ -423,7 +423,7 @@ function LicenceGroupsSummary({
         </div>
       )}
       {refused.length > 0 && (
-        <ul className="space-y-1 text-13 text-ink-2">
+        <ul className="space-y-1 text-15 text-ink-2">
           {refused.map((g) => (
             <li key={g.key}>
               Licence group {g.key} is refused and places no component: {g.reason || 'its spec is not valid'}.
@@ -431,7 +431,7 @@ function LicenceGroupsSummary({
           ))}
         </ul>
       )}
-      {spdxVersion && <p className="text-12 text-ink-2">Licence ids are checked against the SPDX licence list {spdxVersion}.</p>}
+      {spdxVersion && <p className="text-14 text-ink-2">Licence ids are checked against the SPDX licence list {spdxVersion}.</p>}
     </section>
   );
 }

@@ -10,9 +10,9 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
         ref={ref}
         aria-invalid={invalid || undefined}
         className={cn(
-          'h-8 w-full rounded-ctl border bg-surface px-2.5 text-13 text-ink placeholder:text-ink-2',
+          'h-8 w-full rounded-ctl border bg-surface px-2.5 text-15 text-ink placeholder:text-ink-2',
           invalid ? 'border-critical' : 'border-rule',
-          mono && 'font-mono text-13',
+          mono && 'font-mono text-15',
           className,
         )}
         {...rest}
@@ -31,11 +31,11 @@ export const SearchField = forwardRef<
       <input
         ref={ref}
         type="search"
-        className="h-8 w-full rounded-ctl border border-rule bg-surface ps-8 pe-8 text-13 placeholder:text-ink-2 [&::-webkit-search-cancel-button]:hidden"
+        className="h-8 w-full rounded-ctl border border-rule bg-surface ps-8 pe-8 text-15 placeholder:text-ink-2 [&::-webkit-search-cancel-button]:hidden"
         {...rest}
       />
       {shortcut && (
-        <span className="pointer-events-none absolute end-2">
+        <span className="pointer-events-none absolute end-2 max-sm:hidden">
           <Kbd>{shortcut}</Kbd>
         </span>
       )}

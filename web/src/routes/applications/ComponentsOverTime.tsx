@@ -14,13 +14,13 @@ export function ComponentsOverTime({ id, days }: { id: string; days: number }) {
   const q = useQuery({ queryKey: qk.snapshots.list(id, days), queryFn: ({ signal }) => listSnapshots(id, days, signal), retry: false });
   return (
     <section className="mt-6" aria-labelledby="app-components-trend">
-      <h2 id="app-components-trend" className="mb-1 text-14 font-semibold">{t('apps.components')}</h2>
+      <h2 id="app-components-trend" className="mb-1 text-16 font-semibold">{t('apps.components')}</h2>
       {q.isPending ? (
         <Skeleton className="h-40 w-full" />
       ) : q.isError ? (
         <ProblemMessage problem={toProblem(q.error)} title={t('apps.componentsFailed')} onRetry={() => void q.refetch()} />
       ) : q.data.items.length === 0 ? (
-        <p className="m-0 text-13 text-ink-2">{t('apps.componentsEmpty')}</p>
+        <p className="m-0 text-15 text-ink-2">{t('apps.componentsEmpty')}</p>
       ) : (
         <Counts rows={[...q.data.items].reverse()} />
       )}
@@ -36,7 +36,7 @@ function Counts({ rows }: { rows: TenantSnapshotItem[] }) {
   const names = Object.keys(groups ?? {}).sort((a, b) => a.localeCompare(b));
   return (
     <>
-      <p className="m-0 mb-2 text-12 text-ink-2">{t('apps.componentsHelp')}</p>
+      <p className="m-0 mb-2 text-14 text-ink-2">{t('apps.componentsHelp')}</p>
       <CountTrendPanels
         label={t('apps.components')}
         days={rows.map((r) => r.snapshot_date)}
@@ -47,20 +47,20 @@ function Counts({ rows }: { rows: TenantSnapshotItem[] }) {
           { key: 'direct', label: t('apps.componentsDirect'), values: rows.map((r) => r.components_direct) },
         ]}
       />
-      <h3 className="mb-1 mt-4 text-13 font-semibold">{t('apps.componentsGroups')}</h3>
+      <h3 className="mb-1 mt-4 text-15 font-semibold">{t('apps.componentsGroups')}</h3>
       {!groups ? (
-        <p className="m-0 text-13 text-ink-2">{t('apps.componentsGroupsLater')}</p>
+        <p className="m-0 text-15 text-ink-2">{t('apps.componentsGroupsLater')}</p>
       ) : names.length === 0 ? (
-        <p className="m-0 text-13 text-ink-2">{t('apps.componentsNoGroups')}</p>
+        <p className="m-0 text-15 text-ink-2">{t('apps.componentsNoGroups')}</p>
       ) : (
-        <ul className="m-0 list-none border-t border-rule p-0 text-13">
+        <ul className="m-0 list-none border-t border-rule p-0 text-15">
           {names.map((g) => {
             const now = groups[g] ?? 0;
             const before = first?.[g];
             return (
               <li key={g} className="flex items-baseline gap-3 border-b border-rule py-1.5">
                 <span className="min-w-0 flex-1 truncate" title={g}>{g}</span>
-                {before !== undefined && before !== now && <span className="text-12 text-ink-2 tnum">{now > before ? `up ${now - before}` : `down ${before - now}`}</span>}
+                {before !== undefined && before !== now && <span className="text-14 text-ink-2 tnum">{now > before ? `up ${now - before}` : `down ${before - now}`}</span>}
                 <span className="font-semibold tnum">{now}</span>
               </li>
             );

@@ -167,7 +167,7 @@ describe('the workflow page', () => {
     mockFetch({ loggedIn: true, role: 'triager', acceptances: [theirs] });
     renderApp('/workflow?sel=acc-3');
     const detail = await screen.findByRole('complementary', { name: 'Risk acceptance details' });
-    await within(detail).findByRole('heading');
+    await within(detail).findAllByRole('heading');
     expect(within(detail).queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(within(detail).queryByRole('button', { name: 'Reject' })).toBeNull();
     expect(within(detail).queryByRole('button', { name: 'Revoke' })).toBeNull(); // not theirs
@@ -219,7 +219,7 @@ describe('held mass-closes on workflow page', () => {
     renderApp('/workflow');
 
     // Switch to Held Closes tab
-    const tabBtn = await screen.findByRole('button', { name: 'Held Closes' });
+    const tabBtn = await screen.findByRole('button', { name: 'Held closes' });
     await userEvent.click(tabBtn);
 
     expect(await screen.findByRole('grid', { name: 'Held closes table' })).toBeInTheDocument();

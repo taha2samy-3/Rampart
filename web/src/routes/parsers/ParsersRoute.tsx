@@ -25,7 +25,7 @@ export function ParsersRoute({ search }: { search: ParsersSearch }) {
   return (
     <Tabs value={tab} onValueChange={(v) => void navigate({ to: '/parsers', search: { tab: v as ParsersTab }, replace: true })} className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-x-4 border-b border-rule px-4 py-2">
-        <h1 className="display text-16">{t('parsers.title')}</h1>
+        <h1 className="display text-18">{t('parsers.title')}</h1>
         <TabsList label={t('parsers.tabsLabel')}>
           <TabsTrigger value="report">{t('parsers.tabReport')}</TabsTrigger>
           <TabsTrigger value="sbom">{t('parsers.tabSbom')}</TabsTrigger>

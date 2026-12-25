@@ -21,13 +21,13 @@ export function ApplicationReleasesSection({ app }: { app: ApplicationPage }) {
   if (!isRepo) return null;
   return (
     <section className="mt-6" aria-labelledby="app-releases">
-      <h2 id="app-releases" className="mb-1 text-14 font-semibold">{t('apps.releases.title')}</h2>
+      <h2 id="app-releases" className="mb-1 text-16 font-semibold">{t('apps.releases.title')}</h2>
       {q.isPending ? (
         <Skeleton className="h-10 w-full" />
       ) : q.isError ? (
         <ProblemMessage problem={toProblem(q.error)} title={t('apps.releases.loadFailed')} onRetry={() => void q.refetch()} />
       ) : q.data.releases.length === 0 ? (
-        <p className="m-0 text-13 text-ink-2">
+        <p className="m-0 text-15 text-ink-2">
           {q.data.patterns.length === 0 ? t('apps.releases.notConfigured') : t('apps.releases.none', { patterns: q.data.patterns.join(', ') })}
         </p>
       ) : (
@@ -45,10 +45,10 @@ export function ApplicationReleasesSection({ app }: { app: ApplicationPage }) {
             {q.data.releases.map((r) => (
               <Tr key={r.tag} className="h-9">
                 <Td>
-                  <span className="font-mono text-12 font-semibold">{r.tag}</span>
-                  {r.latest && <span className="ms-2 text-12 text-ink-2">{t('apps.releases.latest')}</span>}
+                  <span className="font-mono text-14 font-semibold">{r.tag}</span>
+                  {r.latest && <span className="ms-2 text-14 text-ink-2">{t('apps.releases.latest')}</span>}
                 </Td>
-                <Td className="font-mono text-12 text-ink-2" title={r.commit}>{r.commit ? r.commit.slice(0, 7) : t('apps.releases.noCommit')}</Td>
+                <Td className="font-mono text-14 text-ink-2" title={r.commit}>{r.commit ? r.commit.slice(0, 7) : t('apps.releases.noCommit')}</Td>
                 <Td className="text-ink-2">{r.sbomId ? t('apps.releases.sbomKept') : t('apps.releases.sbomNone')}</Td>
                 <Td align="end" className="text-ink-2" title={absoluteDate(r.firstSeen)}>{shortAge(r.firstSeen)}</Td>
                 <Td align="end" className="text-ink-2" title={absoluteDate(r.lastSeen)}>{shortAge(r.lastSeen)}</Td>

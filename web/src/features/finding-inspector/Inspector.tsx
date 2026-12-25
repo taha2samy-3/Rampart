@@ -4,7 +4,7 @@ import type { TFunction } from 'i18next';
 import { Link } from '@tanstack/react-router';
 import { getAcceptance, getFindingEvents, getFindingSources, qk, toProblem } from '@/api';
 import type { FindingEvent, FindingRow } from '@/api/types';
-import { BAND_LABEL, BandShape, Button, EmptyState, Kbd, ProblemMessage, ScoreBar } from '@/components';
+import { BAND_LABEL, BandShape, Button, EmptyState, Kbd, PaneLoading, ProblemMessage, ScoreBar } from '@/components';
 import { toBand } from '@/lib/band';
 import { ComplianceSection } from './ComplianceSection';
 import { locationOf, whereText } from '@/lib/location';
@@ -26,10 +26,10 @@ const SWATCH: Record<SegmentKind, string> = {
 };
 
 /** Docked inspector: the same score bar at full width, then the ledger of factors. */
-export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row: FindingRow | undefined; selectedId?: string; onTriage?: () => void; onAccept?: () => void; onEdit?: () => void }) {
+export function Inspector({ row, loading, onTriage, onAccept, onEdit }: { row: FindingRow | undefined; loading?: boolean; onTriage?: () => void; onAccept?: () => void; onEdit?: () => void }) {
   const { t } = useTranslation();
-  if (!row && selectedId) return <EmptyState title={t('findings.selectTitle')}>{t('findings.inspectorMissing')}</EmptyState>;
-  if (!row) return <EmptyState title={t('findings.selectTitle')}>{t('findings.selectBody')}</EmptyState>;
+  if (!row && loading) return <PaneLoading />;
+  if (!row) return <EmptyState title={t('findings.inspectorMissingTitle')}>{t('findings.inspectorMissing')}</EmptyState>;
 
   const f = row.finding;
   const score = row.risk?.total_score ?? f.risk_score;
@@ -44,33 +44,33 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
   return (
     <article aria-label={t('findings.inspector')} className="px-4 py-3">
       <div className="flex items-start justify-between gap-2">
-        <h2 className="display text-16 leading-snug [overflow-wrap:anywhere]">{f.title}</h2>
+        <h2 className="display text-18 leading-snug [overflow-wrap:anywhere]">{f.title}</h2>
         <Link
           to="/findings/$id"
           params={{ id: f.id }}
-          className="shrink-0 rounded border border-rule px-2 py-0.5 text-12 font-medium text-accent hover:bg-chrome inline-flex items-center gap-1"
+          className="shrink-0 rounded border border-rule px-2 py-0.5 text-14 font-medium text-accent hover:bg-chrome inline-flex items-center gap-1"
           title="Open full finding details page"
         >
           Full page ↗
         </Link>
       </div>
-      <p className="mt-1 text-13 text-ink-2">{status}</p>
+      <p className="mt-1 text-15 text-ink-2">{status}</p>
       {onTriage && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button onClick={onTriage}>
             {t('triage.action')}
-            <span className="text-12 text-ink-2" aria-hidden="true"><Kbd>s</Kbd></span>
+            <span className="text-14 text-ink-2" aria-hidden="true"><Kbd>s</Kbd></span>
           </Button>
           {onEdit && (
             <Button onClick={onEdit}>
               {t('edit.action')}
-              <span className="text-12 text-ink-2" aria-hidden="true"><Kbd>a</Kbd></span>
+              <span className="text-14 text-ink-2" aria-hidden="true"><Kbd>a</Kbd></span>
             </Button>
           )}
           {onAccept && ['open', 'under_investigation', 'affected'].includes(f.state) && (
             <Button onClick={onAccept}>
               {t('acceptance.action')}
-              <span className="text-12 text-ink-2" aria-hidden="true"><Kbd>e</Kbd></span>
+              <span className="text-14 text-ink-2" aria-hidden="true"><Kbd>e</Kbd></span>
             </Button>
           )}
         </div>
@@ -79,7 +79,7 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
       <DuplicateLine finding={f} />
       {f.risk_acceptance_id && <AcceptedLine id={f.risk_acceptance_id} />}
       {f.state === 'not_affected' && (
-        <div className="mt-3 border-s-2 border-resolved ps-2.5 text-12 text-ink">
+        <div className="mt-3 border-s-2 border-resolved ps-2.5 text-14 text-ink">
           <div className="flex items-center gap-1.5 font-semibold text-ink">
             <span>VEX assessment: not affected</span>
           </div>
@@ -98,7 +98,7 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
         </div>
       )}
       {(f.justification || f.impact_statement || reason || f.owner || f.codeowners?.length || f.tags?.length || f.severity_override_reason) && (
-        <dl className="m-0 mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-13">
+        <dl className="m-0 mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-15">
           {f.owner && <Fact label={t('triage.ownerLabel')} value={f.owner_source === 'codeowners' ? t('triage.ownerFromCodeowners', { owner: f.owner }) : f.owner} />}
           {f.codeowners && f.codeowners.length > 0 && <Fact label={t('triage.codeownersLabel')} value={f.codeowners.join(', ')} />}
           {f.tags && f.tags.length > 0 && <Fact label={t('triage.tagsLabel')} value={f.tags.join(', ')} />}
@@ -111,12 +111,12 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
 
       <section className="mt-4" aria-labelledby="why-score">
         <div className="mb-1.5 flex items-baseline gap-2">
-          <BandShape band={band} size={14} />
-          <span className="text-28 font-semibold leading-none tnum">{score}</span>
-          <h3 id="why-score" className="text-13 font-semibold">{t('findings.whyScore')}</h3>
+          <BandShape band={band} size={16} />
+          <span className="text-32 font-semibold leading-none tnum">{score}</span>
+          <h3 id="why-score" className="text-15 font-semibold">{t('findings.whyScore')}</h3>
         </div>
         <ScoreBar breakdown={row.risk} score={score} size="full" />
-        <ul className="m-0 mt-3 list-none p-0 text-13">
+        <ul className="m-0 mt-3 list-none p-0 text-15">
           <li className="flex items-center gap-2 border-b border-rule py-1.5">
             <span className={`size-2.5 shrink-0 ${SWATCH.severity}`} aria-hidden="true" />
             <span className="flex-1">{t('findings.legendSeverity')}</span>
@@ -133,17 +133,17 @@ export function Inspector({ row, selectedId, onTriage, onAccept, onEdit }: { row
                     {fa.points < 0 ? t('findings.pointsRemoved', { points: -fa.points }) : t('findings.points', { points: fa.points })}
                   </span>
                 </div>
-                {fa.reason && <p className="ms-[18px] text-12 text-ink-2">{fa.reason}</p>}
+                {fa.reason && <p className="ms-[18px] text-14 text-ink-2">{fa.reason}</p>}
               </li>
             );
           })}
         </ul>
-        {factors.length === 0 && <p className="mt-2 text-12 text-ink-2">{t('findings.noFactors')}</p>}
+        {factors.length === 0 && <p className="mt-2 text-14 text-ink-2">{t('findings.noFactors')}</p>}
       </section>
 
       <section className="mt-5" aria-labelledby="facts">
-        <h3 id="facts" className="mb-1 text-13 font-semibold">{t('findings.facts')}</h3>
-        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-13">
+        <h3 id="facts" className="mb-1 text-15 font-semibold">{t('findings.facts')}</h3>
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-15">
           <Fact label={t('findings.detectedBy')} value={f.rule_scanner_family} />
           <Fact label={t('findings.rule')} value={f.rule_id} mono />
           <Fact label={t('findings.location')} value={where} mono />
@@ -176,7 +176,7 @@ function AcceptedLine({ id }: { id: string }) {
   const q = useQuery({ queryKey: qk.acceptances.one(id), queryFn: ({ signal }) => getAcceptance(id, signal), retry: false });
   if (!q.data) return null;
   return (
-    <p className="m-0 mt-3 text-13">
+    <p className="m-0 mt-3 text-15">
       <span className="font-semibold">{t('acceptance.accepted', { date: absoluteDate(q.data.expires_at) })}.</span>{' '}
       {t('acceptance.acceptedBy', { owner: q.data.owner.replace(/^user:/, ''), why: q.data.justification })}
     </p>
@@ -193,16 +193,16 @@ function Timeline({ findingId, version }: { findingId: string; version?: number 
   });
   return (
     <section className="mt-5" aria-labelledby="timeline">
-      <h3 id="timeline" className="mb-1 text-13 font-semibold">{t('triage.timeline')}</h3>
-      {q.isPending && <p className="m-0 text-12 text-ink-2">{t('common.loading')}</p>}
+      <h3 id="timeline" className="mb-1 text-15 font-semibold">{t('triage.timeline')}</h3>
+      {q.isPending && <p className="m-0 text-14 text-ink-2">{t('common.loading')}</p>}
       {q.isError && <ProblemMessage problem={toProblem(q.error)} title={t('triage.timelineFailed')} onRetry={() => void q.refetch()} />}
-      {q.data && q.data.length === 0 && <p className="m-0 text-12 text-ink-2">{t('triage.timelineEmpty')}</p>}
+      {q.data && q.data.length === 0 && <p className="m-0 text-14 text-ink-2">{t('triage.timelineEmpty')}</p>}
       {q.data && q.data.length > 0 && (
-        <ol className="m-0 list-none p-0 text-13">
+        <ol className="m-0 list-none p-0 text-15">
           {q.data.map((e) => (
             <li key={e.id} className="border-b border-rule py-1.5">
               <p className="m-0">{describe(e, t)}</p>
-              <p className="m-0 text-12 text-ink-2">
+              <p className="m-0 text-14 text-ink-2">
                 <time dateTime={e.at} title={absoluteDate(e.at)}>{shortAge(e.at)}</time>
                 {e.note ? ` - ${e.note}` : ''}
               </p>
@@ -230,7 +230,7 @@ function Fact({ label, value, mono }: { label: string; value: string | undefined
   return (
     <>
       <dt className="text-ink-2">{label}</dt>
-      <dd className={`m-0 min-w-0 [overflow-wrap:anywhere] ${mono ? 'font-mono text-12' : ''}`}>{value}</dd>
+      <dd className={`m-0 min-w-0 [overflow-wrap:anywhere] ${mono ? 'font-mono text-14' : ''}`}>{value}</dd>
     </>
   );
 }
@@ -253,12 +253,12 @@ function ReportedBy({ findingId, version }: { findingId: string; version?: numbe
   const others = q.data?.also_reported_by ?? [];
   return (
     <section className="mt-5" aria-labelledby="reported-by">
-      <h3 id="reported-by" className="mb-1 text-13 font-semibold">{t('reportedBy.title')}</h3>
-      {q.isPending && <p className="m-0 text-12 text-ink-2">{t('common.loading')}</p>}
+      <h3 id="reported-by" className="mb-1 text-15 font-semibold">{t('reportedBy.title')}</h3>
+      {q.isPending && <p className="m-0 text-14 text-ink-2">{t('common.loading')}</p>}
       {q.isError && <ProblemMessage problem={toProblem(q.error)} title={t('reportedBy.failed')} onRetry={() => void q.refetch()} />}
-      {q.data && own.length === 0 && others.length === 0 && <p className="m-0 text-12 text-ink-2">{t('reportedBy.none')}</p>}
+      {q.data && own.length === 0 && others.length === 0 && <p className="m-0 text-14 text-ink-2">{t('reportedBy.none')}</p>}
       {(own.length > 0 || others.length > 0) && (
-        <ul className="m-0 list-none p-0 text-13">
+        <ul className="m-0 list-none p-0 text-15">
           {own.map((r) => (
             <li key={r.scanner} className="border-b border-rule py-1.5">
               <p className="m-0">
@@ -266,7 +266,7 @@ function ReportedBy({ findingId, version }: { findingId: string; version?: numbe
                 {r.version ? <span className="text-ink-2"> {r.version}</span> : null}
                 {' '}{r.present ? t('reportedBy.stillReports') : t('reportedBy.stopped')}
               </p>
-              <p className="m-0 text-12 text-ink-2">
+              <p className="m-0 text-14 text-ink-2">
                 {t('reportedBy.span', { first: absoluteDate(r.first_seen), last: absoluteDate(r.last_seen), count: r.reports })}
                 {r.tool_severity ? ` ${t('reportedBy.toolSaid', { severity: r.tool_severity })}` : ''}
               </p>
@@ -277,7 +277,7 @@ function ReportedBy({ findingId, version }: { findingId: string; version?: numbe
               <p className="m-0">
                 <span className="font-semibold">{toolName(o.scanner)}</span>{' '}
                 {t('reportedBy.alsoFound', { state: t(`state.${o.state}`, { defaultValue: o.state }).toLowerCase() })}{' '}
-                <Link to="/findings/$id" params={{ id: o.id }} className="text-13">{t('reportedBy.open')}</Link>
+                <Link to="/findings/$id" params={{ id: o.id }} className="text-15">{t('reportedBy.open')}</Link>
               </p>
             </li>
           ))}

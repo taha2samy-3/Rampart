@@ -43,10 +43,10 @@ function SnippetBlock({ code, language = 'yaml' }: SnippetBlockProps) {
   };
 
   return (
-    <div className="relative mt-3 rounded-ctl border border-rule bg-surface font-mono text-12">
-      <div className="flex items-center justify-between border-b border-rule bg-chrome/50 px-3 py-1.5 text-12 text-ink-2">
+    <div className="relative mt-3 rounded-ctl border border-rule bg-surface font-mono text-14">
+      <div className="flex items-center justify-between border-b border-rule bg-chrome/50 px-3 py-1.5 text-14 text-ink-2">
         <span>{language.toUpperCase()}</span>
-        <Button variant="ghost" className="h-6 px-2 text-12" onClick={onCopy} aria-label={t('common.copy')}>
+        <Button variant="ghost" className="h-6 px-2 text-14" onClick={onCopy} aria-label={t('common.copy')}>
           {copied ? <IconCheck className="size-3.5 text-accent" /> : <IconCopy className="size-3.5" />}
           <span>{copied ? t('common.copied') : t('common.copy')}</span>
         </Button>
@@ -140,10 +140,10 @@ curl -X POST "https://<rampart-host>/api/v1/ingest" \\
     <section aria-labelledby="sources-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3">
         <div>
-          <h2 id="sources-heading" className="text-14 font-semibold text-ink">
+          <h2 id="sources-heading" className="text-16 font-semibold text-ink">
             {t('apps.tabSources', { defaultValue: 'Scan Sources & Pipelines' })}
           </h2>
-          <p className="mt-0.5 text-12 text-ink-2">
+          <p className="mt-0.5 text-14 text-ink-2">
             {t('apps.sourcesSub', {
               defaultValue:
                 'Pipelines, CI/CD integrations, and security scanner sources exclusively bound to this application.',
@@ -152,7 +152,7 @@ curl -X POST "https://<rampart-host>/api/v1/ingest" \\
         </div>
         <Button
           variant="secondary"
-          className="h-8 text-12"
+          className="h-8 text-14"
           onClick={() => void refetch()}
           disabled={isFetching}
         >
@@ -167,7 +167,7 @@ curl -X POST "https://<rampart-host>/api/v1/ingest" \\
             title={t('apps.noSourcesTitle', { defaultValue: 'No Scan Sources Bound Yet' })}
             className="p-0"
           >
-            <p className="mt-1 text-13 text-ink-2">
+            <p className="mt-1 text-15 text-ink-2">
               {t('apps.noSourcesDesc', {
                 defaultValue:
                   'No security scanners or CI/CD pipelines are currently connected to this application. Declare a ScanSource via Kubernetes, configure it in Helm values, or upload scans via CI.',
@@ -223,12 +223,12 @@ curl -X POST "https://<rampart-host>/api/v1/ingest" \\
                       <div>
                         <span>{src.name}</span>
                         {src.scanner_family && (
-                          <span className="ms-1.5 text-12 text-ink-2">({src.scanner_family})</span>
+                          <span className="ms-1.5 text-14 text-ink-2">({src.scanner_family})</span>
                         )}
                       </div>
                     </Td>
                     <Td>
-                      <span className="text-12">
+                      <span className="text-14">
                         <span className={src.active ? 'text-ink' : 'text-ink-2'}>
                           {src.active
                             ? t('common.active', { defaultValue: 'Active' })
@@ -237,27 +237,27 @@ curl -X POST "https://<rampart-host>/api/v1/ingest" \\
                       </span>
                     </Td>
                     <Td>
-                      <span className="text-12 text-ink">{src.type || 'upload'}</span>
+                      <span className="text-14 text-ink">{src.type || 'upload'}</span>
                     </Td>
                     <Td>
-                      <span className="text-12 text-ink-2">{src.categories.join(', ')}</span>
+                      <span className="text-14 text-ink-2">{src.categories.join(', ')}</span>
                     </Td>
                     <Td>
                       {isMulti ? (
-                        <span className="text-12 text-ink">Token and OIDC federation</span>
+                        <span className="text-14 text-ink">Token and OIDC federation</span>
                       ) : isFed ? (
-                        <span className="text-12 text-ink">OIDC federation</span>
+                        <span className="text-14 text-ink">OIDC federation</span>
                       ) : (
-                        <span className="text-12 text-ink">Token</span>
+                        <span className="text-14 text-ink">Token</span>
                       )}
                     </Td>
-                    <Td className="font-mono text-12 text-ink-2">
+                    <Td className="font-mono text-14 text-ink-2">
                       {appBranch}
                     </Td>
                     <Td className="text-right font-medium text-ink">
                       {src.total_runs}
                     </Td>
-                    <Td className="text-right text-12 text-ink-2">
+                    <Td className="text-right text-14 text-ink-2">
                       {src.last_scan_at ? absoluteDate(src.last_scan_at) : t('common.never', { defaultValue: 'Never' })}
                     </Td>
                   </Tr>

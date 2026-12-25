@@ -12,9 +12,9 @@ export function BuiltFrom({ build: b }: { build?: ImageBuild }) {
     <>
       <span className="block [overflow-wrap:anywhere]">
         {b.repository ? repositoryLabel(b.repository) : t('running.unnamedRepository')}
-        {commit && <> {href ? <a className="font-mono text-12" href={href} title={b.commit} target="_blank" rel="noreferrer">{commit}</a> : <span className="font-mono text-12" title={b.commit}>{commit}</span>}</>}
+        {commit && <> {href ? <a className="font-mono text-14" href={href} title={b.commit} target="_blank" rel="noreferrer">{commit}</a> : <span className="font-mono text-14" title={b.commit}>{commit}</span>}</>}
       </span>
-      <span className="block text-12 text-ink-2">{b.verified ? t('running.verified', { level: b.level }) : t('running.claimed')}</span>
+      <span className="block text-14 text-ink-2">{b.verified ? t('running.verified', { level: b.level }) : t('running.claimed')}</span>
     </>
   );
 }

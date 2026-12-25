@@ -79,7 +79,7 @@ Objects managed by a CRD show a "Managed by Kubernetes" badge with the namespace
 - Filter bar with token chips and autocomplete for fields and values; free text falls back to full-text search.
 - Facet rail on the left: state, risk band, severity, category, scanner, application, environment, owner, KEV, fix available, SLA status, age. Each facet shows counts from `groupBy` aggregates.
 - Virtualized table. Default columns: band shape, risk score with its segmented score bar (see §6), title, application, asset, location (file:line or package@version), scanners (icons, with count when correlated), state, SLA due (countdown, red when breached), first seen, owner. Column chooser and density toggle are stored per saved view.
-- Row click loads the finding in the docked inspector; `Enter` opens the full page. Keyboard: `j/k` move, `x` select, `s` set state, `a` assign, `t` create ticket, `e` request risk acceptance, `?` help.
+- Row click opens the finding in the inspector beside the list; Escape or its button closes it, and with nothing picked the list has the whole width (D248). Keyboard: `j/k` move, `x` select, `s` set state, `a` assign, `t` create ticket, `e` request risk acceptance, `?` help.
 - Bulk bar appears on selection: set state, assign, tag, ticket, group, accept risk. "Select all N matching" switches to filter-based bulk.
 
 ### Finding detail
@@ -119,7 +119,7 @@ This is a tool people sit in for hours, sorting a long queue. The design is a **
 | Coloured pills for every status, tag and filter | Pills make everything shout at the same volume | Plain text for state and tags. Rectangular controls with a 2 px radius. Colour is reserved for risk |
 | A row of KPI tiles (big number, small label) on the dashboard | It says nothing about what to do next | The overview opens with "what changed since yesterday" and the overdue queue |
 | Brand colour used as decoration, gradient washes | Competes with risk colour | Brand indigo appears only on the selected row, focus, links and the one primary action per view |
-| A drawer that slides over the list | Covers the queue you are working through | The inspector is docked; the list stays visible and keyboard-navigable |
+| A drawer that slides over the list | Covers the queue you are working through | The inspector is docked beside the list while a row is picked; the list stays visible and keyboard-navigable |
 | Uppercase tracked labels above every block, dots between metadata | Template chrome | Sentence-case headings; metadata written as short sentences ("Open, critical, due in 2 days.") |
 
 ### The signature element: the score bar
@@ -157,7 +157,7 @@ Score-bar segments: severity `#55607A`, threat `#B4232A`, context `#D9622B`, red
 - **Red Hat Text** for the interface and **Red Hat Display** (800) for the wordmark and page titles. One family, open licence, drawn for cloud consoles, and it ties the product to the logo.
 - **Red Hat Mono** only for things that are literally code: the query bar, file paths, package URLs, CVE identifiers in detail views, YAML. Not for ordinary labels or numbers.
 - **Noto Sans Arabic** for the Arabic locale, matched by weight.
-- Scale: 12, 13, 14, 16, 20, 28 px. Table rows are 13 px with an 11.5 px second line. Scores and counts use tabular figures.
+- Scale: 14, 15, 16, 18, 22, 32 px, and 13 px for the second line of a table row. Body text and table rows are 15 px, icons 20 px. Heights and gaps are in rem on a 16 px root, so they grow with the text (D248). Scores and counts use tabular figures.
 - Sentence case everywhere. No uppercase labels.
 
 ### Layout
@@ -177,8 +177,8 @@ Score-bar segments: severity `#55607A`, threat `#B4232A`, context `#D9622B`, red
 +---------+---------+-------------------------------------+-----------------+
 ```
 
-- Top bar 44 px, navigation 170 px (collapsible to icons), facets 156 px, inspector 330 px and resizable. The list takes the rest.
-- Row height 46 px (two lines) or 32 px in compact density.
+- Top bar 44 px, navigation 194 px (collapsible to icons), facets 178 px, inspector 330 px and resizable, only while a finding is picked. The list takes the rest.
+- Row height 52 px (two lines) or 36 px in compact density.
 - Everything is left-aligned; numbers that are compared (counts, points, due dates) are right-aligned.
 - Navigation has three unlabeled groups separated by space: what you look at, what you act on, what you configure. The current section is marked by a 3 px bar and weight, not a filled pill.
 - Responsive down to tablet width by collapsing navigation, then facets into a sheet. On phones the overview, a single finding and approvals work; the list is read-only.
@@ -240,7 +240,7 @@ Built and verified in `web/` through Phase 2 (checked again on 2026-11-12, D54):
 | Stack | React 19, strict TypeScript, Vite, TanStack Router (typed search params `q`, `sel`, `sort`, `density`), TanStack Query, TanStack Table and Virtual, Radix for menus, dialog, tabs and tooltip, Tailwind v4 on our tokens, react-i18next, Vitest, Testing Library, axe |
 | Bootstrap | ui-config, then session (401 shows the login screen), then permissions. The CSRF token lives in memory only. The only thing stored in the browser is the theme |
 | Login | One IdP shows "Continue with <name>"; several show a chooser. When the first administrator is usable, a username and password form sits below the single sign-on button as a secondary action (it is the primary one only when it is the sole method); a wrong password, a lock and a disabled account each have plain copy, the field is cleared on failure, and the password is never echoed. The six backend error codes (`invalid_state`, `idp_error`, `email_unverified`, `tenant_not_found`, `no_access`, `internal`) map to plain copy. `return_to` is validated as a same-origin path |
-| Workbench | Three docked panes (nav 170 px collapsing to 48, facets 156, inspector 330 and resizable), 44 px top bar, rows 46 or 32 px, the query bar writes `q` and shows term chips, the table fetches `/api/v1/findings` with infinite scroll, empty and no-match states |
+| Workbench | Navigation (194 px, collapsing to 48), facets (178), and an inspector (330, resizable) while a finding is picked; 44 px top bar, rows 52 or 36 px, the query bar writes `q` and shows term chips, the table fetches `/api/v1/findings` with infinite scroll, empty and no-match states |
 | Design | Tokens, band shapes and the segmented score bar as in section 6. No cards, shadows, pills or uppercase labels. Light and dark from the same tokens. Fonts are self-hosted |
 | Quality | 51 tests at the end of Phase 0 (121 at the end of D53), axe clean on every screen, ESLint and `tsc` clean. Initial JS 211 kB gzipped against the 250 kB budget, checked in CI. CSP-clean: no inline script, no `style=` attribute, no violation in Chromium |
 | Verified against the real backend | With Dex (two users with passwords) and PostgreSQL: both sign-in methods are offered; the first administrator signs in; ada (bound to admin) and grace (viewer) sign in through Dex with the right roles; five wrong passwords lock the administrator and refuse even the right one. Original check: open `/`, sign in through Dex, land on the empty workbench with the upload command, session cookie HttpOnly and invisible to JavaScript, `localStorage` empty, reload keeps the session, sign out returns to login |

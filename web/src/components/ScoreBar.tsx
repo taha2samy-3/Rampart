@@ -49,7 +49,7 @@ export function ScoreBar({
       aria-label={describeScore(breakdown, score)}
       className={cn(
         'flex items-stretch overflow-hidden bg-[color-mix(in_srgb,var(--rule)_45%,transparent)]',
-        size === 'row' ? 'h-2 w-[72px]' : 'h-3.5 w-full',
+        size === 'row' ? 'h-2 w-[82px]' : 'h-3.5 w-full',
         className,
       )}
     >

@@ -42,7 +42,7 @@ export function CampaignForm({ group, target, onDone, onCancel }: {
     <div className="flex flex-col gap-1">
       <label htmlFor={`${id}-${key}`} className="font-medium">{label}</label>
       {input}
-      {help && <p id={`${id}-${key}-help`} className="m-0 text-12 text-ink-2">{help}</p>}
+      {help && <p id={`${id}-${key}-help`} className="m-0 text-14 text-ink-2">{help}</p>}
     </div>
   );
   return (
@@ -51,11 +51,11 @@ export function CampaignForm({ group, target, onDone, onCancel }: {
         e.preventDefault();
         if (name.trim()) mutation.mutate();
       }}
-      className="flex flex-col gap-3 text-13"
+      className="flex flex-col gap-3 text-15"
     >
       {field('name', t('campaign.name'), <Input id={`${id}-name`} required maxLength={255} value={name} onChange={(e) => setName(e.target.value)} />)}
       {field('why', t('campaign.why'), (
-        <textarea id={`${id}-why`} rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} className="resize-y rounded-ctl border border-rule bg-surface px-2 py-1.5 text-13 text-ink" />
+        <textarea id={`${id}-why`} rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} className="resize-y rounded-ctl border border-rule bg-surface px-2 py-1.5 text-15 text-ink" />
       ))}
       {field('due', t('campaign.due'), (
         <Input id={`${id}-due`} type="date" required={!group} min={group?.due_on && group.due_on < utcDay() ? group.due_on : utcDay()} max={utcDay(5 * 365)} value={due} onChange={(e) => setDue(e.target.value)} aria-describedby={`${id}-due-help`} className="w-fit" />

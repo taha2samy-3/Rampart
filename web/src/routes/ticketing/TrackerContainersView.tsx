@@ -44,7 +44,7 @@ export function TrackerContainersView() {
 
   if (q.isPending) {
     return (
-      <div className="flex items-center gap-2 py-8 text-13 text-ink-2">
+      <div className="flex items-center gap-2 py-8 text-15 text-ink-2">
         <Spinner size={16} /> Checking registered tracker containers…
       </div>
     );
@@ -69,7 +69,7 @@ export function TrackerContainersView() {
 
   return (
     <div className="mt-4">
-      <p className="text-13 text-ink-2">
+      <p className="text-15 text-ink-2">
         {t('ticketing.summary', { count: all.length, ready: readyCount, refused: refusedCount })}
       </p>
 
@@ -78,11 +78,11 @@ export function TrackerContainersView() {
           <Table aria-label="Tracker containers" className="table-fixed">
             <THead>
               <Tr>
-                <Th className="w-[30%]">{t('ticketing.colTracker')}</Th>
-                <Th className="hidden w-[28%] md:table-cell">{t('ticketing.colTarget')}</Th>
-                <Th className="w-[10%] text-right">{t('ticketing.colBound')}</Th>
-                <Th className="w-[14%]">{t('ticketing.colStatus')}</Th>
-                <Th className="w-[18%]">{t('ticketing.colLastEvent')}</Th>
+                <Th className="w-[27%]">{t('ticketing.colTracker')}</Th>
+                <Th className="hidden w-[25%] md:table-cell">{t('ticketing.colTarget')}</Th>
+                <Th className="w-[12%] text-right">{t('ticketing.colBound')}</Th>
+                <Th className="w-[17%]">{t('ticketing.colStatus')}</Th>
+                <Th className="w-[19%]">{t('ticketing.colLastEvent')}</Th>
               </Tr>
             </THead>
             <TBody>
@@ -95,14 +95,14 @@ export function TrackerContainersView() {
                     <Td className="whitespace-normal">
                       <button type="button" onClick={() => setSelected(k)} aria-pressed={isSelected} className="block max-w-full text-start hover:text-accent">
                         <span className="block break-words font-medium md:truncate">{item.name}</span>
-                        <span className="block break-words text-12 text-ink-2 md:truncate">
+                        <span className="block break-words text-14 text-ink-2 md:truncate">
                           {t(`ticketing.scope_${item.scope}`, { defaultValue: item.scope })}
                           {item.namespace ? `, ${item.namespace}` : ''}
                         </span>
                       </button>
                     </Td>
                     <Td className="hidden whitespace-normal md:table-cell">
-                      <span className="block truncate font-mono text-12" title={item.target ?? ''}>
+                      <span className="block truncate font-mono text-14" title={item.target ?? ''}>
                         {item.target || 'Not configured'}
                       </span>
                     </Td>
@@ -121,7 +121,7 @@ export function TrackerContainersView() {
                             <span className={cn('block', lastBad && 'text-critical')}>
                               {lastBad ? 'Probe failed' : 'Probe succeeded'}
                             </span>
-                            <span className="block font-mono text-12 text-ink-2">{absoluteDateTime(item.last_event.at)}</span>
+                            <span className="block font-mono text-14 text-ink-2">{absoluteDateTime(item.last_event.at)}</span>
                           </span>
                         </span>
                       ) : (

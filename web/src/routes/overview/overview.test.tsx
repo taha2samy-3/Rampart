@@ -77,7 +77,7 @@ describe('overview', () => {
     await screen.findByRole('region', { name: 'When open findings are due' });
     expect(q('Past the deadline')).toBe('sla:breached');
     expect(q('In 7 days')).toBe('sla:due:7d');
-  
+
   });
 
   it('another period is read again', async () => {

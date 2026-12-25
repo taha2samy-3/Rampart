@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { getRun, qk } from '@/api';
 import type { RunRow, RunStatus } from '@/api/types';
-import { EmptyState } from '@/components';
+import { EmptyState, PaneLoading } from '@/components';
 import { absoluteDate, absoluteDateTime, workloadText } from '@/lib/format';
 import { useAccess } from '@/app/useAccess';
 
@@ -17,13 +17,13 @@ function stepIndex(status: RunStatus): number {
 }
 
 /** Docked detail for one ingest run: how far it got, what it did, where it came from, what went wrong. */
-export function RunInspector({ run, selectedId }: { run: RunRow | undefined; selectedId?: string }) {
+export function RunInspector({ run, loading }: { run: RunRow | undefined; loading?: boolean }) {
   const { t } = useTranslation();
   const { canAnywhere } = useAccess();
   // The list does not carry the unreadable records; the run asks for them when it has any.
   const detail = useQuery({ queryKey: qk.runs.one(run?.id ?? ''), queryFn: ({ signal }) => getRun(run!.id, signal), enabled: !!run && run.stats.record_errors > 0, retry: false });
-  if (!run && selectedId) return <EmptyState title={t('ingestion.selectTitle')}>{t('ingestion.missing')}</EmptyState>;
-  if (!run) return <EmptyState title={t('ingestion.selectTitle')}>{t('ingestion.selectBody')}</EmptyState>;
+  if (!run && loading) return <PaneLoading />;
+  if (!run) return <EmptyState title={t('ingestion.missingTitle')}>{t('ingestion.missing')}</EmptyState>;
 
   const done = TERMINAL.has(run.status);
   const reached = stepIndex(run.status);
@@ -44,19 +44,19 @@ export function RunInspector({ run, selectedId }: { run: RunRow | undefined; sel
 
   return (
     <article aria-label={t('ingestion.inspector')} className="px-4 py-3">
-      <h2 className="display text-16 leading-snug [overflow-wrap:anywhere]">
+      <h2 className="display text-18 leading-snug [overflow-wrap:anywhere]">
         {run.scanners.join(', ') || run.scanner_family || run.format}
       </h2>
-      <p className="mt-1 text-13 text-ink-2">{t(`ingestion.summary.${run.status}`)}</p>
-      {run.ephemeral && <p className="mt-2 text-13">{t('ingestion.ephemeralNote')}</p>}
+      <p className="mt-1 text-15 text-ink-2">{t(`ingestion.summary.${run.status}`)}</p>
+      {run.ephemeral && <p className="mt-2 text-15">{t('ingestion.ephemeralNote')}</p>}
 
       {run.error && (
         <section className="mt-4" aria-labelledby="run-error">
-          <h3 id="run-error" className="mb-1 text-13 font-semibold">{t('ingestion.error')}</h3>
-          <p className="m-0 text-13">{t(`ingestion.errors.${run.error}`, { defaultValue: t('ingestion.errors.default') })}</p>
-          <p className="m-0 mt-1 font-mono text-12 text-ink-2">{run.error}</p>
+          <h3 id="run-error" className="mb-1 text-15 font-semibold">{t('ingestion.error')}</h3>
+          <p className="m-0 text-15">{t(`ingestion.errors.${run.error}`, { defaultValue: t('ingestion.errors.default') })}</p>
+          <p className="m-0 mt-1 font-mono text-14 text-ink-2">{run.error}</p>
           {run.error === 'close_held' && (
-            <p className="m-0 mt-2 text-13">
+            <p className="m-0 mt-2 text-15">
               <Link to="/workflow" search={{ tab: 'held_closes', run_id: run.id }} className="font-medium text-accent hover:underline">
                 {t('ingestion.viewHeldClose', { defaultValue: 'Review held close in Workflow →' })}
               </Link>
@@ -67,24 +67,24 @@ export function RunInspector({ run, selectedId }: { run: RunRow | undefined; sel
 
       {run.stats.record_errors > 0 && (
         <section className="mt-4" aria-labelledby="run-unread">
-          <h3 id="run-unread" className="mb-1 text-13 font-semibold">{t('ingestion.unreadRecords')}</h3>
-          <ul className="m-0 list-none p-0 text-13">
+          <h3 id="run-unread" className="mb-1 text-15 font-semibold">{t('ingestion.unreadRecords')}</h3>
+          <ul className="m-0 list-none p-0 text-15">
             {(detail.data?.record_error_list ?? []).map((e, i) => (
               <li key={i} className="border-b border-rule py-1.5">
-                <span className="font-mono text-12">{e.where}</span>
-                <span className="block text-12 text-ink-2 [overflow-wrap:anywhere]">{e.message}</span>
+                <span className="font-mono text-14">{e.where}</span>
+                <span className="block text-14 text-ink-2 [overflow-wrap:anywhere]">{e.message}</span>
               </li>
             ))}
           </ul>
           {run.stats.record_errors > (detail.data?.record_error_list?.length ?? 0) && detail.data && (
-            <p className="m-0 mt-1 text-12 text-ink-2">{t('ingestion.unreadMore', { count: detail.data.record_error_list?.length ?? 0 })}</p>
+            <p className="m-0 mt-1 text-14 text-ink-2">{t('ingestion.unreadMore', { count: detail.data.record_error_list?.length ?? 0 })}</p>
           )}
         </section>
       )}
 
       <section className="mt-5" aria-labelledby="run-progress">
-        <h3 id="run-progress" className="mb-1 text-13 font-semibold">{t('ingestion.timeline')}</h3>
-        <ol className="m-0 list-none p-0 text-13">
+        <h3 id="run-progress" className="mb-1 text-15 font-semibold">{t('ingestion.timeline')}</h3>
+        <ol className="m-0 list-none p-0 text-15">
           {STEPS.map((step, i) => {
             const isNow = !done && i === reached;
             const isDone = done ? !failed && i <= reached : i < reached;
@@ -101,16 +101,16 @@ export function RunInspector({ run, selectedId }: { run: RunRow | undefined; sel
           })}
         </ol>
         {failed && (
-          <p className="m-0 mt-2 text-13 font-semibold">{t(`ingestion.status.${run.status}`)}</p>
+          <p className="m-0 mt-2 text-15 font-semibold">{t(`ingestion.status.${run.status}`)}</p>
         )}
         {run.status === 'completed_with_errors' && (
-          <p className="m-0 mt-2 text-13 font-semibold">{t('ingestion.status.completed_with_errors')}</p>
+          <p className="m-0 mt-2 text-15 font-semibold">{t('ingestion.status.completed_with_errors')}</p>
         )}
       </section>
 
       <section className="mt-5" aria-labelledby="run-stats">
-        <h3 id="run-stats" className="mb-1 text-13 font-semibold">{t('ingestion.stats')}</h3>
-        <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-13">
+        <h3 id="run-stats" className="mb-1 text-15 font-semibold">{t('ingestion.stats')}</h3>
+        <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-15">
           {stats.map(([label, value]) => (
             <Row key={label} label={label} value={String(value)} num />
           ))}
@@ -118,8 +118,8 @@ export function RunInspector({ run, selectedId }: { run: RunRow | undefined; sel
       </section>
 
       <section className="mt-5" aria-labelledby="run-context">
-        <h3 id="run-context" className="mb-1 text-13 font-semibold">{t('ingestion.context')}</h3>
-        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-13">
+        <h3 id="run-context" className="mb-1 text-15 font-semibold">{t('ingestion.context')}</h3>
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-15">
           <Row label={t('ingestion.machine')} value={ctx.hostname} mono />
           <Row label={t('ingestion.workload')} value={ctx.cluster_report && workloadText(ctx.cluster_report.workload)} mono />
           <Row label={t('ingestion.clusterResource')} value={ctx.cluster_report?.resource} mono />
@@ -135,13 +135,13 @@ export function RunInspector({ run, selectedId }: { run: RunRow | undefined; sel
       </section>
 
       {run.has_report && canAnywhere('reports.download') && (
-        <p className="m-0 mt-5 text-13">
+        <p className="m-0 mt-5 text-15">
           <a href={`/api/v1/runs/${encodeURIComponent(run.id)}/report`} download>{t('ingestion.rawReport')}</a>
-          <span className="mt-0.5 block text-12 text-ink-2">{t('ingestion.rawReportHelp')}</span>
+          <span className="mt-0.5 block text-14 text-ink-2">{t('ingestion.rawReportHelp')}</span>
         </p>
       )}
       {run.report_purged_at && canAnywhere('reports.download') && (
-        <p className="m-0 mt-5 text-13 text-ink-2">{t('ingestion.rawReportPurged', { date: absoluteDate(run.report_purged_at) })}</p>
+        <p className="m-0 mt-5 text-15 text-ink-2">{t('ingestion.rawReportPurged', { date: absoluteDate(run.report_purged_at) })}</p>
       )}
     </article>
   );
@@ -152,7 +152,7 @@ function Row({ label, value, mono, num }: { label: string; value: string | undef
   return (
     <>
       <dt className="text-ink-2">{label}</dt>
-      <dd className={`m-0 min-w-0 [overflow-wrap:anywhere] ${mono ? 'font-mono text-12' : ''} ${num ? 'text-end tnum' : ''}`}>{value}</dd>
+      <dd className={`m-0 min-w-0 [overflow-wrap:anywhere] ${mono ? 'font-mono text-14' : ''} ${num ? 'text-end tnum' : ''}`}>{value}</dd>
     </>
   );
 }

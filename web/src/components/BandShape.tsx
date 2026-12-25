@@ -38,7 +38,7 @@ export const BAND_TEXT_CLASS = COLOR;
  * Decorative unless `label` is set (then role="img"). The text next to it
  * normally carries the band name.
  */
-export function BandShape({ band, size = 12, label }: { band: Band; size?: number; label?: boolean }) {
+export function BandShape({ band, size = 14, label }: { band: Band; size?: number; label?: boolean }) {
   const a11y = label ? { role: 'img', 'aria-label': BAND_LABEL[band] } : { 'aria-hidden': true as const };
   return (
     <svg

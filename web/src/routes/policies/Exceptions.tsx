@@ -12,13 +12,13 @@ export function Exceptions() {
   const q = useQuery({ queryKey: qk.exceptions.list(), queryFn: ({ signal }) => listExceptions(signal), staleTime: 60_000 });
   return (
     <section aria-labelledby="pol-exc">
-      <h2 id="pol-exc" className="text-16 font-semibold">{t('policies.exceptions.title')}</h2>
-      <p className="mt-1 text-13 text-ink-2">{t('policies.exceptions.body')}</p>
+      <h2 id="pol-exc" className="text-18 font-semibold">{t('policies.exceptions.title')}</h2>
+      <p className="mt-1 text-15 text-ink-2">{t('policies.exceptions.body')}</p>
       {q.isPending && <Spinner size={16} />}
       {q.isError && <ProblemMessage problem={toProblem(q.error)} title={t('policies.exceptions.loadFailed')} onRetry={() => void q.refetch()} className="mt-2" />}
-      {q.data?.items.length === 0 && <p className="mt-1 text-13 text-ink-2">{t('policies.exceptions.empty')}</p>}
+      {q.data?.items.length === 0 && <p className="mt-1 text-15 text-ink-2">{t('policies.exceptions.empty')}</p>}
       {q.data && q.data.items.length > 0 && (
-        <ul className="mt-2 divide-y divide-rule border-y border-rule text-13">
+        <ul className="mt-2 divide-y divide-rule border-y border-rule text-15">
           {q.data.items.map((e) => <ExceptionRow key={e.ref} exception={e} />)}
         </ul>
       )}
@@ -37,26 +37,26 @@ function ExceptionRow({ exception: e }: { exception: ExceptionItem }) {
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <span>
           <span className="font-medium">{e.name}</span>
-          <span className="ms-2 text-12 text-ink-2">{e.namespace}</span>
+          <span className="ms-2 text-14 text-ink-2">{e.namespace}</span>
         </span>
-        <span className="text-12 text-ink-2">
+        <span className="text-14 text-ink-2">
           {approved ? t('policies.exceptions.until', { date }) : t(`policies.exceptions.status.${e.status}`, { defaultValue: e.status })}
         </span>
       </div>
       <dl className="mt-1 grid grid-cols-[3rem_1fr] gap-x-2 gap-y-1">
-        <dt className="text-12 text-ink-2">{t('policies.exceptions.if')}</dt>
-        <dd className="m-0"><code className="block whitespace-pre-wrap break-words font-mono text-12">{e.spec.condition}</code></dd>
-        <dt className="text-12 text-ink-2">{t('policies.exceptions.why')}</dt>
+        <dt className="text-14 text-ink-2">{t('policies.exceptions.if')}</dt>
+        <dd className="m-0"><code className="block whitespace-pre-wrap break-words font-mono text-14">{e.spec.condition}</code></dd>
+        <dt className="text-14 text-ink-2">{t('policies.exceptions.why')}</dt>
         <dd className="m-0 break-words">{e.spec.justification}</dd>
-        <dt className="text-12 text-ink-2">{t('policies.exceptions.owner')}</dt>
+        <dt className="text-14 text-ink-2">{t('policies.exceptions.owner')}</dt>
         <dd className="m-0 break-words">{e.spec.owner}</dd>
-        <dt className="text-12 text-ink-2">{t('policies.exceptions.ends')}</dt>
+        <dt className="text-14 text-ink-2">{t('policies.exceptions.ends')}</dt>
         <dd className="m-0">{t(e.spec.onExpiry === 'notify_only' ? 'policies.exceptions.endsNotify' : 'policies.exceptions.endsReactivate', { date })}</dd>
       </dl>
-      {e.problem && <p role="alert" className="mt-1 text-12 text-critical">{e.problem}</p>}
-      {e.error && <p role="alert" className="mt-1 text-12 text-critical">{e.error}</p>}
+      {e.problem && <p role="alert" className="mt-1 text-14 text-critical">{e.problem}</p>}
+      {e.error && <p role="alert" className="mt-1 text-14 text-critical">{e.error}</p>}
       {e.acceptance_id && (
-        <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-12">
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-14">
           {approved && <span>{t('policies.exceptions.held', { count, max: e.spec.maxFindings })}</span>}
           {e.status === 'pending' && <span>{t('policies.exceptions.would', { count })}</span>}
           {who && <span className="text-ink-2">{t(e.decision_note ? 'policies.exceptions.decidedByNote' : 'policies.exceptions.decidedBy', { who, note: e.decision_note })}</span>}

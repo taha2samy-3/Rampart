@@ -29,8 +29,9 @@ describe('ingest runs', () => {
     expect(within(rows[0]!).getByText('Completed')).toBeInTheDocument();
     expect(within(rows[0]!).getByText('4 new, 2 closed')).toBeInTheDocument();
 
+    expect(screen.queryByRole('complementary', { name: 'Run details' })).toBeNull();
     await userEvent.click(rows[1]!);
-    const insp = screen.getByRole('complementary', { name: 'Run details' });
+    const insp = await screen.findByRole('complementary', { name: 'Run details' });
     // A failed run says what went wrong in plain words, and keeps the stable code for support.
     await waitFor(() => expect(within(insp).getByText(/does not match the SHA-256/)).toBeInTheDocument());
     expect(within(insp).getByText('sha256_mismatch')).toBeInTheDocument();

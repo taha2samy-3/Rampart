@@ -160,7 +160,7 @@ export function ConnectorCatalogueDialog({
           catalogue.isLoading ? (
             <Spinner label="Loading connector types" />
           ) : catalogue.isError ? (
-            <p role="alert" className="text-13 text-ink-2">
+            <p role="alert" className="text-15 text-ink-2">
               The connector catalogue could not be loaded.
             </p>
           ) : (
@@ -175,8 +175,8 @@ export function ConnectorCatalogueDialog({
                     onClick={() => choose(e)}
                     className="flex w-full flex-col items-start gap-0.5 px-1 py-2.5 text-start hover:bg-chrome focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                   >
-                    <span className="text-13 font-medium text-ink">{e.name}</span>
-                    <span className="text-12 text-ink-2">
+                    <span className="text-15 font-medium text-ink">{e.name}</span>
+                    <span className="text-14 text-ink-2">
                       {e.type === 'plugin' ? (kindFilter ?? 'tracker or notifier') : e.kind}, {(e.directions ?? []).join(' or ')}
                     </span>
                   </button>
@@ -187,15 +187,15 @@ export function ConnectorCatalogueDialog({
         ) : (
           <div className="flex flex-col gap-3">
             <div>
-              <h3 className="mb-1 text-12 font-medium text-ink">Secrets it reads</h3>
-              <ul className="flex flex-col gap-1 text-12 text-ink-2">
+              <h3 className="mb-1 text-14 font-medium text-ink">Secrets it reads</h3>
+              <ul className="flex flex-col gap-1 text-14 text-ink-2">
                 {selected.secrets.map((s) => (
                   <li key={s.field}>
                     <code>{s.field}</code>: {s.holds} ({s.purpose})
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 text-12 text-ink-2">
+              <p className="mt-1 text-14 text-ink-2">
                 Put the values in the Secret and apply it yourself. This page never asks for them.
               </p>
             </div>
@@ -213,20 +213,20 @@ export function ConnectorCatalogueDialog({
 
             {formable && mode === 'form' ? (
               <div className="flex max-h-[50vh] flex-col gap-2.5 overflow-y-auto pe-1">
-                <p className="text-12 text-ink-2">
+                <p className="text-14 text-ink-2">
                   The fields come from the schema the server decodes. Changing a field rewrites the YAML; edits made in the YAML view are replaced.
                 </p>
                 {isPlugin && packages.isLoading && <Spinner label="Loading packages" />}
                 {isPlugin && packages.isError && (
-                  <p role="alert" className="text-12 text-ink-2">
+                  <p role="alert" className="text-14 text-ink-2">
                     The installed packages could not be loaded.
                   </p>
                 )}
                 {isPlugin && packages.isSuccess && (schema?.properties?.name?.enum ?? []).length === 0 && (
-                  <p className="text-12 text-ink-2">No package of this kind is installed. Install an IntegrationPackage first.</p>
+                  <p className="text-14 text-ink-2">No package of this kind is installed. Install an IntegrationPackage first.</p>
                 )}
                 <div className="flex flex-col gap-1">
-                  <label htmlFor={nameId} className="text-12 font-medium text-ink">
+                  <label htmlFor={nameId} className="text-14 font-medium text-ink">
                     Connector name <span className="text-ink-2">(required)</span>
                   </label>
                   <Input id={nameId} value={name} onChange={(e) => changeName(e.target.value)} />
@@ -235,7 +235,7 @@ export function ConnectorCatalogueDialog({
               </div>
             ) : (
               <div className="flex flex-col gap-1">
-                <label htmlFor={yamlId} className="text-12 font-medium text-ink">
+                <label htmlFor={yamlId} className="text-14 font-medium text-ink">
                   Connector resource (YAML)
                 </label>
                 <textarea
@@ -247,13 +247,13 @@ export function ConnectorCatalogueDialog({
                     setYaml(ev.target.value);
                     setResult(null);
                   }}
-                  className="resize-y rounded-ctl border border-rule bg-surface px-3 py-2 font-mono text-12 text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+                  className="resize-y rounded-ctl border border-rule bg-surface px-3 py-2 font-mono text-14 text-ink focus:outline-none focus:ring-1 focus:ring-accent"
                 />
               </div>
             )}
 
             {result && (
-              <p role="status" className="text-13 text-ink">
+              <p role="status" className="text-15 text-ink">
                 {result.valid
                   ? 'The server accepts this resource. Replace the placeholders, then apply it: kubectl apply -f connector.yaml'
                   : `Not accepted${result.reason ? ` (${result.reason})` : ''}: ${result.error ?? ''}`}

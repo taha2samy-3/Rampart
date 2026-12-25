@@ -7,7 +7,7 @@ export function Tooltip({ label, children, side = 'bottom' }: { label: string; c
     <T.Root delayDuration={400}>
       <T.Trigger asChild>{children}</T.Trigger>
       <T.Portal>
-        <T.Content side={side} sideOffset={6} className="z-50 rounded-ctl border border-rule bg-chrome px-2 py-1 text-12 text-ink">
+        <T.Content side={side} sideOffset={6} className="z-50 rounded-ctl border border-rule bg-chrome px-2 py-1 text-14 text-ink">
           {label}
         </T.Content>
       </T.Portal>

@@ -47,13 +47,13 @@ export function AutomationPolicies() {
   const q = useQuery({ queryKey: qk.automationPolicies.list(), queryFn: ({ signal }) => listAutomationPolicies(signal), staleTime: 60_000 });
   return (
     <section aria-labelledby="pol-auto">
-      <h2 id="pol-auto" className="text-16 font-semibold">{t('policies.automation.title')}</h2>
-      <p className="mt-1 text-13 text-ink-2">{t('policies.automation.body')}</p>
+      <h2 id="pol-auto" className="text-18 font-semibold">{t('policies.automation.title')}</h2>
+      <p className="mt-1 text-15 text-ink-2">{t('policies.automation.body')}</p>
       {q.isPending && <Spinner size={16} />}
       {q.isError && <ProblemMessage problem={toProblem(q.error)} title={t('policies.loadFailed')} onRetry={() => void q.refetch()} className="mt-2" />}
-      {q.data?.items.length === 0 && <p className="mt-1 text-13 text-ink-2">{t('policies.automation.empty')}</p>}
+      {q.data?.items.length === 0 && <p className="mt-1 text-15 text-ink-2">{t('policies.automation.empty')}</p>}
       {q.data && q.data.items.length > 0 && (
-        <ul className="mt-2 divide-y divide-rule border-y border-rule text-13">
+        <ul className="mt-2 divide-y divide-rule border-y border-rule text-15">
           {q.data.items.map((p) => <PolicyRow key={p.ref} policy={p} />)}
         </ul>
       )}
@@ -72,25 +72,25 @@ function PolicyRow({ policy: p }: { policy: AutomationPolicyItem }) {
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <span>
           <span className="font-medium">{p.name}</span>
-          <span className="ms-2 text-12 text-ink-2">{p.origin === 'cluster' ? t('policies.automation.cluster') : p.namespace}</span>
+          <span className="ms-2 text-14 text-ink-2">{p.origin === 'cluster' ? t('policies.automation.cluster') : p.namespace}</span>
         </span>
-        <span className="text-12 text-ink-2">{modeText(p, t)}</span>
+        <span className="text-14 text-ink-2">{modeText(p, t)}</span>
       </div>
-      {p.spec.description && <p className="mt-1 text-12 text-ink-2">{p.spec.description}</p>}
+      {p.spec.description && <p className="mt-1 text-14 text-ink-2">{p.spec.description}</p>}
       <dl className="mt-1 grid grid-cols-[3rem_1fr] gap-x-2 gap-y-1">
         {triggerText(p, t) && (
           <>
-            <dt className="text-12 text-ink-2">{t('policies.automation.runs')}</dt>
+            <dt className="text-14 text-ink-2">{t('policies.automation.runs')}</dt>
             <dd className="m-0">{triggerText(p, t)}</dd>
           </>
         )}
-        <dt className="text-12 text-ink-2">{t('policies.automation.when')}</dt>
-        <dd className="m-0"><code className="block whitespace-pre-wrap break-words font-mono text-12">{p.spec.condition}</code></dd>
-        <dt className="text-12 text-ink-2">{t('policies.automation.then')}</dt>
+        <dt className="text-14 text-ink-2">{t('policies.automation.when')}</dt>
+        <dd className="m-0"><code className="block whitespace-pre-wrap break-words font-mono text-14">{p.spec.condition}</code></dd>
+        <dt className="text-14 text-ink-2">{t('policies.automation.then')}</dt>
         <dd className="m-0">{actionLines(p, t).map((line) => <span key={line} className="block break-words">{line}</span>)}</dd>
       </dl>
-      {p.error && <p role="alert" className="mt-1 text-12 text-critical">{p.error}</p>}
-      <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-12">
+      {p.error && <p role="alert" className="mt-1 text-14 text-critical">{p.error}</p>}
+      <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-14">
         {total === 0 ? (
           <span className="text-ink-2">{t('policies.automation.noMatch')}</span>
         ) : (
@@ -121,8 +121,8 @@ function Matches({ policy }: { policy: AutomationPolicyItem }) {
   const rows = q.data.pages.flatMap((p) => p.items);
   return (
     <div className="mt-2 overflow-x-auto">
-      <Table aria-label={t('policies.automation.matchesLabel', { name: policy.name })} className="min-w-[560px]">
-        <colgroup><col /><col className="w-[100px]" /><col className="w-[180px]" /><col className="w-[140px]" /></colgroup>
+      <Table aria-label={t('policies.automation.matchesLabel', { name: policy.name })} className="min-w-[640px]">
+        <colgroup><col /><col className="w-[114px]" /><col className="w-[206px]" /><col className="w-[160px]" /></colgroup>
         <THead>
           <tr>
             <Th>{t('policies.automation.colFinding')}</Th>
@@ -136,7 +136,7 @@ function Matches({ policy }: { policy: AutomationPolicyItem }) {
             <Tr key={m.finding_id}>
               <Td className="whitespace-normal py-1.5">
                 <Link to="/findings/$id" params={{ id: m.finding_id }} className="block break-words">{m.title}</Link>
-                {m.application && <span className="block truncate text-12 text-ink-2">{m.application}</span>}
+                {m.application && <span className="block truncate text-14 text-ink-2">{m.application}</span>}
               </Td>
               <Td>
                 <span className="flex items-center gap-1.5">
@@ -146,9 +146,9 @@ function Matches({ policy }: { policy: AutomationPolicyItem }) {
               </Td>
               <Td className="whitespace-normal py-1.5">
                 {t(`policies.automation.outcome_${m.outcome}`, { defaultValue: m.outcome })}
-                {m.detail && <span className="block break-words text-12 text-ink-2">{m.detail}</span>}
+                {m.detail && <span className="block break-words text-14 text-ink-2">{m.detail}</span>}
               </Td>
-              <Td className="text-12 text-ink-2">{formatDateTime(m.matched_at)}</Td>
+              <Td className="text-14 text-ink-2">{formatDateTime(m.matched_at)}</Td>
             </Tr>
           ))}
         </TBody>

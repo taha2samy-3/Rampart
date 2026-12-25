@@ -52,7 +52,7 @@ export function CoverageRadar({ rows, totals, label }: { rows: CategoryCoverage[
   const poly = pts.filter((_, i) => scanned[i]).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   return (
     // The labels sit outside the spokes: a 70 px margin on each side keeps "Supply chain" or "not scanned" whole.
-    <svg viewBox={`-70 -6 ${S + 140} ${S + 12}`} className="block h-auto w-full max-w-[420px]" role="img" aria-label={label}>
+    <svg viewBox={`-70 -6 ${S + 140} ${S + 12}`} className="block h-auto w-full max-w-[480px]" role="img" aria-label={label}>
       {[1 / 3, 2 / 3, 1].map((f) => (
         <polygon
           key={f}
@@ -135,15 +135,15 @@ export function ScanCoverage({ rows, now: fixedNow }: { rows: CategoryCoverage[]
 
   return (
     <section className="mt-6" aria-labelledby="app-scan-coverage">
-      <h2 id="app-scan-coverage" className="mb-1 text-14 font-semibold">{t('apps.scanCoverage')}</h2>
-      <p className="m-0 mb-1 text-13">
+      <h2 id="app-scan-coverage" className="mb-1 text-16 font-semibold">{t('apps.scanCoverage')}</h2>
+      <p className="m-0 mb-1 text-15">
         {summary}
         {stale.length > 0 && ` ${t('apps.scanCoverageStale', { days: STALE_DAYS, which: stale.map((r) => name(r.category)).join(', ') })}`}
       </p>
-      <p className="m-0 mb-2 text-12 text-ink-2">{t('apps.scanCoverageHelp')}</p>
+      <p className="m-0 mb-2 text-14 text-ink-2">{t('apps.scanCoverageHelp')}</p>
       <div className="mb-3 flex flex-wrap items-center gap-6">
         <CoverageRadar rows={rows} totals={totals} label={summary} />
-        <p className="m-0 max-w-[36ch] text-12 text-ink-2">{t('apps.radarHelp')}</p>
+        <p className="m-0 max-w-[36ch] text-14 text-ink-2">{t('apps.radarHelp')}</p>
       </div>
       <Table aria-label={t('apps.scanCoverage')}>
         <THead>
@@ -161,11 +161,11 @@ export function ScanCoverage({ rows, now: fixedNow }: { rows: CategoryCoverage[]
             const old = r.last_scan ? daysSince(r.last_scan, now) > STALE_DAYS : false;
             return (
               <Tr key={r.category} className="h-10">
-                <Td className="text-13">{name(r.category)}</Td>
-                <Td className={r.last_scan ? 'text-13 text-ink-2' : 'text-13 font-medium text-ink'}>
+                <Td className="text-15">{name(r.category)}</Td>
+                <Td className={r.last_scan ? 'text-15 text-ink-2' : 'text-15 font-medium text-ink'}>
                   {r.last_scan ? r.scanners.join(', ') : t('apps.notScanned')}
                 </Td>
-                <Td className={old ? 'text-13 font-medium text-ink' : 'text-13 text-ink-2'} title={r.last_scan ? absoluteDate(r.last_scan) : undefined}>
+                <Td className={old ? 'text-15 font-medium text-ink' : 'text-15 text-ink-2'} title={r.last_scan ? absoluteDate(r.last_scan) : undefined}>
                   {r.last_scan ? (old ? t('apps.staleScan', { age: shortAge(r.last_scan) }) : shortAge(r.last_scan)) : '—'}
                 </Td>
                 <Td>
@@ -173,7 +173,7 @@ export function ScanCoverage({ rows, now: fixedNow }: { rows: CategoryCoverage[]
                     <div className="min-w-0 flex-1">
                       <BandMixBar open={open} max={max} label={text || t('apps.noOpen')} />
                     </div>
-                    <span className="shrink-0 text-12 text-ink-2">{text || (r.last_scan ? t('apps.noneOpen') : '')}</span>
+                    <span className="shrink-0 text-14 text-ink-2">{text || (r.last_scan ? t('apps.noneOpen') : '')}</span>
                   </div>
                 </Td>
               </Tr>

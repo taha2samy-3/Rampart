@@ -27,19 +27,19 @@ export function ComplianceSection({ finding }: { finding: Finding }) {
   const overdue = rows.some((r) => r.overdue);
   return (
     <section className="mt-5" aria-labelledby="finding-controls">
-      <h3 id="finding-controls" className="mb-1 text-13 font-semibold">{t('findingControls.title')}</h3>
+      <h3 id="finding-controls" className="mb-1 text-15 font-semibold">{t('findingControls.title')}</h3>
       {q.isError && <ProblemMessage problem={toProblem(q.error)} title={t('findingControls.loadFailed')} onRetry={() => void q.refetch()} />}
       {first && (
         <>
-          <p className="m-0 mb-1 text-12 text-ink-2">{t('findingControls.help')}</p>
-          <p className={overdue ? 'm-0 mb-2 text-13 font-semibold' : 'm-0 mb-2 text-13'}>{deadline(first, now, t)}</p>
-          <ul className="m-0 list-none p-0 text-13">
+          <p className="m-0 mb-1 text-14 text-ink-2">{t('findingControls.help')}</p>
+          <p className={overdue ? 'm-0 mb-2 text-15 font-semibold' : 'm-0 mb-2 text-15'}>{deadline(first, now, t)}</p>
+          <ul className="m-0 list-none p-0 text-15">
             {rows.map((r) => (
               <li key={`${r.framework_id}-${r.control_id}`} className="border-b border-rule py-1.5">
                 <Link to="/compliance" search={{ framework: r.framework_id, application: finding.application_id }} className="font-medium no-underline hover:underline">
                   {r.framework} <span className="font-normal text-ink-2">{r.version}</span>
                 </Link>
-                <span className="block text-12 text-ink-2">{r.control_id}: {r.control}</span>
+                <span className="block text-14 text-ink-2">{r.control_id}: {r.control}</span>
               </li>
             ))}
           </ul>

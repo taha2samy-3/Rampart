@@ -23,7 +23,7 @@ export function RegistriesView() {
   }
   return (
     <div className="mt-4">
-      <p className="mb-3 text-13 text-ink-2">{t('feeds.registriesSubtitle')}</p>
+      <p className="mb-3 text-15 text-ink-2">{t('feeds.registriesSubtitle')}</p>
       <Table aria-label={t('feeds.tabRegistries')}>
         <THead>
           <Tr>
@@ -40,10 +40,10 @@ export function RegistriesView() {
             <Tr key={`${r.origin}:${r.namespace ?? ''}:${r.name}`}>
               <Td className="font-medium">{r.name}</Td>
               <Td>{r.origin === 'cluster' ? 'Cluster' : r.namespace || 'Tenant'}</Td>
-              <Td className="font-mono text-12">{r.spec.ecosystem}</Td>
-              <Td className="font-mono text-12 text-ink-2">{r.spec.url || 'Default public registry'}</Td>
-              <Td className="text-12 text-ink-2">{r.spec.cacheValidity || '24h'}</Td>
-              <Td className="text-12">{r.error ? <span className="text-critical">{r.error}</span> : (r.spec.enabled === false ? 'Disabled' : 'Configured')}</Td>
+              <Td className="font-mono text-14">{r.spec.ecosystem}</Td>
+              <Td className="font-mono text-14 text-ink-2">{r.spec.url || 'Default public registry'}</Td>
+              <Td className="text-14 text-ink-2">{r.spec.cacheValidity || '24h'}</Td>
+              <Td className="text-14">{r.error ? <span className="text-critical">{r.error}</span> : (r.spec.enabled === false ? 'Disabled' : 'Configured')}</Td>
             </Tr>
           ))}
         </TBody>

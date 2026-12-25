@@ -35,8 +35,8 @@ export function NotifiersRoute() {
     <div className="mx-auto max-w-7xl p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex max-w-[72ch] flex-col gap-1">
-          <h1 className="display text-20 font-semibold text-ink">{t('nav.notifiers')}</h1>
-          <p className="text-13 text-ink-2">
+          <h1 className="display text-22 font-semibold text-ink">{t('nav.notifiers')}</h1>
+          <p className="text-15 text-ink-2">
             {t('notifiers.subtitle')}{' '}
             <Link to="/ticketing">{t('notifiers.trackersLink')}</Link>
           </p>
@@ -45,9 +45,9 @@ export function NotifiersRoute() {
       </div>
 
       <section aria-labelledby="notifiers-connectors" className="mt-6">
-        <h2 id="notifiers-connectors" className="mb-2 text-14 font-semibold text-ink">{t('notifiers.connectorsTitle')}</h2>
+        <h2 id="notifiers-connectors" className="mb-2 text-16 font-semibold text-ink">{t('notifiers.connectorsTitle')}</h2>
         {connectorsQuery.isPending ? (
-          <div className="flex items-center gap-2 py-6 text-13 text-ink-2"><Spinner size={16} /> {t('common.loading')}</div>
+          <div className="flex items-center gap-2 py-6 text-15 text-ink-2"><Spinner size={16} /> {t('common.loading')}</div>
         ) : connectorsQuery.isError ? (
           <ProblemMessage problem={toProblem(connectorsQuery.error)} title={t('notifiers.connectorsFailed')} onRetry={() => void connectorsQuery.refetch()} />
         ) : notifiers.length === 0 ? (
@@ -69,12 +69,12 @@ export function NotifiersRoute() {
                 return (
                   <Tr key={c.name} className="h-12">
                     <Td className="font-medium text-ink">{c.name}</Td>
-                    <Td className="text-13 text-ink-2">
+                    <Td className="text-15 text-ink-2">
                       {c.type === 'plugin' && c.spec?.plugin?.name ? t('notifiers.typePackage', { name: c.spec.plugin.name }) : c.type}
                     </Td>
                     {/* Words, not a coloured pill: colour is for risk (docs/13 section 6). */}
                     <Td className={state === 'failing' ? 'font-semibold text-ink' : 'text-ink-2'}>{t(`notifiers.state_${state}`)}</Td>
-                    <Td className="whitespace-normal text-12 text-ink-2">{message || t('notifiers.noMessage')}</Td>
+                    <Td className="whitespace-normal text-14 text-ink-2">{message || t('notifiers.noMessage')}</Td>
                   </Tr>
                 );
               })}
@@ -84,14 +84,14 @@ export function NotifiersRoute() {
       </section>
 
       <section aria-labelledby="notifiers-packages" className="mt-8">
-        <h2 id="notifiers-packages" className="mb-1 text-14 font-semibold text-ink">{t('notifiers.packagesTitle')}</h2>
-        <p className="mb-2 max-w-[72ch] text-13 text-ink-2">{t('notifiers.packagesHelp')}</p>
+        <h2 id="notifiers-packages" className="mb-1 text-16 font-semibold text-ink">{t('notifiers.packagesTitle')}</h2>
+        <p className="mb-2 max-w-[72ch] text-15 text-ink-2">{t('notifiers.packagesHelp')}</p>
         {packagesQuery.isPending ? (
-          <div className="flex items-center gap-2 py-6 text-13 text-ink-2"><Spinner size={16} /> {t('common.loading')}</div>
+          <div className="flex items-center gap-2 py-6 text-15 text-ink-2"><Spinner size={16} /> {t('common.loading')}</div>
         ) : packagesQuery.isError ? (
           <ProblemMessage problem={toProblem(packagesQuery.error)} title={t('notifiers.packagesFailed')} onRetry={() => void packagesQuery.refetch()} />
         ) : packages.length === 0 ? (
-          <p className="text-13 text-ink-2">{t('notifiers.packagesEmpty')}</p>
+          <p className="text-15 text-ink-2">{t('notifiers.packagesEmpty')}</p>
         ) : (
           <Table aria-label={t('notifiers.packagesTitle')}>
             <THead>
@@ -107,16 +107,16 @@ export function NotifiersRoute() {
               {packages.map((p) => (
                 <Tr key={p.name}>
                   <Td className="whitespace-normal">
-                    <span className="text-13 font-medium text-ink">{p.name}</span>
-                    {p.description && <span className="block text-12 text-ink-2">{p.description}</span>}
+                    <span className="text-15 font-medium text-ink">{p.name}</span>
+                    {p.description && <span className="block text-14 text-ink-2">{p.description}</span>}
                   </Td>
-                  <Td className="whitespace-normal text-13 text-ink-2">
+                  <Td className="whitespace-normal text-15 text-ink-2">
                     {p.runtime} {p.version}
-                    {p.secrets.length > 0 && <span className="block text-12">{t('notifiers.needs', { secrets: p.secrets.join(', ') })}</span>}
+                    {p.secrets.length > 0 && <span className="block text-14">{t('notifiers.needs', { secrets: p.secrets.join(', ') })}</span>}
                   </Td>
-                  <Td className="font-mono text-12 text-ink-2">{p.egress.join(', ') || t('notifiers.egressNone')}</Td>
-                  <Td className="text-13 text-ink-2">{p.used_by.length ? p.used_by.join(', ') : t('notifiers.usedByNone')}</Td>
-                  <Td className={p.error ? 'whitespace-normal text-13 font-semibold text-ink' : 'text-13 text-ink-2'}>
+                  <Td className="font-mono text-14 text-ink-2">{p.egress.join(', ') || t('notifiers.egressNone')}</Td>
+                  <Td className="text-15 text-ink-2">{p.used_by.length ? p.used_by.join(', ') : t('notifiers.usedByNone')}</Td>
+                  <Td className={p.error ? 'whitespace-normal text-15 font-semibold text-ink' : 'text-15 text-ink-2'}>
                     {p.error ? t('notifiers.packageError', { error: p.error }) : t('notifiers.packageInstalled')}
                   </Td>
                 </Tr>

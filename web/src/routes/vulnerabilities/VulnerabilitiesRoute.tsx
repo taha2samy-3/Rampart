@@ -33,8 +33,8 @@ export function VulnerabilitiesRoute() {
 
   return (
     <div className="h-full min-h-0 overflow-auto p-4 sm:p-6">
-      <h1 className="display text-20 font-semibold">{t('nav.vulnerabilities')}</h1>
-      <p className="m-0 mt-1 max-w-[72ch] text-13 text-ink-2">{t('vulnerabilities.subtitle')}</p>
+      <h1 className="display text-22 font-semibold">{t('nav.vulnerabilities')}</h1>
+      <p className="m-0 mt-1 max-w-[72ch] text-15 text-ink-2">{t('vulnerabilities.subtitle')}</p>
 
       <div role="search" aria-label={t('vulnerabilities.searchForm')} className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Input
@@ -44,13 +44,13 @@ export function VulnerabilitiesRoute() {
           maxLength={200}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          className="w-[280px] max-w-full"
+          className="w-[320px] max-w-full"
         />
-        <label className="flex min-h-6 items-center gap-2 text-13">
+        <label className="flex min-h-6 items-center gap-2 text-15">
           <input type="checkbox" checked={kev} onChange={(e) => setKev(e.target.checked)} />
           {t('vulnerabilities.onlyExploited')}
         </label>
-        <span role="status" className="text-13 text-ink-2">
+        <span role="status" className="text-15 text-ink-2">
           {q.data && t('vulnerabilities.count', { count: q.data.pages[0]?.total ?? 0 })}
         </span>
       </div>
@@ -64,10 +64,10 @@ export function VulnerabilitiesRoute() {
           </EmptyState>
         )}
         {rows.length > 0 && (
-          <Table aria-label={t('vulnerabilities.table')} className="min-w-[860px]">
+          <Table aria-label={t('vulnerabilities.table')} className="min-w-[983px]">
             <colgroup>
-              <col /><col className="w-[110px]" /><col className="w-[80px]" /><col className="w-[120px]" />
-              <col className="w-[120px]" /><col className="w-[110px]" /><col className="w-[80px]" /><col className="w-[120px]" />
+              <col /><col className="w-[116px]" /><col className="w-[76px]" /><col className="w-[106px]" />
+              <col className="w-[116px]" /><col className="w-[116px]" /><col className="w-[82px]" /><col className="w-[126px]" />
             </colgroup>
             <THead>
               <tr>
@@ -97,10 +97,10 @@ export function VulnerabilitiesRoute() {
 function Row({ v }: { v: VulnerabilitySummary }) {
   const { t } = useTranslation();
   return (
-    <Tr className="h-[46px]">
+    <Tr className="h-[53px]">
       <Td title={v.title}>
-        <Link to="/vulnerabilities/$id" params={{ id: v.id }} className="block truncate font-mono text-13 text-accent no-underline hover:underline">{v.id}</Link>
-        {v.title !== v.id && <span className="block truncate text-12 text-ink-2">{v.title}</span>}
+        <Link to="/vulnerabilities/$id" params={{ id: v.id }} className="block truncate font-mono text-15 text-accent no-underline hover:underline">{v.id}</Link>
+        {v.title !== v.id && <span className="block truncate text-14 text-ink-2">{v.title}</span>}
       </Td>
       <Td><span className="flex items-center gap-1.5"><BandShape band={v.severity} />{BAND_LABEL[v.severity]}</span></Td>
       <Td align="end">{v.risk_score}</Td>

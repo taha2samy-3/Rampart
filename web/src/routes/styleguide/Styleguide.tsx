@@ -23,7 +23,7 @@ const LOW: ScoreBreakdown = { base_severity: 'low', base_points: 80, total_score
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="border-t border-rule py-5">
-      <h2 className="mb-3 text-16 font-semibold">{title}</h2>
+      <h2 className="mb-3 text-18 font-semibold">{title}</h2>
       {children}
     </section>
   );
@@ -35,7 +35,7 @@ export function Styleguide() {
   const toast = useToast();
   const [sel, setSel] = useState('b');
   return (
-    <div className="mx-auto max-w-[960px] px-6 py-6">
+    <div className="mx-auto max-w-[1097px] px-6 py-6">
       <header className="mb-4 flex items-center justify-between">
         <Logo size={28} />
         <Select
@@ -46,10 +46,10 @@ export function Styleguide() {
           className="w-36"
         />
       </header>
-      <h1 className="display text-28">Style guide</h1>
+      <h1 className="display text-32">Style guide</h1>
 
       <Section title="Tokens">
-        <ul className="m-0 grid list-none grid-cols-2 gap-x-6 gap-y-1 p-0 text-13 tablet:grid-cols-4">
+        <ul className="m-0 grid list-none grid-cols-2 gap-x-6 gap-y-1 p-0 text-15 tablet:grid-cols-4">
           {TOKENS.map(([v, label]) => (
             <li key={v} className="flex items-center gap-2">
               <span className="size-5 border border-rule" style={{ background: `var(--${v})` }} aria-hidden="true" />
@@ -61,13 +61,13 @@ export function Styleguide() {
 
       <Section title="Type">
         <div className="grid gap-1">
-          <p className="display text-28">Page title, Red Hat Display 800 at 28</p>
-          <p className="text-20 font-semibold">Heading at 20</p>
-          <p className="text-16">Body large at 16</p>
-          <p className="text-14">Interface text at 14</p>
-          <p className="text-13">Table text at 13, scores like <span className="tnum font-semibold">950 905 880</span></p>
-          <p className="text-12 text-ink-2">Secondary text at 12</p>
-          <p className="font-mono text-13">risk:critical,high state:open age:&gt;30d</p>
+          <p className="display text-32">Page title, Red Hat Display 800 at 28</p>
+          <p className="text-22 font-semibold">Heading at 20</p>
+          <p className="text-18">Body large at 16</p>
+          <p className="text-16">Interface text at 14</p>
+          <p className="text-15">Table text at 13, scores like <span className="tnum font-semibold">950 905 880</span></p>
+          <p className="text-14 text-ink-2">Secondary text at 12</p>
+          <p className="font-mono text-15">risk:critical,high state:open age:&gt;30d</p>
         </div>
       </Section>
 
@@ -82,7 +82,7 @@ export function Styleguide() {
           <Kbd>/</Kbd>
           <Kbd>j</Kbd>
         </div>
-        <div className="mt-3 grid max-w-[520px] gap-2">
+        <div className="mt-3 grid max-w-[594px] gap-2">
           <Input placeholder="Input" aria-label="Input" />
           <Input mono placeholder="risk:critical state:open" aria-label="Mono input" />
           <Input invalid defaultValue="invalid value" aria-label="Invalid input" />
@@ -91,10 +91,10 @@ export function Styleguide() {
       </Section>
 
       <Section title="Band shapes">
-        <ul className="m-0 flex list-none flex-wrap gap-6 p-0 text-13">
+        <ul className="m-0 flex list-none flex-wrap gap-6 p-0 text-15">
           {BANDS.map((b) => (
             <li key={b} className="flex items-center gap-2">
-              <BandShape band={b} size={16} />
+              <BandShape band={b} size={20} />
               {BAND_LABEL[b]}
             </li>
           ))}
@@ -102,10 +102,10 @@ export function Styleguide() {
       </Section>
 
       <Section title="Score bar">
-        <div className="grid max-w-[520px] gap-3">
+        <div className="grid max-w-[594px] gap-3">
           <ScoreBar breakdown={SAMPLE} score={970} size="full" />
-          <div className="flex items-center gap-3 text-13"><span className="w-9 text-end font-semibold tnum">970</span><ScoreBar breakdown={SAMPLE} score={970} /></div>
-          <div className="flex items-center gap-3 text-13"><span className="w-9 text-end font-semibold tnum">80</span><ScoreBar breakdown={LOW} score={80} /></div>
+          <div className="flex items-center gap-3 text-15"><span className="w-9 text-end font-semibold tnum">970</span><ScoreBar breakdown={SAMPLE} score={970} /></div>
+          <div className="flex items-center gap-3 text-15"><span className="w-9 text-end font-semibold tnum">80</span><ScoreBar breakdown={LOW} score={80} /></div>
         </div>
       </Section>
 
@@ -127,9 +127,9 @@ export function Styleguide() {
             <TabsTrigger value="b">Evidence</TabsTrigger>
             <TabsTrigger value="c">Occurrences</TabsTrigger>
           </TabsList>
-          <TabsContent value="a" className="py-3 text-13">Overview content.</TabsContent>
-          <TabsContent value="b" className="py-3 text-13">Evidence content.</TabsContent>
-          <TabsContent value="c" className="py-3 text-13">Occurrences content.</TabsContent>
+          <TabsContent value="a" className="py-3 text-15">Overview content.</TabsContent>
+          <TabsContent value="b" className="py-3 text-15">Evidence content.</TabsContent>
+          <TabsContent value="c" className="py-3 text-15">Occurrences content.</TabsContent>
         </Tabs>
         <div className="mt-2 flex gap-2">
           <Dialog>

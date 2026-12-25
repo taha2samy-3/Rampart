@@ -27,7 +27,7 @@ function Setup({ a }: { a: AnalyzerItem }) {
   if (a.kind === 'external') {
     return (
       <dl className="mt-1 space-y-1">
-        {a.target && <Row label={t('analyzers.address')} stacked><span className="font-mono text-12">{a.target}</span></Row>}
+        {a.target && <Row label={t('analyzers.address')} stacked><span className="font-mono text-14">{a.target}</span></Row>}
         <Row label={t('analyzers.connection')}>{a.secure ? t('analyzers.connectionSecure') : t('analyzers.connectionPlain')}</Row>
         {a.timeout_seconds ? <Row label={t('analyzers.timeLimit')}>{t('analyzers.timeLimitValue', { seconds: a.timeout_seconds })}</Row> : null}
       </dl>
@@ -36,10 +36,10 @@ function Setup({ a }: { a: AnalyzerItem }) {
   const sources = Object.entries(a.sources ?? {}).filter(([, on]) => on).map(([k]) => t(`analyzers.source.${k}`, { defaultValue: k }));
   return (
     <dl className="mt-1 space-y-1">
-      <Row label={t('analyzers.engine')}><span className="font-mono text-12">{a.engine}</span></Row>
+      <Row label={t('analyzers.engine')}><span className="font-mono text-14">{a.engine}</span></Row>
       {a.min_confidence !== undefined && <Row label={t('analyzers.minConfidence')}>{a.min_confidence}</Row>}
       {sources.length > 0 && <Row label={t('analyzers.advisorySources')}>{sources.join(', ')}</Row>}
-      {a.schedule && <Row label={t('analyzers.schedule')}><span className="font-mono text-12">{a.schedule}</span></Row>}
+      {a.schedule && <Row label={t('analyzers.schedule')}><span className="font-mono text-14">{a.schedule}</span></Row>}
       <Row label={t('analyzers.preRelease')}>{a.include_pre_release ? t('analyzers.preReleaseIncluded') : t('analyzers.preReleaseSkipped')}</Row>
       <Row label={t('analyzers.directOnly')}>{a.match_direct_only ? t('analyzers.directOnlyYes') : t('analyzers.directOnlyNo')}</Row>
     </dl>
@@ -52,7 +52,7 @@ function DetailList({ detail }: { detail?: Record<string, string> }) {
   const entries = Object.entries(detail ?? {}).filter(([, v]) => v !== '');
   if (entries.length === 0) return null;
   return (
-    <dl className="mt-2 space-y-1 text-12">
+    <dl className="mt-2 space-y-1 text-14">
       {entries.map(([k, v]) => (
         <Row key={k} label={t(`analyzers.detail.${k}`, { defaultValue: k })} stacked={v.length > 24}>
           <span className="font-mono">{v}</span>
@@ -75,7 +75,7 @@ function Outcome({ ok, children }: { ok: boolean; children: React.ReactNode }) {
 export function AnalyzerInspector({
   analyzer, mayManage, testing, result, testError, onTest, analyzing, queued, analyzeError, onAnalyze,
 }: {
-  analyzer: AnalyzerItem | null;
+  analyzer: AnalyzerItem;
   mayManage: boolean;
   testing: boolean;
   result?: AnalyzerTestResult;
@@ -93,12 +93,11 @@ export function AnalyzerInspector({
     queryFn: ({ signal }) => listAnalyzerEvents(analyzer as AnalyzerItem, signal),
     enabled: !!analyzer,
   });
-  if (!analyzer) return <p className="p-4 text-13 text-ink-2">{t('analyzers.inspectorEmpty')}</p>;
 
   return (
-    <div className="space-y-5 p-4 text-13">
+    <div className="space-y-5 p-4 text-15">
       <header>
-        <h3 className="text-14 font-semibold break-words">{analyzer.name}</h3>
+        <h3 className="text-16 font-semibold break-words">{analyzer.name}</h3>
         <p className="mt-0.5 text-ink-2">
           {t(`analyzers.kind_${analyzer.kind}`)}, {t(`analyzers.scope_${analyzer.scope}`)}
           {analyzer.namespace ? `, ${analyzer.namespace}` : ''}
@@ -118,7 +117,7 @@ export function AnalyzerInspector({
       <section aria-labelledby="an-setup">
         <h4 id="an-setup" className="font-semibold">{t('analyzers.setup')}</h4>
         <Setup a={analyzer} />
-        {analyzer.kind === 'sbom' && <p className="mt-2 text-12 text-ink-2">{t('analyzers.matcherNote')}</p>}
+        {analyzer.kind === 'sbom' && <p className="mt-2 text-14 text-ink-2">{t('analyzers.matcherNote')}</p>}
       </section>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -130,7 +129,7 @@ export function AnalyzerInspector({
         </Button>
         {!mayManage && <span className="text-ink-2">{t('analyzers.onlyAdmin')}</span>}
       </div>
-      <p className="-mt-3 text-12 text-ink-2">{t('analyzers.analyzeHelp')}</p>
+      <p className="-mt-3 text-14 text-ink-2">{t('analyzers.analyzeHelp')}</p>
       {(queued !== undefined || analyzeError) && (
         <p role={analyzeError ? 'alert' : 'status'} className={analyzeError ? 'break-words text-critical' : 'text-ink'}>
           {analyzeError
@@ -149,7 +148,7 @@ export function AnalyzerInspector({
           ) : result ? (
             <>
               <p className="mt-1"><Outcome ok={result.ok}>{result.message}</Outcome></p>
-              <p className="mt-0.5 text-12 text-ink-2">{t('analyzers.tookMs', { ms: result.latency_ms })}</p>
+              <p className="mt-0.5 text-14 text-ink-2">{t('analyzers.tookMs', { ms: result.latency_ms })}</p>
               <DetailList detail={result.detail} />
             </>
           ) : null}
@@ -172,7 +171,7 @@ export function AnalyzerInspector({
                   <span className="font-medium">{eventPhrase(t, e)}</span>
                 </Outcome>
                 <p className="mt-0.5 break-words text-ink-2">{e.message}</p>
-                <p className="mt-0.5 font-mono text-12 text-ink-2">
+                <p className="mt-0.5 font-mono text-14 text-ink-2">
                   {absoluteDateTime(e.created_at)}
                   {e.actor ? `, ${t('analyzers.by', { who: e.actor })}` : ''}
                   {`, ${t('analyzers.tookMs', { ms: e.duration_ms })}`}

@@ -45,10 +45,10 @@ function TenantSwitcher() {
     <Menu>
       <MenuTrigger
         aria-label={`${t('shell.tenant')}: ${session.tenant.name}`}
-        className="inline-flex h-8 items-center gap-1.5 rounded-ctl px-2 text-13 hover:bg-chrome"
+        className="inline-flex h-8 items-center gap-1.5 rounded-ctl px-2 text-15 hover:bg-chrome"
       >
         <span className="max-w-[16ch] truncate font-medium">{session.tenant.name}</span>
-        <IconChevronDown width={12} height={12} className="text-ink-2" />
+        <IconChevronDown width={14} height={14} className="text-ink-2" />
       </MenuTrigger>
       <MenuContent align="start">
         <MenuLabel>{t('shell.tenant')}</MenuLabel>
@@ -84,15 +84,15 @@ function Notifications() {
     <Menu onOpenChange={(open) => { if (!open && unread > 0) read.mutate(); }}>
       <MenuTrigger
         aria-label={unread > 0 ? t('shell.notificationsUnread', { count: unread }) : t('shell.notifications')}
-        className="relative inline-flex h-8 items-center gap-1 rounded-ctl px-2 text-13 hover:bg-chrome"
+        className="relative inline-flex h-8 items-center gap-1 rounded-ctl px-2 text-15 hover:bg-chrome"
       >
-        <IconBell width={16} height={16} />
+        <IconBell width={20} height={20} />
         {unread > 0 && <span aria-hidden="true" className="font-semibold">{unread > 99 ? '99+' : unread}</span>}
       </MenuTrigger>
-      <MenuContent className="w-[360px] max-w-[calc(100vw-16px)]">
+      <MenuContent className="w-[411px] max-w-[calc(100vw-16px)]">
         <MenuLabel>{t('shell.notifications')}</MenuLabel>
-        {q.isError && <div className="px-3 py-2 text-12 text-ink-2">{t('shell.notificationsFailed')}</div>}
-        {q.data && items.length === 0 && <div className="px-3 py-2 text-12 text-ink-2">{t('shell.noNotifications')}</div>}
+        {q.isError && <div className="px-3 py-2 text-14 text-ink-2">{t('shell.notificationsFailed')}</div>}
+        {q.data && items.length === 0 && <div className="px-3 py-2 text-14 text-ink-2">{t('shell.noNotifications')}</div>}
         {items.map((n) => (
           <MenuItem
             key={n.id}
@@ -100,8 +100,8 @@ function Notifications() {
             onSelect={() => { if (n.link) void navigate({ to: n.link.split('?')[0] as '/findings', search: Object.fromEntries(new URLSearchParams(n.link.split('?')[1] ?? '')) as never }); }}
           >
             <span className={n.unread ? 'font-semibold' : ''}>{n.title}</span>
-            {n.body && <span className="line-clamp-2 text-12 text-ink-2">{n.body}</span>}
-            <span className="text-12 text-ink-2"><time dateTime={n.created_at}>{shortAge(n.created_at)}</time></span>
+            {n.body && <span className="line-clamp-2 text-14 text-ink-2">{n.body}</span>}
+            <span className="text-14 text-ink-2"><time dateTime={n.created_at}>{shortAge(n.created_at)}</time></span>
           </MenuItem>
         ))}
       </MenuContent>
@@ -139,15 +139,15 @@ function UserMenu() {
     <Menu>
       <MenuTrigger
         aria-label={t('shell.userMenu')}
-        className="grid size-8 place-items-center rounded-ctl border border-rule text-12 font-semibold hover:bg-chrome"
+        className="grid size-8 place-items-center rounded-ctl border border-rule text-14 font-semibold hover:bg-chrome"
       >
         {initials}
       </MenuTrigger>
       <MenuContent>
-        <div className="px-3 py-1.5 text-13">
+        <div className="px-3 py-1.5 text-15">
           <div className="font-medium">{session.user.name}</div>
-          <div className="text-12 text-ink-2">{session.user.email}</div>
-          <div className="text-12 text-ink-2">{t('shell.role', { role: permissions.role })}</div>
+          <div className="text-14 text-ink-2">{session.user.email}</div>
+          <div className="text-14 text-ink-2">{t('shell.role', { role: permissions.role })}</div>
         </div>
         <MenuSeparator />
         <MenuLabel>{t('shell.theme')}</MenuLabel>
@@ -189,7 +189,7 @@ function GlobalSearch() {
   return (
     <form
       role="search"
-      className="w-full max-w-[420px]"
+      className="w-full max-w-[480px]"
       onSubmit={(e) => {
         e.preventDefault();
         void navigate({ to: '/findings', search: { q: value.trim() || undefined } });
@@ -213,7 +213,7 @@ export function TopBar() {
   return (
     <header className="flex h-11 items-center gap-3 border-b border-rule bg-surface ps-3 pe-3">
       <Link to="/findings" className="inline-flex items-center rounded-ctl text-ink no-underline" aria-label="Rampart">
-        <Logo size={24} />
+        <Logo size={24} wordClassName="max-sm:hidden" />
       </Link>
       <span className="h-5 w-px bg-rule" aria-hidden="true" />
       <TenantSwitcher />

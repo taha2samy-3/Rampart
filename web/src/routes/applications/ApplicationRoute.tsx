@@ -46,7 +46,7 @@ export function ApplicationRoute({ id, search }: { id: string; search?: { tab?: 
     const p = toProblem(q.error);
     return (
       <div className="p-6">
-        <Link to="/applications" className="text-13">{t('apps.back')}</Link>
+        <Link to="/applications" className="text-15">{t('apps.back')}</Link>
         <div className="mt-4"><ProblemMessage problem={p} title={t('apps.pageFailed')} onRetry={p.status === 404 ? undefined : () => void q.refetch()} /></div>
       </div>
     );
@@ -87,30 +87,30 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
 
   return (
     <div className="h-full overflow-y-auto">
-      <article className={cn('mx-auto px-6 py-5', tab === 'graph' ? 'max-w-[1400px]' : 'max-w-[860px]')}>
-        <Link to="/applications" className="text-13">{t('apps.back')}</Link>
+      <article className={cn('mx-auto px-6 py-5', tab === 'graph' ? 'max-w-[1600px]' : 'max-w-[983px]')}>
+        <Link to="/applications" className="text-15">{t('apps.back')}</Link>
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="display text-28 leading-tight">{app.name}</h1>
+              <h1 className="display text-32 leading-tight">{app.name}</h1>
               {app.version && (
-                <span data-testid="app-version-badge" className="font-mono text-13 text-ink-2">
+                <span data-testid="app-version-badge" className="font-mono text-15 text-ink-2">
                   {app.version}
                 </span>
               )}
               {app.tags && app.tags.length > 0 && (
-                <span className="ms-1 text-13 text-ink-2">{app.tags.join(', ')}</span>
+                <span className="ms-1 text-15 text-ink-2">{app.tags.join(', ')}</span>
               )}
             </div>
-            <p className="mt-1 text-13 text-ink-2">
+            <p className="mt-1 text-15 text-ink-2">
               {t('apps.criticality', { level: app.business_criticality })}
               {app.internet_facing ? `, ${t('apps.internetFacing')}` : ''}
               {whereText(app, t) ? `. ${whereText(app, t)}` : ''}
               {app.last_scan ? `. ${t('apps.colScan')}: ${absoluteDate(app.last_scan)}` : `. ${t('apps.never')}`}
             </p>
           </div>
-          <p data-testid="app-posture-badge" className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-13">
-            {appBand ? <BandShape band={appBand} size={13} /> : null}
+          <p data-testid="app-posture-badge" className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-15">
+            {appBand ? <BandShape band={appBand} size={15} /> : null}
             <span className={cn('font-semibold tnum', appBand ? BAND_TEXT_CLASS[appBand] : 'text-ink-2')}>{app.risk_score ?? 0}</span>
             <span className="text-ink">{appBand ? BAND_LABEL[appBand] : t('apps.scoreNoBand')}</span>
             {app.open && totalOpenFindings > 0 && (
@@ -156,13 +156,13 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
 
               <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-6 tablet:grid-cols-[repeat(2,minmax(0,1fr))]">
               <section aria-labelledby="app-summary">
-                <h2 id="app-summary" className="mb-1 text-14 font-semibold">{t('apps.summary')}</h2>
-                <p className="m-0 text-13">
+                <h2 id="app-summary" className="mb-1 text-16 font-semibold">{t('apps.summary')}</h2>
+                <p className="m-0 text-15">
                   <span className="font-medium">{t('apps.openFindings')}: </span>
                   {text || t('apps.noOpen')}.
                 </p>
-                <p className="m-0 mt-1 text-13 text-ink-2">{t('apps.riskLine', { score: app.risk_score, exposure: app.exposure_count })}</p>
-                <Link to="/findings" search={{ q: `app:${appQuerySlug} state:open,under_investigation,affected` }} className="mt-1 inline-block text-13">{t('apps.seeAll')}</Link>
+                <p className="m-0 mt-1 text-15 text-ink-2">{t('apps.riskLine', { score: app.risk_score, exposure: app.exposure_count })}</p>
+                <Link to="/findings" search={{ q: `app:${appQuerySlug} state:open,under_investigation,affected` }} className="mt-1 inline-block text-15">{t('apps.seeAll')}</Link>
               </section>
               <PostureGauge appId={app.id} score={app.posture_score} loss={app.posture_loss} />
               </div>
@@ -176,11 +176,11 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
               <ComplianceSummary appId={app.id} />
 
               <section className="mt-6" aria-labelledby="app-top">
-                <h2 id="app-top" className="mb-1 text-14 font-semibold">{t('apps.top')}</h2>
+                <h2 id="app-top" className="mb-1 text-16 font-semibold">{t('apps.top')}</h2>
                 {app.top_findings.length === 0 ? (
-                  <p className="m-0 text-13 text-ink-2">{t('apps.topEmpty')}</p>
+                  <p className="m-0 text-15 text-ink-2">{t('apps.topEmpty')}</p>
                 ) : (
-                  <ol className="m-0 list-none border-t border-rule p-0 text-13">
+                  <ol className="m-0 list-none border-t border-rule p-0 text-15">
                     {app.top_findings.map((f) => {
                       const due = dueShort(f.sla_due_date, now);
                       const targetQ = f.vulnerability_id
@@ -188,8 +188,8 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
                         : (f.rule_id ? `rule:${f.rule_id}` : (appQuerySlug ? `app:${appQuerySlug}` : `id:${f.id}`));
                       return (
                         <li key={f.id} className="flex items-center gap-3 border-b border-rule py-2">
-                          <BandShape band={toBand(f.band)} size={12} />
-                          <span className="w-9 text-end text-14 font-semibold tnum">{f.risk_score}</span>
+                          <BandShape band={toBand(f.band)} size={14} />
+                          <span className="w-9 text-end text-16 font-semibold tnum">{f.risk_score}</span>
                           <Link
                             to="/findings"
                             search={{ q: targetQ, sel: f.id }}
@@ -208,8 +208,8 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
               {app.scan_coverage && app.scan_coverage.length > 0 && <ScanCoverage rows={app.scan_coverage} />}
 
               <details className="mt-3">
-                <summary id="app-coverage" className="cursor-pointer text-13 text-ink-2">{t('apps.coverage')}</summary>
-                <p className="m-0 mb-2 mt-1 text-12 text-ink-2">{t('apps.coverageHelp')}</p>
+                <summary id="app-coverage" className="cursor-pointer text-15 text-ink-2">{t('apps.coverage')}</summary>
+                <p className="m-0 mb-2 mt-1 text-14 text-ink-2">{t('apps.coverageHelp')}</p>
                 {app.coverage.length === 0 ? (
                   <EmptyState className="p-0 text-left" title={t('apps.coverageEmpty')} />
                 ) : (
@@ -224,7 +224,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
                     <TBody>
                       {app.coverage.map((c) => (
                         <Tr key={`${c.asset_id}-${c.scanner}`} className="h-9">
-                          <Td className="font-mono text-12" title={c.asset}>{c.asset}</Td>
+                          <Td className="font-mono text-14" title={c.asset}>{c.asset}</Td>
                           <Td>{c.scanner}</Td>
                           <Td align="end" className="text-ink-2" title={absoluteDate(c.last_scan)}>{shortAge(c.last_scan)}</Td>
                         </Tr>
@@ -285,14 +285,14 @@ function RiskOverTime({ app, slug }: { app: ApplicationPage; slug: string }) {
       <RiskCharts query={q} days={days} onDays={setDays} scope={`app:${slug} `}>
         <PostureOverTime appId={id} days={days} />
         <section aria-labelledby="app-deadlines">
-          <h2 id="app-deadlines" className="mb-1 text-14 font-semibold">{t('apps.deadlines')}</h2>
-          <p className="m-0 mb-2 text-13">
+          <h2 id="app-deadlines" className="mb-1 text-16 font-semibold">{t('apps.deadlines')}</h2>
+          <p className="m-0 mb-2 text-15">
             {app.sla.adherence === undefined ? t('apps.noDeadlines') : t('apps.adherence', { percent: Math.round(app.sla.adherence * 100) })}
           </p>
           <DeadlineBar within={app.sla.within} late={app.sla.late} breached={app.sla.breached} />
         </section>
         <section aria-labelledby="app-mttr">
-          <h2 id="app-mttr" className="mb-2 text-14 font-semibold">{t('charts.mttr')}</h2>
+          <h2 id="app-mttr" className="mb-2 text-16 font-semibold">{t('charts.mttr')}</h2>
           <TimeToFix rows={app.mttr} />
         </section>
       </RiskCharts>

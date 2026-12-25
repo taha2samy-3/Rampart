@@ -68,7 +68,7 @@ export function ChangesSection({
   return (
     <section className="mt-6" aria-labelledby="app-changes">
       <div className="mb-1 flex flex-wrap items-baseline gap-3">
-        <h2 id="app-changes" className="text-14 font-semibold">{t('apps.changesTitle')}</h2>
+        <h2 id="app-changes" className="text-16 font-semibold">{t('apps.changesTitle')}</h2>
         <Select
           label={t('apps.changesRange')}
           className="ms-auto"
@@ -82,14 +82,14 @@ export function ChangesSection({
           ]}
         />
       </div>
-      <p className="m-0 mb-2 text-12 text-ink-2">{t('apps.changesHelp')}</p>
+      <p className="m-0 mb-2 text-14 text-ink-2">{t('apps.changesHelp')}</p>
       {preset === 'custom' && (
         <div className="mb-3 flex flex-wrap items-end gap-3">
-          <label className="text-12">
+          <label className="text-14">
             <span className="mb-1 block font-medium">{t('apps.changesFrom')}</span>
             <Input type="date" value={custom.from} max={custom.to} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
           </label>
-          <label className="text-12">
+          <label className="text-14">
             <span className="mb-1 block font-medium">{t('apps.changesTo')}</span>
             <Input type="date" value={custom.to} min={custom.from} max={dayString(now)} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
           </label>
@@ -116,11 +116,11 @@ function Body({
 
   return (
     <>
-      <p className="m-0 text-13">
+      <p className="m-0 text-15">
         {t('apps.changesSummary', { new: s.new, prevNew: s.previous.new, closed: s.closed, prevClosed: s.previous.closed, reopened: s.reopened, start: s.open_at_start, end: s.open_at_end })}
       </p>
       <ChangeBars days={data.daily} label={t('apps.changesChartLabel', { new: s.new, closed: s.closed, days: data.days })} />
-      <p className="m-0 mt-0.5 text-12 text-ink-2">{t('apps.changesChart')}</p>
+      <p className="m-0 mt-0.5 text-14 text-ink-2">{t('apps.changesChart')}</p>
       <Tabs defaultValue="new" className="mt-3">
         <TabsList label={t('apps.changesTitle')}>
           <TabsTrigger value="new">{t('apps.tabNew')} ({s.new})</TabsTrigger>
@@ -151,7 +151,7 @@ export function ChangeBars({ days, label }: { days: ChangeDay[]; label: string }
   const bar = Math.max(1, Math.min(14, step - 1));
   return (
     <figure className="m-0 mt-2" role="img" aria-label={label}>
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-[72px] w-full" preserveAspectRatio="none" aria-hidden="true">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-[82px] w-full" preserveAspectRatio="none" aria-hidden="true">
         <line x1="0" x2={W} y1={mid} y2={mid} stroke="var(--rule)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
         {days.map((d, i) => {
           const x = i * step + (step - bar) / 2;
@@ -182,7 +182,7 @@ function List({
   onSelect: (f: FindingChange) => void;
 }) {
   const { t } = useTranslation();
-  if (rows.length === 0) return <p className="m-0 mt-2 text-13 text-ink-2">{t('apps.changesNone')}</p>;
+  if (rows.length === 0) return <p className="m-0 mt-2 text-15 text-ink-2">{t('apps.changesNone')}</p>;
   const when = kind === 'closed' ? t('apps.colClosed') : kind === 'reopened' ? t('apps.colBack') : t('apps.colSeen');
   return (
     <>
@@ -220,26 +220,26 @@ function List({
                   onClick={(e) => {
                     e.stopPropagation();
                   }}
-                  className="font-mono text-12 font-medium no-underline hover:underline"
+                  className="font-mono text-14 font-medium no-underline hover:underline"
                 >
                   {r.vulnerability_id || r.rule_id}
                 </Link>
-                <span className="block max-w-[34rem] truncate text-12 text-ink-2" title={r.title}>{r.title}</span>
+                <span className="block max-w-[34rem] truncate text-14 text-ink-2" title={r.title}>{r.title}</span>
               </Td>
               <Td>
-                <span className="inline-flex items-center gap-1.5 text-12">
-                  <BandShape band={toBand(r.risk_band)} size={11} />
+                <span className="inline-flex items-center gap-1.5 text-14">
+                  <BandShape band={toBand(r.risk_band)} size={13} />
                   {r.severity}
                 </span>
               </Td>
-              <Td className="max-w-[14rem] truncate text-12 text-ink-2" title={r.asset}>{r.asset}</Td>
-              <Td className="text-12 text-ink-2">{absoluteDate(kind === 'closed' ? r.resolved_at : kind === 'reopened' ? r.at : r.first_seen)}</Td>
-              {kind === 'closed' && <Td className="text-12">{t(`apps.how_${r.resolution}`, { defaultValue: r.resolution || r.state })}</Td>}
+              <Td className="max-w-[14rem] truncate text-14 text-ink-2" title={r.asset}>{r.asset}</Td>
+              <Td className="text-14 text-ink-2">{absoluteDate(kind === 'closed' ? r.resolved_at : kind === 'reopened' ? r.at : r.first_seen)}</Td>
+              {kind === 'closed' && <Td className="text-14">{t(`apps.how_${r.resolution}`, { defaultValue: r.resolution || r.state })}</Td>}
             </Tr>
           ))}
         </TBody>
       </Table>
-      {cut && <p className="m-0 mt-1 text-12 text-ink-2">{t('apps.changesCut', { count: rows.length })}</p>}
+      {cut && <p className="m-0 mt-1 text-14 text-ink-2">{t('apps.changesCut', { count: rows.length })}</p>}
     </>
   );
 }
@@ -294,25 +294,25 @@ export function FindingDetailModal({ change, onClose }: { change: FindingDetailT
         title={vulnId || ruleId || t('apps.detail.fallbackTitle')}
         description={change.title || f?.title || t('apps.detail.fallbackDescription')}
         closeLabel={t('common.close')}
-        className="w-[760px] max-w-[95vw]"
+        className="w-[869px] max-w-[95vw]"
       >
         <div className="flex max-h-[72vh] flex-col gap-5 overflow-y-auto pe-1">
-          <p className="m-0 flex items-center gap-2 text-13">
+          <p className="m-0 flex items-center gap-2 text-15">
             <BandShape band={band} />
             <span>{t('apps.detail.statusLine', { state: t(`state.${state}`, { defaultValue: state }), band: BAND_LABEL[band].toLowerCase(), score: score ?? '—' })}</span>
           </p>
 
           <section aria-labelledby="d-where">
-            <h3 id="d-where" className="text-13 font-semibold">{t('apps.detail.where')}</h3>
-            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-13">
+            <h3 id="d-where" className="text-15 font-semibold">{t('apps.detail.where')}</h3>
+            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-15">
               <dt className="text-ink-2">{t('apps.detail.asset')}</dt>
-              <dd className="m-0 font-mono text-12">{change.asset || '—'}</dd>
+              <dd className="m-0 font-mono text-14">{change.asset || '—'}</dd>
               <dt className="text-ink-2">{t('apps.detail.location')}</dt>
-              <dd className="m-0 break-all font-mono text-12">{where || t('apps.detail.locationNone')}</dd>
+              <dd className="m-0 break-all font-mono text-14">{where || t('apps.detail.locationNone')}</dd>
               {loc.component_name && (
                 <>
                   <dt className="text-ink-2">{t('apps.detail.component')}</dt>
-                  <dd className="m-0 font-mono text-12">
+                  <dd className="m-0 font-mono text-14">
                     {loc.component_name}{loc.installed_version ? ` ${loc.installed_version}` : ''}
                     {loc.fixed_version ? ` (${t('apps.detail.fixedIn', { version: loc.fixed_version })})` : ''}
                   </dd>
@@ -341,13 +341,13 @@ export function FindingDetailModal({ change, onClose }: { change: FindingDetailT
 
           {description && (
             <section aria-labelledby="d-desc">
-              <h3 id="d-desc" className="text-13 font-semibold">{t('apps.detail.description')}</h3>
-              <p className="m-0 mt-1 max-h-36 overflow-auto whitespace-pre-wrap text-13 text-ink-2">{description}</p>
+              <h3 id="d-desc" className="text-15 font-semibold">{t('apps.detail.description')}</h3>
+              <p className="m-0 mt-1 max-h-36 overflow-auto whitespace-pre-wrap text-15 text-ink-2">{description}</p>
             </section>
           )}
 
           <div className="flex items-center justify-between border-t border-rule pt-3">
-            <Link to="/findings" search={{ q: targetQuery || undefined, sel: change.id }} onClick={onClose} className="text-13 font-semibold">
+            <Link to="/findings" search={{ q: targetQuery || undefined, sel: change.id }} onClick={onClose} className="text-15 font-semibold">
               {t('apps.detail.openInFindings')}
             </Link>
             <Button variant="secondary" onClick={onClose}>{t('apps.detail.close')}</Button>

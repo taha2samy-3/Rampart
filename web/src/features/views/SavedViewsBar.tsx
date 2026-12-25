@@ -53,15 +53,15 @@ export function SavedViewsBar({
       {/* Saved Views Menu */}
       <Menu>
         <MenuTrigger asChild>
-          <Button variant="secondary" className="h-8 gap-1.5 px-2.5 text-12 font-medium">
+          <Button variant="secondary" className="h-8 gap-1.5 px-2.5 text-14 font-medium">
             <span>{currentView ? currentView.name : t('views.views', { defaultValue: 'Views' })}</span>
-            <IconChevronDown width={12} height={12} className="opacity-70" />
+            <IconChevronDown width={14} height={14} className="opacity-70" />
           </Button>
         </MenuTrigger>
         <MenuContent align="start" className="w-56">
           <MenuLabel>{t('views.savedViews', { defaultValue: 'Saved Views' })}</MenuLabel>
           {views.length === 0 ? (
-            <div className="px-3 py-2 text-12 text-ink-2">
+            <div className="px-3 py-2 text-14 text-ink-2">
               {t('views.noViews', { defaultValue: 'No saved views yet' })}
             </div>
           ) : (
@@ -74,7 +74,7 @@ export function SavedViewsBar({
                     onSortChange(v.sort);
                   }
                 }}
-                className="flex items-center justify-between text-12"
+                className="flex items-center justify-between text-14"
               >
                 <span className="truncate">{v.name}</span>
                 <span
@@ -94,13 +94,13 @@ export function SavedViewsBar({
                   }}
                   className="ms-2 opacity-50 hover:opacity-100 focus:outline-none"
                 >
-                  <IconX width={12} height={12} />
+                  <IconX width={14} height={14} />
                 </span>
               </MenuItem>
             ))
           )}
           <MenuSeparator />
-          <MenuItem onClick={() => setSaveOpen(true)} className="text-12 font-medium text-accent">
+          <MenuItem onClick={() => setSaveOpen(true)} className="text-14 font-medium text-accent">
             {t('views.saveCurrent', { defaultValue: '+ Save current search' })}
           </MenuItem>
         </MenuContent>
@@ -109,9 +109,9 @@ export function SavedViewsBar({
       {/* Export Menu (docs/21 §6.3) */}
       <Menu>
         <MenuTrigger asChild>
-          <Button variant="secondary" className="h-8 gap-1.5 px-2.5 text-12 font-medium">
+          <Button variant="secondary" className="h-8 gap-1.5 px-2.5 text-14 font-medium">
             <span>{t('common.export', { defaultValue: 'Export' })}</span>
-            <IconChevronDown width={12} height={12} className="opacity-70" />
+            <IconChevronDown width={14} height={14} className="opacity-70" />
           </Button>
         </MenuTrigger>
         <MenuContent align="end" className="w-48">
@@ -120,30 +120,30 @@ export function SavedViewsBar({
             <a
               href={findingsExportUrl('csv', q)}
               download="findings.csv"
-              className="flex items-center justify-between text-12"
+              className="flex items-center justify-between text-14"
             >
               <span>CSV (.csv)</span>
-              <span className="text-12 text-ink-2">Spreadsheet</span>
+              <span className="text-14 text-ink-2">Spreadsheet</span>
             </a>
           </MenuItem>
           <MenuItem asChild>
             <a
               href={findingsExportUrl('json', q)}
               download="findings.json"
-              className="flex items-center justify-between text-12"
+              className="flex items-center justify-between text-14"
             >
               <span>JSON (.json)</span>
-              <span className="text-12 text-ink-2">Full dump</span>
+              <span className="text-14 text-ink-2">Full dump</span>
             </a>
           </MenuItem>
           <MenuItem asChild>
             <a
               href={findingsExportUrl('ocsf', q)}
               download="findings.ocsf.json"
-              className="flex items-center justify-between text-12"
+              className="flex items-center justify-between text-14"
             >
               <span>OCSF v1.1 (.json)</span>
-              <span className="text-12 text-ink-2">Security Schema</span>
+              <span className="text-14 text-ink-2">Security Schema</span>
             </a>
           </MenuItem>
         </MenuContent>
@@ -156,14 +156,14 @@ export function SavedViewsBar({
           closeLabel={t('common.close', { defaultValue: 'Close' })}
         >
           <div className="flex flex-col gap-4">
-            <p className="text-13 text-ink-2">
+            <p className="text-15 text-ink-2">
               {t('views.saveDialogDescription', {
                 defaultValue: 'Save this search query to quickly filter your findings table anytime.',
               })}
             </p>
 
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="view-name-input" className="text-12 font-medium text-ink">
+              <label htmlFor="view-name-input" className="text-14 font-medium text-ink">
                 {t('views.viewName', { defaultValue: 'View Name' })}
               </label>
               <Input
@@ -181,19 +181,19 @@ export function SavedViewsBar({
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-12 font-medium text-ink">
+              <label className="text-14 font-medium text-ink">
                 {t('views.query', { defaultValue: 'Query' })}
               </label>
-              <pre className="overflow-x-auto rounded border border-rule bg-chrome p-2 text-12 text-ink-2 font-mono">
+              <pre className="overflow-x-auto rounded border border-rule bg-chrome p-2 text-14 text-ink-2 font-mono">
                 {q || 'status:open'}
               </pre>
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-12 font-medium text-ink">
+              <label className="text-14 font-medium text-ink">
                 {t('views.visibility', { defaultValue: 'Visibility' })}
               </label>
-              <div className="flex gap-4 text-13">
+              <div className="flex gap-4 text-15">
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input
                     type="radio"

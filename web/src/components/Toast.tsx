@@ -48,14 +48,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 end-4 z-[60] flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2">
+      <div className="pointer-events-none fixed bottom-4 end-4 z-[60] flex w-[411px] max-w-[calc(100vw-2rem)] flex-col gap-2">
         {items.map((i) => (
-          <div key={i.id} className="pointer-events-auto flex items-start gap-2 border border-rule bg-surface p-3 text-13" role={i.kind === 'info' ? 'status' : undefined}>
+          <div key={i.id} className="pointer-events-auto flex items-start gap-2 border border-rule bg-surface p-3 text-15" role={i.kind === 'info' ? 'status' : undefined}>
             <div className="min-w-0 flex-1">
               {i.kind === 'info' ? i.text : i.problem && <ProblemMessage problem={i.problem} />}
             </div>
             <IconButton label={t('common.close')} onClick={() => drop(i.id)} className="size-6">
-              <IconX width={12} height={12} />
+              <IconX width={14} height={14} />
             </IconButton>
           </div>
         ))}

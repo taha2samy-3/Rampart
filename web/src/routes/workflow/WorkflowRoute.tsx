@@ -4,12 +4,17 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { confirmHeldClose, decideAcceptance, discardHeldClose, listAcceptances, listHeldCloses, listProofs, proofHref, qk, toProblem, uploadProof } from '@/api';
 import type { AcceptanceStatus, HeldClose, RiskAcceptance } from '@/api/types';
-import { Button, EmptyState, ProblemMessage, Select, Skeleton, Table, TBody, Td, Th, THead, Tr, useToast } from '@/components';
+import { Button, EmptyState, PaneLoading, ProblemMessage, Select, SidePane, Skeleton, Table, TBody, Td, Th, THead, Tr, useToast } from '@/components';
 import { useSession } from '@/app/session';
 import { useAccess } from '@/app/useAccess';
 import { GroupsView } from './GroupsView';
+import { WorkflowTabs } from './WorkflowTabs';
 import { cn } from '@/lib/cn';
 import { absoluteDate, formatBytes } from '@/lib/format';
+
+// What a narrow list leaves out; the details of a row say all of it.
+const HIDE_NARROW = '@max-[731px]/list:hidden';
+const HIDE_NARROWER = '@max-[594px]/list:hidden';
 
 export interface WorkflowSearch {
   tab?: 'acceptances' | 'held_closes' | 'groups';
@@ -26,7 +31,7 @@ export function WorkflowRoute({ search }: { search: WorkflowSearch }) {
   const tab = search.tab ?? 'acceptances';
 
   useEffect(() => {
-    const title = tab === 'held_closes' ? 'Held Closes' : tab === 'groups' ? 'Finding Groups' : t('acceptance.workflow');
+    const title = tab === 'held_closes' ? t('acceptance.tabHeldCloses') : tab === 'groups' ? t('campaign.tab') : t('acceptance.workflow');
     document.title = `${title} - Rampart`;
   }, [t, tab]);
 
@@ -54,7 +59,7 @@ function AcceptancesView({ search, set }: { search: WorkflowSearch; set: (patch:
     list = (
       <div className="flex-1" aria-busy="true" aria-label={t('common.loading')}>
         {Array.from({ length: 5 }, (_, i) => (
-          <div key={i} className="flex h-[46px] items-center gap-3 border-b border-rule px-3"><Skeleton className="h-3 flex-1" /></div>
+          <div key={i} className="flex h-[53px] items-center gap-3 border-b border-rule px-3"><Skeleton className="h-3 flex-1" /></div>
         ))}
       </div>
     );
@@ -67,13 +72,13 @@ function AcceptancesView({ search, set }: { search: WorkflowSearch; set: (patch:
     list = (
       <div className="min-h-0 flex-1 overflow-auto">
         <Table role="grid" aria-label={t('acceptance.tableLabel')} aria-rowcount={rows.length}>
-          <colgroup><col /><col className="w-[160px]" /><col className="w-[140px]" /><col className="w-[110px]" /></colgroup>
+          <colgroup><col /><col className="w-[183px]" /><col className={cn('w-[160px]', HIDE_NARROW)} /><col className={cn('w-[126px]', HIDE_NARROWER)} /></colgroup>
           <THead className="sticky top-0 z-10">
             <tr role="row">
               <Th>{t('acceptance.colWhy')}</Th>
               <Th>{t('acceptance.colStatus')}</Th>
-              <Th>{t('acceptance.colFindings')}</Th>
-              <Th align="end">{t('acceptance.colUntil')}</Th>
+              <Th className={HIDE_NARROW}>{t('acceptance.colFindings')}</Th>
+              <Th align="end" className={HIDE_NARROWER}>{t('acceptance.colUntil')}</Th>
             </tr>
           </THead>
           <TBody>
@@ -91,18 +96,18 @@ function AcceptancesView({ search, set }: { search: WorkflowSearch; set: (patch:
                     set({ sel: r.id });
                   }
                 }}
-                className="h-[46px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
+                className="h-[53px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
               >
                 <Td className={cn('py-0', r.id === selected?.id && 'shadow-[inset_3px_0_0_var(--accent)]')}>
                   <span className="block truncate font-medium">{r.justification}</span>
-                  <span className="block truncate text-[11.5px] leading-4 text-ink-2">
+                  <span className="block truncate text-13 leading-4 text-ink-2">
                     {r.owner.replace(/^user:/, '')}
                     {r.exception_ref && `, ${t('acceptance.fromException', { ref: r.exception_ref })}`}
                   </span>
                 </Td>
                 <Td>{t(`acceptance.status.${r.status}`)}</Td>
-                <Td className="text-ink-2">{t('acceptance.covers', { count: (r.finding_ids ?? []).length })}</Td>
-                <Td align="end" className="text-ink-2" title={absoluteDate(r.expires_at)}>{absoluteDate(r.expires_at)}</Td>
+                <Td className={cn('text-ink-2', HIDE_NARROW)}>{t('acceptance.covers', { count: (r.finding_ids ?? []).length })}</Td>
+                <Td align="end" className={cn('text-ink-2', HIDE_NARROWER)} title={absoluteDate(r.expires_at)}>{absoluteDate(r.expires_at)}</Td>
               </Tr>
             ))}
           </TBody>
@@ -113,33 +118,11 @@ function AcceptancesView({ search, set }: { search: WorkflowSearch; set: (patch:
 
   return (
     <div className="flex h-full min-h-0 flex-col tablet:flex-row">
-      <section aria-label={t('acceptance.list')} className="flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
-        <div className="flex items-center gap-3 border-b border-rule px-3 py-2">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => set({ tab: 'acceptances', sel: undefined })}
-              className="rounded-ctl bg-surface px-2.5 py-1 text-13 font-semibold text-ink"
-            >
-              {t('acceptance.tabAcceptances', { defaultValue: 'Risk Acceptances' })}
-            </button>
-            <button
-              type="button"
-              onClick={() => set({ tab: 'held_closes', sel: undefined })}
-              className="rounded-ctl px-2.5 py-1 text-13 font-medium text-ink-2 transition-colors hover:text-ink"
-            >
-              {t('acceptance.tabHeldCloses', { defaultValue: 'Held Closes' })}
-            </button>
-            <button
-              type="button"
-              onClick={() => set({ tab: 'groups', sel: undefined })}
-              className="rounded-ctl px-2.5 py-1 text-13 font-medium text-ink-2 transition-colors hover:text-ink"
-            >
-              Finding Groups
-            </button>
-          </div>
+      <section aria-label={t('acceptance.list')} className="@container/list flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-3 py-2">
+          <WorkflowTabs tab="acceptances" set={set} />
           <Select
-            className="ms-auto w-[200px]"
+            className="ms-auto w-[229px]"
             label={t('acceptance.filter')}
             value={status}
             onValueChange={(v) => set({ status: (v || undefined) as AcceptanceStatus | undefined, sel: undefined })}
@@ -148,11 +131,11 @@ function AcceptancesView({ search, set }: { search: WorkflowSearch; set: (patch:
         </div>
         {list}
       </section>
-      <div className="min-h-[200px] shrink-0 basis-2/5 border-t border-rule bg-chrome tablet:min-h-0 tablet:w-[360px] tablet:basis-auto tablet:border-s tablet:border-t-0">
-        <aside aria-label={t('acceptance.detail')} className="h-full overflow-y-auto">
-          {selected ? <Detail key={selected.id} ra={selected} /> : <EmptyState title={t('acceptance.selectTitle')}>{t('acceptance.selectBody')}</EmptyState>}
-        </aside>
-      </div>
+      {search.sel && (
+        <SidePane label={t('acceptance.detail')} rowId={search.sel} onClose={() => set({ sel: undefined })}>
+          {selected ? <Detail key={selected.id} ra={selected} /> : q.isPending ? <PaneLoading /> : <EmptyState title={t('acceptance.missingTitle')}>{t('acceptance.missing')}</EmptyState>}
+        </SidePane>
+      )}
     </div>
   );
 }
@@ -168,7 +151,7 @@ function HeldClosesView({ search, set }: { search: WorkflowSearch; set: (patch: 
     list = (
       <div className="flex-1" aria-busy="true" aria-label={t('common.loading')}>
         {Array.from({ length: 5 }, (_, i) => (
-          <div key={i} className="flex h-[46px] items-center gap-3 border-b border-rule px-3"><Skeleton className="h-3 flex-1" /></div>
+          <div key={i} className="flex h-[53px] items-center gap-3 border-b border-rule px-3"><Skeleton className="h-3 flex-1" /></div>
         ))}
       </div>
     );
@@ -181,13 +164,13 @@ function HeldClosesView({ search, set }: { search: WorkflowSearch; set: (patch: 
     list = (
       <div className="min-h-0 flex-1 overflow-auto">
         <Table role="grid" aria-label="Held closes table" aria-rowcount={rows.length}>
-          <colgroup><col /><col className="w-[120px]" /><col className="w-[120px]" /><col className="w-[120px]" /></colgroup>
+          <colgroup><col /><col className="w-[137px]" /><col className={cn('w-[137px]', HIDE_NARROWER)} /><col className={cn('w-[137px]', HIDE_NARROWER)} /></colgroup>
           <THead className="sticky top-0 z-10">
             <tr role="row">
               <Th>Scope</Th>
               <Th>Status</Th>
-              <Th>Findings</Th>
-              <Th align="end">Date</Th>
+              <Th className={HIDE_NARROWER}>Findings</Th>
+              <Th align="end" className={HIDE_NARROWER}>Date</Th>
             </tr>
           </THead>
           <TBody>
@@ -207,19 +190,19 @@ function HeldClosesView({ search, set }: { search: WorkflowSearch; set: (patch: 
                       set({ sel: r.id, run_id: undefined });
                     }
                   }}
-                  className="h-[46px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
+                  className="h-[53px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
                 >
                   <Td className={cn('py-0', r.id === selected?.id && 'shadow-[inset_3px_0_0_var(--accent)]')}>
                     <span className="block truncate font-medium">{r.scope.scanner_family || 'scan'} ({r.scope.track || 'main'})</span>
-                    <span className="block truncate font-mono text-[11px] text-ink-2">{r.ingest_run_id.slice(0, 8)}</span>
+                    <span className="block truncate font-mono text-13 text-ink-2">{r.ingest_run_id.slice(0, 8)}</span>
                   </Td>
                   <Td>
-                    <span className={cn('inline-block rounded px-1.5 py-0.5 text-12 font-medium capitalize', status === 'pending' ? 'bg-high/10 text-high' : status === 'confirmed' ? 'bg-resolved/10 text-resolved' : 'bg-ink-2/10 text-ink-2')}>
+                    <span className={cn('inline-block rounded px-1.5 py-0.5 text-14 font-medium capitalize', status === 'pending' ? 'bg-high/10 text-high' : status === 'confirmed' ? 'bg-resolved/10 text-resolved' : 'bg-ink-2/10 text-ink-2')}>
                       {status}
                     </span>
                   </Td>
-                  <Td className="text-ink-2">{(r.finding_ids ?? []).length} to close</Td>
-                  <Td align="end" className="text-ink-2" title={absoluteDate(r.created_at)}>{absoluteDate(r.created_at)}</Td>
+                  <Td className={cn('text-ink-2', HIDE_NARROWER)}>{(r.finding_ids ?? []).length} to close</Td>
+                  <Td align="end" className={cn('text-ink-2', HIDE_NARROWER)} title={absoluteDate(r.created_at)}>{absoluteDate(r.created_at)}</Td>
                 </Tr>
               );
             })}
@@ -231,39 +214,17 @@ function HeldClosesView({ search, set }: { search: WorkflowSearch; set: (patch: 
 
   return (
     <div className="flex h-full min-h-0 flex-col tablet:flex-row">
-      <section aria-label="Held mass-closes" className="flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
-        <div className="flex items-center gap-3 border-b border-rule px-3 py-2">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => set({ tab: 'acceptances', sel: undefined })}
-              className="rounded-ctl px-2.5 py-1 text-13 font-medium text-ink-2 transition-colors hover:text-ink"
-            >
-              {t('acceptance.tabAcceptances', { defaultValue: 'Risk Acceptances' })}
-            </button>
-            <button
-              type="button"
-              onClick={() => set({ tab: 'held_closes', sel: undefined })}
-              className="rounded-ctl bg-surface px-2.5 py-1 text-13 font-semibold text-ink"
-            >
-              {t('acceptance.tabHeldCloses', { defaultValue: 'Held Closes' })}
-            </button>
-            <button
-              type="button"
-              onClick={() => set({ tab: 'groups', sel: undefined })}
-              className="rounded-ctl px-2.5 py-1 text-13 font-medium text-ink-2 transition-colors hover:text-ink"
-            >
-              Finding Groups
-            </button>
-          </div>
+      <section aria-label="Held mass-closes" className="@container/list flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-3 py-2">
+          <WorkflowTabs tab="held_closes" set={set} />
         </div>
         {list}
       </section>
-      <div className="min-h-[200px] shrink-0 basis-2/5 border-t border-rule bg-chrome tablet:min-h-0 tablet:w-[360px] tablet:basis-auto tablet:border-s tablet:border-t-0">
-        <aside aria-label="Held close details" className="h-full overflow-y-auto">
-          {selected ? <HeldCloseDetail key={selected.id} hc={selected} /> : <EmptyState title="Select a held close">Choose a held close from the list to review the affected findings and confirm or discard.</EmptyState>}
-        </aside>
-      </div>
+      {(search.sel || search.run_id) && (
+        <SidePane label="Held close details" rowId={selected?.id ?? ''} onClose={() => set({ sel: undefined, run_id: undefined })}>
+          {selected ? <HeldCloseDetail key={selected.id} hc={selected} /> : q.isPending ? <PaneLoading /> : <EmptyState title="Not in this list">No held close here belongs to this address. It may have been decided and removed.</EmptyState>}
+        </SidePane>
+      )}
     </div>
   );
 }
@@ -291,36 +252,36 @@ function HeldCloseDetail({ hc }: { hc: HeldClose }) {
 
   return (
     <article aria-label="Held close detail" className="px-4 py-3">
-      <h2 className="display text-16 leading-snug [overflow-wrap:anywhere]">
+      <h2 className="display text-18 leading-snug [overflow-wrap:anywhere]">
         {hc.scope.scanner_family || 'Scan'} — {findingIds.length} findings held
       </h2>
-      <p className="mt-1 text-13 text-ink-2">
+      <p className="mt-1 text-15 text-ink-2">
         Status: <span className="font-semibold capitalize">{hc.decision || 'pending review'}</span>
       </p>
 
-      <dl className="m-0 mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-13">
+      <dl className="m-0 mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-15">
         <dt className="text-ink-2">Scan Run</dt>
         <dd className="m-0">
-          <Link to="/ingestion" search={{ sel: hc.ingest_run_id }} className="font-mono text-12 text-accent hover:underline">
+          <Link to="/ingestion" search={{ sel: hc.ingest_run_id }} className="font-mono text-14 text-accent hover:underline">
             {hc.ingest_run_id}
           </Link>
         </dd>
         <dt className="text-ink-2">Scanner</dt><dd className="m-0">{hc.scope.scanner_family || '—'}</dd>
-        <dt className="text-ink-2">Track</dt><dd className="m-0 font-mono text-12">{hc.scope.track || '—'}</dd>
+        <dt className="text-ink-2">Track</dt><dd className="m-0 font-mono text-14">{hc.scope.track || '—'}</dd>
         <dt className="text-ink-2">Date</dt><dd className="m-0">{absoluteDate(hc.created_at)}</dd>
         {hc.decided_by && (<><dt className="text-ink-2">Decided by</dt><dd className="m-0">{hc.decided_by.replace(/^user:/, '')}</dd></>)}
         {hc.decided_at && (<><dt className="text-ink-2">Decided at</dt><dd className="m-0">{absoluteDate(hc.decided_at)}</dd></>)}
       </dl>
 
       <section className="mt-4">
-        <h3 className="m-0 mb-1 text-13 font-semibold">Sample Findings ({sample.length} of {findingIds.length})</h3>
-        <ul className="m-0 list-none p-0 text-12 font-mono text-ink-2">
+        <h3 className="m-0 mb-1 text-15 font-semibold">Sample Findings ({sample.length} of {findingIds.length})</h3>
+        <ul className="m-0 list-none p-0 text-14 font-mono text-ink-2">
           {sample.map((id) => (
             <li key={id} className="border-b border-rule py-1">{id}</li>
           ))}
         </ul>
         {findingIds.length > 5 && (
-          <p className="m-0 mt-1 text-12 text-ink-2">...and {findingIds.length - 5} more</p>
+          <p className="m-0 mt-1 text-14 text-ink-2">...and {findingIds.length - 5} more</p>
         )}
       </section>
 
@@ -338,7 +299,7 @@ function HeldCloseDetail({ hc }: { hc: HeldClose }) {
               </Button>
             </>
           ) : (
-            <p className="m-0 text-13 text-ink-2">Confirming or discarding mass-closes requires the maintainer role on the application.</p>
+            <p className="m-0 text-15 text-ink-2">Confirming or discarding mass-closes requires the maintainer role on the application.</p>
           )}
         </div>
       )}
@@ -381,10 +342,10 @@ function Detail({ ra }: { ra: RiskAcceptance }) {
 
   return (
     <article aria-label={t('acceptance.detail')} className="px-4 py-3">
-      <h2 className="display text-16 leading-snug [overflow-wrap:anywhere]">{ra.justification}</h2>
-      <p className="mt-1 text-13 text-ink-2">{t(`acceptance.status.${ra.status}`)}. {t('acceptance.covers', { count: (ra.finding_ids ?? []).length })}.</p>
+      <h2 className="display text-18 leading-snug [overflow-wrap:anywhere]">{ra.justification}</h2>
+      <p className="mt-1 text-15 text-ink-2">{t(`acceptance.status.${ra.status}`)}. {t('acceptance.covers', { count: (ra.finding_ids ?? []).length })}.</p>
 
-      <dl className="m-0 mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-13">
+      <dl className="m-0 mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-15">
         <dt className="text-ink-2">{t('acceptance.owner')}</dt><dd className="m-0">{ra.owner.replace(/^user:/, '')}</dd>
         <dt className="text-ink-2">{t('acceptance.requestedBy')}</dt><dd className="m-0">{ra.requester.replace(/^user:/, '')}</dd>
         {ra.approver && (<><dt className="text-ink-2">{t('acceptance.approvedBy')}</dt><dd className="m-0">{ra.approver.replace(/^user:/, '')}</dd></>)}
@@ -392,22 +353,22 @@ function Detail({ ra }: { ra: RiskAcceptance }) {
         {ra.impact_statement && (<><dt className="text-ink-2">{t('acceptance.impact')}</dt><dd className="m-0">{ra.impact_statement}</dd></>)}
         {ra.decision_note && (<><dt className="text-ink-2">{t('acceptance.note')}</dt><dd className="m-0">{ra.decision_note}</dd></>)}
       </dl>
-      <p className="mt-3 text-13 text-ink-2">{t(`acceptance.endsAction.${ra.on_expiry}`)}</p>
+      <p className="mt-3 text-15 text-ink-2">{t(`acceptance.endsAction.${ra.on_expiry}`)}</p>
       {ra.exception_ref && (
-        <p className="mt-2 text-13">
+        <p className="mt-2 text-15">
           {t(pending ? 'acceptance.exceptionPending' : 'acceptance.exception', { ref: ra.exception_ref })} <Link to="/policies">{t('acceptance.exceptionLink')}</Link>
         </p>
       )}
       {(ra.finding_ids ?? []).length > 0 && (
-        <p className="mt-2 text-13"><Link to="/findings" search={{ q: `acceptance:${ra.id}` }}>{t('acceptance.showFindings')}</Link></p>
+        <p className="mt-2 text-15"><Link to="/findings" search={{ q: `acceptance:${ra.id}` }}>{t('acceptance.showFindings')}</Link></p>
       )}
-      {pending && own && <p className="mt-2 text-13">{t('acceptance.ownRequest')}</p>}
+      {pending && own && <p className="mt-2 text-15">{t('acceptance.ownRequest')}</p>}
 
       {asking && (
         <div className="mt-4 flex flex-col gap-1">
-          <label htmlFor={noteId} className="text-13 font-medium">{asking === 'reject' ? t('acceptance.reasonLabel') : t('acceptance.revokeReason')}</label>
-          <textarea id={noteId} rows={3} value={note} onChange={(e) => setNote(e.target.value)} className="w-full resize-y rounded-ctl border border-rule bg-surface px-2.5 py-1.5 text-13 text-ink" />
-          {asking === 'reject' && <p className="m-0 text-12 text-ink-2">{t('acceptance.reasonHelp')}</p>}
+          <label htmlFor={noteId} className="text-15 font-medium">{asking === 'reject' ? t('acceptance.reasonLabel') : t('acceptance.revokeReason')}</label>
+          <textarea id={noteId} rows={3} value={note} onChange={(e) => setNote(e.target.value)} className="w-full resize-y rounded-ctl border border-rule bg-surface px-2.5 py-1.5 text-15 text-ink" />
+          {asking === 'reject' && <p className="m-0 text-14 text-ink-2">{t('acceptance.reasonHelp')}</p>}
         </div>
       )}
       {problem && <ProblemMessage className="mt-3" problem={{ ...problem, detail: problem.detail ?? (problem.status === 400 ? problem.title : undefined) }} title={t('acceptance.decisionFailed')} />}
@@ -449,14 +410,14 @@ function Proofs({ id, canAdd }: { id: string; canAdd: boolean }) {
   const items = list.data ?? [];
   return (
     <section className="mt-4" aria-labelledby={`${inputId}-h`}>
-      <h3 id={`${inputId}-h`} className="m-0 mb-1 text-13 font-semibold">{t('proofs.title')}</h3>
-      {items.length === 0 && !list.isPending && <p className="m-0 text-13 text-ink-2">{t('proofs.empty')}</p>}
+      <h3 id={`${inputId}-h`} className="m-0 mb-1 text-15 font-semibold">{t('proofs.title')}</h3>
+      {items.length === 0 && !list.isPending && <p className="m-0 text-15 text-ink-2">{t('proofs.empty')}</p>}
       {items.length > 0 && (
-        <ul className="m-0 list-none p-0 text-13">
+        <ul className="m-0 list-none p-0 text-15">
           {items.map((p) => (
             <li key={p.id} className="border-b border-rule py-1.5">
               <a href={proofHref(id, p.id)} download={p.name} className="[overflow-wrap:anywhere]">{p.name}</a>
-              <span className="block text-12 text-ink-2">
+              <span className="block text-14 text-ink-2">
                 {t('proofs.by', { size: formatBytes(p.size_bytes), who: p.uploaded_by.replace(/^user:/, ''), when: absoluteDate(p.uploaded_at) })}
               </span>
             </li>
@@ -465,7 +426,7 @@ function Proofs({ id, canAdd }: { id: string; canAdd: boolean }) {
       )}
       {canAdd && (
         <div className="mt-2 flex flex-col gap-1">
-          <label htmlFor={inputId} className="text-13 font-medium">{t('proofs.add')}</label>
+          <label htmlFor={inputId} className="text-15 font-medium">{t('proofs.add')}</label>
           <input
             id={inputId}
             type="file"
@@ -476,9 +437,9 @@ function Proofs({ id, canAdd }: { id: string; canAdd: boolean }) {
               if (f) upload.mutate(f);
               e.target.value = '';
             }}
-            className="text-13 file:me-2 file:rounded-ctl file:border file:border-rule file:bg-surface file:px-2.5 file:py-1 file:text-13 file:text-ink"
+            className="text-15 file:me-2 file:rounded-ctl file:border file:border-rule file:bg-surface file:px-2.5 file:py-1 file:text-15 file:text-ink"
           />
-          <p className="m-0 text-12 text-ink-2">{upload.isPending ? t('proofs.uploading') : t('proofs.help')}</p>
+          <p className="m-0 text-14 text-ink-2">{upload.isPending ? t('proofs.uploading') : t('proofs.help')}</p>
         </div>
       )}
       {problem && <ProblemMessage className="mt-2" problem={{ ...problem, detail: problem.detail ?? problem.title }} title={t('proofs.failed')} />}

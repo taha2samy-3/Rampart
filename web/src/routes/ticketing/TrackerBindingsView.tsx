@@ -42,7 +42,7 @@ export function TrackerBindingsView() {
 
   if (q.isPending || ttQuery.isPending) {
     return (
-      <div className="flex items-center gap-2 py-8 text-13 text-ink-2">
+      <div className="flex items-center gap-2 py-8 text-15 text-ink-2">
         <Spinner size={16} /> Loading tracker bindings…
       </div>
     );
@@ -61,7 +61,7 @@ export function TrackerBindingsView() {
   return (
     <div className="mt-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-2xl text-13 text-ink-2">{t('ticketing.bindingsNote')}</p>
+        <p className="max-w-2xl text-15 text-ink-2">{t('ticketing.bindingsNote')}</p>
         <Button variant="primary" onClick={() => setShowCatalogue(true)}>
           {t('ticketing.newBinding')}
         </Button>
@@ -90,9 +90,9 @@ export function TrackerBindingsView() {
               return (
                 <Tr key={`tt:${tt.namespace ?? ''}:${tt.name}`}>
                   <Td className="font-medium text-ink">{tt.name}</Td>
-                  <Td className="font-mono text-12 text-ink-2">{ticketTrackerTarget(tt)}</Td>
-                  <Td className="text-12 text-ink-2">TicketTracker</Td>
-                  <Td className="text-12">
+                  <Td className="font-mono text-14 text-ink-2">{ticketTrackerTarget(tt)}</Td>
+                  <Td className="text-14 text-ink-2">TicketTracker</Td>
+                  <Td className="text-14">
                     {statusVal === 'True' ? (
                       <span className="font-medium text-accent">Ready</span>
                     ) : statusVal === 'False' ? (
@@ -101,7 +101,7 @@ export function TrackerBindingsView() {
                       <span className="text-ink-2">Not checked yet</span>
                     )}
                   </Td>
-                  <Td className="max-w-xs truncate text-12 text-ink-2" title={msg}>{msg}</Td>
+                  <Td className="max-w-xs truncate text-14 text-ink-2" title={msg}>{msg}</Td>
                 </Tr>
               );
             })}
@@ -112,9 +112,9 @@ export function TrackerBindingsView() {
               return (
                 <Tr key={c.name}>
                   <Td className="font-medium text-ink">{c.name}</Td>
-                  <Td className="font-mono text-12 text-ink-2">{bindingTarget(c)}</Td>
-                  <Td className="text-12 text-ink-2">{c.direction}</Td>
-                  <Td className="text-12">
+                  <Td className="font-mono text-14 text-ink-2">{bindingTarget(c)}</Td>
+                  <Td className="text-14 text-ink-2">{c.direction}</Td>
+                  <Td className="text-14">
                     {connStatus === 'True' ? (
                       <span className="font-medium text-accent">Connected</span>
                     ) : connStatus === 'False' ? (
@@ -123,7 +123,7 @@ export function TrackerBindingsView() {
                       <span className="text-ink-2">Not checked yet</span>
                     )}
                   </Td>
-                  <Td className="max-w-xs truncate text-12 text-ink-2" title={connMsg}>{connMsg}</Td>
+                  <Td className="max-w-xs truncate text-14 text-ink-2" title={connMsg}>{connMsg}</Td>
                 </Tr>
               );
             })}

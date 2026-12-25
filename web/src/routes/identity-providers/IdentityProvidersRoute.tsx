@@ -19,8 +19,8 @@ export function IdentityProvidersRoute() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto px-6 py-5">
       <header className="mb-4 border-b border-rule pb-3">
-        <h1 className="display text-20 font-semibold">Identity providers</h1>
-        <p className="mt-1 text-13 text-ink-2">
+        <h1 className="display text-22 font-semibold">Identity providers</h1>
+        <p className="mt-1 text-15 text-ink-2">
           OIDC and SAML 2.0 providers configured via IdentityProvider or ClusterIdentityProvider resources.
         </p>
       </header>
@@ -44,9 +44,9 @@ export function IdentityProvidersRoute() {
         </EmptyState>
       )}
       {q.data && q.data.items.length > 0 && (
-        <Table aria-label="Identity providers" className="min-w-[1060px]">
+        <Table aria-label="Identity providers" className="min-w-[1211px]">
           <colgroup>
-            <col className="w-[140px]" /><col className="w-[60px]" /><col className="w-[76px]" /><col /><col className="w-[130px]" /><col className="w-[200px]" /><col className="w-[220px]" /><col className="w-[76px]" />
+            <col className="w-[160px]" /><col className="w-[69px]" /><col className="w-[87px]" /><col /><col className="w-[149px]" /><col className="w-[229px]" /><col className="w-[251px]" /><col className="w-[87px]" />
           </colgroup>
           <THead>
             <Tr>
@@ -64,22 +64,22 @@ export function IdentityProvidersRoute() {
             {q.data.items.map((p) => (
               <Tr key={p.id}>
                 <Td className="font-medium">{p.display_name || p.name}</Td>
-                <Td className="font-mono text-12 uppercase">{p.type}</Td>
+                <Td className="font-mono text-14 uppercase">{p.type}</Td>
                 <Td>{p.scope === 'cluster' ? 'Cluster' : 'Tenant'}</Td>
-                <Td className="font-mono text-12 text-ink-2" title={p.issuer || p.entity_id}>{p.issuer || p.entity_id || '—'}</Td>
-                <Td className="text-12 text-ink-2">
+                <Td className="font-mono text-14 text-ink-2" title={p.issuer || p.entity_id}>{p.issuer || p.entity_id || '—'}</Td>
+                <Td className="text-14 text-ink-2">
                   {p.email_domains?.length ? p.email_domains.join(', ') : 'Any'}
                   {!!p.unapproved_domains?.length && (
                     <p className="text-ink">Waiting for approval: {p.unapproved_domains.join(', ')}</p>
                   )}
                 </Td>
-                <Td className="whitespace-normal py-1.5 text-12">{p.scim ? <Sent scim={p.scim} /> : <span className="text-ink-2">Not connected</span>}</Td>
-                <Td className="whitespace-normal py-1.5 text-12">
+                <Td className="whitespace-normal py-1.5 text-14">{p.scim ? <Sent scim={p.scim} /> : <span className="text-ink-2">Not connected</span>}</Td>
+                <Td className="whitespace-normal py-1.5 text-14">
                   {p.scim && <Address label="SCIM" path={p.scim.endpoint} provider={p.name} />}
                   {p.saml_metadata_endpoint && <Address label="SAML metadata" path={p.saml_metadata_endpoint} provider={p.name} />}
                   {!p.scim && !p.saml_metadata_endpoint && <span className="text-ink-2">None</span>}
                 </Td>
-                <Td className="text-12">{p.enabled ? 'Enabled' : 'Disabled'}</Td>
+                <Td className="text-14">{p.enabled ? 'Enabled' : 'Disabled'}</Td>
               </Tr>
             ))}
           </TBody>

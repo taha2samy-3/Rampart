@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { listIntegrationPackages, listParsers, qk, toProblem } from '@/api';
 import type { ParserDescriptor } from '@/api/types';
-import { EmptyState, ProblemMessage, SearchField, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
+import { EmptyState, ProblemMessage, SearchField, SidePane, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { absoluteDateTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { StatusMark, type Health } from './StatusMark';
@@ -142,9 +142,9 @@ export function ParserList({ family }: { family: Family }) {
 
   return (
     <div>
-      <p className="max-w-[80ch] text-13 text-ink-2">{t(family === 'sbom' ? 'parsers.sbomIntro' : 'parsers.reportIntro')}</p>
-      <p className="mt-1 max-w-[80ch] text-13 text-ink-2">{t('parsers.addHelp')}</p>
-      {all.length > 0 && <p className="mt-3 text-13 text-ink-2">{t('parsers.summary', { count: all.length, ready: all.length - problems, problems })}</p>}
+      <p className="max-w-[80ch] text-15 text-ink-2">{t(family === 'sbom' ? 'parsers.sbomIntro' : 'parsers.reportIntro')}</p>
+      <p className="mt-1 max-w-[80ch] text-15 text-ink-2">{t('parsers.addHelp')}</p>
+      {all.length > 0 && <p className="mt-3 text-15 text-ink-2">{t('parsers.summary', { count: all.length, ready: all.length - problems, problems })}</p>}
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-y border-rule py-2">
         {categories.length > 1 && (
@@ -155,14 +155,14 @@ export function ParserList({ family }: { family: Family }) {
                 type="button"
                 onClick={() => setCategory(c.id)}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-ctl px-2.5 py-1 text-12 font-medium transition-colors',
+                  'inline-flex items-center gap-1.5 rounded-ctl px-2.5 py-1 text-14 font-medium transition-colors',
                   category === c.id
                     ? 'border border-rule bg-surface font-semibold text-ink shadow-xs'
                     : 'text-ink-2 hover:bg-chrome hover:text-ink',
                 )}
               >
                 <span>{c.label}</span>
-                <span className={cn('text-12', category === c.id ? 'font-semibold text-accent' : 'text-ink-2')}>
+                <span className={cn('text-14', category === c.id ? 'font-semibold text-accent' : 'text-ink-2')}>
                   ({c.count})
                 </span>
               </button>
@@ -180,7 +180,7 @@ export function ParserList({ family }: { family: Family }) {
         </div>
       </div>
 
-      <div className="grid shrink-0 grid-cols-1 border-b border-rule lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className={cn('grid shrink-0 grid-cols-1 border-b border-rule', picked && 'lg:grid-cols-[minmax(0,1fr)_22rem]')}>
         <div className="min-w-0 overflow-x-auto">
           {all.length === 0 ? (
             <EmptyState title={t(family === 'sbom' ? 'parsers.emptySbom' : 'parsers.emptyReport')}>{t('parsers.emptyHint')}</EmptyState>
@@ -205,9 +205,11 @@ export function ParserList({ family }: { family: Family }) {
             </Table>
           )}
         </div>
-        <aside aria-label={t('parsers.inspectorLabel')} className="border-t border-rule lg:border-s lg:border-t-0">
-          <ParserInspector p={picked} />
-        </aside>
+        {picked && (
+          <SidePane flow label={t('parsers.inspectorLabel')} rowId={picked.id} onClose={() => setSelected(null)}>
+            <ParserInspector p={picked} />
+          </SidePane>
+        )}
       </div>
     </div>
   );
@@ -221,13 +223,13 @@ function ParserRow({ p, family, selected, onSelect }: { p: ParserDescriptor; fam
   return (
     <Tr selected={selected} className="h-12 align-middle">
       <Td className="whitespace-normal">
-        <button type="button" onClick={onSelect} aria-pressed={selected} className="block max-w-full text-start hover:text-accent">
+        <button type="button" data-row-id={p.id} onClick={onSelect} aria-pressed={selected} className="block max-w-full text-start hover:text-accent">
           <span className="block break-words font-medium md:truncate">{p.name}</span>
-          <span className="block break-all font-mono text-12 text-ink-2 md:truncate">{ref}</span>
+          <span className="block break-all font-mono text-14 text-ink-2 md:truncate">{ref}</span>
         </button>
       </Td>
       <Td className="hidden whitespace-normal md:table-cell">{t(`parsers.runtime_${p.runtime || 'unknown'}`)}</Td>
-      <Td className="hidden whitespace-normal font-mono text-12 md:table-cell">{readsOf(p, family)}</Td>
+      <Td className="hidden whitespace-normal font-mono text-14 md:table-cell">{readsOf(p, family)}</Td>
       <Td className="whitespace-normal">
         <span className={cn('inline-flex items-center gap-1.5', bad && 'text-critical')}>
           <StatusMark health={healthOf(p)} />
@@ -240,7 +242,7 @@ function ParserRow({ p, family, selected, onSelect }: { p: ParserDescriptor; fam
             <StatusMark health={last.status === 'failed' ? 'problem' : 'ok'} className="mt-0.5" />
             <span>
               <span className={cn('block', last.status === 'failed' && 'text-critical')}>{t(`ingestion.status.${last.status}`, { defaultValue: last.status })}</span>
-              <span className="block font-mono text-12 text-ink-2">{absoluteDateTime(last.at)}</span>
+              <span className="block font-mono text-14 text-ink-2">{absoluteDateTime(last.at)}</span>
             </span>
           </span>
         ) : (
@@ -260,22 +262,21 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function ParserInspector({ p }: { p: ParserDescriptor | null }) {
+function ParserInspector({ p }: { p: ParserDescriptor }) {
   const { t } = useTranslation();
-  if (!p) return <p className="p-4 text-13 text-ink-2">{t('parsers.inspectorEmpty')}</p>;
   const status = p.status ?? 'ready';
   const problem = status === 'refused' ? p.error : status === 'module_missing' ? p.unavailable : undefined;
   const ref = parserResourceRef(p);
   const cleanName = parserResourceName(p);
   const kind = parserResourceKind(p);
   return (
-    <div className="space-y-5 p-4 text-13">
+    <div className="space-y-5 p-4 text-15">
       <header>
         <div className="flex items-center gap-2">
-          <h2 className="break-words text-14 font-semibold">{p.name}</h2>
-          <span className="text-12 text-ink-2">{kind}</span>
+          <h2 className="break-words text-16 font-semibold">{p.name}</h2>
+          <span className="text-14 text-ink-2">{kind}</span>
         </div>
-        <p className="mt-0.5 break-all font-mono text-12 text-ink-2">{ref}</p>
+        <p className="mt-0.5 break-all font-mono text-14 text-ink-2">{ref}</p>
         {p.description && <p className="mt-1 text-ink-2">{p.description}</p>}
       </header>
 
@@ -295,10 +296,10 @@ function ParserInspector({ p }: { p: ParserDescriptor | null }) {
       </section>
 
       <dl className="space-y-1">
-        <Row label={t('parsers.crdResource')}><span className="font-mono text-12 font-medium text-accent">{ref}</span></Row>
-        <Row label={t('parsers.uploadFormat')}><span className="font-mono text-12">--parser {cleanName}</span></Row>
+        <Row label={t('parsers.crdResource')}><span className="font-mono text-14 font-medium text-accent">{ref}</span></Row>
+        <Row label={t('parsers.uploadFormat')}><span className="font-mono text-14">--parser {cleanName}</span></Row>
         <Row label={t('parsers.colType')}>{t(`parsers.runtime_${p.runtime || 'unknown'}`)}</Row>
-        {p.module && <Row label={t('parsers.module')}><span className="font-mono text-12">{p.module}</span></Row>}
+        {p.module && <Row label={t('parsers.module')}><span className="font-mono text-14">{p.module}</span></Row>}
         {p.version && <Row label={t('parsers.version')}>{p.version}</Row>}
         {p.origin && <Row label={t('parsers.from')}>{t(`parsers.origin_${p.origin}`)}</Row>}
       </dl>
@@ -310,11 +311,11 @@ function ParserInspector({ p }: { p: ParserDescriptor | null }) {
         {p.last_run ? (
           <>
             <p className={cn('mt-1', p.last_run.status === 'failed' && 'text-critical')}>
-              {t(`ingestion.status.${p.last_run.status}`, { defaultValue: p.last_run.status })}, <span className="font-mono text-12">{absoluteDateTime(p.last_run.at)}</span>
+              {t(`ingestion.status.${p.last_run.status}`, { defaultValue: p.last_run.status })}, <span className="font-mono text-14">{absoluteDateTime(p.last_run.at)}</span>
             </p>
-            {p.last_run.error && <p className="mt-0.5 break-words font-mono text-12 text-critical">{p.last_run.error}</p>}
+            {p.last_run.error && <p className="mt-0.5 break-words font-mono text-14 text-critical">{p.last_run.error}</p>}
             <p className="mt-1 text-ink-2">
-              {t('parsers.lastSuccess')}: {p.last_success ? <span className="font-mono text-12">{absoluteDateTime(p.last_success)}</span> : t('parsers.never')}
+              {t('parsers.lastSuccess')}: {p.last_success ? <span className="font-mono text-14">{absoluteDateTime(p.last_success)}</span> : t('parsers.never')}
             </p>
             <p className="mt-1">
               <Link to="/ingestion" search={{ sel: p.last_run.id }} className="text-accent hover:underline">{t('parsers.openRun')}</Link>
@@ -362,7 +363,7 @@ function PackageDetails({ name }: { name: string }) {
           {pkg.error && (
             <>
               <p className="mt-2 font-semibold">{t('parsers.problem')}</p>
-              <p className="mt-0.5 break-words font-mono text-12 text-critical">{pkg.error}</p>
+              <p className="mt-0.5 break-words font-mono text-14 text-critical">{pkg.error}</p>
             </>
           )}
         </>

@@ -25,8 +25,8 @@ export function TicketingRoute({ search }: { search?: { tab?: TicketingTab } }) 
   return (
     <div className="p-6 max-w-7xl mx-auto">
       <div className="flex flex-col gap-1">
-        <h1 className="display text-20 font-semibold text-ink">{t('ticketing.title')}</h1>
-        <p className="text-13 text-ink-2">{t('ticketing.subtitle')}</p>
+        <h1 className="display text-22 font-semibold text-ink">{t('ticketing.title')}</h1>
+        <p className="text-15 text-ink-2">{t('ticketing.subtitle')}</p>
       </div>
 
       <Tabs value={activeTab} onValueChange={setTab} className="mt-4">

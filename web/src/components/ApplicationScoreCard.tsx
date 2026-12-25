@@ -45,10 +45,10 @@ export function ApplicationScoreCard({ app, appQuerySlug, thresholds, className 
     >
       <h2 id="score-card-title" className="sr-only">{t('apps.scoreTitle')}</h2>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        {band && <BandShape band={band} size={14} />}
-        <span className={cn('text-28 font-semibold leading-none tnum', band ? BAND_TEXT_CLASS[band] : 'text-ink-2')}>{score}</span>
-        <span className="text-13 text-ink-2">{t('apps.scoreOf')}</span>
-        <span className="text-14 font-semibold text-ink">{band ? BAND_LABEL[band] : t('apps.scoreNoBand')}</span>
+        {band && <BandShape band={band} size={16} />}
+        <span className={cn('text-32 font-semibold leading-none tnum', band ? BAND_TEXT_CLASS[band] : 'text-ink-2')}>{score}</span>
+        <span className="text-15 text-ink-2">{t('apps.scoreOf')}</span>
+        <span className="text-16 font-semibold text-ink">{band ? BAND_LABEL[band] : t('apps.scoreNoBand')}</span>
       </div>
 
       <div className="mt-3">
@@ -73,7 +73,7 @@ export function ApplicationScoreCard({ app, appQuerySlug, thresholds, className 
           ))}
         </div>
         {markers.length > 0 && (
-          <div className="relative mt-1 h-4 text-12 text-ink-2 tnum" aria-hidden="true">
+          <div className="relative mt-1 h-4 text-14 text-ink-2 tnum" aria-hidden="true">
             {markers.map((m) => (
               <span key={m.band} className="absolute -translate-x-1/2 whitespace-nowrap rtl:translate-x-1/2" style={{ insetInlineStart: `${m.from / 10}%` }}>
                 {m.from}
@@ -81,15 +81,15 @@ export function ApplicationScoreCard({ app, appQuerySlug, thresholds, className 
             ))}
           </div>
         )}
-        <p className="m-0 mt-1 text-12 text-ink-2">
+        <p className="m-0 mt-1 text-14 text-ink-2">
           {thresholds
             ? t('apps.scoreBounds', { medium: thresholds.medium, high: thresholds.high, critical: thresholds.critical })
             : t('apps.scoreBoundsMissing')}{' '}
-          <Link to="/about" className="text-12">{t('apps.scoreHow')}</Link>
+          <Link to="/about" className="text-14">{t('apps.scoreHow')}</Link>
         </p>
       </div>
 
-      <p className="m-0 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-13">
+      <p className="m-0 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-15">
         <span className="text-ink-2">{totalOpen > 0 ? t('apps.scoreOpen', { count: totalOpen }) : t('apps.noOpen')}</span>
         {SCORE_BANDS.map((b) => {
           const n = app.open?.[b] ?? 0;
@@ -100,7 +100,7 @@ export function ApplicationScoreCard({ app, appQuerySlug, thresholds, className 
               search={{ q: `app:${appQuerySlug} risk:${b} ${ACTIVE}` }}
               className={cn('inline-flex items-center gap-1 no-underline hover:underline', n > 0 ? 'text-ink' : 'text-ink-2')}
             >
-              <BandShape band={b} size={10} />
+              <BandShape band={b} size={12} />
               <span className="tnum">{t(`apps.band_${b}`, { count: n })}</span>
             </Link>
           );

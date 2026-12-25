@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { get, listFindings, qk, toProblem } from '@/api';
 import type { FindingRow } from '@/api/types';
-import { Button, CommandLine, Dialog, DialogContent, EmptyState, ProblemMessage, Skeleton } from '@/components';
+import { Button, CommandLine, Dialog, DialogContent, EmptyState, ProblemMessage, SidePane, Skeleton } from '@/components';
 import { Facets } from '@/features/facets/Facets';
 import { FilterBar } from '@/features/filter-bar/FilterBar';
 import { Inspector } from '@/features/finding-inspector/Inspector';
@@ -14,7 +14,6 @@ import { TriageDialog } from '@/features/triage/TriageDialog';
 import { EditDialog } from '@/features/triage/EditDialog';
 import { BulkBar } from '@/features/bulk/BulkBar';
 import { useAccess } from '@/app/useAccess';
-import { cn } from '@/lib/cn';
 import { parseQuery, removeTerm } from '@/lib/grammar';
 import { useMedia } from '@/lib/useMedia';
 
@@ -166,7 +165,7 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
     list = (
       <div className="flex-1 overflow-hidden" aria-busy="true" aria-label={t('common.loading')}>
         {Array.from({ length: 8 }, (_, i) => (
-          <div key={i} className="flex h-[46px] items-center gap-3 border-b border-rule px-3">
+          <div key={i} className="flex h-[53px] items-center gap-3 border-b border-rule px-3">
             <Skeleton className="h-2.5 w-24" />
             <Skeleton className="h-3 flex-1" />
           </div>
@@ -219,7 +218,7 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
   return (
     <div className="flex h-full min-h-0 flex-col tablet:flex-row" style={{ '--insp-w': `${insp.w}px` } as React.CSSProperties}>
       {!tablet && (
-        <aside aria-label={t('findings.facetsTitle')} className="w-[156px] shrink-0 overflow-y-auto border-e border-rule">
+        <aside aria-label={t('findings.facetsTitle')} className="w-[178px] shrink-0 overflow-y-auto border-e border-rule">
           <Facets q={q} onQueryChange={setQ} />
         </aside>
       )}
@@ -249,36 +248,36 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
           />
         )}
       </section>
-      <div
-        className={cn(
-          'pane-anim relative min-h-[200px] shrink-0 basis-2/5 border-t border-rule bg-chrome',
-          'tablet:min-h-0 tablet:w-[var(--insp-w)] tablet:basis-auto tablet:border-s tablet:border-t-0',
-        )}
-      >
-        {!tablet && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label={t('findings.inspectorResize')}
-            aria-valuemin={MIN_W}
-            aria-valuemax={MAX_W}
-            aria-valuenow={insp.w}
-            tabIndex={0}
-            onKeyDown={(e) => insp.onKeyDown(e, getComputedStyle(e.currentTarget).direction === 'rtl')}
-            onPointerDown={insp.onPointerDown}
-            className="absolute inset-y-0 start-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/30 focus-visible:bg-accent/40 focus-visible:outline-offset-[-2px]"
-          />
-        )}
-        <aside aria-label={t('findings.inspector')} className="h-full overflow-y-auto">
+      {selectedId && (
+        <SidePane
+          label={t('findings.inspector')}
+          rowId={selectedId}
+          onClose={() => setSearch({ sel: undefined })}
+          className="pane-anim tablet:w-[var(--insp-w)]"
+          handle={!tablet && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={t('findings.inspectorResize')}
+              aria-valuemin={MIN_W}
+              aria-valuemax={MAX_W}
+              aria-valuenow={insp.w}
+              tabIndex={0}
+              onKeyDown={(e) => insp.onKeyDown(e, getComputedStyle(e.currentTarget).direction === 'rtl')}
+              onPointerDown={insp.onPointerDown}
+              className="absolute inset-y-0 start-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/30 focus-visible:bg-accent/40 focus-visible:outline-offset-[-2px]"
+            />
+          )}
+        >
           <Inspector
             row={selectedRow}
-            selectedId={selectedId}
+            loading={query.isPending || singleFindingQuery.isFetching}
             onTriage={canTriage && selectedRow ? () => setTriageOpen(true) : undefined}
             onAccept={canTriage && selectedRow ? () => setAcceptOpen(true) : undefined}
             onEdit={canTriage && selectedRow ? () => setEditOpen(true) : undefined}
           />
-        </aside>
-      </div>
+        </SidePane>
+      )}
       {selectedRow && <TriageDialog row={selectedRow} open={triageOpen && canTriage} onOpenChange={setTriageOpen} />}
       {selectedRow && <EditDialog row={selectedRow} open={editOpen && canTriage} onOpenChange={setEditOpen} />}
       {selectedRow && <AcceptanceDialog row={selectedRow} open={acceptOpen && canTriage} onOpenChange={setAcceptOpen} />}
