@@ -7,7 +7,17 @@
 
 # Rampart — cloud-native ASPM in Go
 
-A Kubernetes-native Application Security Posture Management platform. It takes the output of every security scanner, deduplicates it, ties it to applications, scores risk with real context, enforces deadlines, pushes fixes into developer tools, and reports posture. It covers the DefectDojo and ArmorCode use case as one Go binary with its own CRDs and operator, PostgreSQL, and object storage. It keeps the SBOM of every application and matches its packages to vulnerabilities itself.
+**One place for everything your security scanners find, ranked by real risk, with an owner and a deadline.**
+
+Rampart is an Application Security Posture Management (ASPM) platform that runs in your own Kubernetes cluster:
+
+- **Collects** the reports of your scanners (code, dependencies, containers, secrets, infrastructure, cloud) and the SBOM of every application, from CI, the API or the cluster itself.
+- **Merges** what several scans and tools report about the same problem, and matches packages to newly published vulnerabilities without a new scan.
+- **Ranks** by what matters: severity, known exploitation (CISA KEV), likelihood of exploitation (EPSS), and how important and exposed the application is.
+- **Follows up**: owners, deadlines, exceptions with an end date, tickets, notifications, and a gate that can stop a release.
+- **Reports**: posture over time, compliance frameworks and PDF reports.
+
+It is one Go binary with its own operator, PostgreSQL and S3-compatible storage. Its policies, scanners and access rules are Kubernetes resources, so they live in Git with everything else.
 
 Status: **0.4.0 is a trial version, not 1.0.** The five phases of the [roadmap](docs/09-roadmap.md) are built and tested in CI on a throwaway cluster. Known limits before 1.0:
 

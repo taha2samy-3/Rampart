@@ -1,19 +1,31 @@
 apiVersion: v2
 name: rampart
-description: Rampart Cloud-Native Application Security Posture Management (ASPM) Platform
+description: Application security posture management (ASPM) for Kubernetes. Brings scanner reports and SBOMs into one place, merges duplicates, ranks by real risk, sets deadlines and opens tickets.
 type: application
 version: 0.4.0
 appVersion: "0.4.0"
-home: https://rampart.aspm.dev
+home: https://github.com/taha2samy-3/Rampart
 icon: https://raw.githubusercontent.com/taha2samy-3/Rampart/main/web/public/favicon.svg
 sources:
   - https://github.com/taha2samy-3/Rampart
 keywords:
   - aspm
   - appsec
+  - application-security
   - security
+  - vulnerability-management
+  - devsecops
   - sbom
+  - cyclonedx
+  - spdx
+  - sarif
+  - sca
+  - vex
+  - epss
+  - compliance
+  - supply-chain-security
   - kubernetes
+  - operator
 dependencies:
   # The default scoring policies and compliance frameworks of Rampart (the risk policy, the SLA policy and eleven compliance frameworks),
   # as the default of every tenant: https://github.com/Rampart-Aspm/policies. On by default; policies.enabled: false leaves them out.
@@ -40,11 +52,11 @@ dependencies:
     condition: sbomParsers.defaultSBOMParsers.enabled
 maintainers:
   - name: rampart-team
-    email: security@rampart.aspm.dev
+    url: https://github.com/taha2samy-3/Rampart
 annotations:
   artifacthub.io/category: security
   artifacthub.io/license: Apache-2.0
-  artifacthub.io/prerelease: "false"
+  artifacthub.io/prerelease: "true"
   artifacthub.io/links: |
     - name: Source
       url: https://github.com/taha2samy-3/Rampart
