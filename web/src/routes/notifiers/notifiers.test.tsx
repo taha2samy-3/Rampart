@@ -50,6 +50,27 @@ describe('the Notifiers page', () => {
     expect(within(table).queryByText('boards')).toBeNull();
   });
 
+  it('says which messages a notifier sends, and when it was checked (D249)', async () => {
+    const one = (name: string, routing?: object, last?: string) => ({ name, type: 'slack', kind: 'notifier', direction: 'outbound', enabled: true, spec: { type: 'slack', routing }, status: { conditions: [], last_check_time: last } });
+    mockFetch({
+      loggedIn: true, role: 'viewer',
+      connectors: [
+        one('everything', undefined, '2026-12-23T10:00:00Z'),
+        one('nothing-set', { applications: null, events: [] }),
+        one('narrow', { minSeverity: 'high', applications: ['Shop', 'Billing'], events: ['finding_created', 'melted'] }),
+      ],
+    });
+    const { container } = renderApp('/notifiers');
+    const row = async (name: string) => within((await screen.findByText(name)).closest('tr')!);
+    expect((await row('everything')).getByText('Every message')).toBeInTheDocument();
+    expect((await row('everything')).getByText(/2026/)).toBeInTheDocument();
+    expect((await row('nothing-set')).getByText('Every message')).toBeInTheDocument();
+    expect((await row('nothing-set')).queryByText(/2026/)).toBeNull();
+    const narrow = await row('narrow');
+    for (const text of ['High and critical', 'New findings, melted', 'Only about Shop, Billing']) expect(narrow.getByText(text)).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('lists the notifier packages, and why one is not used; parser packages are not here', async () => {
     mockFetch({
       loggedIn: true, role: 'admin',

@@ -1,12 +1,13 @@
+import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { get, post, qk, toProblem } from '@/api';
 import type { FeedItem, FeedsResponse, FeedSyncResponse, FeedTestConnectionResponse, FeedTestResult } from '@/api/types';
 import {
-  Button, Dialog, DialogContent, EmptyState, ProblemMessage, SearchField, Select, Spinner, Table, TBody, Td, Th, THead, Tr, SidePane,
+  Button, Dialog, DialogContent, EmptyState, ProblemMessage, SearchField, Select, Spinner, Table, TBody, Td, Tabs, TabsContent, TabsList, TabsTrigger, Th, THead, Tr, SidePane,
 } from '@/components';
-import { IconCopy, IconWarning } from '@/components/icons';
+import { IconCopy, IconFeeds, IconPackage, IconWarning } from '@/components/icons';
 import { useAccess } from '@/app/useAccess';
 import { absoluteDateTime, shortAge } from '@/lib/format';
 import { cn } from '@/lib/cn';
@@ -106,35 +107,21 @@ export function FeedsRoute() {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-auto px-6 py-5">
-      <header className="mb-4 border-b border-rule pb-3">
-        <h1 className="display text-22 font-semibold">{t('feeds.title')}</h1>
+    <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex h-full min-h-0 flex-col overflow-auto px-6 py-5">
+      <header className="mb-4">
+        <PageTitle nav="feeds">{t('feeds.title')}</PageTitle>
         <p className="mt-1 text-15 text-ink-2">{t('feeds.subtitle')}</p>
-        <div role="tablist" aria-label={t('feeds.title')} className="mt-3 flex gap-4">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'feeds'}
-            onClick={() => setTab('feeds')}
-            className={cn('border-b-2 pb-1 text-15 font-medium', tab === 'feeds' ? 'border-ink text-ink' : 'border-transparent text-ink-2')}
-          >
-            {t('feeds.tabFeeds')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'registries'}
-            onClick={() => setTab('registries')}
-            className={cn('border-b-2 pb-1 text-15 font-medium', tab === 'registries' ? 'border-ink text-ink' : 'border-transparent text-ink-2')}
-          >
-            {t('feeds.tabRegistries')}
-          </button>
+        <div className="mt-3">
+          <TabsList label={t('feeds.title')}>
+            <TabsTrigger value="feeds" icon={IconFeeds}>{t('feeds.tabFeeds')}</TabsTrigger>
+            <TabsTrigger value="registries" icon={IconPackage}>{t('feeds.tabRegistries')}</TabsTrigger>
+          </TabsList>
         </div>
       </header>
 
-      {tab === 'registries' ? (
-        <RegistriesView />
-      ) : q.isError ? (
+      <TabsContent value="registries"><RegistriesView /></TabsContent>
+      <TabsContent value="feeds">
+      {q.isError ? (
         <ProblemMessage problem={toProblem(q.error)} title={t('feeds.loadFailed')} onRetry={() => void q.refetch()} className="mt-4" />
       ) : q.isPending ? (
         <div className="flex h-48 items-center justify-center"><Spinner size={24} /></div>
@@ -231,6 +218,7 @@ export function FeedsRoute() {
           </div>
         </>
       )}
+      </TabsContent>
 
       <Dialog open={manifestOpen} onOpenChange={setManifestOpen}>
         <DialogContent className="w-[823px] max-w-[95vw]" title={t('feeds.manifestTitle')} description={t('feeds.manifestBody')} closeLabel={t('common.close')}>
@@ -245,7 +233,7 @@ export function FeedsRoute() {
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   );
 }
 

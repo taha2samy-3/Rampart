@@ -23,15 +23,18 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 
 export const SearchField = forwardRef<
   HTMLInputElement,
-  InputHTMLAttributes<HTMLInputElement> & { shortcut?: string }
->(function SearchField({ className, shortcut, ...rest }, ref) {
+  Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & { shortcut?: string; size?: 'normal' | 'large' }
+>(function SearchField({ className, shortcut, size = 'normal', ...rest }, ref) {
   return (
     <div className={cn('relative flex items-center', className)}>
-      <IconSearch className="pointer-events-none absolute start-2.5 text-ink-2" />
+      <IconSearch {...(size === 'large' && { width: 22, height: 22 })} className="pointer-events-none absolute start-2.5 text-ink-2" />
       <input
         ref={ref}
         type="search"
-        className="h-8 w-full rounded-ctl border border-rule bg-surface ps-8 pe-8 text-15 placeholder:text-ink-2 [&::-webkit-search-cancel-button]:hidden"
+        className={cn(
+          'w-full rounded-ctl border border-rule bg-surface pe-8 max-sm:pe-2 placeholder:text-ink-2 [&::-webkit-search-cancel-button]:hidden',
+          size === 'large' ? 'h-10 ps-10 text-16 max-sm:ps-9' : 'h-8 ps-8 text-15',
+        )}
         {...rest}
       />
       {shortcut && (

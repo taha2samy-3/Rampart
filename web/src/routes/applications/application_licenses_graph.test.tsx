@@ -338,4 +338,26 @@ describe('Application Route: Tags, Licenses & Dependency Graph Tabs', () => {
     expect(await screen.findByText('The dependency graph did not load')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
+
+  // An application with several assets has several SBOMs: the page showed the first one and did not say so (D249).
+  it('names the asset whose graph is drawn when there are several, and draws the one picked', async () => {
+    mockFetch({ loggedIn: true, appPages: { [APP_ID]: appWithTags }, inventory: { components: componentsList } });
+    const inner = globalThis.fetch;
+    const asked: string[] = [];
+    const sbom = (asset_id: string, asset: string) => ({ id: `s-${asset_id}`, asset_id, asset, track: 'main', created_at: '2026-12-01T00:00:00Z', ingest_run_id: null, format: 'cyclonedx', spec_version: '1.5', component_count: 3, newest: true });
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      if (url.includes('/sbom/graph')) { asked.push(url); return ok(mockGraph); }
+      if (/\/sboms(\?|$)/.test(url)) return ok({ application: APP_ID, track: '', items: [sbom('b', 'web'), sbom('a', 'api'), sbom('b', 'web')], tracks: ['main'], truncated: false });
+      return inner(input, init);
+    });
+    renderApp(`/applications/${APP_ID}?tab=graph`);
+    const pick = await screen.findByRole('combobox', { name: 'Asset' });
+    expect(within(pick).getAllByRole('option').map((o) => o.textContent)).toEqual(['api', 'web']);
+    await vi.waitFor(() => expect(asked.at(-1)).toContain('/api/v1/assets/a/sbom/graph'));
+    await userEvent.selectOptions(pick, 'web');
+    await vi.waitFor(() => expect(asked.at(-1)).toContain('/api/v1/assets/b/sbom/graph'));
+    expect(asked.some((u) => u.includes('/applications/'))).toBe(false);
+  });
 });

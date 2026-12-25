@@ -1,3 +1,4 @@
+import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -33,7 +34,7 @@ export function VulnerabilitiesRoute() {
 
   return (
     <div className="h-full min-h-0 overflow-auto p-4 sm:p-6">
-      <h1 className="display text-22 font-semibold">{t('nav.vulnerabilities')}</h1>
+      <PageTitle nav="vulnerabilities">{t('nav.vulnerabilities')}</PageTitle>
       <p className="m-0 mt-1 max-w-[72ch] text-15 text-ink-2">{t('vulnerabilities.subtitle')}</p>
 
       <div role="search" aria-label={t('vulnerabilities.searchForm')} className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">

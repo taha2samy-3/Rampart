@@ -162,7 +162,7 @@ describe('SBOM history', () => {
       },
     );
     renderApp(`/applications/${APP_ID}?tab=sbom`);
-    await userEvent.click(await screen.findByRole('button', { name: 'Expand CVEs for lodash' }));
+    await userEvent.click(await screen.findByRole('button', { name: /pkg:npm\/lodash@4\.17\.21/ }));
     expect(await screen.findByTestId('package-seen')).toHaveTextContent(/First seen on or before .*last seen .*It is in the current SBOM\./);
     expect(asked.some((u) => u.includes('purl_base=pkg%3Anpm%2Flodash'))).toBe(true);
   });

@@ -1,280 +1,190 @@
-import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { IconPackage, IconServer } from '@/components/icons';
+import { PageTitle } from '@/app/PageTitle';
+import { useDeferredValue, useEffect, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { get, qk, toProblem } from '@/api';
 import type { InventoryAsset } from '@/api/types';
-import { absoluteDate, ageInWords } from '@/lib/format';
-import {
-  EmptyState,
-  Input,
-  ProblemMessage,
-  Spinner,
-  Table,
-  TBody,
-  Td,
-  Th,
-  THead,
-  Tr,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsContent,
-} from '@/components';
+import { EmptyState, Input, ProblemMessage, SidePane, Spinner, Table, Tabs, TabsContent, TabsList, TabsTrigger, TBody, Td, Th, THead, Tr } from '@/components';
+import { InstalledVersion, LatestVersion } from '@/features/packages/VersionCells';
+import { purlBase, type PackageRow } from '@/features/packages/packages';
+import { cn } from '@/lib/cn';
+import { licenceLabel } from '@/lib/license';
+import { AssetDetail } from './AssetDetail';
 
-interface ComponentRow {
-  asset_id?: string;
-  asset_name?: string;
-  application_name?: string;
-  track?: string;
-  purl: string;
-  name: string;
-  version: string;
-  type: string;
-  license?: string;
-  vulnerabilities: number;
-  /** What the tenant's package registries report (D175); absent until a declared registry has answered. */
-  /** When the installed version was published (D222); absent until a declared registry has said. */
-  published_at?: string;
-  latest_version?: string;
-  latest_published_at?: string;
-  latest_registry?: string;
-  latest_error?: string;
-  /** current, major, minor, patch or behind; absent when the versions cannot be compared. */
-  outdated?: string;
-}
+type Tab = 'assets' | 'components';
+/** The most assets the server lists (inventoryAssetLimit). */
+const ASSET_LIMIT = 1000;
 
-/** The latest version cell: the version and how far behind the installed one is, or why there is none. */
-function LatestCell({ c }: { c: ComponentRow }) {
-  if (!c.latest_version) {
-    return (
-      <span className="text-14 text-ink-2" title={c.latest_error || 'No package registry is declared for this ecosystem, or none has answered yet.'}>
-        {c.latest_error ? 'Not found' : 'Not checked'}
-      </span>
-    );
-  }
-  const behind = c.outdated && c.outdated !== 'current';
-  const detail = [
-    c.latest_registry && `from ${c.latest_registry}`,
-    c.latest_published_at && `published ${c.latest_published_at.slice(0, 10)}`,
-    c.latest_error && `last check failed: ${c.latest_error}`,
-  ].filter(Boolean).join(', ');
-  return (
-    <span className="flex flex-col" title={detail || undefined}>
-      <span className="font-mono text-14 text-ink">{c.latest_version}</span>
-      <span className={`text-14 ${behind ? 'text-medium' : 'text-ink-2'}`}>
-        {c.outdated === 'current' ? 'Up to date' : c.outdated ? `Behind (${c.outdated})` : 'Not comparable'}
-      </span>
-    </span>
-  );
-}
-
-/** The package url without its version and qualifiers, which is what the purl: filter matches by prefix. */
-const purlBase = (purl: string) => purl.split(/[@?#]/)[0] ?? purl;
-
+/** What Rampart knows of: the targets that were scanned, and the packages their SBOMs list. */
 export function InventoryRoute() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<'assets' | 'components'>('assets');
+  const [tab, setTab] = useState<Tab>('assets');
   const [search, setSearch] = useState('');
-
   useEffect(() => {
-    document.title = `${t('nav.inventory', { defaultValue: 'Inventory' })} · Rampart`;
+    document.title = `${t('nav.inventory')} · Rampart`;
   }, [t]);
 
-  const assetsQuery = useQuery({
-    queryKey: qk.inventory.all(),
-    queryFn: async ({ signal }) => {
-      // A failed load used to come back as an empty list, so a missing endpoint looked like "no assets yet".
-      const res = await get<{ assets: InventoryAsset[] | null }>('/api/v1/inventory', { signal });
-      return res.assets ?? [];
-    },
-  });
-
-  const componentsQuery = useQuery({
-    queryKey: ['inventory', 'components'],
-    queryFn: async ({ signal }) => {
-      const res = await get<{ components: ComponentRow[] | null; total?: number; truncated?: boolean }>('/api/v1/inventory/components', { signal });
-      return { rows: res.components ?? [], total: res.total ?? (res.components ?? []).length, truncated: res.truncated ?? false };
-    },
-  });
-
-  const components = componentsQuery.data?.rows ?? [];
-  const lowerSearch = search.trim().toLowerCase();
-
-  const assets = (assetsQuery.data ?? []).filter((a) =>
-    !lowerSearch ||
-    a.name.toLowerCase().includes(lowerSearch) ||
-    (a.application_name && a.application_name.toLowerCase().includes(lowerSearch))
-  );
-
-  const filteredComponents = components.filter((c) =>
-    !lowerSearch ||
-    c.name.toLowerCase().includes(lowerSearch) ||
-    c.purl.toLowerCase().includes(lowerSearch) ||
-    c.type.toLowerCase().includes(lowerSearch) ||
-    c.version.toLowerCase().includes(lowerSearch) ||
-    (c.application_name ?? '').toLowerCase().includes(lowerSearch) ||
-    (c.track ?? '').toLowerCase().includes(lowerSearch)
-  );
-
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-auto p-6">
-      <div className="mb-6 flex flex-col gap-1">
-        <h1 className="display text-22 font-semibold text-ink">
-          {t('nav.inventory', { defaultValue: 'Software & Asset Inventory' })}
-        </h1>
-        <p className="text-15 text-ink-2">
-          {t('inventory.subtitle', { defaultValue: 'Explore scanned repositories, container images, hosts, and third-party software bill of materials (SBOM) packages.' })}
-        </p>
-      </div>
+    <div className="flex h-full min-h-0 flex-col overflow-auto px-6 py-5 max-sm:px-4">
+      <PageTitle nav="inventory">{t('nav.inventory')}</PageTitle>
+      <p className="m-0 mt-1 text-15 text-ink-2">{t('inventory.subtitle')}</p>
+      <Tabs value={tab} onValueChange={(v) => { setTab(v as Tab); setSearch(''); }} className="mt-3">
+        <TabsList label={t('nav.inventory')}>
+          <TabsTrigger value="assets" icon={IconServer}>{t('inventory.assetsTab')}</TabsTrigger>
+          <TabsTrigger value="components" icon={IconPackage}>{t('inventory.componentsTab')}</TabsTrigger>
+        </TabsList>
+        <Input
+          className="mt-4 w-72 max-sm:w-full"
+          aria-label={t(tab === 'assets' ? 'inventory.filterAssets' : 'inventory.filterComponents')}
+          placeholder={t(tab === 'assets' ? 'inventory.filterAssets' : 'inventory.filterComponents')}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <TabsContent value="assets" className="mt-3 focus-visible:outline-none"><Assets needle={search.trim().toLowerCase()} /></TabsContent>
+        <TabsContent value="components" className="mt-3 focus-visible:outline-none"><Components search={search.trim()} /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as 'assets' | 'components')} className="flex flex-col gap-4">
-        <div className="flex items-center justify-between border-b border-rule">
-          <TabsList label="Inventory Tabs">
-            <TabsTrigger value="assets">
-              {t('inventory.assetsTab', { defaultValue: 'Assets & Targets' })}
-            </TabsTrigger>
-            <TabsTrigger value="components">
-              {t('inventory.componentsTab', { defaultValue: 'SBOM Packages & Dependencies' })}
-            </TabsTrigger>
-          </TabsList>
-          <div className="w-64 pb-2">
-            <Input
-              placeholder="Filter inventory..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-        </div>
+const Loading = () => <div className="flex h-48 items-center justify-center"><Spinner /></div>;
 
-        <TabsContent value="assets" className="flex flex-col gap-4">
-          {assetsQuery.isLoading ? (
-            <div className="flex h-48 items-center justify-center">
-              <Spinner />
-            </div>
-          ) : assetsQuery.isError ? (
-            <ProblemMessage problem={toProblem(assetsQuery.error)} title={t('inventory.loadFailed')} onRetry={() => void assetsQuery.refetch()} />
-          ) : assets.length === 0 ? (
-            <EmptyState title="No matching assets found">
-              Assets automatically populate when SARIF, CycloneDX, or container scanner reports are ingested.
-            </EmptyState>
-          ) : (
-            <Table aria-label="Assets table" className="min-w-[720px]">
+function Assets({ needle }: { needle: string }) {
+  const { t } = useTranslation();
+  const [picked, setPicked] = useState<string | null>(null);
+  const q = useQuery({
+    queryKey: qk.inventory.all(),
+    // A failed load is an error here, never an empty list: a missing endpoint once looked like "no assets yet".
+    queryFn: async ({ signal }) => (await get<{ assets: InventoryAsset[] | null }>('/api/v1/inventory', { signal })).assets ?? [],
+  });
+  if (q.isPending) return <Loading />;
+  if (q.isError) return <ProblemMessage problem={toProblem(q.error)} title={t('inventory.loadFailed')} onRetry={() => void q.refetch()} />;
+  if (q.data.length === 0) return <EmptyState title={t('inventory.noAssets')}>{t('inventory.noAssetsBody')}</EmptyState>;
+
+  const rows = q.data.filter((a) => !needle || a.name.toLowerCase().includes(needle) || (a.application_name ?? '').toLowerCase().includes(needle));
+  const selected = q.data.find((a) => a.id === picked);
+  return (
+    <>
+      {q.data.length >= ASSET_LIMIT && <p className="m-0 mb-2 text-15">{t('inventory.assetsCut', { count: ASSET_LIMIT })}</p>}
+      {rows.length === 0 ? (
+        <EmptyState title={t('inventory.noAssets')}>{t('inventory.noMatch')}</EmptyState>
+      ) : (
+        <div className={cn('grid grid-cols-1', selected && 'lg:grid-cols-[minmax(0,1fr)_22rem]')}>
+          <div className="@container/list min-w-0">
+            <Table aria-label={t('inventory.assetsTable')}>
               <colgroup>
-                <col /><col className="w-[116px]" /><col className="w-[183px]" /><col className="w-[91px]" /><col className="w-[76px]" /><col className="w-[142px]" />
+                <col /><col className="w-[120px] @max-[594px]/list:hidden" /><col className="w-[190px] @max-[731px]/list:hidden" />
+                <col className="w-[84px] @max-[420px]/list:hidden" /><col className="w-[68px] @max-[420px]/list:hidden" /><col className="w-[72px]" />
               </colgroup>
               <THead>
                 <tr>
-                  <Th>Asset / Target</Th>
-                  <Th>Kind</Th>
-                  <Th>Application</Th>
-                  <Th align="end">Critical</Th>
-                  <Th align="end">High</Th>
-                  <Th align="end">Total Findings</Th>
+                  <Th>{t('inventory.colAsset')}</Th>
+                  <Th className="@max-[594px]/list:hidden">{t('inventory.colKind')}</Th>
+                  <Th className="@max-[731px]/list:hidden">{t('inventory.colApplication')}</Th>
+                  <Th align="end" className="@max-[420px]/list:hidden">{t('apps.graph.band.critical')}</Th>
+                  <Th align="end" className="@max-[420px]/list:hidden">{t('apps.graph.band.high')}</Th>
+                  <Th align="end">{t('inventory.colAll')}</Th>
                 </tr>
               </THead>
               <TBody>
-                {assets.map((ast) => (
-                  <Tr key={ast.id} className="h-12">
-                    <Td className="font-medium text-ink">
-                      <Link
-                        to="/findings"
-                        search={{ q: `asset:${ast.id}` }}
-                        className="text-accent no-underline hover:underline font-mono text-14"
-                      >
-                        {ast.name}
-                      </Link>
-                    </Td>
-                    <Td className="text-14 text-ink-2 capitalize">{ast.kind}</Td>
-                    <Td className="text-14 text-ink">{ast.application_name || '—'}</Td>
-                    <Td align="end" className="text-14 font-medium text-critical">
-                      {ast.critical_findings}
-                    </Td>
-                    <Td align="end" className="text-14 font-medium text-high">
-                      {ast.high_findings}
-                    </Td>
-                    <Td align="end" className="text-14 font-medium text-ink">
-                      {ast.total_findings}
-                    </Td>
-                  </Tr>
-                ))}
-              </TBody>
-            </Table>
-          )}
-        </TabsContent>
-
-        <TabsContent value="components" className="flex flex-col gap-4">
-          {componentsQuery.isLoading ? (
-            <div className="flex h-48 items-center justify-center">
-              <Spinner />
-            </div>
-          ) : componentsQuery.isError ? (
-            <ProblemMessage problem={toProblem(componentsQuery.error)} title={t('inventory.loadFailed')} onRetry={() => void componentsQuery.refetch()} />
-          ) : filteredComponents.length === 0 ? (
-            <EmptyState title="No matching components found">
-              {search.trim()
-                ? "Try adjusting your search query."
-                : "Packages and dependencies automatically populate when SBOM reports (CycloneDX or SPDX) are ingested."}
-            </EmptyState>
-          ) : (
-            <>
-            {componentsQuery.data?.truncated && (
-              <p className="m-0 text-14 text-ink-2">{t('inventory.truncated', { shown: components.length, total: componentsQuery.data.total })}</p>
-            )}
-            <Table aria-label="Components table">
-              <THead>
-                <tr>
-                  <Th>Package Name</Th>
-                  <Th>Version</Th>
-                  <Th>Latest</Th>
-                  <Th>Ecosystem</Th>
-                  <Th>Application</Th>
-                  <Th>Asset</Th>
-                  <Th>Track</Th>
-                  <Th>License</Th>
-                  <Th align="end">Vulnerabilities</Th>
-                </tr>
-              </THead>
-              <TBody>
-                {filteredComponents.map((c) => (
-                  <Tr key={`${c.asset_id ?? ''}|${c.track ?? ''}|${c.purl}`} className="h-12">
-                    <Td className="font-medium text-ink">
-                      <div className="flex flex-col">
-                        <span className="font-mono text-14">{c.name}</span>
-                        <span className="text-14 text-ink-2 truncate max-w-sm">{c.purl}</span>
-                      </div>
-                    </Td>
+                {rows.map((a) => (
+                  <Tr key={a.id} selected={a.id === picked} className="h-11">
                     <Td>
-                      <span className="flex flex-col" title={c.published_at ? `Published ${absoluteDate(c.published_at)}` : undefined}>
-                        <span className="font-mono text-14 text-ink-2">{c.version}</span>
-                        {c.published_at && <span className="text-14 text-ink-2">{ageInWords(c.published_at)}</span>}
-                      </span>
+                      <button type="button" data-row-id={a.id} aria-pressed={a.id === picked} onClick={() => setPicked(a.id)} title={a.name} className="block max-w-full truncate text-start font-medium hover:text-accent">{a.name}</button>
                     </Td>
-                    <Td><LatestCell c={c} /></Td>
-                    <Td className="text-14 text-ink-2 uppercase">{c.type}</Td>
-                    <Td className="text-14 text-ink">{c.application_name || '—'}</Td>
-                    <Td className="text-14 text-ink-2">
-                      <span className="block max-w-[14rem] truncate" title={c.asset_name}>{c.asset_name || '—'}</span>
-                    </Td>
-                    <Td className="font-mono text-14 text-ink-2">{c.track || '—'}</Td>
-                    <Td className="text-14 text-ink-2">{c.license || 'Unknown'}</Td>
-                    <Td align="end">
-                      <Link
-                        to="/findings"
-                        search={{ q: `purl:"${purlBase(c.purl)}"` }}
-                        className="text-14 font-medium text-accent hover:underline"
-                      >
-                        {c.vulnerabilities > 0 ? `${c.vulnerabilities} open` : 'Clean'}
-                      </Link>
-                    </Td>
+                    <Td className="text-ink-2 @max-[594px]/list:hidden">{t(`inventory.kind.${a.kind}`, { defaultValue: a.kind })}</Td>
+                    <Td className="@max-[731px]/list:hidden" title={a.application_name}>{a.application_name || <span className="text-ink-2">{t('inventory.noApplication')}</span>}</Td>
+                    <Td align="end" className={cn('@max-[420px]/list:hidden', a.critical_findings > 0 ? 'font-semibold text-critical' : 'text-ink-2')}>{a.critical_findings}</Td>
+                    <Td align="end" className={cn('@max-[420px]/list:hidden', a.high_findings > 0 ? 'font-semibold' : 'text-ink-2')}>{a.high_findings}</Td>
+                    <Td align="end" className={a.total_findings > 0 ? 'font-medium' : 'text-ink-2'}>{a.total_findings}</Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
-            </>
+          </div>
+          {selected && (
+            <SidePane flow label={t('inventory.assetDetail')} rowId={selected.id} onClose={() => setPicked(null)}>
+              <AssetDetail key={selected.id} asset={selected} />
+            </SidePane>
           )}
-        </TabsContent>
-      </Tabs>
+        </div>
+      )}
+    </>
+  );
+}
+
+interface ComponentsAnswer { components: PackageRow[] | null; total?: number; truncated?: boolean }
+
+const holds = (c: PackageRow, needle: string) =>
+  [c.name, c.purl, c.version, c.application_name, c.asset_name, c.track].some((v) => (v ?? '').toLowerCase().includes(needle));
+
+function Components({ search }: { search: string }) {
+  const { t } = useTranslation();
+  const asked = useDeferredValue(search);
+  const load = (q: string) => async ({ signal }: { signal: AbortSignal }) => {
+    const res = await get<ComponentsAnswer>('/api/v1/inventory/components', { signal, query: q ? { q } : {} });
+    const rows = res.components ?? [];
+    return { rows, total: res.total ?? rows.length, truncated: res.truncated ?? false };
+  };
+  const all = useQuery({ queryKey: qk.inventory.components(''), queryFn: load('') });
+  // The server sends the first packages only. Past them the words are searched on the server: a filter over what was
+  // sent would say "none" of a package that is there.
+  const onServer = Boolean(all.data?.truncated) && asked !== '';
+  const found = useQuery({ queryKey: qk.inventory.components(asked), queryFn: load(asked), enabled: onServer, placeholderData: keepPreviousData });
+  const q = onServer ? found : all;
+
+  if (q.isPending) return <Loading />;
+  if (q.isError) return <ProblemMessage problem={toProblem(q.error)} title={t('inventory.loadFailed')} onRetry={() => void q.refetch()} />;
+  if (!asked && q.data.rows.length === 0) return <EmptyState title={t('inventory.noComponents')}>{t('inventory.noComponentsBody')}</EmptyState>;
+  const needle = asked.toLowerCase();
+  const rows = onServer || !needle ? q.data.rows : q.data.rows.filter((c) => holds(c, needle));
+  if (rows.length === 0) return <EmptyState title={t('inventory.noComponents')}>{t('inventory.noMatch')}</EmptyState>;
+  return (
+    <div className="@container/list">
+      {q.data.truncated && <p className="m-0 mb-2 text-15">{t('inventory.truncated', { shown: q.data.rows.length, total: q.data.total })}</p>}
+      <Table aria-label={t('inventory.componentsTable')}>
+        <colgroup>
+          <col /><col className="w-[124px] @max-[420px]/list:hidden" /><col className="w-[178px] @max-[594px]/list:hidden" />
+          <col className="w-[210px] @max-[731px]/list:hidden" /><col className="w-[150px] @max-[960px]/list:hidden" /><col className="w-[128px]" />
+        </colgroup>
+        <THead>
+          <tr>
+            <Th>{t('appSbom.colPackage')}</Th>
+            <Th className="@max-[420px]/list:hidden">{t('appSbom.colInstalled')}</Th>
+            <Th className="@max-[594px]/list:hidden">{t('appSbom.colLatest')}</Th>
+            <Th className="@max-[731px]/list:hidden">{t('inventory.colWhere')}</Th>
+            <Th className="@max-[960px]/list:hidden">{t('appSbom.colLicense')}</Th>
+            <Th align="end">{t('appSbom.colVulns')}</Th>
+          </tr>
+        </THead>
+        <TBody>
+          {rows.map((c) => {
+            const where = [c.asset_name, c.track].filter(Boolean).join(', ');
+            return (
+              <Tr key={`${c.asset_id ?? ''}|${c.track ?? ''}|${c.purl}`} className="h-12">
+                <Td>
+                  <span className="block truncate font-medium" title={c.name}>{c.name}</span>
+                  <span className="block truncate font-mono text-14 text-ink-2" title={c.purl}>{c.purl}</span>
+                </Td>
+                <Td className="@max-[420px]/list:hidden"><InstalledVersion p={c} /></Td>
+                <Td className="@max-[594px]/list:hidden"><LatestVersion p={c} /></Td>
+                <Td className="@max-[731px]/list:hidden">
+                  <span className="block truncate" title={c.application_name}>{c.application_name || <span className="text-ink-2">{t('inventory.noApplication')}</span>}</span>
+                  <span className="block truncate text-14 text-ink-2" title={where}>{where}</span>
+                </Td>
+                <Td className="@max-[960px]/list:hidden" title={licenceLabel(c)}>{licenceLabel(c)}</Td>
+                <Td align="end">
+                  {c.vulnerabilities > 0
+                    ? <Link to="/findings" search={{ q: `purl:"${purlBase(c.purl)}" state:open,under_investigation,affected` }}>{t('appSbom.open', { count: c.vulnerabilities })}</Link>
+                    : <span className="text-ink-2">{t('appSbom.none')}</span>}
+                </Td>
+              </Tr>
+            );
+          })}
+        </TBody>
+      </Table>
     </div>
   );
 }

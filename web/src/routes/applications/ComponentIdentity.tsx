@@ -13,15 +13,6 @@ export interface ComponentIdentityFields {
   internal?: boolean;
 }
 
-/** Whether there is anything to show beyond the row itself. */
-export function hasIdentity(c: ComponentIdentityFields): boolean {
-  return Boolean(
-    c.cpe || c.supplier || c.publisher || c.copyright || c.component_type || c.internal ||
-      (c.authors && c.authors.length > 0) ||
-      (c.external_refs && c.external_refs.length > 0),
-  );
-}
-
 /** Only an http(s) address becomes a link; git, ssh and mailto addresses are shown as text. */
 const isWebURL = (url: string) => /^https?:\/\//i.test(url);
 
@@ -31,7 +22,8 @@ const typeLabel = (t: string) => {
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
-export function ComponentIdentity({ pkg, id }: { pkg: ComponentIdentityFields & { name: string }; id: string }) {
+/** What the SBOM states of a package, as facts for a list of terms. */
+export function identityRows(pkg: ComponentIdentityFields): { term: string; value: ReactNode }[] {
   const rows: { term: string; value: ReactNode }[] = [];
   if (pkg.internal) {
     rows.push({ term: 'Origin', value: "Internal package: it matches the tenant's internalPackages and is never sent to an external analyzer." });
@@ -61,7 +53,7 @@ export function ComponentIdentity({ pkg, id }: { pkg: ComponentIdentityFields & 
             <li key={`${r.type}|${r.url}`} className="text-14">
               <span className="text-ink-2">{typeLabel(r.type)}: </span>
               {isWebURL(r.url) ? (
-                <a href={r.url} target="_blank" rel="noopener noreferrer" className="break-all font-mono text-14 text-accent hover:underline">
+                <a href={r.url} target="_blank" rel="noopener noreferrer" className="break-all font-mono text-14">
                   {r.url}
                 </a>
               ) : (
@@ -74,23 +66,5 @@ export function ComponentIdentity({ pkg, id }: { pkg: ComponentIdentityFields & 
     });
   }
 
-  return (
-    <div id={id} className="border-s-2 border-rule ps-3">
-      <p className="m-0 mb-2 text-14 font-semibold text-ink">
-        Identity of <span className="font-mono">{pkg.name}</span>, as its SBOM states it
-      </p>
-      {rows.length === 0 ? (
-        <p className="m-0 text-14 text-ink-2">The SBOM states no supplier, author, type, CPE or reference for this package.</p>
-      ) : (
-        <dl className="m-0 grid grid-cols-[8rem_1fr] gap-x-4 gap-y-1 text-14">
-          {rows.map((r) => (
-            <div key={r.term} className="contents">
-              <dt className="text-ink-2">{r.term}</dt>
-              <dd className="m-0 text-ink">{r.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </div>
-  );
+  return rows;
 }

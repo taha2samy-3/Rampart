@@ -2154,11 +2154,15 @@
                     },
                     "total": {
                       "type": "integer"
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "components",
-                    "total"
+                    "total",
+                    "truncated"
                   ]
                 }
               }
@@ -8047,6 +8051,58 @@
           }
         ],
         "x-schema-from": "handleTenantCharts"
+      }
+    },
+    "/api/v1/report-ingests": {
+      "get": {
+        "summary": "List the reports asked for from object storage (ReportIngest): the run each became, or why it has none (D177, D249)",
+        "tags": [
+          "ingest"
+        ],
+        "responses": {
+          "200": {
+            "description": "The reports",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/ReportIngestItem"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-schema-from": "handleListReportIngests"
       }
     }
   },
@@ -14611,6 +14667,15 @@
           },
           "updated_by": {
             "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "on_call": {
+            "type": "string"
           }
         },
         "required": [
@@ -17129,6 +17194,52 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/domain.PostureLoss"
+      },
+      "ReportIngestItem": {
+        "properties": {
+          "application": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "object_key": {
+            "type": "string"
+          },
+          "parser": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "run_status": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "updated_at"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.ReportIngestItem"
       }
     }
   }

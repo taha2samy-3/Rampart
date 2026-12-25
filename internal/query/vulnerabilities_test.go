@@ -135,15 +135,14 @@ type inventoryStore struct {
 	*ingest.MemoryStore
 	assets []store.InventoryAsset
 	comps  []store.InventoryComponent
-	gotQ   string
-	gotLim int
+	got    store.ComponentQuery
 }
 
 func (s *inventoryStore) ListInventoryAssets(context.Context, uuid.UUID, int) ([]store.InventoryAsset, error) {
 	return s.assets, nil
 }
-func (s *inventoryStore) ListInventoryComponents(_ context.Context, _ uuid.UUID, q string, limit int) ([]store.InventoryComponent, int, error) {
-	s.gotQ, s.gotLim = q, limit
+func (s *inventoryStore) ListInventoryComponents(_ context.Context, _ uuid.UUID, q store.ComponentQuery) ([]store.InventoryComponent, int, error) {
+	s.got = q
 	return s.comps, len(s.comps) + 5, nil
 }
 
@@ -168,8 +167,8 @@ func TestAPI_Inventory(t *testing.T) {
 		t.Errorf("assets: %d %s", rec.Code, rec.Body.String())
 	}
 	rec := get("/api/v1/inventory/components?q=lod&limit=10", true)
-	if rec.Code != 200 || is.gotQ != "lod" || is.gotLim != 10 || !strings.Contains(rec.Body.String(), `"truncated":true`) || !strings.Contains(rec.Body.String(), `"total":6`) {
-		t.Errorf("components: %d %s (q=%q limit=%d)", rec.Code, rec.Body.String(), is.gotQ, is.gotLim)
+	if rec.Code != 200 || is.got != (store.ComponentQuery{Search: "lod", Limit: 10}) || !strings.Contains(rec.Body.String(), `"truncated":true`) || !strings.Contains(rec.Body.String(), `"total":6`) {
+		t.Errorf("components: %d %s (asked %+v)", rec.Code, rec.Body.String(), is.got)
 	}
 	for _, bad := range []string{"limit=0", "limit=-1", "limit=abc", "limit=99999", "q=" + strings.Repeat("a", 201)} {
 		if rec := get("/api/v1/inventory/components?"+bad, true); rec.Code != http.StatusBadRequest {
@@ -218,6 +217,12 @@ func TestAPI_Inventory(t *testing.T) {
 	recApp := get("/api/v1/applications/"+appID.String()+"/components", true)
 	if recApp.Code != 200 || !strings.Contains(recApp.Body.String(), "express") || !strings.Contains(recApp.Body.String(), `"vulnerabilities":2`) {
 		t.Errorf("app components: %d %s", recApp.Code, recApp.Body.String())
+	}
+	if is.got.Application != appID.String() || is.got.Search != "" || is.got.Limit < 5000 || !strings.Contains(recApp.Body.String(), `"truncated":true`) || !strings.Contains(recApp.Body.String(), `"total":7`) {
+		t.Errorf("the store is asked for the application itself, and a cut list says so: asked %+v, got %s", is.got, recApp.Body.String())
+	}
+	if rec := get("/api/v1/inventory/components?application=shop&limit=20", true); rec.Code != 200 || is.got != (store.ComponentQuery{Application: "shop", Limit: 20}) {
+		t.Errorf("the application is part of the query, before the limit: %d, asked %+v", rec.Code, is.got)
 	}
 	// The in-memory store has no inventory: 501, not a 500 or an empty list that hides it.
 	mux2 := http.NewServeMux()

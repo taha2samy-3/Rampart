@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { get, listLicenseGroups, listSPDXLicenses, ProblemError, qk, toProblem } from '@/api';
+import { listLicenseGroups, listSPDXLicenses, qk, toProblem } from '@/api';
 import type { ApplicationPage, LicenseGroupItem } from '@/api/types';
-import type { AppPackage } from './ApplicationSBOMSection';
+import { useApplicationPackages, type PackageRow } from '@/features/packages/packages';
 import {
   EmptyState,
   Input,
@@ -27,7 +27,7 @@ import { fsfWords, groupWords, isNotRecognised, licenceLabel, namesNotOsiApprove
 
 interface LicenceRow {
   label: string;
-  packages: AppPackage[];
+  packages: PackageRow[];
   groups: string[];
   notRecognised: boolean;
   none: boolean;
@@ -39,32 +39,7 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
   const [filter, setFilter] = useState<string>('all');
   const [selectedLicense, setSelectedLicense] = useState<string | null>(null);
 
-  const query = useQuery({
-    queryKey: ['applications', app.id, 'components'],
-    queryFn: async ({ signal }) => {
-      try {
-        const res = await get<{ components: AppPackage[] }>(
-          `/api/v1/applications/${encodeURIComponent(app.id)}/components`,
-          { signal }
-        );
-        return res.components ?? [];
-      } catch (err: unknown) {
-        if (err instanceof ProblemError && err.status === 404) {
-          const res = await get<{ components: AppPackage[] }>(
-            `/api/v1/inventory/components?limit=1000&application=${encodeURIComponent(app.id)}`,
-            { signal }
-          );
-          return (res.components ?? []).filter(
-            (c) =>
-              c.application_name &&
-              (c.application_name.toLowerCase() === app.name.toLowerCase() ||
-                (app.slug && c.application_name.toLowerCase() === app.slug.toLowerCase()))
-          );
-        }
-        throw err;
-      }
-    },
-  });
+  const query = useApplicationPackages(app.id);
 
   const groupsQuery = useQuery({
     queryKey: qk.licenseGroups.list(),
@@ -78,14 +53,14 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
   const spdx = useMemo(() => new Map((spdxQuery.data?.items ?? []).map((l) => [l.id, l])), [spdxQuery.data]);
   const hasSpdx = spdx.size > 0;
 
-  const packages = useMemo(() => query.data ?? [], [query.data]);
+  const packages = useMemo(() => query.data?.rows ?? [], [query.data]);
   const allGroups = useMemo(() => groupsQuery.data?.items ?? [], [groupsQuery.data]);
   const readyGroups = useMemo(() => allGroups.filter((g) => g.state === 'ready'), [allGroups]);
   const refusedGroups = useMemo(() => allGroups.filter((g) => g.state !== 'ready'), [allGroups]);
   const hasGroups = readyGroups.length > 0;
 
   const rows = useMemo(() => {
-    const map = new Map<string, AppPackage[]>();
+    const map = new Map<string, PackageRow[]>();
     for (const p of packages) {
       const label = licenceLabel(p);
       const arr = map.get(label) ?? [];
@@ -184,6 +159,7 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
         <Metric label="Not recognised" value={counts.unrecognised} unit="pkgs" />
         <Metric label="No licence stated" value={counts.none} unit="pkgs" />
       </div>
+      {query.data.truncated && <p className="m-0 text-15">{t('appSbom.truncated', { shown: packages.length, total: query.data.total })}</p>}
 
       <LicenceGroupsSummary
         state={groupsQuery.isPending ? 'loading' : groupsQuery.isError ? 'error' : 'ready'}

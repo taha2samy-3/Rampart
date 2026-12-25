@@ -1,3 +1,4 @@
+import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -52,7 +53,7 @@ function Body({ ov, coverage }: { ov: Overview; coverage: CoverageState }) {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-[1234px] px-6 py-5">
-        <h1 className="display text-32 leading-tight">{t('overview.title')}</h1>
+        <PageTitle nav="overview">{t('overview.title')}</PageTitle>
 
         <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-6 tablet:grid-cols-[repeat(2,minmax(0,1fr))]">
         <section aria-labelledby="ov-changed">

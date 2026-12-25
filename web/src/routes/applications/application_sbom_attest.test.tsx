@@ -46,21 +46,20 @@ describe('Application Route: SBOM, Attest & CVE Sections', () => {
     expect(sbomSection).toBeInTheDocument();
 
     // The manifests are in a menu: open it, then check the links
-    await userEvent.click(within(sbomSection).getByRole('button', { name: /Export manifests/i }));
-    expect(await screen.findByRole('menuitem', { name: /CycloneDX SBOM/ })).toHaveAttribute(
+    await userEvent.click(within(sbomSection).getByRole('button', { name: 'Download' }));
+    expect(await screen.findByRole('menuitem', { name: 'CycloneDX' })).toHaveAttribute(
       'href',
       expect.stringContaining('/sbom?format=cyclonedx')
     );
-    expect(screen.getByRole('menuitem', { name: /SPDX SBOM/ })).toHaveAttribute(
+    expect(screen.getByRole('menuitem', { name: 'SPDX' })).toHaveAttribute(
       'href',
       expect.stringContaining('/sbom?format=spdx')
     );
 
-    // Verify vulnerable package alert and table row
-    expect(await within(sbomSection).findByText(/1 package in this application has active CVEs/i)).toBeInTheDocument();
+    expect(await within(sbomSection).findByText('1 package, 1 with open vulnerabilities')).toBeInTheDocument();
     const table = within(sbomSection).getByRole('table', { name: 'Application packages table' });
     expect(within(table).getByText('log4j-core')).toBeInTheDocument();
-    expect(within(table).getByRole('link', { name: /2 open CVEs/i })).toBeInTheDocument();
+    expect(within(table).getByText('2 open')).toBeInTheDocument();
 
     // Unimplemented per-package 501 scan button is not rendered
     expect(within(table).queryByRole('button', { name: /Re-evaluate log4j-core/i })).toBeNull();
@@ -239,19 +238,11 @@ describe('Application Route: SBOM, Attest & CVE Sections', () => {
     const sbomSection = await screen.findByRole('region', { name: /Software Bill of Materials/i });
     const table = await within(sbomSection).findByRole('table', { name: 'Application packages table' });
 
-    // Find expand toggle button
-    const expandBtn = within(table).getByRole('button', { name: /Expand CVEs for log4j-core/i });
-    expect(expandBtn).toBeInTheDocument();
-
-    await userEvent.click(expandBtn);
-
-    // Verify expanded accordion content
-    expect(await screen.findByText(/Vulnerabilities in/i)).toBeInTheDocument();
-    expect(screen.getByText('CVE-2021-44228')).toBeInTheDocument();
-
-    // Click Details button to open FindingDetailModal
-    const detailsBtn = screen.getByRole('button', { name: /^Details$/i });
-    await userEvent.click(detailsBtn);
+    await userEvent.click(within(table).getByRole('button', { name: /log4j-core/ }));
+    const pane = await screen.findByRole('complementary', { name: 'Package' });
+    expect(await within(pane).findByText('CVE-2021-44228')).toBeInTheDocument();
+    expect(within(pane).getByText('Fixed in 2.17.1')).toBeInTheDocument();
+    await userEvent.click(within(pane).getByRole('button', { name: /CVE-2021-44228/ }));
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toBeInTheDocument();
@@ -288,8 +279,8 @@ describe('Application Route: SBOM, Attest & CVE Sections', () => {
     });
     renderApp('/applications/01a1e562-93be-7b79-9762-615a097742e5');
     const sbomSection = await screen.findByRole('region', { name: /Software Bill of Materials/i });
-    await userEvent.click(within(await within(sbomSection).findByRole('table', { name: 'Application packages table' })).getByRole('button', { name: /Expand CVEs for log4j-core/i }));
-    await userEvent.click(await screen.findByRole('button', { name: /^Details$/i }));
+    await userEvent.click(within(await within(sbomSection).findByRole('table', { name: 'Application packages table' })).getByRole('button', { name: /log4j-core/ }));
+    await userEvent.click(await within(await screen.findByRole('complementary', { name: 'Package' })).findByRole('button', { name: /CVE-2021-44228/ }));
 
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('Known exploited')).toBeInTheDocument();

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -195,9 +196,9 @@ type EmailSMTPConfig struct {
 
 // NotificationRoutingRule specifies filter criteria for dispatching notifications to a connector.
 type NotificationRoutingRule struct {
-	MinSeverity  Severity `json:"minSeverity,omitempty"`  // e.g. "high" (filters out lower severities)
-	Applications []string `json:"applications,omitempty"` // Filter by application names (empty means all)
-	Events       []string `json:"events,omitempty"`       // Filter by event types (empty means all)
+	MinSeverity  Severity `json:"minSeverity,omitempty" enum:"critical,high,medium,low,info"` // lower severities are not sent
+	Applications []string `json:"applications,omitempty"`                                     // names of applications; empty means all
+	Events       []string `json:"events,omitempty"`                                           // of ConnectorEvents; empty means all
 }
 
 // EmailConnectorConfig holds outbound email notification settings.
@@ -353,6 +354,17 @@ func (c *Connector) ValidateWithAllowlist(allowlist *PlatformSSRFAllowlist) erro
 			// valid
 		default:
 			return fmt.Errorf("%w: invalid routing minSeverity %q (must be critical, high, medium, low, or info)", ErrConnectorInvalid, c.Spec.Routing.MinSeverity)
+		}
+	}
+
+	if c.Spec.Routing != nil {
+		for _, ev := range c.Spec.Routing.Events {
+			if !slices.Contains(ConnectorEvents, ev) { // it would match nothing, and nothing would be sent
+				return fmt.Errorf("%w: invalid routing event %q (must be one of %s)", ErrConnectorInvalid, ev, strings.Join(ConnectorEvents, ", "))
+			}
+		}
+		if slices.ContainsFunc(c.Spec.Routing.Applications, func(a string) bool { return strings.TrimSpace(a) == "" }) {
+			return fmt.Errorf("%w: routing.applications has an empty name", ErrConnectorInvalid)
 		}
 	}
 

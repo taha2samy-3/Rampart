@@ -1,3 +1,4 @@
+import { IconCluster, IconFile, IconTerminal } from '@/components/icons';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -177,9 +178,9 @@ curl -X POST "https://<rampart-host>/api/v1/ingest" \\
             <div className="mt-6">
               <Tabs value={snippetTab} onValueChange={(v) => setSnippetTab(v as 'k8s' | 'helm' | 'ci')}>
                 <TabsList label="Configuration Snippets">
-                  <TabsTrigger value="k8s">Kubernetes CRD</TabsTrigger>
-                  <TabsTrigger value="helm">Helm values.yaml</TabsTrigger>
-                  <TabsTrigger value="ci">CI Pipeline (cURL)</TabsTrigger>
+                  <TabsTrigger value="k8s" icon={IconCluster}>Kubernetes CRD</TabsTrigger>
+                  <TabsTrigger value="helm" icon={IconFile}>Helm values.yaml</TabsTrigger>
+                  <TabsTrigger value="ci" icon={IconTerminal}>CI Pipeline (cURL)</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="k8s" forceMount className="data-[state=inactive]:hidden focus-visible:outline-none">

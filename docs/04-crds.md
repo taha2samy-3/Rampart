@@ -602,6 +602,10 @@ spec:
   slack:
     tokenSecretRef: {name: slack-bot-token, key: token} # Bot token (xoxb-...)
     defaultChannel: "#security-alerts"
+  routing:                                             # optional; a part that is left out lets everything through (D249)
+    minSeverity: high                                  # critical | high | medium | low | info
+    applications: [Payments API]                       # names; a message about no single application is then not sent
+    events: [finding_created, sla_breached]            # finding_created takes the digest of a large run too
 
 ---
 # Microsoft Teams Notifier (Power Automate Workflows webhook with Adaptive Cards)

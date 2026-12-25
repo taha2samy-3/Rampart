@@ -34,11 +34,15 @@ export const qk = {
     changes: (id: string, from: string, to: string) => ['applications', 'changes', id, from, to] as const,
     freshness: (id: string) => ['applications', id, 'freshness'] as const,
     sources: (id: string) => ['applications', id, 'sources'] as const,
+    codeowners: (id: string) => ['applications', id, 'codeowners'] as const,
+    catalogInfo: (id: string) => ['applications', id, 'catalog-info'] as const,
     releases: (id: string) => ['applications', id, 'releases'] as const,
     provenance: (id: string) => ['applications', id, 'provenance'] as const,
     running: (id: string) => ['applications', id, 'running'] as const,
     sboms: (id: string, track: string) => ['applications', id, 'sboms', track] as const,
     sbomDiff: (id: string, from: string, to: string) => ['applications', id, 'sboms', 'diff', from, to] as const,
+    components: (id: string) => ['applications', id, 'components'] as const,
+    packageFindings: (id: string, purlBase: string) => ['findings', 'package', id, purlBase] as const,
     componentHistory: (id: string, purlBase: string) => ['applications', id, 'components', 'history', purlBase] as const,
   },
   scoring: () => ['scoring'] as const,
@@ -52,6 +56,7 @@ export const qk = {
     all: () => ['runs'] as const,
     list: () => ['runs', 'list'] as const,
     one: (id: string) => ['runs', 'one', id] as const,
+    fromStorage: () => ['runs', 'from-storage'] as const,
   },
   findings: {
     all: () => ['findings'] as const,
@@ -90,6 +95,7 @@ export const qk = {
   inventory: {
     all: () => ['inventory'] as const,
     list: () => ['inventory', 'list'] as const,
+    components: (q: string) => ['inventory', 'components', q] as const,
   },
   vulnerabilities: {
     all: () => ['vulnerabilities'] as const,

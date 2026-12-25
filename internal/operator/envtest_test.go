@@ -496,6 +496,26 @@ func TestConnectorCRDKeepsTLSMode(t *testing.T) {
 	if got, _, _ := unstructured.NestedString(cur.Object, "spec", "email", "smtp", "tlsMode"); got != "implicit" {
 		t.Fatalf("tlsMode read back as %q: the CRD pruned it", got)
 	}
+	// spec.routing was pruned too, so a filter was accepted and never applied (D249).
+	routed := email("mail-routed", "starttls")
+	_ = unstructured.SetNestedMap(routed.Object, map[string]any{"minSeverity": "high", "applications": []any{"Shop"}, "events": []any{"finding_created"}}, "spec", "routing")
+	if err := c.Create(ctx, routed); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(routed), cur); err != nil {
+		t.Fatal(err)
+	}
+	sev, _, _ := unstructured.NestedString(cur.Object, "spec", "routing", "minSeverity")
+	apps, _, _ := unstructured.NestedStringSlice(cur.Object, "spec", "routing", "applications")
+	events, _, _ := unstructured.NestedStringSlice(cur.Object, "spec", "routing", "events")
+	if sev != "high" || len(apps) != 1 || len(events) != 1 {
+		t.Fatalf("routing read back as %q %v %v: the CRD pruned it", sev, apps, events)
+	}
+	wrong := email("mail-wrong-event", "starttls")
+	_ = unstructured.SetNestedMap(wrong.Object, map[string]any{"events": []any{"finding.created"}}, "spec", "routing")
+	if err := c.Create(ctx, wrong); err == nil || !apierrors.IsInvalid(err) {
+		t.Fatalf("an event nobody sends: want the API server to refuse it, got %v", err)
+	}
 	err := c.Create(ctx, email("mail-typo", "implict"))
 	if err == nil || !apierrors.IsInvalid(err) {
 		t.Fatalf("tlsMode implict: want the API server to refuse it, got %v", err)

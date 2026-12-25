@@ -1,3 +1,4 @@
+import { IconGraph, IconIngestion, IconOverview, IconPackage, IconPeople, IconPolicies, IconScales, IconShieldCheck, IconVulnerabilities } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -14,6 +15,7 @@ import { ScanCoverage } from './ScanCoverage';
 import { ApplicationSBOMSection } from './ApplicationSBOMSection';
 import { ApplicationAttestSection } from './ApplicationAttestSection';
 import { ApplicationReleasesSection } from './ApplicationReleasesSection';
+import { ApplicationOwnershipSection } from './ApplicationOwnershipSection';
 import { ApplicationProvenanceSection } from './ApplicationProvenanceSection';
 import { ApplicationRunningSection } from './ApplicationRunningSection';
 import { cn } from '@/lib/cn';
@@ -24,7 +26,7 @@ import { ApplicationSourcesSection } from './ApplicationSourcesSection';
 import { thresholdsFrom, toBand } from '@/lib/band';
 import { absoluteDate, dueShort, shortAge } from '@/lib/format';
 
-export type AppTab = 'overview' | 'cves' | 'sbom' | 'graph' | 'licenses' | 'attest' | 'sources' | 'settings';
+export type AppTab = 'overview' | 'cves' | 'sbom' | 'graph' | 'licenses' | 'attest' | 'sources' | 'ownership' | 'settings';
 
 /** One application: where it stands, its deadlines, how fast things get fixed, its worst findings and its coverage. */
 export function ApplicationRoute({ id, search }: { id: string; search?: { tab?: string } }) {
@@ -56,7 +58,7 @@ export function ApplicationRoute({ id, search }: { id: string; search?: { tab?: 
 
 function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string } }) {
   const navigate = useNavigate();
-  const tab: AppTab = search?.tab && ['overview', 'cves', 'sbom', 'graph', 'licenses', 'attest', 'sources', 'settings'].includes(search.tab)
+  const tab: AppTab = search?.tab && ['overview', 'cves', 'sbom', 'graph', 'licenses', 'attest', 'sources', 'ownership', 'settings'].includes(search.tab)
     ? (search.tab as AppTab)
     : 'overview';
 
@@ -87,7 +89,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
 
   return (
     <div className="h-full overflow-y-auto">
-      <article className={cn('mx-auto px-6 py-5', tab === 'graph' ? 'max-w-[1600px]' : 'max-w-[983px]')}>
+      <article className={cn('mx-auto px-6 py-5', tab === 'graph' ? 'max-w-[1600px]' : 'max-w-[1234px]')}>
         <Link to="/applications" className="text-15">{t('apps.back')}</Link>
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-3">
           <div>
@@ -127,28 +129,29 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
         <section className="mt-6">
           <Tabs value={tab} onValueChange={handleTabChange}>
             <TabsList label={t('apps.sectionsNav', { defaultValue: 'Application Sections' })}>
-              <TabsTrigger value="overview">
+              <TabsTrigger value="overview" icon={IconOverview}>
                 {t('apps.tabOverview', { defaultValue: 'Overview' })}
               </TabsTrigger>
-              <TabsTrigger value="cves">
-                {t('apps.tabCVEs', { defaultValue: 'CVEs & Activity' })}
+              <TabsTrigger value="cves" icon={IconVulnerabilities}>
+                {t('apps.tabCVEs', { defaultValue: 'CVEs and activity' })}
               </TabsTrigger>
-              <TabsTrigger value="sbom">
-                {t('apps.tabSBOM', { defaultValue: 'SBOM & Packages' })}
+              <TabsTrigger value="sbom" icon={IconPackage}>
+                {t('apps.tabSBOM', { defaultValue: 'SBOM' })}
               </TabsTrigger>
-              <TabsTrigger value="graph">
-                {t('apps.tabGraph', { defaultValue: 'Dependency Graph' })}
+              <TabsTrigger value="graph" icon={IconGraph}>
+                {t('apps.tabGraph', { defaultValue: 'Dependencies' })}
               </TabsTrigger>
-              <TabsTrigger value="licenses">
+              <TabsTrigger value="licenses" icon={IconScales}>
                 {t('apps.tabLicenses', { defaultValue: 'Licenses' })}
               </TabsTrigger>
-              <TabsTrigger value="attest">
-                {t('apps.tabAttest', { defaultValue: 'Compliance Attestations' })}
+              <TabsTrigger value="attest" icon={IconShieldCheck}>
+                {t('apps.tabAttest', { defaultValue: 'Attestations' })}
               </TabsTrigger>
-              <TabsTrigger value="sources">
-                {t('apps.tabSources', { defaultValue: 'Scan Sources' })}
+              <TabsTrigger value="sources" icon={IconIngestion}>
+                {t('apps.tabSources', { defaultValue: 'Sources' })}
               </TabsTrigger>
-              <TabsTrigger value="settings">{t('appSettings.tab')}</TabsTrigger>
+              <TabsTrigger value="ownership" icon={IconPeople}>{t('ownership.tab')}</TabsTrigger>
+              <TabsTrigger value="settings" icon={IconPolicies}>{t('appSettings.tab')}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="overview" forceMount className="mt-4 data-[state=inactive]:hidden focus-visible:outline-none">
@@ -258,6 +261,10 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
 
             <TabsContent value="sources" className="mt-4 focus-visible:outline-none">
               <ApplicationSourcesSection app={app} />
+            </TabsContent>
+
+            <TabsContent value="ownership" className="mt-4 focus-visible:outline-none">
+              <ApplicationOwnershipSection key={app.id} app={app} />
             </TabsContent>
 
             <TabsContent value="settings" className="mt-4 focus-visible:outline-none">

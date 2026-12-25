@@ -1,3 +1,5 @@
+import { IconCluster, IconFeeds, IconIngestion } from '@/components/icons';
+import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -15,11 +17,16 @@ import {
   TBody,
   Td,
   Th,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   THead,
   Tr,
 } from '@/components';
 import { RunInspector } from '@/features/run-inspector/RunInspector';
 import { ClusterSourcesView } from './ClusterSourcesView';
+import { StorageReportsView } from './StorageReportsView';
 import { UploadDialog } from './UploadDialog';
 import { cn } from '@/lib/cn';
 import { absoluteDateTime, shortId, workloadText } from '@/lib/format';
@@ -27,6 +34,9 @@ import { absoluteDateTime, shortId, workloadText } from '@/lib/format';
 // What a narrow list leaves out; the details of a run say all of it.
 const HIDE_NARROW = '@max-[731px]/list:hidden';
 const HIDE_NARROWER = '@max-[594px]/list:hidden';
+
+type Tab = 'runs' | 'storage' | 'cluster';
+const PANEL = 'flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden';
 
 export interface IngestionSearch {
   sel?: string;
@@ -51,7 +61,7 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [tab, setTab] = useState<'runs' | 'cluster'>('runs');
+  const [tab, setTab] = useState<Tab>('runs');
   useEffect(() => {
     document.title = `${t('ingestion.title')} - Rampart`;
   }, [t]);
@@ -187,42 +197,34 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-4 py-2">
-        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
-          <h1 className="display text-18">{t('ingestion.title')}</h1>
-          <div role="tablist" aria-label={t('ingestion.title')} className="flex gap-4">
-            {(['runs', 'cluster'] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                role="tab"
-                aria-selected={tab === k}
-                onClick={() => setTab(k)}
-                className={cn('border-b-2 pb-1 text-15 font-medium', tab === k ? 'border-ink text-ink' : 'border-transparent text-ink-2')}
-              >
-                {t(k === 'runs' ? 'ingestion.tabRuns' : 'ingestion.tabCluster')}
-              </button>
-            ))}
-          </div>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-6 gap-y-1">
+          <PageTitle nav="ingestion">{t('ingestion.title')}</PageTitle>
+          <TabsList label={t('ingestion.title')}>
+            <TabsTrigger value="runs" icon={IconIngestion}>{t('ingestion.tabRuns')}</TabsTrigger>
+            <TabsTrigger value="storage" icon={IconFeeds}>{t('ingestion.tabStorage')}</TabsTrigger>
+            <TabsTrigger value="cluster" icon={IconCluster}>{t('ingestion.tabCluster')}</TabsTrigger>
+          </TabsList>
         </div>
         <Button variant="secondary" onClick={() => setUploadOpen(true)}>
           {t('ingestion.uploadButton')}
         </Button>
       </div>
 
-      {tab === 'cluster' && <ClusterSourcesView />}
-      <div className={cn('flex min-h-0 flex-1 flex-col tablet:flex-row', tab === 'cluster' && 'hidden')}>
+      <TabsContent value="cluster" className={PANEL}><ClusterSourcesView /></TabsContent>
+      <TabsContent value="storage" className={PANEL}><StorageReportsView onOpenRun={() => setTab('runs')} /></TabsContent>
+      <TabsContent value="runs" className={cn(PANEL, 'tablet:flex-row')}>
         <section aria-label={t('ingestion.title')} className="@container/list flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
           {list}
         </section>
-        {selectedId && tab === 'runs' && (
+        {selectedId && (
           <SidePane label={t('ingestion.inspector')} rowId={selectedId} onClose={() => select(undefined)}>
             <RunInspector run={selected} loading={query.isPending || direct.isFetching} />
           </SidePane>
         )}
-      </div>
+      </TabsContent>
       <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} />
-    </div>
+    </Tabs>
   );
 }

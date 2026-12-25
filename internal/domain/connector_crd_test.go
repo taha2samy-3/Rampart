@@ -105,6 +105,27 @@ func TestCRDDeclaresEveryConfigField(t *testing.T) {
 	}
 }
 
+// D249: every field of a connector is in the CRD, not only the block of its type. spec.routing was not: the API server
+// dropped it without a word, so a connector told to send only critical findings sent all of them.
+func TestCRDDeclaresTheWholeConnectorSpec(t *testing.T) {
+	crd := crdSpecSchema(t)
+	var missing []string
+	missingInCRD(domain.JSONSchemaOf(reflect.TypeFor[domain.ConnectorSpec]()), crd, "spec", &missing)
+	sort.Strings(missing)
+	if len(missing) > 0 {
+		t.Errorf("the Connector CRD would prune these fields:\n  %s", strings.Join(missing, "\n  "))
+	}
+	routing := crd["properties"].(map[string]any)["routing"].(map[string]any)["properties"].(map[string]any)
+	events := routing["events"].(map[string]any)["items"].(map[string]any)["enum"].([]any)
+	got := make([]string, 0, len(events))
+	for _, e := range events {
+		got = append(got, e.(string))
+	}
+	if !reflect.DeepEqual(got, domain.ConnectorEvents) {
+		t.Errorf("the events of the CRD are %v, the server's are %v", got, domain.ConnectorEvents)
+	}
+}
+
 // The check itself finds a missing field, a missing nested field and a differing enum; and stops at an object that
 // preserves unknown fields.
 func TestMissingInCRDFindsDrift(t *testing.T) {

@@ -1,3 +1,4 @@
+import { PageTitle } from '@/app/PageTitle';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -99,9 +100,9 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
   }
   return (
     <div className="@container/list flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between gap-3 border-b border-rule px-3 py-2">
-        <h1 className="display text-18">{t('apps.title')}</h1>
-        <span className="flex items-center gap-2 text-15">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-rule px-4 py-2">
+        <PageTitle nav="applications">{t('apps.title')}</PageTitle>
+        <span className="flex items-center gap-2 whitespace-nowrap text-15">
           <span aria-hidden="true">{t('apps.groupBy')}</span>
           <Select
             label={t('apps.groupBy')}

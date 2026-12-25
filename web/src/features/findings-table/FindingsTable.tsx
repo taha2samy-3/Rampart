@@ -9,7 +9,8 @@ import type { FindingRow } from '@/api/types';
 import { BandShape, ScoreBar, Table, Td, TBody, Th, THead, Tr } from '@/components';
 import { toBand } from '@/lib/band';
 import { cn } from '@/lib/cn';
-import { absoluteDate, dueShort, shortAge, shortId } from '@/lib/format';
+import { deadline } from '@/lib/deadline';
+import { absoluteDate, shortAge, shortId } from '@/lib/format';
 
 const col = createColumnHelper<FindingRow>();
 
@@ -171,7 +172,7 @@ export function FindingsTable({
             const f = r.finding;
             const band = toBand(r.risk?.band ?? f.severity);
             const selected = f.id === selectedId;
-            const due = dueShort(r.sla_due_date, now);
+            const due = deadline(r, t, now);
             return (
               <Tr
                 key={row.id}
@@ -228,7 +229,7 @@ export function FindingsTable({
                     {t(`state.${f.state}`, { defaultValue: f.state.replace(/_/g, ' ') })}
                   </span>
                 </Td>
-                <Td align="end" className={cn(due.late && 'font-semibold text-critical')} title={r.sla_due_date ? absoluteDate(r.sla_due_date) : undefined}>
+                <Td align="end" className={due.late ? 'font-semibold text-critical' : undefined} title={due.title}>
                   {due.text}
                 </Td>
                 <Td align="end" className={cn('text-ink-2', HIDE_NARROWER)} title={absoluteDate(f.first_seen)}>

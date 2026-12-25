@@ -88,7 +88,7 @@ func TestPackageLatest_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("lodash is stale again once expired: %v", stale)
 	}
 
-	comps, _, err := appStore.ListInventoryComponents(ctx, tn.ID, "lodash", 10)
+	comps, _, err := appStore.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Search: "lodash", Limit: 10})
 	if err != nil || len(comps) != 1 {
 		t.Fatalf("inventory: %+v %v", comps, err)
 	}
@@ -96,7 +96,7 @@ func TestPackageLatest_OnPostgreSQL(t *testing.T) {
 	if c.LatestVersion != "4.17.21" || c.Outdated != "patch" || c.LatestRegistry != "cluster/npmjs" || c.LatestError == "" || c.LatestPublishedAt == nil {
 		t.Fatalf("inventory latest: %+v", c)
 	}
-	if comps, _, _ = appStore.ListInventoryComponents(ctx, tn.ID, "glibc", 10); len(comps) != 1 || comps[0].LatestVersion != "" || comps[0].Outdated != "" {
+	if comps, _, _ = appStore.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Search: "glibc", Limit: 10}); len(comps) != 1 || comps[0].LatestVersion != "" || comps[0].Outdated != "" {
 		t.Fatalf("a package never asked about has no latest version: %+v", comps)
 	}
 }

@@ -3,213 +3,132 @@ import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { getScoring, qk } from '@/api';
 import type { ApplicationPage, ScoringResponse } from '@/api/types';
+import { Table, TBody, Td, Th, THead, Tr } from '@/components';
 
-/** The points a factor of the policy in force gives, so the display says what a choice is worth. */
-function factorPoints(scoring: ScoringResponse | undefined, names: string[]): number | null {
-  const hits = (scoring?.risk.factors ?? []).filter((f) => names.includes(f.name));
-  return hits.length ? hits[0]!.points : null;
+/** The points a factor of the policy in force gives, so the page says what a fact is worth. */
+function factorPoints(scoring: ScoringResponse | undefined, name: string | undefined): number | null {
+  return (name && scoring?.risk.factors?.find((f) => f.name === name)?.points) || null;
+}
+
+interface Fact {
+  key: string;
+  label: string;
+  help: string;
+  value: string;
+  /** The factor that reads the fact, when the fact is one it gives points for. */
+  factor?: string;
+  /** Which findings get the points, when it is not all of them. */
+  only?: string;
 }
 
 /**
  * What the score knows about the application: how critical it is, whether the internet reaches it, what data it holds,
- * what stands in front of it and where it runs. Each dimension shows its live contribution to the finding scores
- * based on the active risk scoring policy.
- *
- * Editing from the UI is disabled to maintain declarative GitOps / CRD single-source-of-truth integrity.
+ * what stands in front of it and where it runs, each with the points the policy in force gives for it. The page only
+ * shows them: the Application resource is where they are set.
  */
 export function ApplicationSettingsSection({ app }: { app: ApplicationPage }) {
   const { t } = useTranslation();
-  const initial = app.context;
+  const c = app.context;
   const scoring = useQuery({ queryKey: qk.scoring(), queryFn: ({ signal }) => getScoring(signal), staleTime: 60_000 });
+  if (!c) return null;
 
-  if (!initial) return null;
-
-  const pointsText = (names: string[], active = true) => {
-    if (!active) return null;
-    const p = factorPoints(scoring.data, names);
-    if (p === null) return null;
-    return (
-      <span className="ms-2 text-14 tnum text-ink-2">
-        {p > 0 ? `+${p}` : `−${Math.abs(p)}`} {t('appSettings.points', { points: '' }).trim()}
-      </span>
-    );
-  };
-
-  const isSensitiveData = initial.data_classification?.some((d) => ['pci', 'pii', 'phi'].includes(d));
-  const hasControls = initial.compensating_controls?.some((c) => ['waf', 'api_gateway', 'mtls', 'private_network'].includes(c));
-  const isProduction = initial.environment === 'production';
-  const isCritical = initial.business_criticality === 'critical';
-  const isHigh = initial.business_criticality === 'high';
+  const named = (kind: string, values: string[] | null | undefined) =>
+    (values ?? []).map((v) => t(`appSettings.${kind}_${v}`, { defaultValue: v })).join(', ') || t('appSettings.noneConfigured');
+  const facts: Fact[] = [
+    {
+      key: 'environment', label: t('appSettings.environment'), help: t('appSettings.environmentHelp'),
+      value: c.environment ? t(`appSettings.env_${c.environment}`, { defaultValue: c.environment }) : t('appSettings.env_none'),
+      factor: c.environment === 'production' ? 'PRODUCTION_ENV' : undefined,
+    },
+    {
+      key: 'criticality', label: t('appSettings.criticality'), help: t('appSettings.criticalityHelp'),
+      value: t(`appSettings.crit_${c.business_criticality}`, { defaultValue: c.business_criticality }),
+      factor: { critical: 'APP_CRITICAL', high: 'APP_HIGH' }[c.business_criticality as string],
+    },
+    {
+      key: 'exposure', label: t('appSettings.exposure'), help: t('appSettings.internetHelp'),
+      value: c.internet_facing ? t('appSettings.internet') : t('appSettings.exposureInternal'),
+      factor: c.internet_facing ? 'INTERNET_FACING' : undefined,
+    },
+    {
+      key: 'data', label: t('appSettings.data'), help: t('appSettings.dataHelp'), value: named('data', c.data_classification),
+      factor: c.data_classification?.some((d) => ['pci', 'pii', 'phi'].includes(d)) ? 'SENSITIVE_DATA' : undefined,
+    },
+    {
+      key: 'controls', label: t('appSettings.controls'), help: t('appSettings.controlsHelp'), value: named('control', c.compensating_controls),
+      factor: c.compensating_controls?.some((x) => ['waf', 'api_gateway'].includes(x)) ? 'COMPENSATING_CONTROL' : undefined,
+      only: t('appSettings.onlyDast'),
+    },
+    {
+      key: 'lifecycle', label: t('appSettings.lifecycle'), help: t('appSettings.lifecycleHelp'),
+      value: t(`appSettings.life_${c.lifecycle}`, { defaultValue: c.lifecycle }),
+    },
+  ];
   const identity =
-    initial.type === 'repo' && initial.repository
-      ? t('appSettings.identityRepo', { branch: initial.branch, repository: initial.repository })
-      : initial.type === 'machine' && initial.hostname
-        ? t('appSettings.identityMachine', { hostname: initial.hostname })
+    c.type === 'repo' && c.repository
+      ? t('appSettings.identityRepo', { branch: c.branch, repository: c.repository })
+      : c.type === 'machine' && c.hostname
+        ? t('appSettings.identityMachine', { hostname: c.hostname })
         : '';
-  const attributes = initial.attributes ?? {};
-  const attributeEntries = Object.entries(attributes);
+  const attributes = Object.entries(c.attributes ?? {});
 
   return (
-    <section id="app-settings-section" data-testid="app-settings-section" aria-labelledby="app-settings" className="max-w-[72ch] space-y-6">
-      <div>
-        <h2 id="app-settings" className="text-16 font-semibold">{t('appSettings.title')}</h2>
-        <p className="mt-1 text-15 text-ink-2">{t('appSettings.intro')}</p>
-        <div role="note" className="mt-3 rounded-ctl border border-rule/80 bg-surface/70 p-3 text-15">
-          <p className="m-0 font-medium text-ink flex items-center gap-2">
-            {t('appSettings.readOnlyNotice')}
-          </p>
-        </div>
-      </div>
+    <section id="app-settings-section" data-testid="app-settings-section" aria-labelledby="app-settings">
+      <h2 id="app-settings" className="text-16 font-semibold">{t('appSettings.title')}</h2>
+      <p className="m-0 mt-1 max-w-[72ch] text-15 text-ink-2">
+        {t(c.managed_by === 'crd' ? 'appSettings.introResource' : 'appSettings.introNoResource')}
+      </p>
+      {identity && <p className="m-0 mt-2 text-15 [overflow-wrap:anywhere]">{identity}</p>}
 
-      {identity && (
-        <div className="rounded-ctl border border-rule bg-surface p-4">
-          <h3 className="text-15 font-semibold text-ink">{t('appSettings.identity')}</h3>
-          <p className="mt-1 text-15 text-ink-2">
-            {identity}
-          </p>
-          {initial.managed_by && (
-            <p className="mt-1 text-14 text-ink-2">
-              Managed by: <code className="rounded bg-chrome px-1 py-0.5 font-mono text-14">{initial.managed_by}</code>
-            </p>
-          )}
-        </div>
+      <Table aria-label={t('appSettings.title')} className="mt-3">
+        <colgroup><col className="w-[42%]" /><col /><col className="w-[24%] tablet:w-[160px]" /></colgroup>
+        <THead>
+          <tr><Th>{t('appSettings.colFact')}</Th><Th>{t('appSettings.colValue')}</Th><Th align="end">{t('appSettings.colPoints')}</Th></tr>
+        </THead>
+        <TBody>
+          {facts.map((f) => {
+            const p = factorPoints(scoring.data, f.factor);
+            return (
+              <Tr key={f.key} className="align-top">
+                <Td className="whitespace-normal py-2">
+                  <span className="block font-medium">{f.label}</span>
+                  <span className="block text-14 text-ink-2">{f.help}</span>
+                </Td>
+                <Td className="whitespace-normal py-2 [overflow-wrap:anywhere]">{f.value}</Td>
+                <Td align="end" className="whitespace-normal py-2 tnum">
+                  {p === null ? (
+                    <span className="text-ink-2">{t('appSettings.pointsNone')}</span>
+                  ) : (
+                    <>
+                      {p > 0 ? `+${p}` : `−${Math.abs(p)}`}
+                      {f.only && <span className="block text-14 text-ink-2">{f.only}</span>}
+                    </>
+                  )}
+                </Td>
+              </Tr>
+            );
+          })}
+        </TBody>
+      </Table>
+
+      <h3 className="mt-8 text-16 font-semibold">{t('appSettings.customAttributes')}</h3>
+      <p className="m-0 mt-1 max-w-[72ch] text-15 text-ink-2">{t('appSettings.customAttributesHelp')}</p>
+      {attributes.length > 0 ? (
+        <dl className="m-0 mt-2 grid max-w-[72ch] grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-15">
+          {attributes.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="font-mono text-14 text-ink-2">{k}</dt>
+              <dd className="m-0 [overflow-wrap:anywhere]">{typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="m-0 mt-2 text-15">{t('appSettings.noCustomAttributes')}</p>
       )}
 
-      {/* Context Dimensions & Risk Score Contribution Grid */}
-      <div className="space-y-4">
-        {/* Environment */}
-        <div className="rounded-ctl border border-rule bg-surface p-4">
-          <div className="flex items-start justify-between">
-            <div>
-              <h4 className="text-15 font-semibold text-ink">{t('appSettings.environment')}</h4>
-              <p className="mt-0.5 text-14 text-ink-2">{t('appSettings.environmentHelp')}</p>
-            </div>
-            {pointsText(['PRODUCTION_ENV'], isProduction)}
-          </div>
-          <div className="mt-2.5">
-            <span className="inline-flex items-center rounded-ctl border border-rule bg-chrome px-2.5 py-1 text-14 font-medium text-ink">
-              {initial.environment ? t(`appSettings.env_${initial.environment}`, { defaultValue: initial.environment }) : t('appSettings.env_none')}
-            </span>
-          </div>
-        </div>
-
-        {/* Business Criticality */}
-        <div className="rounded-ctl border border-rule bg-surface p-4">
-          <div className="flex items-start justify-between">
-            <div>
-              <h4 className="text-15 font-semibold text-ink">{t('appSettings.criticality')}</h4>
-              <p className="mt-0.5 text-14 text-ink-2">{t('appSettings.criticalityHelp')}</p>
-            </div>
-            {pointsText(['APP_CRITICAL'], isCritical) ?? pointsText(['APP_HIGH'], isHigh)}
-          </div>
-          <div className="mt-2.5">
-            <span className="inline-flex items-center rounded-ctl border border-rule bg-chrome px-2.5 py-1 text-14 font-medium text-ink capitalize">
-              {t(`appSettings.crit_${initial.business_criticality}`, { defaultValue: initial.business_criticality })}
-            </span>
-          </div>
-        </div>
-
-        {/* Exposure */}
-        <div className="rounded-ctl border border-rule bg-surface p-4">
-          <div className="flex items-start justify-between">
-            <div>
-              <h4 className="text-15 font-semibold text-ink">{t('appSettings.exposure')}</h4>
-              <p className="mt-0.5 text-14 text-ink-2">{t('appSettings.internetHelp')}</p>
-            </div>
-            {pointsText(['INTERNET_FACING'], initial.internet_facing)}
-          </div>
-          <div className="mt-2.5">
-            <span className="inline-flex items-center rounded-ctl border border-rule bg-chrome px-2.5 py-1 text-14 font-medium text-ink">
-              {initial.internet_facing ? t('appSettings.internet') : t('appSettings.exposureInternal')}
-            </span>
-          </div>
-        </div>
-
-        {/* Data Classification */}
-        <div className="rounded-ctl border border-rule bg-surface p-4">
-          <div className="flex items-start justify-between">
-            <div>
-              <h4 className="text-15 font-semibold text-ink">{t('appSettings.data')}</h4>
-              <p className="mt-0.5 text-14 text-ink-2">{t('appSettings.dataHelp')}</p>
-            </div>
-            {pointsText(['SENSITIVE_DATA'], isSensitiveData)}
-          </div>
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            {initial.data_classification && initial.data_classification.length > 0 ? (
-              initial.data_classification.map((d) => (
-                <span key={d} className="inline-flex items-center rounded-ctl border border-rule bg-chrome px-2.5 py-0.5 text-14 font-medium text-ink">
-                  {t(`appSettings.data_${d}`, { defaultValue: d })}
-                </span>
-              ))
-            ) : (
-              <span className="text-14 text-ink-2">{t('appSettings.noneConfigured')}</span>
-            )}
-          </div>
-        </div>
-
-        {/* Compensating Controls */}
-        <div className="rounded-ctl border border-rule bg-surface p-4">
-          <div className="flex items-start justify-between">
-            <div>
-              <h4 className="text-15 font-semibold text-ink">{t('appSettings.controls')}</h4>
-              <p className="mt-0.5 text-14 text-ink-2">{t('appSettings.controlsHelp')}</p>
-            </div>
-            {pointsText(['COMPENSATING_CONTROL'], hasControls)}
-          </div>
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            {initial.compensating_controls && initial.compensating_controls.length > 0 ? (
-              initial.compensating_controls.map((c) => (
-                <span key={c} className="inline-flex items-center rounded-ctl border border-rule bg-chrome px-2.5 py-0.5 text-14 font-medium text-ink">
-                  {t(`appSettings.control_${c}`, { defaultValue: c })}
-                </span>
-              ))
-            ) : (
-              <span className="text-14 text-ink-2">{t('appSettings.noneConfigured')}</span>
-            )}
-          </div>
-        </div>
-
-        {/* Lifecycle */}
-        <div className="rounded-ctl border border-rule bg-surface p-4">
-          <h4 className="text-15 font-semibold text-ink">{t('appSettings.lifecycle')}</h4>
-          <p className="mt-0.5 text-14 text-ink-2">{t('appSettings.lifecycleHelp')}</p>
-          <div className="mt-2.5">
-            <span className="inline-flex items-center rounded-ctl border border-rule bg-chrome px-2.5 py-1 text-14 font-medium text-ink capitalize">
-              {t(`appSettings.life_${initial.lifecycle}`, { defaultValue: initial.lifecycle })}
-            </span>
-          </div>
-        </div>
-
-        {/* Dynamic Enterprise Attributes */}
-        <div className="rounded-ctl border border-rule bg-surface p-4">
-          <h4 className="text-15 font-semibold text-ink">{t('appSettings.customAttributes')}</h4>
-          <p className="mt-0.5 text-14 text-ink-2">
-            Arbitrary key-value properties defined in the Application spec evaluated dynamically by custom CEL risk policies using <code className="rounded bg-chrome px-1 text-14">attr(app, 'key', default)</code>.
-          </p>
-          <div className="mt-3">
-            {attributeEntries.length > 0 ? (
-              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {attributeEntries.map(([k, v]) => (
-                  <div key={k} className="flex items-center justify-between rounded-ctl border border-rule/70 bg-chrome/50 px-3 py-1.5 text-14">
-                    <dt className="font-mono text-ink-2">{k}</dt>
-                    <dd className="font-medium text-ink">
-                      {typeof v === 'boolean' ? (v ? 'true' : 'false') : typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <p className="m-0 text-14 text-ink-2">{t('appSettings.noCustomAttributes')}</p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="pt-2">
-        <Link to="/about" className="text-15 text-accent hover:underline">
-          {t('appSettings.seeRules')} →
-        </Link>
-      </div>
+      <p className="m-0 mt-8 text-15">
+        <Link to="/about" className="text-accent underline">{t('appSettings.seeRules')}</Link>
+      </p>
     </section>
   );
 }

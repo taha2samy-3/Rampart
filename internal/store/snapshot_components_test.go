@@ -102,7 +102,7 @@ func TestSnapshotComponentCounts_OnPostgreSQL(t *testing.T) {
 		}
 	}
 
-	inv, _, err := app.ListInventoryComponents(ctx, tn.ID, "", 100)
+	inv, _, err := app.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Limit: 100})
 	must(err)
 	vulnerable := 0
 	for _, c := range inv {

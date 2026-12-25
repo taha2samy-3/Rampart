@@ -1,3 +1,4 @@
+import { PageTitle } from '@/app/PageTitle';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -15,6 +16,7 @@ import { EditDialog } from '@/features/triage/EditDialog';
 import { BulkBar } from '@/features/bulk/BulkBar';
 import { useAccess } from '@/app/useAccess';
 import { parseQuery, removeTerm } from '@/lib/grammar';
+import { isOpen } from '@/lib/deadline';
 import { useMedia } from '@/lib/useMedia';
 
 export interface FindingsSearch {
@@ -148,7 +150,7 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
       e.preventDefault();
       if (e.key === 's') setTriageOpen(true);
       else if (e.key === 'a') setEditOpen(true);
-      else if (['open', 'under_investigation', 'affected'].includes(selectedRow.finding.state)) setAcceptOpen(true);
+      else if (isOpen(selectedRow.finding.state)) setAcceptOpen(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -216,76 +218,79 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col tablet:flex-row" style={{ '--insp-w': `${insp.w}px` } as React.CSSProperties}>
-      {!tablet && (
-        <aside aria-label={t('findings.facetsTitle')} className="w-[178px] shrink-0 overflow-y-auto border-e border-rule">
-          <Facets q={q} onQueryChange={setQ} />
-        </aside>
-      )}
-      <section aria-label={t('findings.title')} className="flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
-        <FilterBar
-          q={q}
-          onQueryChange={setQ}
-          sort={sort}
-          onSortChange={(s) => setSearch({ sort: s })}
-          total={total}
-          totalMore={totalMore}
-          onOpenFilters={tablet ? () => setSheetOpen(true) : undefined}
-        />
-        {list}
-        {(checked.size > 0 || allMatching) && (
-          <BulkBar
-            ids={[...checked]}
-            all={allMatching}
+    <div className="flex h-full min-h-0 flex-col">
+      <PageTitle nav="findings" className="border-b border-rule px-4 py-2">{t('findings.title')}</PageTitle>
+      <div className="flex min-h-0 flex-1 flex-col tablet:flex-row" style={{ '--insp-w': `${insp.w}px` } as React.CSSProperties}>
+        {!tablet && (
+          <aside aria-label={t('findings.facetsTitle')} className="w-[178px] shrink-0 overflow-y-auto border-e border-rule">
+            <Facets q={q} onQueryChange={setQ} />
+          </aside>
+        )}
+        <section aria-label={t('findings.title')} className="flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
+          <FilterBar
+            q={q}
+            onQueryChange={setQ}
+            sort={sort}
+            onSortChange={(s) => setSearch({ sort: s })}
             total={total}
             totalMore={totalMore}
-            q={q}
-            onSelectAll={() => setAllMatching(true)}
-            onClear={clearChecked}
-            canTriage={canTriageAny}
-            canCampaign={canCampaign}
-            onCampaign={(id) => void navigate({ to: '/workflow', search: { tab: 'groups', sel: id } })}
+            onOpenFilters={tablet ? () => setSheetOpen(true) : undefined}
           />
-        )}
-      </section>
-      {selectedId && (
-        <SidePane
-          label={t('findings.inspector')}
-          rowId={selectedId}
-          onClose={() => setSearch({ sel: undefined })}
-          className="pane-anim tablet:w-[var(--insp-w)]"
-          handle={!tablet && (
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label={t('findings.inspectorResize')}
-              aria-valuemin={MIN_W}
-              aria-valuemax={MAX_W}
-              aria-valuenow={insp.w}
-              tabIndex={0}
-              onKeyDown={(e) => insp.onKeyDown(e, getComputedStyle(e.currentTarget).direction === 'rtl')}
-              onPointerDown={insp.onPointerDown}
-              className="absolute inset-y-0 start-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/30 focus-visible:bg-accent/40 focus-visible:outline-offset-[-2px]"
+          {list}
+          {(checked.size > 0 || allMatching) && (
+            <BulkBar
+              ids={[...checked]}
+              all={allMatching}
+              total={total}
+              totalMore={totalMore}
+              q={q}
+              onSelectAll={() => setAllMatching(true)}
+              onClear={clearChecked}
+              canTriage={canTriageAny}
+              canCampaign={canCampaign}
+              onCampaign={(id) => void navigate({ to: '/workflow', search: { tab: 'groups', sel: id } })}
             />
           )}
-        >
-          <Inspector
-            row={selectedRow}
-            loading={query.isPending || singleFindingQuery.isFetching}
-            onTriage={canTriage && selectedRow ? () => setTriageOpen(true) : undefined}
-            onAccept={canTriage && selectedRow ? () => setAcceptOpen(true) : undefined}
-            onEdit={canTriage && selectedRow ? () => setEditOpen(true) : undefined}
-          />
-        </SidePane>
-      )}
-      {selectedRow && <TriageDialog row={selectedRow} open={triageOpen && canTriage} onOpenChange={setTriageOpen} />}
-      {selectedRow && <EditDialog row={selectedRow} open={editOpen && canTriage} onOpenChange={setEditOpen} />}
-      {selectedRow && <AcceptanceDialog row={selectedRow} open={acceptOpen && canTriage} onOpenChange={setAcceptOpen} />}
-      <Dialog open={sheetOpen && tablet} onOpenChange={setSheetOpen}>
-        <DialogContent sheet title={t('findings.facetsTitle')}>
-          <Facets q={q} onQueryChange={setQ} />
-        </DialogContent>
-      </Dialog>
+        </section>
+        {selectedId && (
+          <SidePane
+            label={t('findings.inspector')}
+            rowId={selectedId}
+            onClose={() => setSearch({ sel: undefined })}
+            className="pane-anim tablet:w-[var(--insp-w)]"
+            handle={!tablet && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={t('findings.inspectorResize')}
+                aria-valuemin={MIN_W}
+                aria-valuemax={MAX_W}
+                aria-valuenow={insp.w}
+                tabIndex={0}
+                onKeyDown={(e) => insp.onKeyDown(e, getComputedStyle(e.currentTarget).direction === 'rtl')}
+                onPointerDown={insp.onPointerDown}
+                className="absolute inset-y-0 start-0 z-10 w-1.5 cursor-col-resize hover:bg-accent/30 focus-visible:bg-accent/40 focus-visible:outline-offset-[-2px]"
+              />
+            )}
+          >
+            <Inspector
+              row={selectedRow}
+              loading={query.isPending || singleFindingQuery.isFetching}
+              onTriage={canTriage && selectedRow ? () => setTriageOpen(true) : undefined}
+              onAccept={canTriage && selectedRow ? () => setAcceptOpen(true) : undefined}
+              onEdit={canTriage && selectedRow ? () => setEditOpen(true) : undefined}
+            />
+          </SidePane>
+        )}
+        {selectedRow && <TriageDialog row={selectedRow} open={triageOpen && canTriage} onOpenChange={setTriageOpen} />}
+        {selectedRow && <EditDialog row={selectedRow} open={editOpen && canTriage} onOpenChange={setEditOpen} />}
+        {selectedRow && <AcceptanceDialog row={selectedRow} open={acceptOpen && canTriage} onOpenChange={setAcceptOpen} />}
+        <Dialog open={sheetOpen && tablet} onOpenChange={setSheetOpen}>
+          <DialogContent sheet title={t('findings.facetsTitle')}>
+            <Facets q={q} onQueryChange={setQ} />
+          </DialogContent>
+        </Dialog>
+      </div>
     </div>
   );
 }

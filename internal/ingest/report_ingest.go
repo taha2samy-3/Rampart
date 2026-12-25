@@ -23,12 +23,12 @@ import (
 
 // Reasons a ReportIngest has no run yet (D177); the operator writes them to the resource's status.
 const (
-	ReportIngestObjectOutsideTenant = "ObjectOutsideTenant"
+	ReportIngestObjectOutsideTenant = domain.ReportIngestObjectOutsideTenant
 	ReportIngestObjectNotFound      = "ObjectNotFound"
-	ReportIngestTooLarge            = "ReportTooLarge"
+	ReportIngestTooLarge            = domain.ReportIngestTooLarge
 	ReportIngestOverQuota           = "QuotaExceeded"
-	ReportIngestSHA256Mismatch      = "SHA256Mismatch"
-	ReportIngestUnknownParser       = "UnknownParser"
+	ReportIngestSHA256Mismatch      = domain.ReportIngestSHA256Mismatch
+	ReportIngestUnknownParser       = domain.ReportIngestUnknownParser
 	ReportIngestParserUnavailable   = "ParserUnavailable"
 	ReportIngestApplicationNotFound = "ApplicationNotFound"
 	ReportIngestNoObjectStorage     = "ObjectStorageNotConfigured"
@@ -206,8 +206,7 @@ func ReportIngestRound(ctx context.Context, g *Gateway, src ReportIngestSource, 
 			}
 			key := domain.ReportIngestUploadKey(o.Namespace, o.Name, sp)
 			prev, _ := src.GetReportIngestState(ctx, t, o.Namespace, o.Name)
-			if prev != nil && prev.UploadKey == key && (prev.IngestRunID != nil || prev.Reason == ReportIngestObjectOutsideTenant ||
-				prev.Reason == ReportIngestUnknownParser || prev.Reason == ReportIngestTooLarge || prev.Reason == ReportIngestSHA256Mismatch) {
+			if prev != nil && prev.UploadKey == key && (prev.IngestRunID != nil || domain.ReportIngestRefusedForGood(prev.Reason)) {
 				continue // started, or refused for good, for this spec
 			}
 			state := domain.ReportIngestState{Namespace: o.Namespace, Name: o.Name, UploadKey: key}

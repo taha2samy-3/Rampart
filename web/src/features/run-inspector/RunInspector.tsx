@@ -38,6 +38,9 @@ export function RunInspector({ run, loading }: { run: RunRow | undefined; loadin
     [t('ingestion.statReactivated'), st.reactivated],
     [t('ingestion.statClosed'), st.closed],
     [t('ingestion.statSkipped'), st.skipped_min_severity ?? 0],
+    ...(st.vex_applied || st.vex_skipped
+      ? ([[t('ingestion.statVexApplied'), st.vex_applied ?? 0], [t('ingestion.statVexSkipped'), st.vex_skipped ?? 0]] as [string, number][])
+      : []),
     [t('ingestion.statErrors'), st.record_errors],
     [t('ingestion.statWeak'), st.weak_fingerprints],
   ];
@@ -49,6 +52,12 @@ export function RunInspector({ run, loading }: { run: RunRow | undefined; loadin
       </h2>
       <p className="mt-1 text-15 text-ink-2">{t(`ingestion.summary.${run.status}`)}</p>
       {run.ephemeral && <p className="mt-2 text-15">{t('ingestion.ephemeralNote')}</p>}
+
+      {run.application_id && (
+        <p className="m-0 mt-2 text-15">
+          <Link to="/applications/$id" params={{ id: run.application_id }} className="font-medium text-accent underline">{t('ingestion.openApplication')}</Link>
+        </p>
+      )}
 
       {run.error && (
         <section className="mt-4" aria-labelledby="run-error">
@@ -130,6 +139,9 @@ export function RunInspector({ run, loading }: { run: RunRow | undefined; loadin
           <Row label={t('ingestion.environment')} value={ctx.environment} />
           <Row label={t('ingestion.build')} value={ctx.build_id} />
           <Row label={t('ingestion.pipeline')} value={ctx.pipeline_url} mono />
+          <Row label={t('ingestion.release')} value={ctx.version} mono />
+          <Row label={t('ingestion.toolVersion')} value={run.scanner_version} mono />
+          <Row label={t('ingestion.scanned')} value={run.scan_finished && !run.scan_finished.startsWith('0001') ? absoluteDateTime(run.scan_finished) : undefined} mono />
           <Row label={t('ingestion.colWhen')} value={absoluteDateTime(run.created_at)} mono />
         </dl>
       </section>

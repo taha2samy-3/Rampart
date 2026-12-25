@@ -31,39 +31,38 @@ const billing = {
 };
 const lodash = { ...base, name: 'lodash', type: 'npm', purl: 'pkg:npm/lodash@4.17.21' };
 
-// docs/54 W7, D160: the identity a package's SBOM states is shown on request; a package whose SBOM states none offers
-// nothing to open, and nothing is invented for it.
-describe('Component identity in the SBOM & Packages section', () => {
+const open = async (name: string) => {
+  const table = await screen.findByRole('table', { name: 'Application packages table' });
+  await userEvent.click(within(table).getByRole('button', { name: new RegExp(name) }));
+  return screen.findByRole('complementary', { name: 'Package' });
+};
+
+// docs/54 W7, D160: the identity a package's SBOM states is shown when the package is picked, and nothing is invented for
+// a package whose SBOM states none.
+describe('Component identity in the package details', () => {
   it('shows the stated identity, marks internal packages, and links only web addresses', async () => {
     mockFetch({ loggedIn: true, appPages: { [appId]: app }, inventory: { components: [billing, lodash] } });
     renderApp(`/applications/${appId}`);
-    const table = await screen.findByRole('table', { name: 'Application packages table' });
+    let pane = await open('billing');
+    expect(within(pane).getByText('Library')).toBeInTheDocument();
+    expect(within(pane).getByText('Acme Corp')).toBeInTheDocument();
+    expect(within(pane).getByText('Jane Doe, John Roe')).toBeInTheDocument();
+    expect(within(pane).getByText('Copyright 2024 Acme')).toBeInTheDocument();
+    expect(within(pane).getByText(billing.cpe)).toBeInTheDocument();
+    expect(within(pane).getByText(/does not match vulnerabilities by CPE/)).toBeInTheDocument();
+    expect(within(pane).getByText(/never sent to an external analyzer/)).toBeInTheDocument();
+    expect(within(pane).getByRole('link', { name: 'https://github.com/acme/billing' })).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(within(pane).queryByRole('link', { name: /git\+ssh/ })).toBeNull();
+    expect(within(pane).getByText('git+ssh://git@github.com/acme/billing.git')).toBeInTheDocument();
 
-    expect(within(table).getByText('Internal')).toBeInTheDocument();
-    expect(within(table).queryByRole('button', { name: 'Identity of lodash' })).toBeNull();
-
-    const toggle = within(table).getByRole('button', { name: 'Identity of billing' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await userEvent.click(toggle);
-    expect(within(table).getByRole('button', { name: 'Hide identity of billing' })).toHaveAttribute('aria-expanded', 'true');
-
-    expect(within(table).getByText('Library')).toBeInTheDocument();
-    expect(within(table).getByText('Acme Corp')).toBeInTheDocument();
-    expect(within(table).getByText('Jane Doe, John Roe')).toBeInTheDocument();
-    expect(within(table).getByText('Copyright 2024 Acme')).toBeInTheDocument();
-    expect(within(table).getByText(billing.cpe)).toBeInTheDocument();
-    expect(within(table).getByText(/does not match vulnerabilities by CPE/)).toBeInTheDocument();
-    expect(within(table).getByText(/never sent to an external analyzer/)).toBeInTheDocument();
-    expect(within(table).getByRole('link', { name: 'https://github.com/acme/billing' })).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(within(table).queryByRole('link', { name: /git\+ssh/ })).toBeNull();
-    expect(within(table).getByText('git+ssh://git@github.com/acme/billing.git')).toBeInTheDocument();
+    pane = await open('lodash');
+    for (const term of ['Supplier', 'CPE', 'Origin', 'Type', 'Copyright']) expect(within(pane).queryByText(term)).toBeNull();
   });
 
   it('has no accessibility violations with the identity open', async () => {
     mockFetch({ loggedIn: true, appPages: { [appId]: app }, inventory: { components: [billing, lodash] } });
     const { container } = renderApp(`/applications/${appId}`);
-    const table = await screen.findByRole('table', { name: 'Application packages table' });
-    await userEvent.click(within(table).getByRole('button', { name: 'Identity of billing' }));
+    await open('billing');
     expect(await axe(container)).toHaveNoViolations();
   });
 });

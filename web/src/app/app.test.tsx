@@ -211,6 +211,24 @@ describe('findings route', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('a paused deadline is not late, and a finding that came back says how often', async () => {
+    const f = finding(1);
+    Object.assign(f, { sla_due_date: '2026-01-01T00:00:00Z' });
+    Object.assign(f.finding, { state: 'risk_accepted', sla_paused_at: '2025-12-20T00:00:00Z', reopened_count: 2 });
+    const closed = finding(2);
+    Object.assign(closed, { sla_due_date: '2026-01-01T00:00:00Z' });
+    Object.assign(closed.finding, { state: 'fixed' });
+    mockFetch({ loggedIn: true, findings: [f, closed] });
+    renderApp('/findings?sel=f-1');
+    const insp = await screen.findByRole('complementary', { name: 'Finding details' });
+    expect(await within(insp).findByText('Risk accepted, high, deadline paused since Dec 20, 2025.')).toBeInTheDocument();
+    expect(within(insp).getByText('Jan 1, 2026, paused since Dec 20, 2025')).toBeInTheDocument();
+    expect(within(insp).getByText('2 times, after it was fixed')).toBeInTheDocument();
+    const rows = screen.getAllByRole('row').filter((r) => r.dataset.rowId);
+    expect(within(rows[0]!).getByText('Paused')).toBeInTheDocument();
+    expect(rows[1]).not.toHaveTextContent(/late/); // fixed: no deadline left to miss
+  });
+
   it('the details close with the button and with Escape, and the focus goes back to the row', async () => {
     mockFetch({ loggedIn: true, findings: [finding(1), finding(2)] });
     const { history } = renderApp('/findings');

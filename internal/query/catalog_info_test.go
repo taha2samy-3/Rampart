@@ -46,6 +46,9 @@ func catalogServer(t *testing.T, team string, withStore bool) (*http.ServeMux, s
 	mem := ingest.NewMemoryStore()
 	tenantID := uuid.MustParse("01931f6a-0000-7000-8000-000000000001")
 	app := &domain.Application{ID: domain.NewID(), TenantID: tenantID, Name: "Shop", Slug: "shop", Team: team}
+	if team != "" { // what a resource states comes together
+		app.OnCall, app.Labels = "payments-oncall", map[string]string{"tier": "1"}
+	}
 	if err := mem.CreateApplication(context.Background(), app); err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +137,14 @@ func TestCatalogInfoKeepsTheResourceTeam(t *testing.T) {
 	code, res, raw := putCatalog(t, mux, admin, path, map[string]any{"content": twoComponents})
 	if code != http.StatusOK || res.Team != "platform-team" || res.TeamSource != "resource" || res.Entity.Owner != "group:default/payments" {
 		t.Fatalf("%d %s", code, raw)
+	}
+	// who is paged, and the labels, are the resource's too; the page has them with or without a file
+	if res.OnCall != "payments-oncall" || res.Labels["tier"] != "1" {
+		t.Fatalf("on-call and labels: %s", raw)
+	}
+	code, res, raw = putCatalog(t, mux, admin, path, map[string]any{"content": ""})
+	if code != http.StatusOK || res.Entity != nil || res.Team != "platform-team" || res.OnCall != "payments-oncall" || res.Labels["tier"] != "1" {
+		t.Fatalf("without a file: %d %s", code, raw)
 	}
 }
 

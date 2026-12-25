@@ -19,6 +19,7 @@ const (
 	inventoryAssetLimit     = 1000
 	inventoryComponentLimit = 500
 	inventoryComponentMax   = 2000
+	applicationComponentMax = 5000 // one application is read whole; past this the answer says it is cut
 )
 
 // handleInventoryAssets is GET /api/v1/inventory: the scanned targets of the tenant with their open findings.
@@ -73,35 +74,10 @@ func (a *API) handleInventoryComponents(w http.ResponseWriter, r *http.Request) 
 	if appFilter == "" {
 		appFilter = strings.TrimSpace(r.URL.Query().Get("app"))
 	}
-	fetchLimit := limit
-	if appFilter != "" && fetchLimit < inventoryComponentMax {
-		fetchLimit = inventoryComponentMax
-	}
-	components, total, err := rd.ListInventoryComponents(r.Context(), tenantID, q, fetchLimit)
+	components, total, err := rd.ListInventoryComponents(r.Context(), tenantID, store.ComponentQuery{Search: q, Application: appFilter, Limit: limit})
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "internal", "Failed to read the packages")
 		return
-	}
-	if appFilter != "" {
-		targetName := appFilter
-		targetSlug := ""
-		if appID, err := uuid.Parse(appFilter); err == nil {
-			if app, err := a.store.GetApplication(r.Context(), tenantID, appID); err == nil && app != nil {
-				targetName = app.Name
-				targetSlug = app.Slug
-			}
-		}
-		filtered := make([]store.InventoryComponent, 0, len(components))
-		for _, c := range components {
-			if strings.EqualFold(c.Application, targetName) || (targetSlug != "" && strings.EqualFold(c.Application, targetSlug)) {
-				filtered = append(filtered, c)
-			}
-		}
-		total = len(filtered)
-		if len(filtered) > limit {
-			filtered = filtered[:limit]
-		}
-		components = filtered
 	}
 	groups, err := a.licenceGroupsFor(r.Context(), tenantID)
 	if err != nil {
@@ -137,16 +113,10 @@ func (a *API) handleApplicationComponents(w http.ResponseWriter, r *http.Request
 		problem(w, http.StatusNotImplemented, "unsupported", "The inventory needs PostgreSQL")
 		return
 	}
-	components, _, err := rd.ListInventoryComponents(r.Context(), tenantID, "", inventoryComponentMax)
+	out, total, err := rd.ListInventoryComponents(r.Context(), tenantID, store.ComponentQuery{Application: appID.String(), Limit: applicationComponentMax})
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "internal", "Failed to read packages")
 		return
-	}
-	out := make([]store.InventoryComponent, 0, len(components))
-	for _, c := range components {
-		if strings.EqualFold(c.Application, app.Name) || (app.Slug != "" && strings.EqualFold(c.Application, app.Slug)) {
-			out = append(out, c)
-		}
 	}
 	groups, err := a.licenceGroupsFor(r.Context(), tenantID)
 	if err != nil {
@@ -157,7 +127,8 @@ func (a *API) handleApplicationComponents(w http.ResponseWriter, r *http.Request
 	a.markInternal(r, tenantID, out)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"components": out,
-		"total":      len(out),
+		"total":      total,
+		"truncated":  total > len(out),
 	})
 }
 

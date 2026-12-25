@@ -1,14 +1,12 @@
+import { IconHistory, IconPackage, IconSearch } from '@/components/icons';
 import { useState } from 'react';
-import { locationOf } from '@/lib/location';
-import { isNotRecognised, licenceLabel, NO_LICENCE, type LicensedPackage } from '@/lib/license';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { get, listFindings, post, toProblem, ProblemError, qk } from '@/api';
+import { useTranslation } from 'react-i18next';
+import { post, qk, toProblem } from '@/api';
+import type { ApplicationPage, Problem } from '@/api/types';
 import { useAccess } from '@/app/useAccess';
-import type { ApplicationPage, FindingRow } from '@/api/types';
-import { ApplicationFreshnessSection } from './ApplicationFreshnessSection';
 import {
-  BandShape,
   Button,
   EmptyState,
   IconChevronDown,
@@ -21,6 +19,8 @@ import {
   MenuSeparator,
   MenuTrigger,
   ProblemMessage,
+  Select,
+  SidePane,
   Spinner,
   Table,
   Tabs,
@@ -33,595 +33,243 @@ import {
   THead,
   Tr,
 } from '@/components';
-import { toBand } from '@/lib/band';
+import { InstalledVersion, LatestVersion } from '@/features/packages/VersionCells';
+import { isBehind, useApplicationPackages, type PackageRow } from '@/features/packages/packages';
+import { cn } from '@/lib/cn';
+import { relativeDays, absoluteDateTime } from '@/lib/format';
+import { licenceLabel } from '@/lib/license';
+import { analyzerFailed, ApplicationFreshnessSection, useApplicationFreshness } from './ApplicationFreshnessSection';
+import { ApplicationSBOMHistorySection } from './ApplicationSBOMHistorySection';
 import { FindingDetailModal, type FindingDetailTarget } from './ChangesSection';
-import { ApplicationSBOMHistorySection, PackageSeen } from './ApplicationSBOMHistorySection';
-import { ComponentIdentity, hasIdentity, type ComponentIdentityFields } from './ComponentIdentity';
+import { appQuery, PackageDetail } from './PackageDetail';
 
-export interface AppPackage extends LicensedPackage, ComponentIdentityFields {
-  asset_id?: string;
-  asset_name?: string;
-  application_name?: string;
-  track?: string;
-  purl: string;
-  name: string;
-  version: string;
-  type: string;
-  license?: string;
-  vulnerabilities: number;
-}
+const VIEWS = ['packages', 'history', 'analyzers'] as const;
+type View = (typeof VIEWS)[number];
 
-const purlBase = (purl: string) => purl.split(/[@?#]/)[0] ?? purl;
-
-export function ApplicationSBOMSection({
-  app,
-  onSelectFinding,
-}: {
-  app: ApplicationPage;
-  onSelectFinding?: (f: FindingDetailTarget) => void;
-}) {
-  const [search, setSearch] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
-  const queryClient = useQueryClient();
-  const { can } = useAccess();
-  const mayAnalyze = can(app.id, 'analysis.run');
-  const [scanStatus, setScanStatus] = useState<{ purl: string; message: string; ok: boolean } | null>(null);
-  const [expandedPurls, setExpandedPurls] = useState<Set<string>>(new Set());
-  const [localSelectedFinding, setLocalSelectedFinding] = useState<FindingDetailTarget | null>(null);
-  const [view, setView] = useState<'packages' | 'history'>('packages');
-
-  const handleSelectFinding = onSelectFinding ?? setLocalSelectedFinding;
-
-  const toggleExpand = (purl: string) => {
-    setExpandedPurls((prev) => {
-      const next = new Set(prev);
-      if (next.has(purl)) {
-        next.delete(purl);
-      } else {
-        next.add(purl);
-      }
-      return next;
-    });
-  };
-
-  const query = useQuery({
-    queryKey: ['applications', app.id, 'components'],
-    queryFn: async ({ signal }) => {
-      try {
-        const res = await get<{ components: AppPackage[] }>(`/api/v1/applications/${encodeURIComponent(app.id)}/components`, { signal });
-        return res.components ?? [];
-      } catch (err: unknown) {
-        // Fallback to tenant inventory filtered by application name on 404 only
-        if (err instanceof ProblemError && err.status === 404) {
-          const res = await get<{ components: AppPackage[] }>(`/api/v1/inventory/components?limit=1000&application=${encodeURIComponent(app.id)}`, { signal });
-          return (res.components ?? []).filter(
-            (c) =>
-              c.application_name &&
-              (c.application_name.toLowerCase() === app.name.toLowerCase() ||
-                (app.slug && c.application_name.toLowerCase() === app.slug.toLowerCase()))
-          );
-        }
-        throw err;
-      }
-    },
-  });
-
-  const packages = query.data ?? [];
-  const manyAssets = new Set(packages.map((p) => p.asset_id ?? p.asset_name ?? '')).size > 1;
-  const lowerSearch = search.trim().toLowerCase();
-  const filtered = packages.filter(
-    (p) =>
-      !lowerSearch ||
-      p.name.toLowerCase().includes(lowerSearch) ||
-      p.purl.toLowerCase().includes(lowerSearch) ||
-      p.version.toLowerCase().includes(lowerSearch) ||
-      p.type.toLowerCase().includes(lowerSearch) ||
-      (p.asset_name ?? '').toLowerCase().includes(lowerSearch)
-  );
-
-  const vulnPackages = packages.filter((p) => p.vulnerabilities > 0);
-
-  // Re-check this application against active vulnerability analyzers.
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    try {
-      const res = await post<{ message: string; queued?: number; already_running?: number; status?: string }>(
-        `/api/v1/applications/${encodeURIComponent(app.id)}/refresh-vulnerabilities`,
-        {}
-      );
-      const msg = res.message || (res.queued ? `Queued ${res.queued} ${res.queued === 1 ? 'analysis' : 'analyses'}.` : 'Analysis check completed.');
-      setScanStatus({ purl: '', message: msg, ok: true });
-      void queryClient.invalidateQueries({ queryKey: qk.applications.freshness(app.id) });
-      window.setTimeout(() => {
-        void query.refetch();
-        void queryClient.invalidateQueries({ queryKey: qk.applications.freshness(app.id) });
-      }, 4000);
-    } catch (err) {
-      setScanStatus({ purl: '', message: toProblem(err).detail || 'The analysis check could not be started.', ok: false });
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const appQuerySlug = app.slug || `"${app.name}"`;
+/** The packages of an application as its newest SBOMs list them, the uploads before them, and who analysed them. */
+export function ApplicationSBOMSection({ app, onSelectFinding }: { app: ApplicationPage; onSelectFinding?: (f: FindingDetailTarget) => void }) {
+  const { t } = useTranslation();
+  const [view, setView] = useState<View>('packages');
+  const [localFinding, setLocalFinding] = useState<FindingDetailTarget | null>(null);
+  const freshness = useApplicationFreshness(app.id);
+  const sbom = freshness.data?.sbom;
+  const failing = (freshness.data?.analyzers ?? []).filter(analyzerFailed).length;
 
   return (
     <section aria-labelledby="app-sbom-section">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 id="app-sbom-section" className="text-18 font-semibold text-ink">
-            Software Bill of Materials (SBOM) & Packages
-          </h2>
-          <p className="m-0 text-14 text-ink-2">
-            Dependencies and packages ingested for this application. Review packages affected by CVEs or download standardized SBOM manifests.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {mayAnalyze && (
-            <Button
-              variant="secondary"
-              loading={refreshing}
-              disabled={refreshing}
-              onClick={() => void handleRefresh()}
-              className="h-8 gap-1.5 px-3 text-14 font-medium"
-              title="Re-check this application against active vulnerability analyzers"
-            >
-              <IconRefresh className="size-3" />
-              <span>Check again</span>
-            </Button>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id="app-sbom-section" className="m-0 text-18 font-semibold text-ink">{t('appSbom.title')}</h2>
+          {freshness.data && (
+            <p className="m-0 mt-0.5 text-15 text-ink-2" title={sbom ? absoluteDateTime(sbom.at) : undefined}>
+              {sbom ? t('appSbom.newest', { count: sbom.components, when: relativeDays(sbom.at) }) : t('appSbom.noSbom')}
+            </p>
           )}
-          <Menu>
-            <MenuTrigger asChild>
-              <Button variant="secondary" className="h-8 gap-1.5 px-3 text-14 font-medium">
-                <span>Export manifests</span>
-                <IconChevronDown width={14} height={14} className="opacity-70" />
-              </Button>
-            </MenuTrigger>
-            <MenuContent align="end" className="w-56">
-              <MenuLabel>Software Bill of Materials (SBOM)</MenuLabel>
-              <MenuItem asChild>
-                <a
-                  href={`/api/v1/applications/${encodeURIComponent(app.id)}/sbom?format=cyclonedx`}
-                  download={`${app.slug || 'application'}-sbom-cyclonedx.json`}
-                  className="flex items-center justify-between text-14 text-ink no-underline hover:text-accent"
-                >
-                  <span>CycloneDX SBOM</span>
-                  <span className="font-mono text-14 text-ink-2">JSON</span>
-                </a>
-              </MenuItem>
-              <MenuItem asChild>
-                <a
-                  href={`/api/v1/applications/${encodeURIComponent(app.id)}/sbom?format=spdx`}
-                  download={`${app.slug || 'application'}-sbom-spdx.json`}
-                  className="flex items-center justify-between text-14 text-ink no-underline hover:text-accent"
-                >
-                  <span>SPDX SBOM</span>
-                  <span className="font-mono text-14 text-ink-2">JSON</span>
-                </a>
-              </MenuItem>
-              <MenuSeparator />
-              <MenuLabel>VEX Advisories</MenuLabel>
-              <MenuItem asChild>
-                <a
-                  href={`/api/v1/applications/${encodeURIComponent(app.id)}/vex?format=cyclonedx`}
-                  download={`${app.slug || 'application'}-vex-cyclonedx.json`}
-                  className="flex items-center justify-between text-14 text-ink no-underline hover:text-accent"
-                >
-                  <span>CycloneDX VEX</span>
-                  <span className="font-mono text-14 text-ink-2">JSON</span>
-                </a>
-              </MenuItem>
-              <MenuItem asChild>
-                <a
-                  href={`/api/v1/applications/${encodeURIComponent(app.id)}/vex?format=openvex`}
-                  download={`${app.slug || 'application'}-openvex.json`}
-                  className="flex items-center justify-between text-14 text-ink no-underline hover:text-accent"
-                >
-                  <span>OpenVEX</span>
-                  <span className="font-mono text-14 text-ink-2">JSON</span>
-                </a>
-              </MenuItem>
-            </MenuContent>
-          </Menu>
+          {failing > 0 && (
+            <p className="m-0 text-15">
+              {t('freshness.failing', { count: failing })}{' '}
+              <button type="button" className="text-accent underline underline-offset-2" onClick={() => setView('analyzers')}>{t('freshness.seeAnalyzers')}</button>
+            </p>
+          )}
         </div>
+        <Actions app={app} />
       </div>
 
-      {scanStatus && (
-        <div
-          role="status"
-          className={`mt-3 flex items-center justify-between rounded-ctl border px-3 py-2 text-14 font-medium ${
-            scanStatus.ok
-              ? 'border-resolved/20 bg-resolved/10 text-resolved'
-              : 'border-critical/20 bg-critical/10 text-critical'
-          }`}
-        >
-          <span>{scanStatus.message}</span>
-          <button
-            type="button"
-            onClick={() => setScanStatus(null)}
-            className="ml-2 text-14 opacity-70 hover:opacity-100"
-            aria-label="Dismiss scan status"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      <div className="mt-4">
-        <ApplicationFreshnessSection appId={app.id} />
-      </div>
-
-      <Tabs value={view} onValueChange={(v) => setView(v === 'history' ? 'history' : 'packages')} className="mt-4">
-        <TabsList label="SBOM view">
-          <TabsTrigger value="packages">Packages</TabsTrigger>
-          <TabsTrigger value="history">History</TabsTrigger>
+      <Tabs value={view} onValueChange={(v) => setView(VIEWS.find((x) => x === v) ?? 'packages')} className="mt-3">
+        <TabsList label={t('appSbom.view')}>
+          <TabsTrigger value="packages" icon={IconPackage}>{t('appSbom.viewPackages')}</TabsTrigger>
+          <TabsTrigger value="history" icon={IconHistory}>{t('appSbom.viewHistory')}</TabsTrigger>
+          <TabsTrigger value="analyzers" icon={IconSearch}>{t('appSbom.viewAnalyzers')}</TabsTrigger>
         </TabsList>
-        <TabsContent value="history" className="focus-visible:outline-none">
-          {view === 'history' && <ApplicationSBOMHistorySection appId={app.id} />}
-        </TabsContent>
         <TabsContent value="packages" className="focus-visible:outline-none">
-          {vulnPackages.length > 0 && (
-            <div className="mt-3 flex items-center justify-between border-b border-rule pb-2 text-15">
-              <p className="m-0 text-ink">
-                <span className="font-semibold text-critical">
-                  {vulnPackages.length} package{vulnPackages.length > 1 ? 's' : ''} in this application {vulnPackages.length > 1 ? 'have' : 'has'} active CVEs.
-                </span>
-              </p>
-              <Link
-                to="/findings"
-                search={{ q: `app:${appQuerySlug} state:open,under_investigation,affected` }}
-                className="text-14 font-medium text-accent hover:underline"
-              >
-                View all application CVEs →
-              </Link>
-            </div>
-          )}
-
-          <div className="mt-3 flex items-center justify-between gap-4">
-            <div className="w-64">
-              <Input
-                placeholder="Filter application packages..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <span className="text-14 text-ink-2">
-              {packages.length} package{packages.length === 1 ? '' : 's'} total
-              {vulnPackages.length > 0 && ` • ${vulnPackages.length} vulnerable`}
-            </span>
-          </div>
-
-          <div className="mt-3">
-            {query.isLoading ? (
-              <div className="flex h-32 items-center justify-center">
-                <Spinner />
-              </div>
-            ) : query.isError ? (
-              <ProblemMessage problem={toProblem(query.error)} title="Failed to load SBOM packages" onRetry={() => void query.refetch()} />
-            ) : filtered.length === 0 ? (
-              <EmptyState title="No packages found">
-                {search.trim()
-                  ? 'No packages match your search filter.'
-                  : 'No SBOM packages have been ingested for this application yet. Ingest CycloneDX or SPDX reports to populate the dependency list.'}
-              </EmptyState>
-            ) : (
-              <div className="overflow-x-auto">
-                <Table aria-label="Application packages table">
-                  <THead>
-                    <tr>
-                      <Th>Package</Th>
-                      <Th>Version</Th>
-                      <Th>Ecosystem</Th>
-                      {manyAssets && <Th>Asset / Target</Th>}
-                      <Th>License</Th>
-                      <Th align="end">CVEs / Status</Th>
-                    </tr>
-                  </THead>
-                  <TBody>
-                    {filtered.map((pkg) => {
-                      const pkgKey = `${pkg.asset_id ?? ''}|${pkg.track ?? ''}|${pkg.purl}`;
-                      const isExpanded = expandedPurls.has(pkgKey);
-                      return (
-                        <PackageRowGroup
-                          key={pkgKey}
-                          pkgKey={pkgKey}
-                          pkg={pkg}
-                          app={app}
-                          manyAssets={manyAssets}
-                          isExpanded={isExpanded}
-                          onToggleExpand={() => toggleExpand(pkgKey)}
-                          onSelectFinding={handleSelectFinding}
-                        />
-                      );
-                    })}
-                  </TBody>
-                </Table>
-              </div>
-            )}
-          </div>
+          <Packages app={app} onSelectFinding={onSelectFinding ?? setLocalFinding} />
+        </TabsContent>
+        <TabsContent value="history" className="focus-visible:outline-none">
+          <ApplicationSBOMHistorySection appId={app.id} />
+        </TabsContent>
+        <TabsContent value="analyzers" className="focus-visible:outline-none">
+          <ApplicationFreshnessSection appId={app.id} />
         </TabsContent>
       </Tabs>
 
-      {localSelectedFinding && (
-        <FindingDetailModal change={localSelectedFinding} onClose={() => setLocalSelectedFinding(null)} />
-      )}
+      {localFinding && <FindingDetailModal change={localFinding} onClose={() => setLocalFinding(null)} />}
     </section>
   );
 }
 
-function PackageRowGroup({
-  pkgKey,
-  pkg,
-  app,
-  manyAssets,
-  isExpanded,
-  onToggleExpand,
-  onSelectFinding,
-}: {
-  pkgKey: string;
-  pkg: AppPackage;
-  app: ApplicationPage;
-  manyAssets: boolean;
-  isExpanded: boolean;
-  onToggleExpand: () => void;
-  onSelectFinding: (f: FindingDetailTarget) => void;
-}) {
-  const [identityOpen, setIdentityOpen] = useState(false);
-  const showIdentity = hasIdentity(pkg);
-  const identityId = `pkg-identity-${pkgKey}`;
+/** Ask the analyzers again, and download what Rampart holds. */
+function Actions({ app }: { app: ApplicationPage }) {
+  const { t } = useTranslation();
+  const { can } = useAccess();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState('');
+  const [failed, setFailed] = useState<Problem | null>(null);
+
+  const refetch = () => {
+    void queryClient.invalidateQueries({ queryKey: qk.applications.freshness(app.id) });
+    void queryClient.invalidateQueries({ queryKey: qk.applications.components(app.id) });
+  };
+  const check = async () => {
+    setBusy(true);
+    setFailed(null);
+    setSaid('');
+    try {
+      const res = await post<{ message: string }>(`/api/v1/applications/${encodeURIComponent(app.id)}/refresh-vulnerabilities`, {});
+      setSaid(res.message);
+      refetch();
+      window.setTimeout(refetch, 4000);
+    } catch (err) {
+      setFailed(toProblem(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const at = `/api/v1/applications/${encodeURIComponent(app.id)}`;
+  const name = app.slug || 'application';
+  const file = (href: string, as: string, label: string) => (
+    <MenuItem asChild>
+      <a href={`${at}/${href}`} download={`${name}-${as}.json`} className="text-15 text-ink no-underline hover:text-accent">{label}</a>
+    </MenuItem>
+  );
   return (
-    <>
-      <Tr className="h-11">
-        <Td className="font-medium text-ink">
-          <div className="flex flex-col">
-            <span className="flex items-center gap-2">
-              <span className="font-mono text-14">{pkg.name}</span>
-              {pkg.internal && <span className="text-14 font-normal text-ink-2">Internal</span>}
-              {showIdentity && (
-                <button
-                  type="button"
-                  onClick={() => setIdentityOpen((v) => !v)}
-                  aria-expanded={identityOpen}
-                  aria-controls={identityId}
-                  className="text-14 font-normal text-accent hover:underline"
-                >
-                  {identityOpen ? `Hide identity of ${pkg.name}` : `Identity of ${pkg.name}`}
-                </button>
-              )}
-            </span>
-            <span className="max-w-xs truncate text-14 text-ink-2" title={pkg.purl}>
-              {pkg.purl}
-            </span>
-          </div>
-        </Td>
-        <Td className="font-mono text-14 text-ink-2">{pkg.version}</Td>
-        <Td className="text-14 uppercase text-ink-2">{pkg.type}</Td>
-        {manyAssets && (
-          <Td className="text-14 text-ink-2">
-            <span className="block max-w-[10rem] truncate" title={pkg.asset_name}>
-              {pkg.asset_name || '—'}
-            </span>
-          </Td>
+    <div className="flex max-w-[60ch] flex-col items-end gap-2 max-sm:items-start">
+      <div className="flex items-center gap-2">
+        {can(app.id, 'analysis.run') && (
+          <Button loading={busy} disabled={busy} onClick={() => void check()} title={t('appSbom.checkAgainWhy')}>
+            <IconRefresh className="size-4" />
+            {t('appSbom.checkAgain')}
+          </Button>
         )}
-        <Td className="text-14 text-ink-2">
-          {licenceLabel(pkg) === NO_LICENCE ? (
-            <span className="text-14 text-ink-2">{NO_LICENCE}</span>
-          ) : (
-            <span className="block">
-              <span className="font-mono text-14 text-ink">{licenceLabel(pkg)}</span>
-              {isNotRecognised(pkg) && <span className="block text-14 text-ink-2">Not recognised as SPDX</span>}
-              {(pkg.license_groups ?? []).length > 0 && (
-                <span className="block text-14 text-ink-2">{(pkg.license_groups ?? []).join(', ')}</span>
-              )}
-            </span>
-          )}
-        </Td>
-        <Td align="end">
-          {pkg.vulnerabilities > 0 ? (
-            <div className="inline-flex items-center gap-1.5">
-              <Link
-                to="/findings"
-                search={{ q: `app:${app.slug || `"${app.name}"`} purl:"${purlBase(pkg.purl)}"` }}
-                className="inline-flex items-center gap-1 rounded border border-critical/20 bg-critical/10 px-2 py-0.5 text-14 font-medium text-critical no-underline hover:underline"
-                title={`${pkg.vulnerabilities} open CVEs found in this package`}
-              >
-                ⚠️ {pkg.vulnerabilities} open CVE{pkg.vulnerabilities > 1 ? 's' : ''}
-              </Link>
-              <button
-                type="button"
-                onClick={onToggleExpand}
-                aria-expanded={isExpanded}
-                aria-controls={`pkg-cves-${pkgKey}`}
-                className="inline-flex h-6 w-6 items-center justify-center rounded border border-critical/30 bg-critical/15 text-14 font-bold text-critical transition-colors hover:bg-critical/25"
-                title={isExpanded ? 'Collapse CVE list' : 'Expand CVE list'}
-                aria-label={isExpanded ? `Collapse CVEs for ${pkg.name}` : `Expand CVEs for ${pkg.name}`}
-              >
-                <span aria-hidden="true">{isExpanded ? '▲' : '▼'}</span>
-              </button>
-            </div>
-          ) : (
-            <span className="inline-flex items-center gap-1 rounded border border-resolved/20 bg-resolved/10 px-2 py-0.5 text-14 font-medium text-resolved">
-              Clean
-            </span>
-          )}
-        </Td>
-      </Tr>
-
-      {identityOpen && showIdentity && (
-        <Tr className="border-b border-rule">
-          <Td colSpan={manyAssets ? 6 : 5} className="px-4 py-3">
-            <ComponentIdentity pkg={pkg} id={identityId} />
-          </Td>
-        </Tr>
-      )}
-
-      {isExpanded && (
-        <Tr id={`pkg-cves-${pkgKey}`} className="border-b border-rule bg-chrome/40">
-          <Td colSpan={manyAssets ? 6 : 5} className="px-4 py-3">
-            <PackageCVEsDrawer app={app} pkg={pkg} onSelectFinding={onSelectFinding} />
-          </Td>
-        </Tr>
-      )}
-    </>
+        <Menu>
+          <MenuTrigger asChild>
+            <Button>
+              {t('appSbom.download')}
+              <IconChevronDown width={16} height={16} />
+            </Button>
+          </MenuTrigger>
+          <MenuContent align="end">
+            <MenuLabel>{t('appSbom.downloadSbom')}</MenuLabel>
+            {file('sbom?format=cyclonedx', 'sbom-cyclonedx', 'CycloneDX')}
+            {file('sbom?format=spdx', 'sbom-spdx', 'SPDX')}
+            <MenuSeparator />
+            <MenuLabel>{t('appSbom.downloadVex')}</MenuLabel>
+            {file('vex?format=cyclonedx', 'vex-cyclonedx', 'CycloneDX VEX')}
+            {file('vex?format=openvex', 'openvex', 'OpenVEX')}
+          </MenuContent>
+        </Menu>
+      </div>
+      {said && <p role="status" className="m-0 text-15 text-ink-2">{said}</p>}
+      {failed && <ProblemMessage problem={failed} title={t('appSbom.checkFailed')} />}
+    </div>
   );
 }
 
-function PackageCVEsDrawer({
-  app,
-  pkg,
-  onSelectFinding,
-}: {
-  app: ApplicationPage;
-  pkg: AppPackage;
-  onSelectFinding: (f: FindingDetailTarget) => void;
-}) {
-  const base = purlBase(pkg.purl);
-  const qStr = `app:${app.slug || `"${app.name}"`} purl:"${base}"`;
+const keyOf = (p: PackageRow) => `${p.asset_id ?? ''}|${p.track ?? ''}|${p.purl}`;
+const STEP = 200;
 
-  const query = useQuery({
-    queryKey: ['findings', 'package', app.id, base],
-    queryFn: () => listFindings({ q: qStr, sort: '-score', limit: 50 }),
-    retry: false,
-  });
+const matches = (p: PackageRow, needle: string) =>
+  !needle || [p.name, p.purl, p.version, p.asset_name, p.track, licenceLabel(p)].some((v) => (v ?? '').toLowerCase().includes(needle));
 
-  const findings = query.data?.items ?? [];
+function Packages({ app, onSelectFinding }: { app: ApplicationPage; onSelectFinding: (f: FindingDetailTarget) => void }) {
+  const { t } = useTranslation();
+  const query = useApplicationPackages(app.id);
+  const [search, setSearch] = useState('');
+  const [which, setWhich] = useState('all');
+  const [picked, setPicked] = useState<string | null>(null);
+  const [limit, setLimit] = useState(STEP);
+
+  if (query.isPending) return <div className="flex h-32 items-center justify-center"><Spinner /></div>;
+  if (query.isError) return <ProblemMessage className="mt-4" problem={toProblem(query.error)} title={t('appSbom.loadFailed')} onRetry={() => void query.refetch()} />;
+  const { rows: all, total, truncated } = query.data;
+  if (all.length === 0) return <EmptyState title={t('appSbom.empty')}>{t('appSbom.emptyBody')}</EmptyState>;
+
+  const vulnerable = all.filter((p) => p.vulnerabilities > 0).length;
+  const behind = all.filter(isBehind).length;
+  const manyAssets = new Set(all.map((p) => `${p.asset_id ?? ''}|${p.track ?? ''}`)).size > 1;
+  const needle = search.trim().toLowerCase();
+  const rows = all.filter((p) => matches(p, needle) && (which === 'vulnerable' ? p.vulnerabilities > 0 : which === 'behind' ? isBehind(p) : true));
+  const selected = all.find((p) => keyOf(p) === picked);
+  const counts = [t('appSbom.count', { count: total }), vulnerable > 0 && t('appSbom.vulnerable', { count: vulnerable }), behind > 0 && t('appSbom.behind', { count: behind })].filter(Boolean).join(', ');
 
   return (
-    <div className="rounded-ctl border border-rule bg-surface p-3">
-      <div className="mb-2 flex items-center justify-between border-b border-rule pb-2">
-        <div className="flex items-center gap-2">
-          <span className="text-14 font-semibold text-ink">
-            Vulnerabilities in <span className="font-mono text-accent">{pkg.name}@{pkg.version}</span>
-          </span>
-          <span className="rounded bg-chrome px-1.5 py-0.5 text-14 font-mono text-ink-2">
-            {pkg.vulnerabilities} reported
-          </span>
-        </div>
-        <Link
-          to="/findings"
-          search={{ q: `app:${app.slug || `"${app.name}"`} purl:"${base}"` }}
-          className="text-14 font-medium text-accent hover:underline"
-        >
-          View all in Findings Explorer →
-        </Link>
+    <>
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Input className="w-64 max-sm:w-full" aria-label={t('appSbom.filter')} placeholder={t('appSbom.filter')} value={search} onChange={(e) => { setSearch(e.target.value); setLimit(STEP); }} />
+        <Select
+          label={t('appSbom.show')}
+          value={which}
+          onValueChange={(v) => { setWhich(v); setLimit(STEP); }}
+          options={[{ value: 'all', label: t('appSbom.showAll') }, { value: 'vulnerable', label: t('appSbom.showVulnerable') }, { value: 'behind', label: t('appSbom.showBehind') }]}
+        />
+        <p className="m-0 text-15 text-ink-2">{counts}</p>
+        {vulnerable > 0 && <Link to="/findings" search={{ q: `${appQuery(app)} state:open,under_investigation,affected` }} className="text-15 sm:ms-auto">{t('appSbom.allFindings')}</Link>}
       </div>
-      <div className="mb-2">
-        <PackageSeen appId={app.id} purlBase={base} />
-      </div>
+      {truncated && <p className="m-0 mt-2 text-15">{t('appSbom.truncated', { shown: all.length, total })}</p>}
 
-      {query.isLoading ? (
-        <div className="flex h-16 items-center justify-center gap-2 text-14 text-ink-2">
-          <Spinner />
-          <span>Loading package CVE details...</span>
-        </div>
-      ) : query.isError ? (
-        <ProblemMessage problem={toProblem(query.error)} title="Failed to query CVE findings for package" />
-      ) : findings.length === 0 ? (
-        <div className="flex flex-col gap-1 py-2 text-14 text-ink-2">
-          <p className="m-0">
-            {pkg.vulnerabilities} vulnerability finding{pkg.vulnerabilities > 1 ? 's are' : ' is'} recorded for this package.
-          </p>
-          <Link
-            to="/findings"
-            search={{ q: `purl:"${base}"` }}
-            className="text-14 font-medium text-accent hover:underline"
-          >
-            Search matching findings across all assets →
-          </Link>
-        </div>
+      {rows.length === 0 ? (
+        <EmptyState title={t('appSbom.empty')}>{t('appSbom.emptyFilter')}</EmptyState>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-14">
-            <thead>
-              <tr className="border-b border-rule/60 text-14 text-ink-2">
-                <th className="py-1 font-medium">CVE / Vulnerability ID</th>
-                <th className="py-1 font-medium">Severity</th>
-                <th className="py-1 font-medium">Title & Summary</th>
-                <th className="py-1 font-medium">Fixed Version</th>
-                <th className="py-1 text-right font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-rule/40">
-              {findings.map((item: FindingRow) => {
-                const f = item.finding;
-                const cveId = f.vulnerability_id || f.rule_id || f.id;
-                const searchQ = f.vulnerability_id ? `cve:${f.vulnerability_id}` : (f.rule_id ? `rule:${f.rule_id}` : `id:${f.id}`);
-                return (
-                  <tr key={f.id} className="transition-colors hover:bg-chrome/50">
-                    <td className="py-2 pr-3 font-mono font-semibold text-ink">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSelectFinding({
-                            id: f.id,
-                            vulnerability_id: f.vulnerability_id,
-                            rule_id: f.rule_id,
-                            title: f.title,
-                            severity: f.severity,
-                            risk_score: item.risk?.total_score ?? f.risk_score,
-                            state: f.state,
-                            asset: pkg.asset_name,
-                            first_seen: f.first_seen,
-                          })
-                        }
-                        className="text-left font-mono text-accent hover:underline"
-                      >
-                        {cveId}
-                      </button>
-                    </td>
-                    <td className="py-2 pr-3">
-                      <span className="inline-flex items-center gap-1.5 text-14">
-                        <BandShape band={toBand(f.severity)} size={12} />
-                        <span className="capitalize">{f.severity}</span>
-                      </span>
-                    </td>
-                    <td className="max-w-xs truncate py-2 pr-3 text-ink-2" title={f.title}>
-                      {f.title}
-                    </td>
-                    <td className="py-2 pr-3 font-mono text-14 text-ink-2">
-                      {locationOf(f.location).fixed_version || '—'}
-                    </td>
-                    <td className="py-2 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <Button
-                          variant="secondary"
-                          onClick={() =>
-                            onSelectFinding({
-                              id: f.id,
-                              vulnerability_id: f.vulnerability_id,
-                              rule_id: f.rule_id,
-                              title: f.title,
-                              severity: f.severity,
-                              risk_score: item.risk?.total_score ?? f.risk_score,
-                              state: f.state,
-                              asset: pkg.asset_name,
-                              first_seen: f.first_seen,
-                            })
-                          }
-                          className="h-6 px-2 text-14"
-                        >
-                          Details
-                        </Button>
-                        <Link
-                          to="/findings"
-                          search={{
-                            q: searchQ || undefined,
-                            sel: f.id,
-                          }}
-                          className="text-14 font-medium text-accent hover:underline"
-                          title="Open and filter directly in Findings Explorer"
-                        >
-                          Explorer →
-                        </Link>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className={cn('mt-3 grid grid-cols-1', selected && 'lg:grid-cols-[minmax(0,1fr)_24rem]')}>
+          <div className="@container/list min-w-0">
+            <Table aria-label={t('appSbom.table')}>
+              <colgroup>
+                <col /><col className="w-[124px] @max-[594px]/list:w-[104px] @max-[420px]/list:hidden" /><col className="w-[178px] @max-[594px]/list:hidden" />
+                {manyAssets && <col className="w-[160px] @max-[731px]/list:hidden" />}
+                <col className="w-[168px] @max-[731px]/list:hidden" /><col className="w-[128px]" />
+              </colgroup>
+              <THead>
+                <tr>
+                  <Th>{t('appSbom.colPackage')}</Th>
+                  <Th className="@max-[420px]/list:hidden">{t('appSbom.colInstalled')}</Th>
+                  <Th className="@max-[594px]/list:hidden">{t('appSbom.colLatest')}</Th>
+                  {manyAssets && <Th className="@max-[731px]/list:hidden">{t('appSbom.colAsset')}</Th>}
+                  <Th className="@max-[731px]/list:hidden">{t('appSbom.colLicense')}</Th>
+                  <Th align="end">{t('appSbom.colVulns')}</Th>
+                </tr>
+              </THead>
+              <TBody>
+                {rows.slice(0, limit).map((p) => {
+                  const k = keyOf(p);
+                  const licence = licenceLabel(p);
+                  return (
+                    <Tr key={k} selected={k === picked} className="h-12">
+                      <Td>
+                        <button type="button" data-row-id={k} aria-pressed={k === picked} onClick={() => setPicked(k)} className="block max-w-full text-start hover:text-accent">
+                          <span className="block truncate font-medium">{p.name}</span>
+                          <span className="block truncate font-mono text-14 text-ink-2" title={p.purl}>{p.purl}</span>
+                        </button>
+                      </Td>
+                      {/* The purl under the name ends in the version. */}
+                      <Td className="@max-[420px]/list:hidden"><InstalledVersion p={p} /></Td>
+                      <Td className="@max-[594px]/list:hidden"><LatestVersion p={p} /></Td>
+                      {manyAssets && (
+                        <Td className="@max-[731px]/list:hidden">
+                          <span className="block truncate" title={p.asset_name}>{p.asset_name}</span>
+                          <span className="block truncate text-14 text-ink-2">{p.track}</span>
+                        </Td>
+                      )}
+                      <Td className="@max-[731px]/list:hidden" title={licence}>{licence}</Td>
+                      <Td align="end" className={p.vulnerabilities > 0 ? 'font-semibold' : 'text-ink-2'}>
+                        {p.vulnerabilities > 0 ? t('appSbom.open', { count: p.vulnerabilities }) : t('appSbom.none')}
+                      </Td>
+                    </Tr>
+                  );
+                })}
+              </TBody>
+            </Table>
+            {rows.length > limit && (
+              <Button variant="ghost" className="mt-2" onClick={() => setLimit(limit + STEP)}>{t('appSbom.showMore', { count: Math.min(STEP, rows.length - limit) })}</Button>
+            )}
+          </div>
+          {selected && (
+            <SidePane flow label={t('appSbom.detail')} rowId={keyOf(selected)} onClose={() => setPicked(null)}>
+              <PackageDetail key={keyOf(selected)} app={app} pkg={selected} onSelectFinding={onSelectFinding} />
+            </SidePane>
+          )}
         </div>
       )}
-    </div>
+    </>
   );
 }

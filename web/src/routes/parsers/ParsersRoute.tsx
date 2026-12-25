@@ -1,3 +1,5 @@
+import { IconFile, IconPackage, IconSearch } from '@/components/icons';
+import { PageTitle } from '@/app/PageTitle';
 import { useEffect } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -25,11 +27,11 @@ export function ParsersRoute({ search }: { search: ParsersSearch }) {
   return (
     <Tabs value={tab} onValueChange={(v) => void navigate({ to: '/parsers', search: { tab: v as ParsersTab }, replace: true })} className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-x-4 border-b border-rule px-4 py-2">
-        <h1 className="display text-18">{t('parsers.title')}</h1>
+        <PageTitle nav="parsers">{t('parsers.title')}</PageTitle>
         <TabsList label={t('parsers.tabsLabel')}>
-          <TabsTrigger value="report">{t('parsers.tabReport')}</TabsTrigger>
-          <TabsTrigger value="sbom">{t('parsers.tabSbom')}</TabsTrigger>
-          <TabsTrigger value="analyzers">{t('parsers.tabAnalyzers')}</TabsTrigger>
+          <TabsTrigger value="report" icon={IconFile}>{t('parsers.tabReport')}</TabsTrigger>
+          <TabsTrigger value="sbom" icon={IconPackage}>{t('parsers.tabSbom')}</TabsTrigger>
+          <TabsTrigger value="analyzers" icon={IconSearch}>{t('parsers.tabAnalyzers')}</TabsTrigger>
         </TabsList>
       </div>
       <TabsContent value="report" className="min-h-0 flex-1 overflow-auto p-4 tablet:p-6 data-[state=inactive]:hidden">

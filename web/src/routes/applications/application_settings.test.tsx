@@ -41,6 +41,7 @@ function serve(ctx: Record<string, unknown>, environments = ['production', 'stag
             { name: 'PRODUCTION_ENV', when: 'x', points: 60, group: 'context' },
             { name: 'APP_HIGH', when: 'x', points: 50, group: 'context' },
             { name: 'INTERNET_FACING', when: 'x', points: 100, group: 'context' },
+            { name: 'COMPENSATING_CONTROL', when: 'x', points: -80, group: 'reduction' },
           ],
         },
         sla: {
@@ -69,7 +70,7 @@ describe('the settings of an application: read-only dynamic risk context (D140)'
     expect(section.querySelector('select')).toBeNull();
     expect(section.querySelector('input')).toBeNull();
     expect(section.querySelector('button[type="submit"]')).toBeNull();
-    expect(within(section).getByText(/Editing from the UI is disabled/)).toBeInTheDocument();
+    expect(within(section).getByText(/They are set in its Application resource; this page only shows them/)).toBeInTheDocument();
   });
 
   it('dynamically displays live risk policy factor points for configured environment and criticality', async () => {
@@ -78,11 +79,29 @@ describe('the settings of an application: read-only dynamic risk context (D140)'
 
     const section = await screen.findByTestId('app-settings-section');
     // Production environment adds +60 points from PRODUCTION_ENV factor
-    expect(await within(section).findByText(/\+60 points/)).toBeInTheDocument();
+    expect(await within(section).findByText('+60')).toBeInTheDocument();
     // High criticality adds +50 points from APP_HIGH factor
-    expect(within(section).getByText(/\+50 points/)).toBeInTheDocument();
+    expect(within(section).getByText('+50')).toBeInTheDocument();
     expect(within(section).getByText('Production')).toBeInTheDocument();
     expect(within(section).getByText('High')).toBeInTheDocument();
+  });
+
+  it('gives points only for what the policy reads: a firewall counts for dynamic scans, mutual TLS for nothing', async () => {
+    serve(context({ compensating_controls: ['mtls'], data_classification: ['public'] }));
+    renderApp('/applications/app-1?tab=settings');
+    const row = async (name: RegExp) => within(await screen.findByTestId('app-settings-section')).getByRole('row', { name });
+    expect(await screen.findByText('+50')).toBeInTheDocument(); // the policy has arrived
+    expect(await row(/What stands in front of it/)).toHaveTextContent(/Mutual TLSNo points$/);
+    expect(await row(/Data it holds/)).toHaveTextContent(/Public data onlyNo points$/);
+    expect(await row(/^Exposure/)).toHaveTextContent(/Internal only \(not internet-facing\)No points$/);
+  });
+
+  it('a firewall lowers the findings of dynamic scans, and an application without a resource says so', async () => {
+    serve(context({ compensating_controls: ['waf'], managed_by: 'none' }));
+    renderApp('/applications/app-1?tab=settings');
+    expect(await screen.findByText('−80')).toBeInTheDocument();
+    expect(screen.getByText('findings of dynamic scans')).toBeInTheDocument();
+    expect(screen.getByText(/No Application resource describes it yet/)).toBeInTheDocument();
   });
 
   it('renders dynamic enterprise attributes when present', async () => {

@@ -1,3 +1,5 @@
+import { IconLink, IconServer, IconTicketing } from '@/components/icons';
+import { PageTitle } from '@/app/PageTitle';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,15 +27,15 @@ export function TicketingRoute({ search }: { search?: { tab?: TicketingTab } }) 
   return (
     <div className="p-6 max-w-7xl mx-auto">
       <div className="flex flex-col gap-1">
-        <h1 className="display text-22 font-semibold text-ink">{t('ticketing.title')}</h1>
+        <PageTitle nav="ticketing">{t('ticketing.title')}</PageTitle>
         <p className="text-15 text-ink-2">{t('ticketing.subtitle')}</p>
       </div>
 
       <Tabs value={activeTab} onValueChange={setTab} className="mt-4">
         <TabsList label={t('ticketing.tabsLabel')}>
-          <TabsTrigger value="containers">{t('ticketing.tabContainers')}</TabsTrigger>
-          <TabsTrigger value="bindings">{t('ticketing.tabBindings')}</TabsTrigger>
-          <TabsTrigger value="queue">{t('ticketing.tabQueue')}</TabsTrigger>
+          <TabsTrigger value="containers" icon={IconServer}>{t('ticketing.tabContainers')}</TabsTrigger>
+          <TabsTrigger value="bindings" icon={IconLink}>{t('ticketing.tabBindings')}</TabsTrigger>
+          <TabsTrigger value="queue" icon={IconTicketing}>{t('ticketing.tabQueue')}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="containers">

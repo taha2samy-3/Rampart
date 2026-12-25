@@ -1,3 +1,4 @@
+import { IconFile, IconFindings, IconOverview } from '@/components/icons';
 import { useState } from 'react';
 import {
   BAND_LABEL, BandShape, Button, CommandLine, Dialog, DialogContent, DialogTrigger, EmptyState, IconButton, IconCopy,
@@ -123,9 +124,9 @@ export function Styleguide() {
       <Section title="Tabs, menu, dialog, toast">
         <Tabs value={sel} onValueChange={setSel}>
           <TabsList label="Sample tabs">
-            <TabsTrigger value="a">Overview</TabsTrigger>
-            <TabsTrigger value="b">Evidence</TabsTrigger>
-            <TabsTrigger value="c">Occurrences</TabsTrigger>
+            <TabsTrigger value="a" icon={IconOverview}>Overview</TabsTrigger>
+            <TabsTrigger value="b" icon={IconFile}>Evidence</TabsTrigger>
+            <TabsTrigger value="c" icon={IconFindings}>Occurrences</TabsTrigger>
           </TabsList>
           <TabsContent value="a" className="py-3 text-15">Overview content.</TabsContent>
           <TabsContent value="b" className="py-3 text-15">Evidence content.</TabsContent>

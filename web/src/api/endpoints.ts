@@ -1,6 +1,6 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { RiskHistory, TenantCharts, AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TriageBody, TriageResult, BulkBody, BulkResult, Person, VulnerabilitySummary, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
-  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
+import type { RiskHistory, TenantCharts, AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, CatalogInfo, Codeowners, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TriageBody, TriageResult, BulkBody, BulkResult, Person, VulnerabilitySummary, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
+  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 /** The same, with the sign-in methods of one tenant: its own identity providers are listed for it only. */
@@ -313,6 +313,11 @@ export async function getApplicationSources(id: string, signal?: AbortSignal): P
   return raw.sources ?? [];
 }
 
+/** The CODEOWNERS file of an application, as Rampart reads it (D186). */
+export const getApplicationCodeowners = (id: string, signal?: AbortSignal) => get<Codeowners>(`/api/v1/applications/${encodeURIComponent(id)}/codeowners`, { signal });
+/** Its team, on-call and Backstage entity (D176, D193). */
+export const getApplicationCatalogInfo = (id: string, signal?: AbortSignal) => get<CatalogInfo>(`/api/v1/applications/${encodeURIComponent(id)}/catalog-info`, { signal });
+
 /** The releases of an application, the latest first, and the tag patterns that make one (D173). */
 export async function listApplicationReleases(id: string, signal?: AbortSignal): Promise<ApplicationReleases> {
   const raw = await get<Partial<ApplicationReleases>>(`/api/v1/applications/${encodeURIComponent(id)}/releases`, { signal });
@@ -369,6 +374,9 @@ export const testAnalyzer = (ref: AnalyzerRef) =>
 /** Asks one analyzer to analyse the newest SBOM of every application (administrator). The analyses run in the background. */
 export const analyzeWithAnalyzer = (ref: AnalyzerRef) =>
   post<AnalyzeResponse>('/api/v1/analyzers/analyze', { kind: ref.kind, scope: ref.scope, namespace: ref.namespace ?? '', name: ref.name });
+
+/** Analyses the newest SBOM of one asset with every analyzer again; the server allows it once in five minutes. */
+export const analyzeAsset = (assetId: string) => post<AnalyzeResponse>(`/api/v1/assets/${encodeURIComponent(assetId)}/analyze`, {});
 
 /** Sends a renewal ticket that gave up back to the outbox (administrator). */
 export const retryAttestationTicket = (attestationId: string) => post<void>(`/api/v1/attestation-tickets/${encodeURIComponent(attestationId)}/retry`, {});
@@ -442,6 +450,9 @@ export async function listClusterSources(signal?: AbortSignal): Promise<{ items:
   const raw = await get<{ items?: ClusterSourceItem[] | null; configured?: boolean }>('/api/v1/cluster-sources', { signal });
   return { items: raw.items ?? [], configured: Boolean(raw.configured) };
 }
+
+export const listReportIngests = (signal?: AbortSignal) =>
+  get<{ items?: ReportIngestItem[] | null }>('/api/v1/report-ingests', { signal }).then((r) => r.items ?? []);
 
 export async function listExceptions(signal?: AbortSignal): Promise<{ items: ExceptionItem[]; configured: boolean }> {
   const raw = await get<{ items?: ExceptionItem[] | null; configured?: boolean }>('/api/v1/exceptions', { signal });
