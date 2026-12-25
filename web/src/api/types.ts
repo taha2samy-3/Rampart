@@ -1163,16 +1163,18 @@ export interface InventoryAsset {
   last_seen_at?: string;
 }
 
-/** Vulnerability by CVE (docs/13, docs/21) */
-export interface VulnerabilityRow {
-  cve_id: string;
+/** One vulnerability of the open findings, counted over all of them (GET /vulnerabilities). */
+export interface VulnerabilitySummary {
+  id: string;
   title: string;
-  severity: string;
-  score: number;
-  epss?: number;
+  /** Severity and score are the highest among its open findings. */
+  severity: Exclude<Severity, 'unknown'>;
+  risk_score: number;
+  /** From 0 to 1. Absent when no feed has said, which is not zero. */
+  epss_score?: number;
   kev: boolean;
-  affected_assets: number;
-  affected_applications: number;
+  applications: number;
+  assets: number;
   open_findings: number;
 }
 

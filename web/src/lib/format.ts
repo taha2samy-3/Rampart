@@ -2,6 +2,11 @@ export function shortId(id: string | undefined | null): string {
   return id ? id.slice(0, 8) : '';
 }
 
+/** A probability from 0 to 1 as a percentage. One too small for the decimal is not written as zero. */
+export function formatProbability(p: number): string {
+  return p > 0 && p < 0.001 ? '<0.1%' : `${(p * 100).toFixed(1)}%`;
+}
+
 const DAY = 86_400_000;
 
 /** "2 days ago", "in 3 days": relative in the interface, absolute in the title. */

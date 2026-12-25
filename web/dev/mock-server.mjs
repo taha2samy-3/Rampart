@@ -356,10 +356,12 @@ const VIEWS = [
   { id: 'v-02', tenant_id: 't-1', owner: 'omar@acme.example', name: 'Open Secrets in Git', query: 'category:secrets state:open', is_shared: true },
 ];
 
+const inv = (id, name, kind, application, counts, components = 0) => ({ id, name, kind, application_id: application && 'a0000001-0000-4000-8000-000000000001', application_name: application,
+  critical_findings: counts[0], high_findings: counts[1], medium_findings: counts[2], low_findings: counts[3], total_findings: counts.reduce((a, b) => a + b, 0), component_count: components, last_seen_at: new Date().toISOString() });
 const INVENTORY = [
-  { id: 'inv-1', name: 'github.com/acme/checkout', type: 'repository', criticality: 'critical', environment: 'production', internet_facing: true, owner: 'sara.ahmed@acme.example', last_seen: new Date().toISOString() },
-  { id: 'inv-2', name: 'github.com/acme/billing', type: 'repository', criticality: 'high', environment: 'production', internet_facing: false, owner: 'omar@acme.example', last_seen: new Date().toISOString() },
-  { id: 'inv-3', name: 'registry.acme.example/checkout:v2.14', type: 'container_image', criticality: 'critical', environment: 'production', internet_facing: true, owner: 'sara.ahmed@acme.example', last_seen: new Date().toISOString() },
+  inv('inv-1', 'github.com/acme/checkout', 'repository', 'Checkout', [3, 6, 4, 2], 48),
+  inv('inv-2', 'github.com/acme/billing', 'repository', 'Billing', [0, 3, 5, 1], 112),
+  inv('inv-3', 'registry.acme.example/checkout', 'image', undefined, [0, 0, 0, 0]),
 ];
 const PROOFS = {
   'ra-31': [
@@ -1615,6 +1617,17 @@ const server = http.createServer((req, res) => {
       });
     }
     if (p === '/api/v1/inventory') return json(res, { assets: INVENTORY });
+    if (p === '/api/v1/vulnerabilities') {
+      const many = dataMode === 'empty' ? [] : [
+        { id: 'CVE-2024-3094', title: 'Malicious code in xz-utils', severity: 'critical', risk_score: 1000, epss_score: 0.862, kev: false, applications: 1, assets: 1, open_findings: 1 },
+        { id: 'CVE-2021-44228', title: 'Remote code execution in Apache Log4j', severity: 'critical', risk_score: 1000, epss_score: 0.944, kev: true, applications: 14, assets: 61, open_findings: 1284 },
+        { id: 'CVE-2024-21626', title: 'Container breakout through a leaked file descriptor in runc', severity: 'high', risk_score: 520, epss_score: 0.0004, kev: false, applications: 3, assets: 9, open_findings: 9 },
+        { id: 'GHSA-7jwh-3vrq-q3m8', title: 'pgproto3 SQL Injection via Protocol Message Size Overflow', severity: 'medium', risk_score: 280, kev: false, applications: 2, assets: 2, open_findings: 3 },
+      ];
+      const find = (url.searchParams.get('q') ?? '').toLowerCase();
+      const items = many.filter((v) => `${v.id} ${v.title}`.toLowerCase().includes(find) && (url.searchParams.get('kev') !== 'true' || v.kev));
+      return json(res, { items, total: items.length });
+    }
     if (p === '/api/v1/inventory/components') {
       return json(res, {
         components: [

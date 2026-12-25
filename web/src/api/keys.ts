@@ -93,7 +93,7 @@ export const qk = {
   },
   vulnerabilities: {
     all: () => ['vulnerabilities'] as const,
-    list: () => ['vulnerabilities', 'list'] as const,
+    list: (q: string, kev: boolean) => ['vulnerabilities', 'list', q, kev] as const,
   },
   parsers: {
     all: () => ['parsers'] as const,

@@ -85,6 +85,7 @@ OpenAPI 3.1, generated from Go types (huma). Three route families, served by dif
 
 | Method and path | Purpose |
 |---|---|
+| `GET /vulnerabilities` | The vulnerabilities of the open findings, the highest score first, counted over all of them; `q`, `kev`, `limit`, `cursor` (D246) |
 | `GET /vulnerabilities/{id}` | Canonical record with aliases, CVSS, EPSS, KEV, SSVC, references |
 | `GET /vulnerabilities/{id}/impact` | Applications and assets affected in this tenant |
 | `GET /taxonomies`, `GET /taxonomies/{id}/status` | Frameworks and per-control status; `?application=`, `?format=csv` (built, D52) |

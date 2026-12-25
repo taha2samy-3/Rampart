@@ -7786,6 +7786,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vulnerabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The vulnerabilities of the tenant's open findings, the highest score first. The counts are over all open findings, not over a page */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description part of the id, of the title or of a finding's title */
+                    q?: string;
+                    /** @description true for those in the CISA KEV catalogue only */
+                    kev?: boolean;
+                    limit?: number;
+                    /** @description next_cursor of the page before */
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VulnerabilityList"];
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10275,6 +10346,22 @@ export interface components {
             problems: components["schemas"]["RetentionProblem"][];
             resources: string[];
             stopped?: string;
+        };
+        VulnerabilityList: {
+            items: components["schemas"]["VulnerabilitySummary"][];
+            next_cursor?: string;
+            total: number;
+        };
+        VulnerabilitySummary: {
+            applications: number;
+            assets: number;
+            epss_score?: number;
+            id: string;
+            kev: boolean;
+            open_findings: number;
+            risk_score: number;
+            severity: string;
+            title: string;
         };
     };
     responses: never;

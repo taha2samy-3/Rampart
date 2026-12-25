@@ -5375,3 +5375,21 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 **Sources.** Kubernetes documentation: "Versions in CustomResourceDefinitions" (read from the website's repository on 2026-12-25). The Kubernetes deprecation policy, rule 4b (read the same day): the storage version "may not advance until after a release has been made that supports both the new version and the previous version". The same rule covers the preferred version. That half is not ours to choose: for a CustomResourceDefinition the API server puts the most stable version first, so `kubectl` shows `v1beta1` at once.
 
 **Tests.** `internal/operator/versions_envtest_test.go` on a real API server: written in one version, read in both, seen by the operator, refused alike. `hack/crds_compat_test.py`. The kind test writes and reads both. The upgrade test reads as `v1beta1` what the last release stored, and rolls back.
+
+## D246: the server counts the vulnerabilities, and a change of tenant leaves nothing behind (2026-12-25)
+
+**Context.** The review of the web app, screen by screen against the real API, began. Two screens showed wrong data.
+
+**The list of vulnerabilities.** The browser read the 200 open findings with the highest score and grouped them. With more findings than that, the counts of applications, assets and findings were too low, and vulnerabilities were missing, with no sign of it. Findings under investigation were left out. An EPSS that no feed had given was shown as "0.0%".
+
+**Decision.** `GET /api/v1/vulnerabilities` counts in PostgreSQL over every active finding (open, under investigation, affected: the states the overview counts).
+- It groups by the canonical id (D19), so a CVE and its GHSA are one row.
+- It searches the id, the title of the feeds and the titles of the findings. It pages by score and id. The total is over all pages.
+- An EPSS that nobody has given is absent, and the screen says "Not known". Below 0.1% it says "<0.1%". Zero is shown when a feed says zero.
+- Severity and risk score are two columns. They stood as "HIGH (520.0)", as if the score measured the severity.
+
+**The change of tenant.** The web app dropped the findings from its cache and nothing else. The screen that was open kept the other tenant's rows until something refreshed it, and other screens could show them for 30 seconds. The server never sent one tenant's data to another: the same person had read both. Now everything but the sign-in state is dropped at once and read again, and a page of one object goes back to its list, because its id belongs to the other tenant.
+
+**Tests.** `internal/store/vulnerability_list_test.go` (250 findings of one vulnerability, two tenants, pages with equal scores, `%` and `_` in a search, refusals), `web/src/routes/vulnerabilities/vulnerabilities.test.tsx`, `web/src/app/tenantSwitch.test.tsx` (fails with the old code).
+
+**Not measured.** The time of this query on millions of findings. It reads all active findings that name a vulnerability, for each page.
