@@ -17,6 +17,10 @@ type CategoryCoverage struct {
 	Scanners []string       `json:"scanners"`
 	LastScan *time.Time     `json:"last_scan,omitempty"`
 	Open     map[string]int `json:"open"`
+	// Unconfirmed: something ran that can check this kind, and nothing shows that it did. Every scanner counted here also checks
+	// other kinds, its report does not say which it looked for, and it never found one of this kind in this application. None found
+	// is then not a clean result (docs/16 D258).
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 }
 
 // coverageCategories are the kinds of testing every application is read against, in a fixed order so a gap
@@ -38,12 +42,14 @@ func scanCoverage(d domain.AppDetail, findingFamilies map[string][]string) []Cat
 	for _, c := range coverageCategories {
 		get(c)
 	}
+	confirmed := map[string]bool{}
 	for _, c := range d.Coverage {
-		for _, cat := range compliance.CategoriesOf(c.Scanner, findingFamilies) {
-			if cat == "compliance" {
-				cat = "cspm" // a cluster or cloud benchmark
-			}
+		kinds := kindsOf(c.Scanner, findingFamilies)
+		for _, cat := range kinds {
 			r := get(cat)
+			if compliance.Checks(c.Scanner, cat, kinds) || cat == "container" && isImageScan(c) || found(d.FamilyCategories, c.Scanner, cat) {
+				confirmed[cat] = true
+			}
 			if !containsStr(r.Scanners, c.Scanner) {
 				r.Scanners = append(r.Scanners, c.Scanner)
 			}
@@ -53,13 +59,18 @@ func scanCoverage(d domain.AppDetail, findingFamilies map[string][]string) []Cat
 		}
 	}
 	for cat, bands := range d.OpenByCategory {
-		if cat == "secrets" {
-			cat = "secret"
-		}
-		r := get(cat)
+		r := get(kind(cat))
 		for b, n := range bands {
 			r.Open[b] += n
 		}
+	}
+	// The packages of an image are dependencies, and they are what a scan of the image found. Counted on one row only, a
+	// vulnerable image would be called clean.
+	for b, n := range d.OpenPackagesOnImages {
+		get("container").Open[b] += n
+	}
+	for cat, r := range rows {
+		r.Unconfirmed = r.LastScan != nil && len(r.Open) == 0 && !confirmed[cat]
 	}
 	out := make([]CategoryCoverage, 0, len(rows))
 	for _, c := range coverageCategories {
@@ -79,6 +90,47 @@ func scanCoverage(d domain.AppDetail, findingFamilies map[string][]string) []Cat
 		}
 	}
 	return out
+}
+
+// kind is the row of a category: the old name of secrets, and a benchmark of a cluster or a cloud.
+func kind(category string) string {
+	switch category {
+	case "secrets":
+		return "secret"
+	case "compliance":
+		return "cspm"
+	}
+	return category
+}
+
+func kindsOf(scanner string, findingFamilies map[string][]string) []string {
+	var out []string
+	for _, c := range compliance.CategoriesOf(scanner, findingFamilies) {
+		if k := kind(c); !containsStr(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func isImageScan(c domain.CoverageRow) bool {
+	return c.AssetType == string(domain.AssetImage) || c.Scanner == "gitlab-container-scanning"
+}
+
+// found says whether a scanner ever reported a finding of a kind here, open or not. A clean report can be recorded under the
+// parser's id and a finding under the tool's name, so both are compared as the tool.
+func found(produced map[string][]string, scanner, category string) bool {
+	for family, cats := range produced {
+		if compliance.CanonicalFamily(family) != compliance.CanonicalFamily(scanner) {
+			continue
+		}
+		for _, c := range cats {
+			if kind(c) == category {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func containsStr(xs []string, x string) bool {

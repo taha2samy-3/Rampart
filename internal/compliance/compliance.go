@@ -169,13 +169,22 @@ var FamilyCategories = map[string][]string{
 	"trivy": {"sca", "container", "iac", "secret"}, "grype": {"sca", "container"},
 	"zap": {"dast"}, "nuclei": {"dast"}, "checkov": {"iac"}, "kics": {"iac"}, "prowler": {"cspm"},
 	"bandit": {"sast"}, "dependency-check": {"sca"}, "snyk": {"sca", "sast", "container"}, "kube-bench": {"compliance", "cspm"},
-	"sonarqube": {"sast"}, "sonarqube-hotspots": {"sast"},
+	"actionlint": {"sast", "secret"}, "eslint": {"sast", "secret"}, "sonarqube": {"sast"}, "sonarqube-hotspots": {"sast"},
 	"gitlab-sast": {"sast"}, "gitlab-secret-detection": {"secret"}, "gitlab-dependency-scanning": {"sca"},
 	"gitlab-container-scanning": {"sca", "container"}, "gitlab-dast": {"dast"},
 	// SARIF tools the normaliser names (normalize.CanonicalScannerFamily).
 	"codeql": {"sast"}, "osv-scanner": {"sca"}, "hadolint": {"iac"}, "scorecard": {"supply_chain"},
 	// SBOM readers: an SBOM is a component inventory, evidence for dependency checks.
 	"cyclonedx": {"sca"}, "spdx": {"sca"},
+}
+
+// certain is the kind that a scanner of several kinds checks in every scan. The others depend on how it was run and on what it
+// was given, and its report does not say. Trivy and Snyk are not here: each can be run for any one of their kinds.
+var certain = map[string]string{"semgrep": "sast", "eslint": "sast", "actionlint": "sast", "grype": "sca"}
+
+// Checks says whether a scan by this family is sure to have looked for a kind, when the kinds it evidences are these.
+func Checks(family, category string, kinds []string) bool {
+	return len(kinds) == 1 || certain[CanonicalFamily(family)] == category
 }
 
 // parserFamily is the family a parser id stands for. A run that found nothing is recorded under its parser's id

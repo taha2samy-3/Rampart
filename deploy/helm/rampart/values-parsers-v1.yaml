@@ -4,7 +4,7 @@
 # Resolved from the public registry on 2026-12-23, tag v1: `crane digest <image>:v1` for the image, and the SHA-256 of /parser.wasm
 # read out of that image (`crane export <image>@<digest> - | tar -xO parser.wasm | sha256sum`). The server refuses to start unless each
 # module is present with this SHA-256, so a changed image is caught, not loaded. Needs Kubernetes with ImageVolume (the dev cluster is
-# v1.35.1). Re-generate when a module is released: the digests below are of v1 as it was on that day.
+# v1.35.1). Re-generate when a module is released: the digests below are of v1 as it was on that day (actionlint and eslint: 2026-12-25).
 parsers:
   delivery:
     mode: imageVolume
@@ -22,6 +22,8 @@ parsers:
     prowler: {image: "ghcr.io/rampart-aspm/parsers/prowler@sha256:64491dfb72d04b7145a831c0a17e3c79538f89fec0b9d845ac6aea6dfe1492b7", sha256: "9b457921a8036fe67bb616a275aa23a2e149fee797bbd90a726d6cae8cc6d22f"}
     gitlab: {image: "ghcr.io/rampart-aspm/parsers/gitlab@sha256:252474a53ff6f4398acee2ca9071c791759f2a5e99d252cbd1b3d1f84901ae21", sha256: "79a9569a03a3f836599225689d62437128b3ae215640a44fd4ed001794505a28"}
     dependencycheck: {image: "ghcr.io/rampart-aspm/parsers/dependencycheck@sha256:33eca88991cca8205f9f8894440613256729d13c9e73ae720a8fb9058a1e4401", sha256: "471d565d1c2a0f1cf0cebd0530d4667b67b14e823e7159618a45fa0863ecb167"}
+    actionlint: {image: "ghcr.io/rampart-aspm/parsers/actionlint@sha256:76b737b58b10282656db634cf5a5cdd76944fb2a2a60ca2ee6a7d453d5c7afa2", sha256: "f5b67be0a78f9272e62db4af96b902991eeeaf26fc797b16a4d387c965275abb"}
+    eslint: {image: "ghcr.io/rampart-aspm/parsers/eslint@sha256:b06dee51b1e66f1092bc3ccffe937b3a3089a29e58608e5fc64b94bf3be0e208", sha256: "49dff7a403a388a48dfe0a733a987916b1cb51adbeb1b72f03efaf8c3c0e56d8"}
     trivyoperator: {image: "ghcr.io/rampart-aspm/parsers/trivyoperator@sha256:8a00381ba97efe45bdb5246262bcdda7e29ff528b8ac5fc07a32916e96a213b3", sha256: "77f0dfb47441968b619dd479cb90af3f3257f8a8a430ff1422a670ca462e2487"}
     policyreport: {image: "ghcr.io/rampart-aspm/parsers/policyreport@sha256:75115ba3c1c4092df4e11e4e423950c2b4657d28f9bd2675016a1684618304f7", sha256: "7ed5cd27ef4ac0ef0510840410539536a73b2cdd0a136e895846c34acacd7867"}
     sbom-cyclonedx: {image: "ghcr.io/rampart-aspm/sbom-parsers/sbom-cyclonedx@sha256:9f0123917550467f35120c5ca4d7419d7040e36c234ee6e5d933efd2d5e6b866", sha256: "f6ad8a8078be7f915deefe0795676ab6c7d66419976949fb435cf352af9623cf"}

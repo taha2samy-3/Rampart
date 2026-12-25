@@ -9273,6 +9273,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "unconfirmed": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -9921,6 +9924,9 @@
             "type": "string"
           },
           "scanner": {
+            "type": "string"
+          },
+          "asset_type": {
             "type": "string"
           }
         },

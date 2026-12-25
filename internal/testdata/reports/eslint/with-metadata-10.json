@@ -1,0 +1,589 @@
+{
+ "results": [
+  {
+   "filePath": "/srv/ci/shop/eslint.config.mjs",
+   "messages": [],
+   "suppressedMessages": [],
+   "errorCount": 0,
+   "fatalErrorCount": 0,
+   "warningCount": 0,
+   "fixableErrorCount": 0,
+   "fixableWarningCount": 0,
+   "usedDeprecatedRules": []
+  },
+  {
+   "filePath": "/srv/ci/shop/src/bad.js",
+   "messages": [
+    {
+     "ruleId": "security/detect-eval-with-expression",
+     "severity": 1,
+     "message": "eval with argument of type Identifier",
+     "line": 4,
+     "column": 3,
+     "endLine": 4,
+     "endColumn": 14
+    },
+    {
+     "ruleId": "no-eval",
+     "severity": 2,
+     "message": "`eval` can be harmful.",
+     "line": 4,
+     "column": 3,
+     "messageId": "unexpected",
+     "endLine": 4,
+     "endColumn": 7
+    },
+    {
+     "ruleId": "no-new-func",
+     "severity": 2,
+     "message": "The Function constructor is eval.",
+     "line": 6,
+     "column": 3,
+     "messageId": "noFunctionConstructor",
+     "endLine": 6,
+     "endColumn": 22
+    },
+    {
+     "ruleId": "security/detect-child-process",
+     "severity": 1,
+     "message": "Found child_process.exec() with non Literal first argument",
+     "line": 7,
+     "column": 3,
+     "endLine": 7,
+     "endColumn": 25
+    },
+    {
+     "ruleId": "security/detect-non-literal-fs-filename",
+     "severity": 1,
+     "message": "Found readFileSync from package \"fs\" with non literal argument at index 0",
+     "line": 8,
+     "column": 3,
+     "endLine": 8,
+     "endColumn": 25
+    },
+    {
+     "ruleId": "no-unsanitized/property",
+     "severity": 2,
+     "message": "Unsafe assignment to innerHTML (Variable 'input' declared as function parameter, which is considered unsafe. 'FunctionDeclaration' at 3:7)",
+     "line": 9,
+     "column": 3,
+     "endLine": 9,
+     "endColumn": 23
+    },
+    {
+     "ruleId": "no-unused-vars",
+     "severity": 1,
+     "message": "'unused' is assigned a value but never used.",
+     "line": 10,
+     "column": 9,
+     "messageId": "unusedVar",
+     "endLine": 10,
+     "endColumn": 15,
+     "suggestions": [
+      {
+       "messageId": "removeVar",
+       "data": {
+        "varName": "unused"
+       },
+       "fix": {
+        "range": [
+         253,
+         270
+        ],
+        "text": ""
+       },
+       "desc": "Remove unused variable 'unused'."
+      }
+     ]
+    },
+    {
+     "ruleId": "security/detect-unsafe-regex",
+     "severity": 1,
+     "message": "Unsafe Regular Expression",
+     "line": 11,
+     "column": 7,
+     "endLine": 11,
+     "endColumn": 15
+    },
+    {
+     "ruleId": "security/detect-non-literal-regexp",
+     "severity": 1,
+     "message": "Found non-literal argument to RegExp Constructor",
+     "line": 11,
+     "column": 36,
+     "endLine": 11,
+     "endColumn": 53
+    },
+    {
+     "ruleId": "no-secrets/no-secrets",
+     "severity": 2,
+     "message": "Found a string with entropy 6.02 : \"ZWVTjPQSdhwRgl204Hc51YCsritMIzn8B=/p9UyeX7xu6KkAGqfm3FJ+oObLDNEva\"",
+     "line": 12,
+     "column": 10,
+     "messageId": "HIGH_ENTROPY",
+     "endLine": 12,
+     "endColumn": 77
+    }
+   ],
+   "suppressedMessages": [],
+   "errorCount": 4,
+   "fatalErrorCount": 0,
+   "warningCount": 6,
+   "fixableErrorCount": 0,
+   "fixableWarningCount": 0,
+   "source": "const cp = require(\"child_process\");\nconst fs = require(\"fs\");\nexport function run(input, el) {\n  eval(input);\n  setTimeout(\"go(\" + input + \")\", 10);\n  new Function(input)();\n  cp.exec(\"ls \" + input);\n  fs.readFileSync(input);\n  el.innerHTML = input;\n  const unused = 1;\n  if (/(a+)+$/.test(input)) return new RegExp(input);\n  return \"ZWVTjPQSdhwRgl204Hc51YCsritMIzn8B=/p9UyeX7xu6KkAGqfm3FJ+oObLDNEva\";\n}\n",
+   "usedDeprecatedRules": []
+  },
+  {
+   "filePath": "/srv/ci/shop/src/clean.js",
+   "messages": [],
+   "suppressedMessages": [],
+   "errorCount": 0,
+   "fatalErrorCount": 0,
+   "warningCount": 0,
+   "fixableErrorCount": 0,
+   "fixableWarningCount": 0,
+   "usedDeprecatedRules": []
+  },
+  {
+   "filePath": "/srv/ci/shop/src/suppressed.js",
+   "messages": [
+    {
+     "ruleId": "security/detect-eval-with-expression",
+     "severity": 1,
+     "message": "eval with argument of type Identifier",
+     "line": 2,
+     "column": 25,
+     "endLine": 2,
+     "endColumn": 32
+    }
+   ],
+   "suppressedMessages": [
+    {
+     "ruleId": "no-eval",
+     "severity": 2,
+     "message": "`eval` can be harmful.",
+     "line": 2,
+     "column": 25,
+     "messageId": "unexpected",
+     "endLine": 2,
+     "endColumn": 29,
+     "suppressions": [
+      {
+       "kind": "directive",
+       "justification": ""
+      }
+     ]
+    }
+   ],
+   "errorCount": 0,
+   "fatalErrorCount": 0,
+   "warningCount": 1,
+   "fixableErrorCount": 0,
+   "fixableWarningCount": 0,
+   "source": "// eslint-disable-next-line no-eval\nexport const f = (x) => eval(x);\n",
+   "usedDeprecatedRules": []
+  }
+ ],
+ "metadata": {
+  "cwd": "/srv/ci/shop",
+  "rulesMeta": {
+   "security/detect-eval-with-expression": {
+    "type": "problem",
+    "docs": {
+     "description": "Detects \"eval(variable)\" which can allow an attacker to run arbitrary code inside your process.",
+     "category": "Possible Security Vulnerability",
+     "recommended": true,
+     "url": "https://github.com/eslint-community/eslint-plugin-security/blob/main/docs/rules/detect-eval-with-expression.md"
+    }
+   },
+   "no-eval": {
+    "type": "suggestion",
+    "defaultOptions": [
+     {
+      "allowIndirect": false
+     }
+    ],
+    "docs": {
+     "description": "Disallow the use of `eval()`",
+     "recommended": false,
+     "url": "https://eslint.org/docs/latest/rules/no-eval"
+    },
+    "schema": [
+     {
+      "type": "object",
+      "properties": {
+       "allowIndirect": {
+        "type": "boolean"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "messages": {
+     "unexpected": "`eval` can be harmful."
+    }
+   },
+   "no-new-func": {
+    "type": "suggestion",
+    "docs": {
+     "description": "Disallow `new` operators with the `Function` object",
+     "recommended": false,
+     "url": "https://eslint.org/docs/latest/rules/no-new-func"
+    },
+    "schema": [],
+    "messages": {
+     "noFunctionConstructor": "The Function constructor is eval."
+    }
+   },
+   "security/detect-child-process": {
+    "type": "problem",
+    "docs": {
+     "description": "Detects instances of \"child_process\" & non-literal \"exec()\" calls.",
+     "category": "Possible Security Vulnerability",
+     "recommended": true,
+     "url": "https://github.com/eslint-community/eslint-plugin-security/blob/main/docs/rules/detect-child-process.md"
+    }
+   },
+   "security/detect-non-literal-fs-filename": {
+    "type": "problem",
+    "docs": {
+     "description": "Detects variable in filename argument of \"fs\" calls, which might allow an attacker to access anything on your system.",
+     "category": "Possible Security Vulnerability",
+     "recommended": true,
+     "url": "https://github.com/eslint-community/eslint-plugin-security/blob/main/docs/rules/detect-non-literal-fs-filename.md"
+    }
+   },
+   "no-unsanitized/property": {
+    "type": "problem",
+    "docs": {
+     "description": "ESLint rule to disallow unsanitized property assignment",
+     "category": "possible-errors",
+     "url": "https://github.com/mozilla/eslint-plugin-no-unsanitized/tree/master/docs/rules/property.md"
+    },
+    "schema": [
+     {
+      "type": "object",
+      "properties": {
+       "escape": {
+        "type": "object",
+        "properties": {
+         "taggedTemplates": {
+          "type": "array",
+          "items": [
+           {
+            "type": "string"
+           }
+          ]
+         },
+         "methods": {
+          "type": "array",
+          "items": [
+           {
+            "type": "string"
+           }
+          ]
+         }
+        }
+       },
+       "variableTracing": {
+        "type": "boolean"
+       }
+      },
+      "additionalProperties": false
+     },
+     {
+      "type": "object"
+     }
+    ]
+   },
+   "no-unused-vars": {
+    "type": "problem",
+    "docs": {
+     "description": "Disallow unused variables",
+     "recommended": true,
+     "url": "https://eslint.org/docs/latest/rules/no-unused-vars"
+    },
+    "hasSuggestions": true,
+    "schema": [
+     {
+      "oneOf": [
+       {
+        "enum": [
+         "all",
+         "local"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "vars": {
+          "enum": [
+           "all",
+           "local"
+          ]
+         },
+         "varsIgnorePattern": {
+          "type": "string"
+         },
+         "args": {
+          "enum": [
+           "all",
+           "after-used",
+           "none"
+          ]
+         },
+         "ignoreRestSiblings": {
+          "type": "boolean"
+         },
+         "argsIgnorePattern": {
+          "type": "string"
+         },
+         "caughtErrors": {
+          "enum": [
+           "all",
+           "none"
+          ]
+         },
+         "caughtErrorsIgnorePattern": {
+          "type": "string"
+         },
+         "destructuredArrayIgnorePattern": {
+          "type": "string"
+         },
+         "ignoreClassWithStaticInitBlock": {
+          "type": "boolean"
+         },
+         "ignoreUsingDeclarations": {
+          "type": "boolean"
+         },
+         "reportUsedIgnorePattern": {
+          "type": "boolean"
+         }
+        },
+        "additionalProperties": false
+       }
+      ]
+     }
+    ],
+    "defaultOptions": [
+     {
+      "vars": "all",
+      "args": "after-used",
+      "ignoreRestSiblings": false,
+      "caughtErrors": "all",
+      "ignoreClassWithStaticInitBlock": false,
+      "ignoreUsingDeclarations": false,
+      "reportUsedIgnorePattern": false
+     }
+    ],
+    "messages": {
+     "unusedVar": "'{{varName}}' is {{action}} but never used{{additional}}.",
+     "usedIgnoredVar": "'{{varName}}' is marked as ignored but is used{{additional}}.",
+     "removeVar": "Remove unused variable '{{varName}}'."
+    }
+   },
+   "security/detect-unsafe-regex": {
+    "type": "problem",
+    "docs": {
+     "description": "Detects potentially unsafe regular expressions, which may take a very long time to run, blocking the event loop.",
+     "category": "Possible Security Vulnerability",
+     "recommended": true,
+     "url": "https://github.com/eslint-community/eslint-plugin-security/blob/main/docs/rules/detect-unsafe-regex.md"
+    }
+   },
+   "security/detect-non-literal-regexp": {
+    "type": "problem",
+    "docs": {
+     "description": "Detects \"RegExp(variable)\", which might allow an attacker to DOS your server with a long-running regular expression.",
+     "category": "Possible Security Vulnerability",
+     "recommended": true,
+     "url": "https://github.com/eslint-community/eslint-plugin-security/blob/main/docs/rules/detect-non-literal-regexp.md"
+    }
+   },
+   "no-secrets/no-secrets": {
+    "schema": {
+     "$schema": "http://json-schema.org/draft-04/schema#",
+     "type": "array",
+     "items": {
+      "description": "Options for no-secrets rule",
+      "type": "object",
+      "properties": {
+       "tolerance": {
+        "default": 4,
+        "description": "Minimum randomness/entropy allowed. Only strings above this threshold will be shown",
+        "type": "number",
+        "minimum": 0,
+        "exclusiveMinimum": true
+       },
+       "ignoreModules": {
+        "default": true,
+        "description": "Ignores strings that are an argument in import() and require() or is the path in an import statement. ",
+        "type": "boolean"
+       },
+       "ignoreCase": {
+        "default": false,
+        "description": "Ignores character case when calculating entropy. This could lead to some false negatives",
+        "type": "boolean"
+       },
+       "ignoreContent": {
+        "default": [],
+        "description": "Will ignore the entire string if matched. Expects either a pattern or an array of patterns. This option takes precedent over additionalRegexes and the default regular expressions",
+        "anyOf": [
+         {
+          "anyOf": [
+           {
+            "type": "string",
+            "description": "A stringified regexp pattern"
+           },
+           {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false,
+            "description": "An instance of RegExp"
+           }
+          ],
+          "description": "A string/RegExp pattern"
+         },
+         {
+          "type": "array",
+          "items": {
+           "anyOf": [
+            {
+             "type": "string",
+             "description": "A stringified regexp pattern"
+            },
+            {
+             "type": "object",
+             "properties": {},
+             "additionalProperties": false,
+             "description": "An instance of RegExp"
+            }
+           ],
+           "description": "A string/RegExp pattern"
+          }
+         }
+        ]
+       },
+       "ignoreIdentifiers": {
+        "default": [],
+        "description": "Ignores the values of properties and variables that match a pattern or an array of patterns.",
+        "anyOf": [
+         {
+          "anyOf": [
+           {
+            "type": "string",
+            "description": "A stringified regexp pattern"
+           },
+           {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false,
+            "description": "An instance of RegExp"
+           }
+          ],
+          "description": "A string/RegExp pattern"
+         },
+         {
+          "type": "array",
+          "items": {
+           "anyOf": [
+            {
+             "type": "string",
+             "description": "A stringified regexp pattern"
+            },
+            {
+             "type": "object",
+             "properties": {},
+             "additionalProperties": false,
+             "description": "An instance of RegExp"
+            }
+           ],
+           "description": "A string/RegExp pattern"
+          }
+         }
+        ]
+       },
+       "additionalDelimiters": {
+        "default": [],
+        "description": "In addition to splitting the string by whitespace, tokens will be further split by these delimiters",
+        "anyOf": [
+         {
+          "anyOf": [
+           {
+            "type": "string",
+            "description": "A stringified regexp pattern"
+           },
+           {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false,
+            "description": "An instance of RegExp"
+           }
+          ],
+          "description": "A string/RegExp pattern"
+         },
+         {
+          "type": "array",
+          "items": {
+           "anyOf": [
+            {
+             "type": "string",
+             "description": "A stringified regexp pattern"
+            },
+            {
+             "type": "object",
+             "properties": {},
+             "additionalProperties": false,
+             "description": "An instance of RegExp"
+            }
+           ],
+           "description": "A string/RegExp pattern"
+          }
+         }
+        ]
+       },
+       "additionalRegexes": {
+        "default": {},
+        "description": "Object of additional patterns to check. Key is check name and value is corresponding pattern",
+        "type": "object",
+        "additionalProperties": {
+         "anyOf": [
+          {
+           "type": "string",
+           "description": "A stringified regexp pattern"
+          },
+          {
+           "type": "object",
+           "properties": {},
+           "additionalProperties": false,
+           "description": "An instance of RegExp"
+          }
+         ],
+         "description": "A string/RegExp pattern"
+        }
+       }
+      },
+      "required": [
+       "tolerance",
+       "ignoreModules",
+       "ignoreCase",
+       "ignoreContent",
+       "ignoreIdentifiers",
+       "additionalDelimiters",
+       "additionalRegexes"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "messages": {
+     "HIGH_ENTROPY": "Found a string with entropy {{ entropy }} : \"{{ token }}\"",
+     "PATTERN_MATCH": "Found a string that matches \"{{ name }}\" : \"{{ match }}\""
+    },
+    "docs": {
+     "description": "An eslint rule that looks for possible leftover secrets in code"
+    }
+   }
+  }
+ }
+}

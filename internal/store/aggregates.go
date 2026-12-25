@@ -119,22 +119,23 @@ func (s *PostgresStore) ApplicationDetail(ctx context.Context, tenantID, appID u
 			}
 			return err
 		}
-		d = &domain.AppDetail{AppSummary: sum, PostureLoss: risk.PostureLoss(sum.Open, sum.AssetCount, nil, 0), MTTR: []domain.MTTR{}, Coverage: []domain.CoverageRow{}, OpenByCategory: map[string]map[string]int{}}
+		d = &domain.AppDetail{AppSummary: sum, PostureLoss: risk.PostureLoss(sum.Open, sum.AssetCount, nil, 0), MTTR: []domain.MTTR{}, Coverage: []domain.CoverageRow{}, OpenByCategory: map[string]map[string]int{}, OpenPackagesOnImages: map[string]int{}}
 		if d.SLA, err = slaStanding(ctx, tx, tenantID, &appID); err != nil {
 			return err
 		}
 		if d.MTTR, err = meanTimeToFix(ctx, tx, tenantID, &appID); err != nil {
 			return err
 		}
-		byCat, err := tx.Query(ctx, `SELECT category, coalesce(nullif(risk_band, ''), 'low'), count(*) FROM finding
-			WHERE tenant_id = $1 AND application_id = $2 AND state IN `+activeStates+` GROUP BY category, coalesce(nullif(risk_band, ''), 'low')`, tenantID, appID)
+		byCat, err := tx.Query(ctx, `SELECT f.category, coalesce(nullif(f.risk_band, ''), 'low'), count(*), count(*) FILTER (WHERE f.category = 'sca' AND a.type = 'image')
+			FROM finding f LEFT JOIN asset a ON a.id = f.asset_id AND a.tenant_id = f.tenant_id
+			WHERE f.tenant_id = $1 AND f.application_id = $2 AND f.state IN `+activeStates+` GROUP BY 1, 2`, tenantID, appID)
 		if err != nil {
 			return err
 		}
 		for byCat.Next() {
 			var cat, band string
-			var n int
-			if err := byCat.Scan(&cat, &band, &n); err != nil {
+			var n, onImages int
+			if err := byCat.Scan(&cat, &band, &n, &onImages); err != nil {
 				byCat.Close()
 				return err
 			}
@@ -142,6 +143,9 @@ func (s *PostgresStore) ApplicationDetail(ctx context.Context, tenantID, appID u
 				d.OpenByCategory[cat] = map[string]int{}
 			}
 			d.OpenByCategory[cat][band] += n
+			if onImages > 0 {
+				d.OpenPackagesOnImages[band] += onImages
+			}
 		}
 		byCat.Close()
 		if err := byCat.Err(); err != nil {
@@ -166,19 +170,19 @@ func (s *PostgresStore) ApplicationDetail(ctx context.Context, tenantID, appID u
 		if err := fams.Err(); err != nil {
 			return err
 		}
-		cov, err := tx.Query(ctx, `SELECT sc.asset_id, a.key, sc.scanner_family, max(r.created_at)
+		cov, err := tx.Query(ctx, `SELECT sc.asset_id, a.key, a.type, sc.scanner_family, max(r.created_at)
 			FROM ingest_run_scope sc
 			JOIN ingest_run r ON r.id = sc.ingest_run_id AND r.tenant_id = sc.tenant_id
 			JOIN asset a ON a.id = sc.asset_id AND a.tenant_id = sc.tenant_id
 			WHERE sc.tenant_id = $1 AND r.application_id = $2 AND r.status IN ('completed', 'completed_with_errors')
-			GROUP BY sc.asset_id, a.key, sc.scanner_family ORDER BY a.key, sc.scanner_family`, tenantID, appID)
+			GROUP BY sc.asset_id, a.key, a.type, sc.scanner_family ORDER BY a.key, sc.scanner_family`, tenantID, appID)
 		if err != nil {
 			return err
 		}
 		defer cov.Close()
 		for cov.Next() {
 			var c domain.CoverageRow
-			if err := cov.Scan(&c.AssetID, &c.Asset, &c.Scanner, &c.LastScan); err != nil {
+			if err := cov.Scan(&c.AssetID, &c.Asset, &c.AssetType, &c.Scanner, &c.LastScan); err != nil {
 				return err
 			}
 			d.Coverage = append(d.Coverage, c)

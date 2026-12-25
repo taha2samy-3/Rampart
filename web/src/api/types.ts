@@ -665,6 +665,8 @@ export interface CategoryCoverage {
   scanners: string[];
   last_scan?: string;
   open: Partial<Record<OpenBand, number>>;
+  /** Something ran that can check this kind, and nothing shows that it did: none found is then not a clean result (D258). */
+  unconfirmed?: boolean;
 }
 export interface OverdueFinding {
   id: string;

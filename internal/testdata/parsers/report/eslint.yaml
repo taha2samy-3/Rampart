@@ -1,0 +1,31 @@
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterParser
+metadata:
+  name: eslint
+spec:
+  category: sast
+  runtime: wasm
+  description: 'ESLint JSON (json and json-with-metadata): the results of security rules and plugins'
+  detect:
+    filenames:
+    - '*eslint*'
+    filenameWeight: 15
+    minScore: 60
+    reject:
+    - '"runs"'
+    rules:
+    - allOf:
+      - '"filePath"'
+      - '"messages"'
+      weight: 60
+    - anyOf:
+      - '"suppressedMessages"'
+      - '"errorCount"'
+      - '"fixableErrorCount"'
+      - '"ruleId"'
+      weight: 35
+  source:
+    oci: ghcr.io/rampart-aspm/parsers/eslint:v1
+  limits:
+    maxMemoryMB: 256
+    timeoutSeconds: 60

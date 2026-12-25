@@ -245,13 +245,14 @@ describe('applications', () => {
     expect(screen.getByRole('link', { name: 'SQL injection in order search' })).toBeInTheDocument();
     expect(within(screen.getByRole('table', { name: 'By asset and scanner' })).getByText('semgrep')).toBeInTheDocument();
     // D101: one row per kind of testing; the gap and the stale scan are said in words, not only shown
-    expect(screen.getByText('2 of 3 kinds of testing have run. Not scanned: Dependencies (SCA). Older than 30 days: Infrastructure as code.')).toBeInTheDocument();
-    // the radar: neutral, fixed axis order, the gap named on its spoke; its label is the same sentence
-    expect(screen.getByRole('img', { name: '2 of 3 kinds of testing have run. Not scanned: Dependencies (SCA).' })).toBeInTheDocument();
-    expect(screen.getByText('not scanned')).toBeInTheDocument();
+    const says = '2 of 3 kinds of testing are done. Not tested: Dependencies (SCA). Older than 30 days: Infrastructure as code.';
+    expect(screen.getByText(says)).toBeInTheDocument();
+    // D258: the drawing has a side for each kind; its label is the same sentence
+    expect(screen.getByRole('img', { name: says })).toBeInTheDocument();
+    expect(screen.getByText('not tested')).toBeInTheDocument();
     const cov = screen.getByRole('table', { name: 'Scan coverage' });
     const sca = within(cov).getByText('Dependencies (SCA)').closest('tr')!;
-    expect(within(sca).getByText('Not scanned')).toBeInTheDocument();
+    expect(within(sca).getByText('Not tested')).toBeInTheDocument();
     const sast = within(cov).getByText('Code (SAST)').closest('tr')!;
     expect(within(sast).getByText('1 critical, 2 high')).toBeInTheDocument();
     expect(within(sast).getByRole('img', { name: '1 critical, 2 high' })).toBeInTheDocument();

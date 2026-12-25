@@ -88,10 +88,12 @@ type MTTR struct {
 
 // CoverageRow is the last completed scan of one asset by one scanner (docs/13: the Coverage tab).
 type CoverageRow struct {
-	AssetID  uuid.UUID `json:"asset_id"`
-	Asset    string    `json:"asset"`
-	Scanner  string    `json:"scanner"`
-	LastScan time.Time `json:"last_scan"`
+	AssetID uuid.UUID `json:"asset_id"`
+	Asset   string    `json:"asset"`
+	// AssetType is repository, image, workload and so on: a scan of an image is what tests container images.
+	AssetType string    `json:"asset_type,omitempty"`
+	Scanner   string    `json:"scanner"`
+	LastScan  time.Time `json:"last_scan"`
 }
 
 // PostureLoss is the points that are taken off the posture score, and for what. With the score they are 1000.
@@ -110,6 +112,8 @@ type AppDetail struct {
 	Coverage    []CoverageRow `json:"coverage"`
 	// OpenByCategory counts the open findings by category and band: category -> band -> count.
 	OpenByCategory map[string]map[string]int `json:"open_by_category"`
+	// OpenPackagesOnImages is the part of OpenByCategory["sca"] that is in container images, by band.
+	OpenPackagesOnImages map[string]int `json:"-"`
 	// FamilyCategories is what each scanner family produced for this application, open or not: the categories a
 	// family Rampart does not classify (a generic upload, a parser package) is counted for.
 	FamilyCategories map[string][]string `json:"-"`

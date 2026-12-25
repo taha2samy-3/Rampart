@@ -8298,6 +8298,7 @@ export interface components {
                 [key: string]: number;
             };
             scanners: string[];
+            unconfirmed?: boolean;
         };
         ChangeDay: {
             closed: number;
@@ -8480,6 +8481,7 @@ export interface components {
             /** Format: date-time */
             last_scan: string;
             scanner: string;
+            asset_type?: string;
         };
         CustomFeed: {
             enabled?: boolean;
