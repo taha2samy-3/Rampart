@@ -5,6 +5,7 @@ import { Link } from '@tanstack/react-router';
 import { getAcceptance, getFindingEvents, getFindingSources, qk, toProblem } from '@/api';
 import type { Finding, FindingEvent, FindingRow } from '@/api/types';
 import { BandShape, Button, Kbd, ProblemMessage, ScoreBar } from '@/components';
+import { toolName } from '@/lib/tools';
 import { toBand } from '@/lib/band';
 import { locationOf, whereText } from '@/lib/location';
 import { isOpen } from '@/lib/deadline';
@@ -185,9 +186,6 @@ function Fact({ label, value, mono }: { label: string; value: string | undefined
     </>
   );
 }
-
-const TOOL_NAME: Record<string, string> = { trivy: 'Trivy', grype: 'Grype', semgrep: 'Semgrep', gitleaks: 'Gitleaks', trufflehog: 'TruffleHog' };
-const toolName = (family: string) => TOOL_NAME[family] ?? family;
 
 /**
  * Which tools reported this finding, when each first and last did, and whether each still does; then the same

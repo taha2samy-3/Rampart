@@ -806,13 +806,13 @@ const server = http.createServer((req, res) => {
           { asset_id: 'as-2', asset: `registry.acme.example/${a.slug}`, scanner: 'trivy', last_scan: day(6) },
         ],
         top_findings: ALL.slice(0, 5).map((r) => ({ id: r.finding.id, title: r.finding.title, band: r.risk.band, risk_score: r.risk.total_score, state: r.finding.state, sla_due_date: r.sla_due_date })),
-        // D101: one row per kind of testing; DAST and cloud never ran, IaC is stale.
+        // D101: one row per kind of testing; DAST and cloud never ran, IaC is stale, and the images are not certain (D258).
         scan_coverage: [
           { category: 'sast', scanners: ['semgrep'], last_scan: day(0.2), open: { critical: 1, high: 3, medium: 2 } },
           { category: 'sca', scanners: ['trivy'], last_scan: day(6), open: { critical: 2, high: 2, medium: 1, low: 1 } },
-          { category: 'secret', scanners: ['gitleaks', 'semgrep', 'trivy'], last_scan: day(0.2), open: { high: 1 } },
+          { category: 'secret', scanners: ['gitleaks', 'semgrep', 'cluster:trivy'], last_scan: day(0.2), open: {} },
           { category: 'iac', scanners: ['checkov'], last_scan: day(45), open: { medium: 1, low: 1 } },
-          { category: 'container', scanners: ['trivy'], last_scan: day(6), open: {} },
+          { category: 'container', scanners: ['trivy'], last_scan: day(6), open: {}, unconfirmed: true },
           { category: 'dast', scanners: [], open: {} },
           { category: 'cspm', scanners: [], open: {} },
         ],

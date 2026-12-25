@@ -1966,6 +1966,8 @@ Sources: Standard Webhooks specification (standardwebhooks.com, v1).
 
 ## D101. Scan coverage on the application page, by kind of testing, instead of a radar
 
+*The drawing was replaced by D258. The table and its rules stay.*
+
 ASPM products often draw an application's testing coverage as a radar: one axis per kind of testing (code, dependencies, secrets, infrastructure as code, images, running application, cloud). The question it answers is a good one: which kinds of testing does this application have, which is it missing, and what did each leave open. The radar answers it badly:
 - its shape depends on the order of the axes, so the same data looks different when two axes swap;
 - its area grows with the square of a value, so a doubling looks four times as large;
@@ -5675,3 +5677,29 @@ The two pools were fixed at 15 connections each, and PgBouncer in front of the d
 - The log has a line for every 5xx, every failed statement, and every wait for a connection that ended without one, with the request's id. It never has the values of a statement.
 
 **Limits.** An upgrade turns the matcher on where the setting was never made: it analyses every SBOM, 50 at a time, and opens findings, with their notifications and tickets. `sbomAnalyzer.enabled: false` keeps it off. Its resource is one for the whole cluster, so an upgrade stops where it was made by hand, and a second release in the cluster must leave it out (docs/38). The new order and the wait were tested on PostgreSQL and in the chart's rendering, not yet on the installation where the problem was seen.
+
+## D258: coverage says what was tested, by which tool, and whether a zero is a result (2026-12-25)
+
+**Context.** The radar of D101 showed how many findings each kind of testing left open. The owner asked it three other questions: was this side tested, by which tool, and what does a zero mean. It answered none of them well: a clean kind and the centre of the drawing are the same point, and the tools were only in the table under it. While the new drawing was designed, two zeros turned out to be false:
+1. A scan by a tool of several kinds counted for all of them. One Trivy report of a repository's packages made secrets, infrastructure as code and images read as tested, with nothing open.
+2. The vulnerabilities of an image are of the category `sca`. An image with 40 of them left "Container images" at zero.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| The radar is replaced by a shape with one side for each kind, in the table's order, with the table beside it. | The question is which kinds are tested. A side can be filled, outlined or empty; a distance from the centre cannot say "not tested". Five sides would put two kinds on one, and hide a gap. Eight would add supply chain, which few tools report. |
+| A side has one of four states: open (the colour of its worst finding, and the count), clean (green, a check mark), not certain (an outline, a question mark), not tested (dashes). | Each has its own fill, mark and words, so colour is never the only sign. |
+| Green (`--resolved`) means "tested and nothing open". | It was the colour of what is resolved already, and is not a risk colour. |
+| The server says `unconfirmed` for a kind when something ran that can check it and nothing shows that it did. | None found is then not a clean result. |
+| What shows it: the tool checks only this kind; the tool always checks it (Semgrep, ESLint and actionlint read code, Grype reads packages); the scanned asset is an image, for images; the tool found one of this kind here before; or one is open now. | These are what the stored data can prove. A Trivy report does not list which scanners were on. |
+| Open packages of an image count on both rows, dependencies and container images. | A scan of the image found them. The page says so under the table. |
+| A scan older than 30 days is hatched, and the table says "stale". | An old green side should not look like a new one. |
+| Pointing at a side marks its row, and shows its tool and day in the middle; pointing at a row does the same. | The drawing and the table are one thing. A keyboard or a screen reader gets everything from the table and the sentence above it. |
+| Tools have their usual names, each once (`web/src/lib/tools.ts`). | A clean run is recorded under its parser (`cluster:trivy`), so one tool stood there twice. |
+
+**Also here: actionlint and ESLint.** Two parsers were added to the parsers repository (chart `rampart-parsers` 0.5.0), and the chart installs them. They read only what is about security: script injection, hardcoded credentials and unsafe commands in GitHub Actions workflows, and the security rules and plugins of ESLint. Style, types and bugs stay in the pipeline, where they stop the build. For Rampart both check `sast` and `secret`.
+
+**Limits.** "Not certain" stays until a tool of that kind alone reports, or the tool finds something: a repository without secrets that only Trivy reads stays "not certain" for secrets. The Compliance page and `GET /api/v1/coverage` still take a scan by a tool of several kinds as evidence for all of them.
+
+Code: `internal/query/scan_coverage.go`, `internal/compliance/compliance.go` (`Checks`), `internal/store/aggregates.go` (`OpenPackagesOnImages`), `web/src/routes/applications/ScanCoverage.tsx`.

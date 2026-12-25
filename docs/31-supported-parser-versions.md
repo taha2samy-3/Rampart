@@ -1,6 +1,6 @@
 # 31. Supported Parsers and Format Versions Specification
 
-This document defines the supported schemas, vendor tool versions, CLI generation flags, and format detection signatures of the parsers. The README of the parsers repository is the newer list; it also has `sonarqube`.
+This document defines the supported schemas, vendor tool versions, CLI generation flags, and format detection signatures of the parsers. The README of the parsers repository is the newer list.
 
 Following the **"All Come In Front Door"** architectural principle (docs/29, D127), every parser is deployed as a `ClusterParser` or `Parser` Custom Resource without hardcoded version constraints or family duplication.
 
@@ -33,6 +33,9 @@ Following the **"All Come In Front Door"** architectural principle (docs/29, D12
 | 21 | **`genericjson`**| `lua` | Generic | Rampart Generic v1 / DefectDojo Generic | `*generic*.json` \| `findings`, `rampart-generic` |
 | 22 | **`trivyoperator`** | `wasm` | SCA / IaC / Secret | Trivy Operator resources of `aquasecurity.github.io/v1alpha1` | read in the cluster (D236) \| `aquasecurity.github.io/` |
 | 23 | **`policyreport`** | `wasm` | Compliance | `PolicyReport` of `wgpolicyk8s.io`, `Report` of `openreports.io` | read in the cluster (D236) \| `wgpolicyk8s.io/`, `openreports.io/` |
+| 24 | **`sonarqube`** | `wasm` | SAST | SonarQube Server and Cloud, pages of the Web API (issues and hotspots) | `*sonar*` \| `paging`, `issues` or `hotspots` |
+| 25 | **`actionlint`** | `wasm` | SAST / Secret | actionlint JSON, one array or one object a line (tested with 1.7.12) | `*actionlint*` \| `filepath`, `kind` |
+| 26 | **`eslint`** | `wasm` | SAST / Secret | ESLint `json` and `json-with-metadata` (tested with ESLint 10) | `*eslint*` |
 
 ---
 
@@ -212,3 +215,13 @@ Following the **"All Come In Front Door"** architectural principle (docs/29, D12
 - **Supported Formats**: `rampart-generic/v1` and DefectDojo Generic Findings JSON.
 - **Extracted Fields**:
   - `title`, `severity`, `category` (or auto-inferred), `rule_id`, `file`, `line`, `url`, `method`, `param`, `purl`, `component`, `resource`, `secret`
+
+### 25. actionlint (`parsers/wasm/actionlint`)
+- **Documentation**: [actionlint usage](https://github.com/rhysd/actionlint/blob/main/docs/usage.md)
+- **Generation Command**: `actionlint -format '{{json .}}' > actionlint.json || true`
+- **What is read**: script injection (CWE-94), hardcoded credentials (CWE-798) and the commands `set-env` and `add-path` (CWE-77). The other checks are about the workflow being correct, and are left out.
+
+### 26. ESLint (`parsers/wasm/eslint`)
+- **Documentation**: [ESLint formatters](https://eslint.org/docs/latest/use/formatters/)
+- **Generation Command**: `npx eslint . -f json-with-metadata -o eslint.json || true`
+- **What is read**: the security rules of ESLint and of its security plugins; the parsers repository lists them. A file that ESLint could not parse is an error of the run, so a report with one closes nothing.

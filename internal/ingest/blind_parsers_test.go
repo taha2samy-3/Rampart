@@ -49,8 +49,8 @@ func TestBlindServerFindsEveryInstalledParserByNameWithTheStableID(t *testing.T)
 		}
 		n++
 	}
-	if n != 23 {
-		t.Errorf("checked %d parsers, want 19 report parsers and 4 SBOM readers", n)
+	if n != 25 {
+		t.Errorf("checked %d parsers, want 21 report parsers and 4 SBOM readers", n)
 	}
 	if got := set.byName(ctx, tid, "nonexistent"); got != nil {
 		t.Errorf("a name nobody installed finds %v", got.Descriptor())
@@ -71,6 +71,8 @@ func TestBlindServerDetectsAndReadsRealReportsFromWhatTheStoreHolds(t *testing.T
 		{"sarif/semgrep.sarif", "cluster:sarif", true},
 		{"gitlab/gl-sast-report-15.json", "cluster:gitlab", true},
 		{"genericjson/rampart-generic-v1.json", "cluster:genericjson", true}, // lua
+		{"actionlint/workflows-1.7.12.json", "cluster:actionlint", true},
+		{"eslint/with-metadata-10.json", "cluster:eslint", true},
 		{"sbom-cyclonedx/sample.cdx.xml", "cluster:sbom-cyclonedx", false},
 		{"sbom-spdx/sample.spdx", "cluster:sbom-spdx", false},
 		{"sbom-syft/report.syft.json", "cluster:sbom-syft", false},
