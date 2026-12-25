@@ -56,7 +56,7 @@ The Helm chart carries the same files in its `crds/` folder, and Helm installs t
 
 ![Architecture overview](docs/images/architecture-overview.svg)
 
-- **Write path**: `ingest-gateway` receives reports, `parser` normalizes, fingerprints and merges, `enrich` matches packages and adds vulnerability intelligence, `policy` scores and sets deadlines, `notify` and `sync` talk to chat, mail and ticketing tools.
+- **Write path**: `ingest-gateway` receives reports; `worker` runs everything after that as jobs: parsing, fingerprints and merging, package matching and vulnerability intelligence, scores and deadlines, messages and tickets.
 - **Read path**: `query-api` serves the API and SSO sessions, `web-ui` is a static single-page application.
 - **Control plane**: CRDs hold configuration; the `operator` reconciles them into the database. Findings never live in etcd.
 - **State**: PostgreSQL (also the job queue) and S3-compatible object storage.
