@@ -216,6 +216,6 @@ type TenantCharts struct {
 	RiskHistory
 	MTTR     []MTTR      `json:"mttr"`
 	LateApps []LateGroup `json:"late_applications"` // the ten with the most late findings
-	// LateTeams are the ten teams with the most, by the team of the application (its resource, else its catalog entity).
+	// LateTeams are the ten teams with the most, by the finding's team; one without a team yet counts for its application's (D264).
 	LateTeams []LateGroup `json:"late_teams"`
 }

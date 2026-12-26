@@ -7,6 +7,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { listApplications, qk } from '@/api';
 import type { FindingRow } from '@/api/types';
 import { BandShape, ScoreBar, Table, Td, TBody, Th, THead, Tr } from '@/components';
+import { UpgradeCell } from '@/features/packages/NewestVersion';
 import { toBand } from '@/lib/band';
 import { cn } from '@/lib/cn';
 import { deadline, isOpen } from '@/lib/deadline';
@@ -15,8 +16,11 @@ import { absoluteDate, shortAge, shortId } from '@/lib/format';
 const col = createColumnHelper<FindingRow>();
 
 /** Column visibility by list-pane width (container query on the pane). */
-const HIDE_NARROW = '@max-[731px]/list:hidden';
+const HIDE_NARROW = '@max-[850px]/list:hidden';
 const HIDE_NARROWER = '@max-[594px]/list:hidden';
+/** Beside the open finding there is no room for the newest version, which that pane says too; on a laptop it takes the place of the date. */
+const HIDE_NEWEST = '@max-[960px]/list:hidden';
+const HIDE_FIRST = '@min-[960px]/list:@max-[1120px]/list:hidden';
 
 function locationText(r: FindingRow): string {
   return whereText(locationOf(r.finding.location)) || (r.finding.vulnerability_id ?? r.finding.rule_id ?? '');
@@ -56,12 +60,15 @@ export function FindingsTable({
   const appName = useMemo(() => new Map((apps.data ?? []).map((a) => [a.id, a.name || a.slug])), [apps.data]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const rowH = ROW_HEIGHT[density];
+  // A list of code findings only has nothing to upgrade, and keeps the space.
+  const upgrades = useMemo(() => rows.some((r) => r.package), [rows]);
 
   const columns = useMemo(
     () => [
       col.display({ id: 'score', header: t('findings.colScore') }),
       col.display({ id: 'finding', header: t('findings.colFinding') }),
       col.display({ id: 'application', header: t('findings.colApplication') }),
+      col.display({ id: 'newest', header: t('findings.colNewest') }),
       col.display({ id: 'state', header: t('findings.colState') }),
       col.display({ id: 'due', header: t('findings.colDue') }),
       col.display({ id: 'first', header: t('findings.colFirstSeen') }),
@@ -142,10 +149,11 @@ export function FindingsTable({
           {onToggleChecked && <col className="w-[37px]" />}
           <col className="w-[171px] @max-[594px]/list:w-[98px]" />
           <col />
-          <col className={cn('w-[101px]', HIDE_NARROW)} />
+          <col className={cn('w-[118px]', HIDE_NARROW)} />
+          {upgrades && <col className={cn('w-[152px]', HIDE_NEWEST)} />}
           <col className="w-[157px] @max-[594px]/list:hidden" />
           <col className="w-[82px]" />
-          <col className={cn('w-[101px]', HIDE_NARROWER)} />
+          <col className={cn('w-[101px]', HIDE_NARROWER, upgrades && HIDE_FIRST)} />
         </colgroup>
         <THead className="sticky top-0 z-10">
           <tr role="row">
@@ -153,9 +161,10 @@ export function FindingsTable({
             <Th sort={sortState} onSort={onToggleSort}>{t('findings.colScore')}</Th>
             <Th>{t('findings.colFinding')}</Th>
             <Th className={HIDE_NARROW}>{t('findings.colApplication')}</Th>
+            {upgrades && <Th className={HIDE_NEWEST}>{t('findings.colNewest')}</Th>}
             <Th className={HIDE_NARROWER}>{t('findings.colState')}</Th>
             <Th align="end">{t('findings.colDue')}</Th>
-            <Th align="end" className={HIDE_NARROWER}>{t('findings.colFirstSeen')}</Th>
+            <Th align="end" className={cn(HIDE_NARROWER, upgrades && HIDE_FIRST)}>{t('findings.colFirstSeen')}</Th>
           </tr>
         </THead>
         <TBody>
@@ -212,14 +221,24 @@ export function FindingsTable({
                 </Td>
                 <Td className={cn('text-14 text-ink-2', HIDE_NARROW, !appName.has(f.application_id ?? '') && 'font-mono')} title={appName.get(f.application_id ?? '') ?? f.application_id}>
                   <span className="block max-w-[11rem] truncate">{appName.get(f.application_id ?? '') ?? shortId(f.application_id)}</span>
+                  {density === 'comfortable' && f.team && (
+                    <span className="block max-w-[11rem] truncate font-sans text-13 leading-4" title={t('findings.teamOf', { team: f.team })}>
+                      <span className="sr-only">{t('findings.facetTeam')}: </span>{f.team}
+                    </span>
+                  )}
                 </Td>
+                {upgrades && (
+                  <Td className={cn('py-0', HIDE_NEWEST)}>
+                    {r.package && <UpgradeCell p={r.package} fixed={locationOf(f.location).fixed_version} compact={density === 'compact'} />}
+                  </Td>
+                )}
                 <Td className={HIDE_NARROWER}>
                   <span className={cn('block truncate', !isOpen(f.state) && 'text-ink-2')}>{t(`state.${f.state}`, { defaultValue: f.state.replace(/_/g, ' ') })}</span>
                 </Td>
                 <Td align="end" className={due.late ? 'font-semibold text-critical' : undefined} title={due.title}>
                   {due.text}
                 </Td>
-                <Td align="end" className={cn('text-ink-2', HIDE_NARROWER)} title={absoluteDate(f.first_seen)}>
+                <Td align="end" className={cn('text-ink-2', HIDE_NARROWER, upgrades && HIDE_FIRST)} title={absoluteDate(f.first_seen)}>
                   {shortAge(f.first_seen, now)}
                 </Td>
               </Tr>

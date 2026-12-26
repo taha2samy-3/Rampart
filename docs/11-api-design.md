@@ -186,6 +186,8 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `GET /applications/{id}/components` | The packages of the latest SBOM of the application's assets, with their open vulnerabilities |
 | `GET /applications/{id}/components/history` | When a package was first and last seen in the application's SBOMs, and its versions over time |
 | `GET /applications/{id}/freshness` | When the application's data was last synchronised and analysed, read only |
+| `GET /applications/{id}/ownership` | Who assigns the application's findings: its CODEOWNERS file (the default) or a person, and the team chosen for it (viewer) |
+| `PATCH /applications/{id}/ownership` | Turn the assignment from the CODEOWNERS file on or off, or choose the team of the application (maintainer); applied to its findings at once. An owner or a team a person gave to one finding stays |
 | `GET /applications/{id}/provenance` | The application's verified SLSA build provenance, newest signature first, and whether this server can verify more (viewer) (D194) |
 | `PUT /applications/{id}/provenance` | CI sends the Sigstore bundle of an artifact's SLSA v1.0 provenance; Rampart verifies it against its roots of trust and keeps it with the level they give (maintainer) (D194) |
 | `GET /applications/{id}/provenance/{pid}/bundle` | The bundle as it was verified, to verify again (gh attestation verify --bundle) (viewer) (D194) |
@@ -295,6 +297,7 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `GET /taxonomies/{id}/history` | The days a reading was kept, newest first |
 | `GET /taxonomies/{id}/logo` | The mark the framework's resource names, read once by the server and served from here, so the page's security policy stays closed to other hosts and the viewer's address is not sent to a third party |
 | `GET /taxonomies/{id}/status` | Status and compliance coverage for a specific taxonomy |
+| `GET /teams` | The names of teams on findings and applications, those with the most open findings first (viewer) |
 | `GET /ticket-trackers` | Returns TicketTracker bindings for the caller's tenant |
 | `GET /tickets` | Returns opened tickets and pending/failed outbox entries |
 | `POST /tickets/{id}/retry` | Put a failed ticket outbox entry back to reserved (administrator) |

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -131,7 +132,8 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 	resp := GateResponse{Pass: true, Reasons: []string{}, Runs: []string{}}
 	runs, err := a.store.ListRunsForGate(ctx, tenantID, source, req.Context.Commit, req.Context.ImageDigest)
 	if err != nil {
-		resp.Pass, resp.Reasons = false, append(resp.Reasons, "could not read the runs: "+err.Error())
+		slog.Error("gate: could not read the runs", "tenant", tenantID, "error", err)
+		resp.Pass, resp.Reasons = false, append(resp.Reasons, "could not read the runs of this build")
 		return resp
 	}
 	// The newest run of each expected input.
@@ -217,7 +219,14 @@ func (a *API) runMatches(ctx context.Context, tenantID uuid.UUID, r *domain.Inge
 // gateRun adds one run's new and reactivated findings to the verdict. Both kinds of run store them as
 // ingest_run_result rows: an ephemeral run against its baseline, a tracked run as what the merge created or reactivated.
 func (a *API) gateRun(ctx context.Context, tenantID uuid.UUID, run *domain.IngestRun, failOn domain.Severity, resp *GateResponse) {
-	if results, err := a.store.ListRunResults(ctx, tenantID, run.ID); err == nil && len(results) > 0 {
+	results, err := a.store.ListRunResults(ctx, tenantID, run.ID)
+	if err != nil { // not knowing what is new is not the same as nothing new: the gate stays closed (D265)
+		slog.Error("gate: could not read the results of a run", "run", run.ID, "tenant", tenantID, "error", err)
+		resp.Pass = false
+		resp.Reasons = append(resp.Reasons, fmt.Sprintf("could not read the results of the run %s", run.ID))
+		return
+	}
+	if len(results) > 0 {
 		for _, res := range results {
 			switch {
 			case res.IsFixed:
@@ -238,7 +247,6 @@ func (a *API) gateRun(ctx context.Context, tenantID uuid.UUID, run *domain.Inges
 	}
 	// A run with no stored results has nothing new (a tracked run with only existing findings).
 	resp.Summary.Existing += run.Stats.Parsed
-
 }
 
 func countNew(rs []*domain.IngestRunResult) int {

@@ -215,7 +215,9 @@ type VulnerabilityImpact struct {
 	Findings     int                 `json:"findings"`
 	Open         int                 `json:"open"`
 	Applications []ImpactApplication `json:"applications"`
-	Truncated    bool                `json:"truncated,omitempty"`
+	// Packages are the packages of the open findings, each installed version once: what to upgrade, and to which version.
+	Packages  []ImpactPackage `json:"packages"`
+	Truncated bool            `json:"truncated,omitempty"`
 }
 
 const impactLimit = 5000
@@ -252,6 +254,7 @@ func (a *API) handleVulnerabilityImpact(w http.ResponseWriter, r *http.Request) 
 	if len(found) > impactLimit {
 		found, out.Truncated = found[:impactLimit], true
 	}
+	out.Packages = a.impactPackages(r.Context(), tenantID, found)
 	byApp := map[uuid.UUID]*ImpactApplication{}
 	assets := map[uuid.UUID]map[uuid.UUID]bool{}
 	for _, f := range found {

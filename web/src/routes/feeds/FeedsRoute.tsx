@@ -25,11 +25,11 @@ type Tab = 'feeds' | 'registries';
  * follows the server: a sync is answered at once, the feed says "syncing" until it ends, and the row then shows what the
  * server recorded.
  */
-export function FeedsRoute() {
+export function FeedsRoute({ tab: given }: { tab?: Tab }) {
   const { t } = useTranslation();
   const { can } = useAccess();
   const mayManage = can(undefined, 'feeds.sync'); // a sync is for every tenant
-  const [tab, setTab] = useState<Tab>('feeds');
+  const [tab, setTab] = useState<Tab>(given ?? 'feeds');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [selected, setSelected] = useState<string | null>(null);

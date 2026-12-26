@@ -184,3 +184,47 @@ func CodeownersAssignee(owners []string, isMember func(email string) bool) strin
 	}
 	return ""
 }
+
+// CodeownersTeam is the team Rampart assigns from the code owners of a path (D264): the name of the first of them that is
+// a team, or "" when none is. GitHub writes a team as @organisation/team and GitLab a subgroup as @group/subgroup: the
+// name is the last part, because a file names the teams of its own organisation only. The whole text stays in the
+// finding's code owners. A GitLab role (@@maintainer) is not a team.
+func CodeownersTeam(owners []string) string {
+	for _, o := range owners {
+		if !strings.HasPrefix(o, "@") || strings.HasPrefix(o, "@@") {
+			continue
+		}
+		if i := strings.LastIndex(o, "/"); i > 1 && i < len(o)-1 {
+			if name := o[i+1:]; ValidTeam(name) == nil {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+// ApplicationTeam is the team of an application, and where it comes from: the one a person chose in Rampart ("manual"),
+// else the one its resource names ("resource"), else the owner of its Backstage entity ("backstage").
+func ApplicationTeam(chosen, resource, catalogOwner string) (team, source string) {
+	switch {
+	case chosen != "":
+		return chosen, "manual"
+	case resource != "":
+		return resource, "resource"
+	case catalogOwner != "":
+		return catalogOwner, "backstage"
+	}
+	return "", ""
+}
+
+// TeamName is the plain name in an application's team: a Backstage group (group:default/payments) is "payments", a
+// Backstage user is a person and no team, and any other text is the name itself.
+func TeamName(team string) string {
+	if rest, ok := strings.CutPrefix(team, "group:"); ok {
+		return rest[strings.LastIndex(rest, "/")+1:]
+	}
+	if strings.HasPrefix(team, "user:") {
+		return ""
+	}
+	return team
+}

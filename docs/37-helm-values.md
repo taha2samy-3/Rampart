@@ -96,7 +96,7 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.backup.s3Credentials.existingSecret`, `accessKeyIdKey`, `secretAccessKeyKey` | `""`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | The Secret with the bucket's keys. Required with backup or recovery. |
 | `database.cnpg.recovery.enabled`, `sourceClusterName`, `targetTime` | `false`, `""`, `""` | Bootstrap from the archive of `sourceClusterName` (required), up to `targetTime` (RFC 3339) or the latest WAL. Creates the owner's Secret as initdb does. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
-| `database.minSchemaVersion` | `109` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.minSchemaVersion` | `110` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
 | `database.maxConns` | `15` | `RAMPART_DATABASE_MAX_CONNS`. How many connections one pod may hold open as `rampart_app`. From 5 to 500. |
 | `database.systemMaxConns` | `15` | `RAMPART_DATABASE_SYSTEM_MAX_CONNS`. The same for `rampart_system`, which the background work uses. From 12 to 500: each background job holds a connection for its lock while it works on another, so with fewer they could all wait for each other. |
 
@@ -303,6 +303,16 @@ Dependency-Track's do: when an SBOM is uploaded, when a person asks, and on a sc
 The scheduled sweep reads the SBOMs and analyzers of every tenant, which row-level security allows only the system database role: **it runs only with `database.systemUrl`**, and the
 server logs a warning when that is missing (uploads and requests still work). One replica sweeps at a time (an advisory lock). **Enabling analysis on a cluster that already holds SBOMs
 analyses them all, 50 at a time, and opens findings for applications that had none.** The built-in matcher is on by default since 0.4.1 (below), so an upgrade from an older version that never set it does this.
+
+#### The newest versions: `packageRegistries`
+
+| Key | Default | Effect |
+|---|---|---|
+| `packageRegistries` | `[]` | One `ClusterPackageRegistry` for each entry: who is asked for the newest version of a package. Empty, nobody is asked, and a finding, a vulnerability and a package say "Not known" (D175, D263). |
+
+An entry needs `ecosystem` (`npm`, `pypi`, `maven`, `golang`, `cargo`, `nuget`, `rubygems`); `- ecosystem: npm` alone asks the public registry. `name` is needed when two entries have the
+same ecosystem. The rest are the keys of the resource (docs/04): `url`, `internal` (with `url`), `packages`, `resolutionOrder`, `cacheValidity`, `rateLimitPerMinute`, `enabled`. Rampart sends the
+names of the packages to the registry. A registry that needs a password is a `PackageRegistry` in the tenant's namespace. The packages of a Linux distribution have no registry.
 
 #### The in-process matcher: `sbomAnalyzer`
 

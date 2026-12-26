@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { qk, toProblem, triageFinding } from '@/api';
 import type { FindingRow, Severity, TriageBody } from '@/api/types';
+import { TeamInput } from './TeamInput';
 import { BAND_LABEL, Button, Dialog, DialogClose, DialogContent, Input, ProblemMessage, Select, useToast } from '@/components';
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
@@ -11,7 +12,7 @@ const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 export const splitTags = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
 /**
- * "Edit" (docs/13 key a): owner, severity and tags of one finding. A severity different from the scanner's needs
+ * "Edit" (docs/13 key a): owner, team, severity and tags of one finding. A severity different from the scanner's needs
  * a reason, as the server requires (D38); the owner must be a member of the tenant (D59). Only what changed is
  * sent, so the timeline records exactly what the person did.
  */
@@ -34,13 +35,15 @@ function EditForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
   const qc = useQueryClient();
   const f = row.finding;
   const [owner, setOwner] = useState(f.owner ?? '');
+  const [team, setTeam] = useState(f.team ?? '');
   const [severity, setSeverity] = useState<Severity>(f.severity);
   const [reason, setReason] = useState('');
   const [tags, setTags] = useState((f.tags ?? []).join(', '));
-  const ids = { owner: useId(), sev: useId(), reason: useId(), tags: useId() };
+  const ids = { owner: useId(), team: useId(), sev: useId(), reason: useId(), tags: useId() };
 
   const body: TriageBody = {};
   if (owner.trim() !== (f.owner ?? '')) body.owner = owner.trim();
+  if (team.trim() !== (f.team ?? '')) body.team = team.trim();
   if (severity !== f.severity) {
     body.severity = severity;
     body.severityReason = reason.trim();
@@ -72,6 +75,11 @@ function EditForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
         <label htmlFor={ids.owner} className="font-medium">{t('edit.owner')}</label>
         <Input id={ids.owner} type="email" autoComplete="off" value={owner} onChange={(e) => setOwner(e.target.value)} />
         <p className="m-0 text-14 text-ink-2">{t('edit.ownerHelp')}</p>
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={ids.team} className="font-medium">{t('edit.team')}</label>
+        <TeamInput id={ids.team} value={team} onChange={setTeam} describedBy={`${ids.team}-help`} />
+        <p id={`${ids.team}-help`} className="m-0 text-14 text-ink-2">{t('edit.teamHelp')}</p>
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.sev} className="font-medium">{t('edit.severity')}</label>

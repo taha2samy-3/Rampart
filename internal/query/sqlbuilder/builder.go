@@ -397,6 +397,17 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 			args = append(args, strings.ToLower(v.Raw))
 			curIdx++
 		}
+	case "team":
+		// team:<name>, whatever the case; team:none for a finding no team has (D264).
+		for _, v := range term.Values {
+			if strings.EqualFold(v.Raw, "none") {
+				orClauses = append(orClauses, "team IS NULL")
+				continue
+			}
+			orClauses = append(orClauses, fmt.Sprintf("lower(team) = lower($%d)", curIdx))
+			args = append(args, v.Raw)
+			curIdx++
+		}
 	case "hierarchy":
 		for _, v := range term.Values {
 			prefix := v.Raw
@@ -430,7 +441,8 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 	case "fix":
 		for _, v := range term.Values {
 			val := strings.EqualFold(v.Raw, "true") || v.Raw == "1"
-			orClauses = append(orClauses, fmt.Sprintf("fix_available = $%d", curIdx))
+			// The report's own word, as finding.fixed_version of an automation policy reads it. The column fix_available was never written (D263).
+			orClauses = append(orClauses, fmt.Sprintf("(COALESCE(location->'package'->>'fixed_version', '') <> '') = $%d", curIdx))
 			args = append(args, val)
 			curIdx++
 		}

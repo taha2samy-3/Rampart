@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { absoluteDate, ageInWords } from '@/lib/format';
-import { isBehind, type PackageRow } from './packages';
+import { behindText } from './NewestVersion';
+import type { PackageRow } from './packages';
 
 /** The installed version, and how old it is when a registry has said. */
 export function InstalledVersion({ p }: { p: PackageRow }) {
@@ -12,8 +13,6 @@ export function InstalledVersion({ p }: { p: PackageRow }) {
     </span>
   );
 }
-
-const BEHIND = ['major', 'minor', 'patch'];
 
 /** The newest version a registry reports and how far behind the installed one is, or why there is none. */
 export function LatestVersion({ p }: { p: PackageRow }) {
@@ -30,14 +29,11 @@ export function LatestVersion({ p }: { p: PackageRow }) {
     p.latest_published_at && t('packages.published', { date: absoluteDate(p.latest_published_at) }),
     p.latest_error && t('packages.lastCheckFailed', { error: p.latest_error }),
   ].filter(Boolean).join(', ');
-  const behind = isBehind(p);
   return (
     <span className="flex flex-col" title={detail || undefined}>
       <span className="truncate font-mono text-14 text-ink">{p.latest_version}</span>
       <span className="text-14 text-ink-2">
-        {behind
-          ? t(BEHIND.includes(p.outdated ?? '') ? `packages.behind_by.${p.outdated}` : 'packages.behind')
-          : t(p.outdated === 'current' ? 'packages.current' : 'packages.notComparable')}
+        {behindText(p.outdated, t)}
       </span>
     </span>
   );

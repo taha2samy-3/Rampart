@@ -232,6 +232,9 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/applications/{id}/releases", a.handleApplicationReleases)                // its releases, the latest first (D173)
 	routes.HandleFunc("GET /api/v1/applications/{id}/codeowners", a.handleGetCodeowners)                    // its CODEOWNERS file (D186)
 	routes.HandleFunc("PUT /api/v1/applications/{id}/codeowners", a.handlePutCodeowners)                    // CI sends it; applied at once
+	routes.HandleFunc("GET /api/v1/applications/{id}/ownership", a.handleGetOwnership)                      // who assigns its findings (D264)
+	routes.HandleFunc("PATCH /api/v1/applications/{id}/ownership", a.handlePatchOwnership)                  // the file or a person; applied at once
+	routes.HandleFunc("GET /api/v1/teams", a.handleTeams)                                                   // the names of teams in use
 	routes.HandleFunc("GET /api/v1/applications/{id}/catalog-info", a.handleGetCatalogInfo)                 // its Backstage entity and owner (D193)
 	routes.HandleFunc("PUT /api/v1/applications/{id}/catalog-info", a.handlePutCatalogInfo)                 // CI sends catalog-info.yaml
 	routes.HandleFunc("GET /api/v1/applications/{id}/provenance", a.handleListProvenance)                   // verified SLSA provenance (D194)
@@ -333,6 +336,9 @@ type FindingResponse struct {
 	Risk        risk.ScoreBreakdown  `json:"risk"`
 	SLADueDate  *time.Time           `json:"sla_due_date,omitempty"`
 	Occurrences []*domain.Occurrence `json:"occurrences,omitempty"`
+	// Package is what the package registries say of the finding's package: is there a newer version (D263). Absent when the
+	// finding names no package.
+	Package *PackageVersions `json:"package,omitempty"`
 	// ReportedBy folds the occurrences by tool: who reported this finding, since when, and whether each still does.
 	ReportedBy []Reporter `json:"reported_by"`
 	// AlsoReportedBy lists findings of other tools that share this finding's correlation key (D24).
@@ -578,6 +584,7 @@ func (a *API) handleListFindings(w http.ResponseWriter, r *http.Request) {
 	pageFeeds := a.feedsFor(r.Context(), pageIDs)
 
 	apps := map[uuid.UUID]*domain.Application{}
+	versions := a.packageVersions(r.Context(), tenantID, page...)
 	items := make([]FindingResponse, 0, len(page)) // an empty page is [], not null
 	for _, f := range page {
 		var vulnIDs []string
@@ -585,7 +592,7 @@ func (a *API) handleListFindings(w http.ResponseWriter, r *http.Request) {
 			vulnIDs = []string{*f.VulnerabilityID}
 		}
 		riskBreakdown := a.breakdown(r.Context(), tenantID, f, vulnIDs, pageFeeds, apps)
-		items = append(items, FindingResponse{Finding: *f, Risk: riskBreakdown, SLADueDate: slaDue(f, riskBreakdown.Band)})
+		items = append(items, FindingResponse{Finding: *f, Risk: riskBreakdown, SLADueDate: slaDue(f, riskBreakdown.Band), Package: versions(f)})
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -632,6 +639,7 @@ func (a *API) handleGetFinding(w http.ResponseWriter, r *http.Request) {
 		SLADueDate:  slaDue(finding, riskBreakdown.Band),
 		Occurrences: occs,
 		ReportedBy:  reportersOf(occs),
+		Package:     a.packageVersions(r.Context(), tenantID, finding)(finding),
 	}
 	if group, gerr := a.store.ListCorrelated(r.Context(), tenantID, finding.ID); gerr == nil {
 		for _, g := range group {

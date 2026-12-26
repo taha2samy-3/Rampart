@@ -15,7 +15,7 @@ import { DuplicateLine } from '@/features/finding-inspector/DuplicateLine';
 import { EvidenceSection } from '@/features/finding-inspector/EvidenceSection';
 import { FindingActions, FindingFacts, ReportedBy, Timeline, WhatWasDecided, WhyScore } from '@/features/finding-inspector/parts';
 import { ScannerEvidenceSection } from '@/features/finding-inspector/ScannerEvidenceSection';
-import { VulnerabilitySection } from '@/features/finding-inspector/VulnerabilitySection';
+import { AffectedPackage, VulnerabilitySection } from '@/features/finding-inspector/VulnerabilitySection';
 import { RunsIn } from '@/features/running/RunsIn';
 import { EditDialog } from '@/features/triage/EditDialog';
 import { TriageDialog } from '@/features/triage/TriageDialog';
@@ -111,6 +111,7 @@ function Page({ row, tab }: { row: FindingDetail; tab: FindingTab }) {
         <TabsContent value="summary" className="grid gap-x-10 xl:grid-cols-2">
           <div className="min-w-0">
             <FindingFacts row={row} />
+            {hasVulnerability && <AffectedPackage finding={f} />}
             {f.description && (
               <section className="mt-5" aria-labelledby="says">
                 <h3 id="says" className="mb-1 text-15 font-semibold">{t('findingDetail.description')}</h3>

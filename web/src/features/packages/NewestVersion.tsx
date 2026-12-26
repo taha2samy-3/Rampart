@@ -1,0 +1,58 @@
+import { useTranslation } from 'react-i18next';
+import { Link } from '@tanstack/react-router';
+import type { TFunction } from 'i18next';
+import type { PackageVersions } from '@/api/types';
+import { absoluteDate } from '@/lib/format';
+
+const STEPS = ['major', 'minor', 'patch'];
+
+/** How far the installed version is behind the newest one, in words. */
+export const behindText = (outdated: string | undefined, t: TFunction) =>
+  t(!outdated ? 'packages.notComparable' : outdated === 'current' ? 'packages.current' : STEPS.includes(outdated) ? `packages.behind_by.${outdated}` : 'packages.behind');
+
+/** Why the newest version is not known: nobody can be asked, nobody was, or who was asked did not say. */
+export function unknownText(p: PackageVersions, t: TFunction): string {
+  if (p.latest_error) return t('packages.newestFailed', { error: p.latest_error });
+  return p.ecosystem ? t('packages.newestNotAsked', { ecosystem: p.ecosystem }) : t('packages.newestNoRegistry');
+}
+
+/** The newest version of a finding's package, in a line of facts: which, how far behind the installed one is, and since when it is out. */
+export function NewestVersion({ p }: { p: PackageVersions }) {
+  const { t } = useTranslation();
+  if (!p.latest_version) {
+    return (
+      <span className="text-ink-2">
+        {unknownText(p, t)}
+        {p.ecosystem && !p.latest_error && <> <Link to="/feeds" search={{ tab: 'registries' }}>{t('packages.seeRegistries')}</Link></>}
+      </span>
+    );
+  }
+  return (
+    <span title={p.latest_registry ? t('packages.fromRegistry', { registry: p.latest_registry }) : undefined}>
+      <span className="font-mono text-14 font-semibold">{p.latest_version}</span>
+      <span className="text-ink-2">
+        {`, ${behindText(p.outdated, t).toLowerCase()}`}
+        {p.latest_published_at ? `, ${t('packages.published', { date: absoluteDate(p.latest_published_at) })}` : ''}
+      </span>
+    </span>
+  );
+}
+
+/** The same in a cell of the findings table: the newest version, and under it the version that has the fix. */
+export function UpgradeCell({ p, fixed, compact }: { p: PackageVersions; fixed?: string; compact?: boolean }) {
+  const { t } = useTranslation();
+  const fix = fixed ? t('packages.fixedIn', { version: fixed }) : t('packages.noFix');
+  const newest = p.latest_version;
+  const title = [newest ? `${newest}, ${behindText(p.outdated, t).toLowerCase()}` : unknownText(p, t), fix].join('. ');
+  const current = p.outdated === 'current';
+  return (
+    <span className="block" title={title}>
+      {newest ? (
+        <span className={current ? 'block truncate text-ink-2' : 'block truncate font-mono text-14 font-medium'}>{current ? t('packages.current') : newest}</span>
+      ) : (
+        <span className="block truncate text-ink-2">{compact && fixed ? fix : t('packages.newestUnknown')}</span>
+      )}
+      {!compact && <span className="block truncate text-13 leading-4 text-ink-2">{fix}</span>}
+    </span>
+  );
+}

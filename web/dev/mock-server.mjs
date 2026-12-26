@@ -147,6 +147,23 @@ const F = {
   UNREACHABLE: [-200, 'Vulnerable code is not reachable'],
   COMPENSATING_CONTROL: [-80, 'A compensating control is in place'],
 };
+// What the registries say of the packages above (D263): newer versions, one that is the newest, and one that no registry has.
+const NEWEST = {
+  'pkg:npm/express-fileupload@1.4.0': { fixed: '1.4.1', latest_version: '1.5.2', outdated: 'minor', out: 160 },
+  'pkg:npm/multer@1.4.4': { fixed: '2.1.0', latest_version: '2.1.1', outdated: 'major', out: 95 },
+  'pkg:golang/golang.org/x/net@0.12.0': { fixed: '0.17.0', latest_version: 'v0.48.0', outdated: 'minor', out: 20 },
+  'pkg:npm/lodash@4.17.20': { fixed: '4.17.21', latest_version: '4.17.21', outdated: 'patch', out: 2100 },
+  'pkg:npm/semver@7.3.2': { fixed: '7.5.2', latest_version: '7.7.3', outdated: 'minor', out: 70 },
+  'pkg:npm/minimist@1.2.5': { fixed: '1.2.6', latest_version: '1.2.8', outdated: 'patch', out: 1400 },
+  'pkg:npm/left-pad@1.3.0': { latest_version: '1.3.0', outdated: 'current', out: 3100 },
+  'pkg:deb/debian/xz-utils@5.6.0': { fixed: '5.6.1+really5.4.5-1' },
+};
+const newestOf = (purl) => {
+  const { out, ...known } = NEWEST[purl] ?? {};
+  delete known.fixed;
+  const ecosystem = purl.startsWith('pkg:deb/') ? undefined : purl.slice(4, purl.indexOf('/'));
+  return { ecosystem, ...known, ...(out ? { latest_registry: `cluster/${ecosystem}`, latest_published_at: new Date(Date.now() - out * 86_400_000).toISOString() } : {}) };
+};
 const SAMPLES = [
   ['medium', 'CVE-2026-FAIL-SYNC-9042 express-fileupload: Temporary upstream sync throttle', 'sca', 'trivy', 'pkg:npm/express-fileupload@1.4.0', ['FIX_AVAILABLE', 'PRODUCTION_ENV']],
   ['medium', 'CVE-2026-UNSCORED-9041 express-fileupload: Resource Exhaustion during multipart upload', 'sca', 'trivy', 'pkg:npm/express-fileupload@1.4.0', ['FIX_AVAILABLE', 'PRODUCTION_ENV']],
@@ -194,13 +211,15 @@ function makeFindings() {
         id: `f0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
         asset_id: `a0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
         application_id: APPS[i % 3],
+        team: loc.startsWith('pkg:deb') ? 'platform' : i % 5 === 4 ? undefined : i % 3 === 0 ? 'platform' : 'payments',
+        team_source: i % 5 === 4 && !loc.startsWith('pkg:deb') ? undefined : loc.startsWith('pkg:') ? 'application' : 'codeowners',
         owner: i % 4 === 0 ? 'sara.ahmed@acme.example' : i % 4 === 1 ? 'omar@acme.example' : undefined,
         category,
         rule_scanner_family: family,
         rule_id: `${family}.rule.${100 + i}`,
         title,
         vulnerability_id: title.startsWith('CVE-') ? title.split(' ')[0] : null,
-        location: loc.startsWith('pkg:') ? { purl: loc } : { file_path: path, start_line: line ? Number(line) : undefined },
+        location: loc.startsWith('pkg:') ? { package: { purl: loc, purl_base: loc.slice(0, loc.lastIndexOf('@')), component_name: loc.slice(loc.lastIndexOf('/') + 1, loc.lastIndexOf('@')), installed_version: loc.slice(loc.lastIndexOf('@') + 1), fixed_version: NEWEST[loc]?.fixed } } : { file_path: path, start_line: line ? Number(line) : undefined },
         severity: band,
         risk_score: total,
         state: STATES[i % STATES.length],
@@ -216,6 +235,7 @@ function makeFindings() {
       },
       risk: { base_severity: band, base_points: BAND_BASE[band], factors, total_score: total, band, has_kev: fs.includes('KEV'), epss_score: 0 },
       sla_due_date: new Date(now + (6 - i) * 86_400_000).toISOString(),
+      package: loc.startsWith('pkg:') ? newestOf(loc) : undefined,
     };
   }).sort((a, b) => b.risk.total_score - a.risk.total_score);
 }
@@ -411,7 +431,7 @@ const PROOFS = {
 function applyTriage(row, body, version) {
   const f = row.finding;
   if (version !== undefined && version !== f.version) return { status: 409, title: 'The finding was changed by someone else. Reload it and decide again.' };
-  const touches = body.state || body.note || body.owner !== undefined || body.severity || body.tags || body.addTags || body.removeTags;
+  const touches = body.state || body.note || body.owner !== undefined || body.team !== undefined || body.severity || body.tags || body.addTags || body.removeTags;
   if (!touches) return { status: 400, title: 'nothing to change: give a state, severity, tags, an owner or a note' };
   if (body.severity && !body.severityReason) return { status: 400, title: 'a severity override needs a reason' };
   if (body.owner && !body.owner.endsWith('@acme.example')) return { status: 400, title: 'the owner must be a member of this tenant: ' + body.owner + ' is not' };
@@ -433,6 +453,11 @@ function applyTriage(row, body, version) {
   if (body.owner !== undefined && body.owner !== (f.owner ?? '')) {
     evs.push({ id: id(), at: now(), actor: 'user:sara.ahmed@acme.example', type: 'owner_changed', from: f.owner ?? '', to: body.owner });
     f.owner = body.owner || undefined;
+  }
+  if (body.team !== undefined && body.team !== (f.team ?? '')) {
+    evs.push({ id: id(), at: now(), actor: 'user:sara.ahmed@acme.example', type: 'team_changed', from: f.team ?? '', to: body.team });
+    f.team = body.team || undefined;
+    f.team_source = 'manual';
   }
   if (body.severity && body.severity !== f.severity) {
     evs.push({ id: id(), at: now(), actor: 'user:sara.ahmed@acme.example', type: 'severity_changed', from: f.severity, to: body.severity, note: body.severityReason });
@@ -467,7 +492,9 @@ function filter(q) {
         if (field === 'scanner') return vals.includes(r.finding.rule_scanner_family);
         if (field === 'category') return vals.includes(r.finding.category);
         if (field === 'cve') return r.finding.vulnerability_id && vals.some((v) => r.finding.vulnerability_id.toLowerCase().includes(v.toLowerCase()));
-        if (field === 'purl') return r.finding.location?.purl && vals.some((v) => r.finding.location.purl.toLowerCase().includes(v.toLowerCase()));
+        if (field === 'purl') return r.finding.location?.package && vals.some((v) => r.finding.location.package.purl.toLowerCase().includes(v.toLowerCase()));
+        if (field === 'team') return vals.some((v) => (v === 'none' ? !r.finding.team : (r.finding.team ?? '').toLowerCase() === v.toLowerCase()));
+        if (field === 'fix') return vals.includes(String(!!r.finding.location?.package?.fixed_version));
         return true;
       };
     } else test = (r) => r.finding.title.toLowerCase().includes(t.toLowerCase());
@@ -1168,6 +1195,7 @@ const server = http.createServer((req, res) => {
         const occurrences = [
           {
             id: `occ-${fid}-1`,
+            location: row.finding.location,
             scanner_name: family,
             scanner_version: '8.18.2',
             tool_severity: row.finding.tool_severity || row.finding.severity || 'high',
@@ -1188,7 +1216,7 @@ const server = http.createServer((req, res) => {
               package_name: 'express-fileupload',
               installed_version: '1.4.0',
               fixed_version: '1.4.1',
-              purl: row.finding.location?.purl || 'pkg:npm/express-fileupload@1.4.0',
+              purl: row.finding.location?.package?.purl || 'pkg:npm/express-fileupload@1.4.0',
               primary_url: 'https://nvd.nist.gov/vuln/detail/CVE-2023-44487',
               ecosystem: 'npm'
             },
@@ -1251,6 +1279,25 @@ const server = http.createServer((req, res) => {
     // Licence groups (D158): none installed, as on a fresh install (defaults live in the rampart-policies chart).
     if (p === '/api/v1/license-groups' && req.method === 'GET') return json(res, { items: [], total: 0, spdx_list_version: '3.29.0' });
     // Ticketing containers & queue (docs/49): external gRPC trackers, probe events, opened tickets + outbox.
+    // Who assigns the findings of an application (D264).
+    const who = /^\/api\/v1\/applications\/([^/]+)\/ownership$/.exec(p);
+    if (who) {
+      globalThis.__ownership ??= {};
+      const o = (globalThis.__ownership[who[1]] ??= { from_codeowners: true, assigned_team: '' });
+      if (req.method !== 'PATCH') return json(res, o);
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        Object.assign(o, JSON.parse(body || '{}'), { updated_by: 'user:sara.ahmed@acme.example', updated_at: new Date().toISOString() });
+        json(res, { ...o, applied: { findings: 12, changed: 7 } });
+      });
+      return;
+    }
+    if (p === '/api/v1/teams') {
+      const open = {};
+      for (const { finding: f } of ALL) if (f.team) open[f.team] = (open[f.team] ?? 0) + (['open', 'under_investigation', 'affected'].includes(f.state) ? 1 : 0);
+      return json(res, { teams: dataMode === 'empty' ? [] : Object.entries(open).map(([name, n]) => ({ name, open: n })).sort((a, b) => b.open - a.open) });
+    }
     if (p.startsWith('/api/v1/trackers')) {
       const ago = (m) => new Date(Date.now() - m * 60_000).toISOString();
       const key = (x) => [x.scope, x.namespace ?? '', x.name].join('/');
@@ -1993,6 +2040,10 @@ const server = http.createServer((req, res) => {
               asset_ids: ['asset-1'],
             },
           ],
+          packages: ALL.filter((r) => r.finding.vulnerability_id === vid && r.package).map((r) => ({
+            name: r.finding.location.package.component_name, purl_base: r.finding.location.package.purl_base,
+            installed_version: r.finding.location.package.installed_version, fixed_version: r.finding.location.package.fixed_version, open: 1, ...r.package,
+          })),
         });
       }
       return json(res, {

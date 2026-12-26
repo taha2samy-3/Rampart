@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilitySummary } from '@/api/types';
+import type { Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilitySummary } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -171,6 +171,8 @@ export interface Scenario {
   coverage?: Array<{ application_id: string; slug: string; name: string; team?: string; on_call?: string; covered_categories: string[]; missing_categories: string[] }>;
   coverageStatus?: number; // an error status for /api/v1/coverage (501: the store cannot read it)
   codeowners?: Partial<Codeowners> | 'error'; // GET /api/v1/applications/{id}/codeowners (D186)
+  ownership?: Partial<Ownership> | 'error'; // GET and PATCH /api/v1/applications/{id}/ownership (D264)
+  teams?: TeamCount[]; // GET /api/v1/teams
   catalogInfo?: Partial<CatalogInfo> | 'error'; // GET /api/v1/applications/{id}/catalog-info (D193)
   releases?: { patterns: string[]; releases: unknown[] } | 'error'; // GET /api/v1/applications/{id}/releases (D173)
   provenance?: { items: unknown[]; configured: boolean; issuers: string[] }; // GET /api/v1/applications/{id}/provenance (D194)
@@ -461,6 +463,13 @@ export function mockFetch(sc: Scenario): Calls {
     if (path.startsWith('/api/v1/applications/') && path.endsWith('/codeowners')) {
       if (sc.codeowners === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
       return json({ content: '', rules: [], invalid_lines: [], ...sc.codeowners });
+    }
+    if (path === '/api/v1/teams') return json({ teams: sc.teams ?? [] });
+    if (path.startsWith('/api/v1/applications/') && path.endsWith('/ownership')) {
+      if (sc.ownership === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      const now = { from_codeowners: true, assigned_team: '', ...sc.ownership };
+      if ((init?.method ?? 'GET') === 'GET') return json(now);
+      return json({ ...now, ...JSON.parse(String(init?.body ?? '{}')), updated_by: 'user:sara@acme.example', updated_at: '2026-12-26T10:00:00Z', applied: { findings: 5, changed: 3 } });
     }
     if (path.startsWith('/api/v1/applications/') && path.endsWith('/catalog-info')) {
       if (sc.catalogInfo === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);

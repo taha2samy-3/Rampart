@@ -22,8 +22,8 @@ type PackageLatest struct {
 }
 
 // StalePackages returns, for the purl types given (pkg:npm/, pkg:gem/...), the packages of the tenant's current
-// SBOMs (the newest of every asset and track) that have never been asked about or whose answer has expired, the
-// never-asked first, at most limit.
+// SBOMs (the newest of every asset and track) and of its open findings that have never been asked about or whose answer
+// has expired, the never-asked first, at most limit. A scanner's report names packages that no SBOM may list (D263).
 func (s *PostgresStore) StalePackages(ctx context.Context, tenantID uuid.UUID, purlTypes []string, now time.Time, limit int) ([]string, error) {
 	patterns := make([]string, 0, len(purlTypes))
 	for _, t := range purlTypes {
@@ -37,6 +37,9 @@ func (s *PostgresStore) StalePackages(ctx context.Context, tenantID uuid.UUID, p
 			), pk AS (
 				SELECT DISTINCT c.purl_base FROM latest l JOIN sbom_component c ON c.sbom_id = l.id AND c.tenant_id = $1
 				WHERE c.purl_base LIKE ANY($2)
+				UNION
+				SELECT location->'package'->>'purl_base' FROM finding
+				WHERE tenant_id = $1 AND detection = 'present' AND state IN `+activeStates+` AND location->'package'->>'purl_base' LIKE ANY($2)
 			)
 			SELECT pk.purl_base FROM pk
 			LEFT JOIN package_latest p ON p.tenant_id = $1 AND p.purl_base = pk.purl_base
@@ -95,4 +98,30 @@ func (s *PostgresStore) GetPackageLatest(ctx context.Context, tenantID uuid.UUID
 		return err
 	})
 	return p, err
+}
+
+// PackageLatestReader reads what the registries last said about several packages at once. Only the PostgreSQL store has it.
+type PackageLatestReader interface {
+	PackagesLatest(ctx context.Context, tenantID uuid.UUID, purlBases []string) (map[string]PackageLatest, error)
+}
+
+// PackagesLatest is GetPackageLatest for many packages, by purl base. A package nobody asked about is left out.
+func (s *PostgresStore) PackagesLatest(ctx context.Context, tenantID uuid.UUID, purlBases []string) (map[string]PackageLatest, error) {
+	out := make(map[string]PackageLatest, len(purlBases))
+	if len(purlBases) == 0 {
+		return out, nil
+	}
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT purl_base, ecosystem, latest_version, published_at, registry, fetched_at, expires_at, error
+			FROM package_latest WHERE tenant_id = $1 AND purl_base = ANY($2)`, tenantID, purlBases)
+		if err != nil {
+			return err
+		}
+		all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[PackageLatest])
+		for _, p := range all {
+			out[p.PurlBase] = p
+		}
+		return err
+	})
+	return out, err
 }

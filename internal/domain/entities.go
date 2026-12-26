@@ -327,6 +327,11 @@ type Finding struct {
 	Owner string `json:"owner,omitempty"`
 	// OwnerSource is who set Owner: "codeowners" (Rampart, from the file) or "manual" (a person); empty when unset (D186).
 	OwnerSource string `json:"owner_source,omitempty"`
+	// Team is the team that answers for the finding, by name; TeamSource says where it comes from: "codeowners" (the
+	// file names it for the finding's path), "application" (the application's own team) or "manual" (a person chose it,
+	// or chose nobody). Both are empty when no team is known (D264).
+	Team       string `json:"team,omitempty"`
+	TeamSource string `json:"team_source,omitempty"`
 	// Codeowners are the code owners of the finding's file as its application's CODEOWNERS names them (D186).
 	Codeowners    []string   `json:"codeowners,omitempty"`
 	DuplicateOfID *uuid.UUID `json:"duplicate_of_id,omitempty"`

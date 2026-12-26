@@ -1009,7 +1009,7 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 				if ok { // it was fixed on the baseline: merging this reopens it
 					it.Trigger, it.Reopened = automation.TriggerUpdated, true
 					f := it.Finding
-					f.ReopenedCount, f.FirstSeen, f.Tags, f.Owner, f.Codeowners = ex.ReopenedCount+1, ex.FirstSeen, ex.Tags, ex.Owner, ex.Codeowners
+					f.ReopenedCount, f.FirstSeen, f.Tags, f.Owner, f.Codeowners, f.Team = ex.ReopenedCount+1, ex.FirstSeen, ex.Tags, ex.Owner, ex.Codeowners, ex.Team
 				}
 				items = append(items, it)
 			} else {
