@@ -178,6 +178,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("POST /api/v1/findings/bulk", a.handleBulkTriage)
 	routes.HandleFunc("GET /api/v1/findings/{id}/events", a.handleFindingEvents)
 	routes.HandleFunc("POST /api/v1/gate", a.handleGate) // D26
+	routes.HandleFunc("GET /api/v1/gate-verdicts", a.handleListGateVerdicts)
 	routes.HandleFunc("POST /api/v1/risk-acceptances", a.handleRequestAcceptance)
 	routes.HandleFunc("GET /api/v1/risk-acceptances", a.handleListAcceptances)
 	routes.HandleFunc("GET /api/v1/risk-acceptances/{id}", a.handleGetAcceptance)

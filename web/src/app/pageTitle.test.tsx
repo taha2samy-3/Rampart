@@ -27,7 +27,7 @@ describe('the heading of a screen', () => {
 // Every inner tab has its own icon beside its name: no two in one row look the same.
 describe('the tabs inside a screen', () => {
   it.each([
-    ['/ingestion', ['Runs', 'From storage', 'From the cluster']],
+    ['/ingestion', ['Runs', 'From storage', 'From the cluster', 'CI gate']],
     ['/parsers', ['Parsers', 'SBOM parsers', 'Analyzers']],
     ['/feeds', ['Feeds', 'Package registries']],
     ['/inventory', ['Assets', 'Packages']],

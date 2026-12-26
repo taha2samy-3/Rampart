@@ -155,3 +155,7 @@ export const IconPause = (p: P) => (
 export const IconFlag = (p: P) => (
   <svg {...base(p)}><path d="M3.5 14V2.5M3.5 3h9L10.25 6l2.25 3h-9" /></svg>
 );
+/** The CI gate: two posts and the bars between them. */
+export const IconGate = (p: P) => (
+  <svg {...base(p)}><path d="M2.75 14V2.5M13.25 14V2.5M2.75 5h10.5M2.75 9.5h10.5M8 5v4.5" /></svg>
+);

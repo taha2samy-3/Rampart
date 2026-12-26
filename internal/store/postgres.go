@@ -1317,8 +1317,8 @@ func (s *PostgresStore) RecordRunScope(ctx context.Context, scope *domain.Ingest
 func (s *PostgresStore) RecordRunResult(ctx context.Context, result *domain.IngestRunResult) error {
 	return s.withTenantTx(ctx, result.TenantID, func(tx pgx.Tx) error {
 		query := `
-			INSERT INTO ingest_run_result (id, tenant_id, ingest_run_id, finding_key, is_new, is_fixed, severity, category, location, raw_payload, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
+			INSERT INTO ingest_run_result (id, tenant_id, ingest_run_id, finding_key, is_new, is_fixed, severity, category, location, raw_payload, created_at, title)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`
 
 		locJSON, _ := json.Marshal(result.Location)
 		createdAt := result.CreatedAt
@@ -1328,7 +1328,7 @@ func (s *PostgresStore) RecordRunResult(ctx context.Context, result *domain.Inge
 
 		_, err := tx.Exec(ctx, query,
 			domain.NewID(), result.TenantID, result.IngestRunID, result.FindingKey, result.IsNew, result.IsFixed,
-			string(result.Severity), string(result.Category), locJSON, result.RawPayload, createdAt,
+			string(result.Severity), string(result.Category), locJSON, result.RawPayload, createdAt, result.Title,
 		)
 		return err
 	})
@@ -2122,9 +2122,9 @@ func (s *PostgresStore) ReplaceRunResults(ctx context.Context, tenantID, runID u
 			if at.IsZero() {
 				at = time.Now().UTC()
 			}
-			batch.Queue(`INSERT INTO ingest_run_result (id, tenant_id, ingest_run_id, finding_key, is_new, is_fixed, severity, category, location, raw_payload, created_at, gate_policy, gate_reason)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-				domain.NewID(), tenantID, runID, r.FindingKey, r.IsNew, r.IsFixed, string(r.Severity), string(r.Category), loc, r.RawPayload, at, nonEmpty(r.GatePolicy), nonEmpty(r.GateReason))
+			batch.Queue(`INSERT INTO ingest_run_result (id, tenant_id, ingest_run_id, finding_key, is_new, is_fixed, severity, category, location, raw_payload, created_at, gate_policy, gate_reason, title)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+				domain.NewID(), tenantID, runID, r.FindingKey, r.IsNew, r.IsFixed, string(r.Severity), string(r.Category), loc, r.RawPayload, at, nonEmpty(r.GatePolicy), nonEmpty(r.GateReason), r.Title)
 		}
 		return sendBatch(ctx, tx, batch, "replace run results")
 	})
@@ -2134,7 +2134,7 @@ func (s *PostgresStore) ReplaceRunResults(ctx context.Context, tenantID, runID u
 func (s *PostgresStore) ListRunResults(ctx context.Context, tenantID, runID uuid.UUID) ([]*domain.IngestRunResult, error) {
 	var out []*domain.IngestRunResult
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT finding_key, is_new, is_fixed, severity, category, location, created_at, coalesce(gate_policy, ''), coalesce(gate_reason, '')
+		rows, err := tx.Query(ctx, `SELECT finding_key, is_new, is_fixed, severity, category, location, created_at, coalesce(gate_policy, ''), coalesce(gate_reason, ''), title
 			FROM ingest_run_result WHERE tenant_id = $1 AND ingest_run_id = $2 ORDER BY is_new DESC, finding_key`, tenantID, runID)
 		if err != nil {
 			return err
@@ -2144,7 +2144,7 @@ func (s *PostgresStore) ListRunResults(ctx context.Context, tenantID, runID uuid
 			r := &domain.IngestRunResult{TenantID: tenantID, IngestRunID: runID}
 			var sev, cat string
 			var loc []byte
-			if err := rows.Scan(&r.FindingKey, &r.IsNew, &r.IsFixed, &sev, &cat, &loc, &r.CreatedAt, &r.GatePolicy, &r.GateReason); err != nil {
+			if err := rows.Scan(&r.FindingKey, &r.IsNew, &r.IsFixed, &sev, &cat, &loc, &r.CreatedAt, &r.GatePolicy, &r.GateReason, &r.Title); err != nil {
 				return err
 			}
 			r.Severity, r.Category = domain.Severity(sev), domain.FindingCategory(cat)

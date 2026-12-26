@@ -3178,7 +3178,7 @@ func newFinding(scope CloseScope, applicationID uuid.UUID, rec StagedRecord, can
 }
 
 func freshResult(tenant, run uuid.UUID, rec StagedRecord) *domain.IngestRunResult {
-	return &domain.IngestRunResult{TenantID: tenant, IngestRunID: run, FindingKey: rec.FindingKey, IsNew: true,
+	return &domain.IngestRunResult{TenantID: tenant, IngestRunID: run, FindingKey: rec.FindingKey, IsNew: true, Title: rec.Title,
 		Severity: rec.Severity, Category: rec.Category, Location: rec.Location, CreatedAt: rec.SeenAt}
 }
 

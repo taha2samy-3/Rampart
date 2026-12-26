@@ -1,4 +1,4 @@
-import { IconCluster, IconFeeds, IconIngestion } from '@/components/icons';
+import { IconCluster, IconFeeds, IconGate, IconIngestion } from '@/components/icons';
 import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -25,6 +25,7 @@ import {
   Tr,
 } from '@/components';
 import { RunInspector } from '@/features/run-inspector/RunInspector';
+import { GateVerdicts } from '@/features/gate/GateVerdicts';
 import { ClusterSourcesView } from './ClusterSourcesView';
 import { StorageReportsView } from './StorageReportsView';
 import { UploadDialog } from './UploadDialog';
@@ -35,11 +36,13 @@ import { absoluteDateTime, shortId, workloadText } from '@/lib/format';
 const HIDE_NARROW = '@max-[731px]/list:hidden';
 const HIDE_NARROWER = '@max-[594px]/list:hidden';
 
-type Tab = 'runs' | 'storage' | 'cluster';
+type Tab = 'runs' | 'storage' | 'cluster' | 'gate';
 const PANEL = 'flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden';
 
 export interface IngestionSearch {
   sel?: string;
+  /** Without it: the runs. */
+  tab?: 'storage' | 'cluster' | 'gate';
 }
 
 /** Where a run came from, as one short line: the machine, the workload of a cluster, or repository and branch, else the image, else the scanner. */
@@ -62,7 +65,7 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>('runs');
+  const tab: Tab = search.tab ?? 'runs';
   useEffect(() => {
     document.title = `${t('ingestion.title')} - Rampart`;
   }, [t]);
@@ -198,7 +201,7 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
   }
 
   return (
-    <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex h-full min-h-0 flex-col">
+    <Tabs value={tab} onValueChange={(v) => void navigate({ to: '/ingestion', search: v === 'runs' ? {} : { tab: v as IngestionSearch['tab'] }, replace: true })} className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-4 py-2">
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-6 gap-y-1">
           <PageTitle nav="ingestion">{t('ingestion.title')}</PageTitle>
@@ -206,6 +209,7 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
             <TabsTrigger value="runs" icon={IconIngestion}>{t('ingestion.tabRuns')}</TabsTrigger>
             <TabsTrigger value="storage" icon={IconFeeds}>{t('ingestion.tabStorage')}</TabsTrigger>
             <TabsTrigger value="cluster" icon={IconCluster}>{t('ingestion.tabCluster')}</TabsTrigger>
+            <TabsTrigger value="gate" icon={IconGate}>{t('gate.tab')}</TabsTrigger>
           </TabsList>
         </div>
         <Button variant="secondary" onClick={() => setUploadOpen(true)}>
@@ -214,7 +218,8 @@ export function IngestionRoute({ search }: { search: IngestionSearch }) {
       </div>
 
       <TabsContent value="cluster" className={PANEL}><ClusterSourcesView /></TabsContent>
-      <TabsContent value="storage" className={PANEL}><StorageReportsView onOpenRun={() => setTab('runs')} /></TabsContent>
+      <TabsContent value="gate" className={cn(PANEL, 'overflow-y-auto px-4 py-4')}><GateVerdicts /></TabsContent>
+      <TabsContent value="storage" className={PANEL}><StorageReportsView /></TabsContent>
       <TabsContent value="runs" className={cn(PANEL, 'tablet:flex-row')}>
         <section aria-label={t('ingestion.title')} className="@container/list flex min-h-0 min-w-0 flex-1 basis-3/5 flex-col tablet:basis-auto">
           {list}

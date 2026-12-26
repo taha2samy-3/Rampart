@@ -256,6 +256,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gate-verdicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the CI gate answered for each build, the one asked last first
+         * @description A build asked again with the same result keeps its row, and asked_at moves. An answer that only says that reports are still awaited is not kept. Verdicts are kept for 90 days.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The id of an application that the build reported on */
+                    application?: string;
+                    outcome?: "passed" | "blocked" | "run_failed" | "not_read" | "timed_out";
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GateVerdictsResponse"];
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/risk-acceptances": {
         parameters: {
             query?: never;
@@ -10954,6 +11044,54 @@ export interface components {
             from_codeowners?: boolean;
             /** @description The team of the application; "" gives the choice back to its resource or its Backstage entity */
             assigned_team?: string;
+        };
+        GateApplication: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        GateBlocking: {
+            /** Format: uuid */
+            finding_id?: string;
+            key: string;
+            path?: string;
+            policy?: string;
+            reason?: string;
+            /** Format: uuid */
+            run: string;
+            severity: string;
+            title?: string;
+        };
+        GateVerdict: {
+            applications: components["schemas"]["GateApplication"][];
+            asked: number;
+            /** Format: date-time */
+            asked_at: string;
+            blocking: components["schemas"]["GateBlocking"][];
+            blocking_count: number;
+            branch?: string;
+            commit?: string;
+            /** Format: date-time */
+            created_at: string;
+            existing: number;
+            expected: string[];
+            fail_on: string;
+            fixed: number;
+            /** Format: uuid */
+            id: string;
+            image_digest?: string;
+            new: number;
+            outcome: string;
+            pipeline_url?: string;
+            reasons: string[];
+            repository?: string;
+            runs: string[];
+            /** Format: uuid */
+            scan_source_id: string;
+        };
+        GateVerdictsResponse: {
+            items: components["schemas"]["GateVerdict"][];
+            next_cursor?: string;
         };
     };
     responses: never;

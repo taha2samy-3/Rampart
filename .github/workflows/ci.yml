@@ -248,6 +248,8 @@ jobs:
         run: hack/helm-tests/workers.sh
       - name: package registries (D263)
         run: hack/helm-tests/registries.sh
+      - name: A parser that is off needs no module (D266)
+        run: hack/helm-tests/parser-switch.sh
       - uses: sigstore/cosign-installer@v3.7.0
       - name: Every pinned parser module is signed by its repository's CI (A18, D185)
         run: hack/verify-module-signatures.sh

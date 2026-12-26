@@ -237,6 +237,7 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `GET /findings/{id}/events` | Finding audit and state transition timeline |
 | `GET /findings/{id}/running` | Where the image of a finding runs, or what was built from its repository (D238) |
 | `POST /gate` | CI gate evaluation against uploaded scanner runs |
+| `GET /gate-verdicts` | What the CI gate answered for each build, the one asked last first |
 | `GET /groups` | The finding groups and the campaigns of the tenant, each with its progress |
 | `POST /groups` | Create group |
 | `DELETE /groups/{id}` | Delete group |

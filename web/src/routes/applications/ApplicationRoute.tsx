@@ -1,4 +1,5 @@
-import { IconGraph, IconIngestion, IconOverview, IconPackage, IconPeople, IconPolicies, IconScales, IconShieldCheck, IconVulnerabilities } from '@/components/icons';
+import { IconGate, IconGraph, IconIngestion, IconOverview, IconPackage, IconPeople, IconPolicies, IconScales, IconShieldCheck, IconVulnerabilities } from '@/components/icons';
+import { GateVerdicts } from '@/features/gate/GateVerdicts';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -27,7 +28,7 @@ import { ApplicationSourcesSection } from './ApplicationSourcesSection';
 import { thresholdsFrom, toBand } from '@/lib/band';
 import { absoluteDate, dueShort, shortAge } from '@/lib/format';
 
-export type AppTab = 'overview' | 'cves' | 'sbom' | 'graph' | 'licenses' | 'attest' | 'sources' | 'ownership' | 'settings';
+export type AppTab = 'overview' | 'cves' | 'sbom' | 'graph' | 'licenses' | 'attest' | 'sources' | 'builds' | 'ownership' | 'settings';
 
 /** One application: where it stands, its deadlines, how fast things get fixed, its worst findings and its coverage. */
 export function ApplicationRoute({ id, search }: { id: string; search?: { tab?: string } }) {
@@ -59,7 +60,7 @@ export function ApplicationRoute({ id, search }: { id: string; search?: { tab?: 
 
 function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string } }) {
   const navigate = useNavigate();
-  const tab: AppTab = search?.tab && ['overview', 'cves', 'sbom', 'graph', 'licenses', 'attest', 'sources', 'ownership', 'settings'].includes(search.tab)
+  const tab: AppTab = search?.tab && ['overview', 'cves', 'sbom', 'graph', 'licenses', 'attest', 'sources', 'builds', 'ownership', 'settings'].includes(search.tab)
     ? (search.tab as AppTab)
     : 'overview';
 
@@ -151,6 +152,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
               <TabsTrigger value="sources" icon={IconIngestion}>
                 {t('apps.tabSources', { defaultValue: 'Sources' })}
               </TabsTrigger>
+              <TabsTrigger value="builds" icon={IconGate}>{t('gate.tabBuilds')}</TabsTrigger>
               <TabsTrigger value="ownership" icon={IconPeople}>{t('ownership.tab')}</TabsTrigger>
               <TabsTrigger value="settings" icon={IconPolicies}>{t('appSettings.tab')}</TabsTrigger>
             </TabsList>
@@ -263,6 +265,10 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
 
             <TabsContent value="sources" className="mt-4 focus-visible:outline-none">
               <ApplicationSourcesSection app={app} />
+            </TabsContent>
+
+            <TabsContent value="builds" className="mt-4 focus-visible:outline-none">
+              <GateVerdicts application={app.id} />
             </TabsContent>
 
             <TabsContent value="ownership" className="mt-4 focus-visible:outline-none">

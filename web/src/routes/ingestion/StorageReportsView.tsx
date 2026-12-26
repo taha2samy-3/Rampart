@@ -13,7 +13,7 @@ const HIDE_NARROW = '@max-[731px]/list:hidden';
 const CLEAR = new Set(['ObjectNotFound', 'QuotaExceeded', 'UnknownParser', 'ParserUnavailable', 'ApplicationNotFound', 'ObjectStorageNotConfigured', 'SHA256Mismatch']);
 
 /** The reports the tenant asked for from object storage (ReportIngest, D177): the run each became, or why it has none. */
-export function StorageReportsView({ onOpenRun }: { onOpenRun: () => void }) {
+export function StorageReportsView() {
   const { t } = useTranslation();
   const q = useQuery({ queryKey: qk.runs.fromStorage(), queryFn: ({ signal }) => listReportIngests(signal) });
   if (q.isPending) {
@@ -47,7 +47,7 @@ export function StorageReportsView({ onOpenRun }: { onOpenRun: () => void }) {
                   {r.object_key && <span className="block break-all font-mono text-13 text-ink-2">{r.object_key}</span>}
                   {r.application && <span className="block text-14 text-ink-2 [overflow-wrap:anywhere]">{t('storageReports.forApplication', { application: r.application, parser: r.parser })}</span>}
                 </Td>
-                <Td className="whitespace-normal py-2"><State item={r} onOpenRun={onOpenRun} /></Td>
+                <Td className="whitespace-normal py-2"><State item={r} /></Td>
                 <Td className={cn('whitespace-nowrap font-mono text-14 text-ink-2', HIDE_NARROW)}>{absoluteDateTime(r.updated_at)}</Td>
               </Tr>
             ))}
@@ -64,14 +64,14 @@ export function StorageReportsView({ onOpenRun }: { onOpenRun: () => void }) {
   );
 }
 
-function State({ item: r, onOpenRun }: { item: ReportIngestItem; onOpenRun: () => void }) {
+function State({ item: r }: { item: ReportIngestItem }) {
   const { t } = useTranslation();
   if (r.state === 'started') {
     if (!r.run_id || !r.run_status) return <>{t('storageReports.runRemoved')}</>;
     return (
       <>
         <span className={r.run_status === 'failed' ? 'font-semibold' : undefined}>{t(`ingestion.status.${r.run_status}`)}</span>{' '}
-        <Link to="/ingestion" search={{ sel: r.run_id }} onClick={onOpenRun} className="text-accent underline" aria-label={t('storageReports.openRunOf', { name: r.name })}>
+        <Link to="/ingestion" search={{ sel: r.run_id }} className="text-accent underline" aria-label={t('storageReports.openRunOf', { name: r.name })}>
           {t('storageReports.openRun')}
         </Link>
       </>

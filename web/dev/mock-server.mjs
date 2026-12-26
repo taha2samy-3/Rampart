@@ -1429,6 +1429,36 @@ const server = http.createServer((req, res) => {
       const results = feedParam ? allResults.filter((r) => r.name === feedParam) : allResults;
       return json(res, { tested_at: new Date().toISOString(), results });
     }
+    if (p === '/api/v1/gate-verdicts') {
+      if (scenario === 'error') return problem(res, 500, 'The verdicts of the CI gate could not be read', '');
+      const at = (min) => new Date(Date.now() - min * 60_000).toISOString();
+      const [shop, billing] = APP_ROWS;
+      const app = (a) => ({ id: a.id, name: a.name });
+      const run = (i) => RUNS[i % RUNS.length].id;
+      const v = (n, a, outcome, min, more = {}) => ({
+        id: `9a7e0000-0000-4000-8000-00000000000${n}`, scan_source_id: 'c0000000-0000-4000-8000-000000000001', commit: `${n}f3a9c27d51b8e604a2c97d0b3e5f1846cad72${n}0`,
+        repository: `github.com/acme/${a.slug}`, branch: `refs/pull/${410 + n}/merge`, pipeline_url: `https://ci.example.com/acme/${a.slug}/runs/${8800 + n}`,
+        applications: [app(a)], runs: [run(n), run(n + 1)], expected: ['semgrep', 'trivy'], fail_on: 'high', outcome, reasons: [], new: 0, fixed: 0, existing: 41,
+        blocking_count: 0, blocking: [], asked: 1, created_at: at(min), asked_at: at(min), ...more,
+      });
+      const items = dataMode === 'empty' ? [] : [
+        v(6, shop, 'passed', 4, { new: 2, fixed: 1, reasons: ['no new or reactivated finding at high or above'] }),
+        v(5, shop, 'blocked', 26, {
+          commit: v(6, shop, 'passed', 0).commit.replace('6f3a', '5e1b'), branch: 'refs/pull/416/merge', new: 4, asked: 3, created_at: at(41), blocking_count: 3,
+          reasons: ['2 new or reactivated finding(s) at high or above', '1 new or reactivated finding(s) blocked by the policy security/no-new-secrets: a secret must not be merged'],
+          blocking: [
+            { key: 'k1'.padEnd(64, '0'), title: 'SQL query built from request input', severity: 'critical', path: 'services/orders/search.go', run: run(5) },
+            { key: 'k2'.padEnd(64, '0'), title: 'CVE-2026-2359 in multer 1.4.5', severity: 'high', path: 'package-lock.json', run: run(6), finding_id: ALL.find((r) => r.finding.title.includes('multer')).finding.id },
+            { key: 'k3'.padEnd(64, '0'), title: 'API key in a test fixture', severity: 'medium', path: 'test/fixtures/payment.json', run: run(5), policy: 'security/no-new-secrets', reason: 'a secret must not be merged' },
+          ],
+        }),
+        v(4, billing, 'run_failed', 95, { branch: 'main', runs: [run(4)], existing: 0, reasons: ['trivy: the run failed (parse_failed)'] }),
+        v(3, billing, 'timed_out', 190, { applications: [], runs: [], branch: '', repository: '', pipeline_url: '', existing: 0, expected: ['trivy', 'sbom'], reasons: ['waiting for trivy: no run uploaded yet', 'waiting for sbom: no run uploaded yet', 'timeout'] }),
+        v(2, billing, 'passed', 1500, { branch: 'release/2.8', fail_on: 'critical', fixed: 3 }),
+      ];
+      const q = url.searchParams;
+      return json(res, { items: items.filter((x) => (!q.get('outcome') || x.outcome === q.get('outcome')) && (!q.get('application') || x.applications.some((a) => a.id === q.get('application')))) });
+    }
     if (p === '/api/v1/jobs') {
       const at = (s) => new Date(Date.now() + s * 1000).toISOString();
       const app = { shop: APP_ROWS[0], billing: APP_ROWS[1], store: APP_ROWS[2], platform: APP_ROWS[3] };

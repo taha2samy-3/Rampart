@@ -276,7 +276,7 @@ installed by the two dependency charts; these keys hold their switches and how t
 | Key | Default | What it does |
 |---|---|---|
 | `parsers.defaultParsers.enabled` | `true` | Install the 21 default report parsers (the `rampart-parsers` chart). `false` installs none, and also stops that chart from rendering. |
-| `parsers.defaultParsers.<name>.enabled` | `true` | One switch for each of: `sarif`, `trivy`, `grype`, `semgrep`, `gitleaks`, `trufflehog`, `checkov`, `snyk`, `sonarqube`, `kubebench`, `prowler`, `gitlab`, `dependencycheck`, `trivyoperator`, `policyreport`, `actionlint`, `eslint` (WASM), and `bandit`, `zap`, `nuclei`, `genericjson` (Lua). `false` leaves that parser out. |
+| `parsers.defaultParsers.<name>.enabled` | `true` | One switch for each of: `sarif`, `trivy`, `grype`, `semgrep`, `gitleaks`, `trufflehog`, `checkov`, `snyk`, `sonarqube`, `kubebench`, `prowler`, `gitlab`, `dependencycheck`, `trivyoperator`, `policyreport`, `actionlint`, `eslint` (WASM), and `bandit`, `zap`, `nuclei`, `genericjson` (Lua). `false` leaves that parser out, and it then needs no entry in `parsers.modules`. |
 | `sbomParsers.defaultSBOMParsers.enabled` | `true` | Install the 4 default SBOM readers (the `rampart-sbom-parsers` chart). |
 | `sbomParsers.defaultSBOMParsers.<name>.enabled` | `true` | `cyclonedx`, `spdx`, `syft`, `openvex`. |
 | `sbomParsers.defaultSBOMParsers.cyclonedx.extractVulnerabilities` | `false` | Turn the vulnerabilities a CycloneDX document states (a VDR) into findings, besides filling the inventory. Off: an SBOM is assets, and what is found in it is the matcher's work (D131). |

@@ -24,6 +24,7 @@ export function invalidateTopic(qc: QueryClient, topic: string) {
       break;
     case 'ingests':
       inv(qk.runs.all());
+      inv(qk.gateVerdicts.all());
       inv(qk.overview());
       inv(qk.limits());
       inv(qk.jobs());
