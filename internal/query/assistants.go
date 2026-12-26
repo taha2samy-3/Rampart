@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/store"
 )
@@ -39,10 +40,16 @@ func (a *API) assistants(w http.ResponseWriter, r *http.Request) (st assistantSt
 		problem(w, http.StatusNotImplemented, "unsupported", "Assistants need PostgreSQL")
 		return nil, tenantID, nil, false
 	}
-	if !user.Role.Permissions().Has(domain.PermAdminister) && !a.scopeOf(r.Context(), tenantID, user).AllowsTenant(domain.PermAdminister) {
-		own = &user.UserID
+	return st, tenantID, a.ownOnly(r.Context(), tenantID, user), true
+}
+
+// ownOnly is nil for an administrator, who sees what everybody has, and the caller for everyone else.
+func (a *API) ownOnly(ctx context.Context, tenantID uuid.UUID, user *auth.ContextUser) *uuid.UUID {
+	if user.Role.Permissions().Has(domain.PermAdminister) || a.scopeOf(ctx, tenantID, user).AllowsTenant(domain.PermAdminister) {
+		return nil
 	}
-	return st, tenantID, own, true
+	person := user.Person()
+	return &person
 }
 
 // handleListAssistants handles GET /api/v1/assistants.

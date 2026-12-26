@@ -433,6 +433,8 @@ func runLogout(args []string, out io.Writer) error {
 	var creds map[string]string
 	_ = json.Unmarshal(data, &creds)
 	server := creds["server"]
+	// The token is good for 30 days wherever it was copied to, so it ends at the server and not only here (D268).
+	ended := endToken(server, creds["token"])
 
 	if err := os.Remove(cfgPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("logout: failed to remove credentials file: %w", err)
@@ -442,6 +444,30 @@ func runLogout(args []string, out io.Writer) error {
 		_, _ = fmt.Fprintf(out, "Successfully logged out. Removed credentials for %s.\n", server)
 	} else {
 		_, _ = fmt.Fprintln(out, "Successfully logged out. Removed stored credentials.")
+	}
+	if ended != nil {
+		_, _ = fmt.Fprintf(out, "The token was not ended at the server: %v.\nEnd it in the web application: Administration, API tokens.\n", ended)
+	}
+	return nil
+}
+
+// endToken ends a token at the server that made it. A token that the server refuses is over already.
+func endToken(server, token string) error {
+	if server == "" || token == "" {
+		return nil
+	}
+	req, err := http.NewRequest(http.MethodDelete, strings.TrimRight(server, "/")+"/api/v1/tokens/current", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusNoContent && res.StatusCode != http.StatusUnauthorized {
+		return fmt.Errorf("it answered %s", res.Status)
 	}
 	return nil
 }

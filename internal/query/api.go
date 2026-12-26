@@ -299,6 +299,11 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/reports", a.handleListReports)       // D241
 	routes.HandleFunc("GET /api/v1/assistants", a.handleListAssistants) // D242
 	routes.HandleFunc("DELETE /api/v1/assistants/{id}", a.handleDisconnectAssistant)
+	routes.HandleFunc("GET /api/v1/sessions", a.handleListSignIns) // D268
+	routes.HandleFunc("DELETE /api/v1/sessions/{id}", a.handleEndSignIn)
+	routes.HandleFunc("GET /api/v1/tokens", a.handleListAccessTokens)
+	routes.HandleFunc("DELETE /api/v1/tokens/current", a.handleEndCurrentToken)
+	routes.HandleFunc("DELETE /api/v1/tokens/{id}", a.handleEndAccessToken)
 	routes.HandleFunc("GET /api/v1/reports/pdf", a.handleMakeReport)
 	routes.HandleFunc("GET /api/v1/reports/{id}/pdf", a.handleReportFile)
 	routes.HandleFunc("GET /api/v1/dedup-policies", a.handleListDedupPolicies)

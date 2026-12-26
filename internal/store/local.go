@@ -72,7 +72,7 @@ func (s *PostgresStore) RecordLocalLogin(ctx context.Context, tenantID, id uuid.
 	return locked, err
 }
 
-// SetLocalAdminPassword replaces the hash, clears the lock, and ends every session of the account in
+// SetLocalAdminPassword replaces the hash, clears the lock, and ends every session and token of the account in
 // the same transaction: after a password change nobody keeps a session opened with the old one.
 func (s *PostgresStore) SetLocalAdminPassword(ctx context.Context, tenantID uuid.UUID, username, passwordHash string) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -89,6 +89,9 @@ func (s *PostgresStore) SetLocalAdminPassword(ctx context.Context, tenantID uuid
 		if userID != nil {
 			if _, err = tx.Exec(ctx, `DELETE FROM session WHERE tenant_id = $1 AND user_id = $2`, tenantID, *userID); err == nil {
 				_, err = tx.Exec(ctx, `DELETE FROM assistant_grant WHERE tenant_id = $1 AND user_id = $2`, tenantID, *userID)
+			}
+			if err == nil {
+				_, err = tx.Exec(ctx, `UPDATE api_token SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL`, tenantID, *userID)
 			}
 		}
 		return err

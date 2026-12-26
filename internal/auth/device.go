@@ -189,6 +189,7 @@ func (m *DeviceAuthManager) VerifyUserCode(ctx context.Context, rawUserCode stri
 		return fmt.Errorf("failed to generate token: %w", err)
 	}
 
+	record.UserID = user.Person()
 	if m.tokenStore != nil {
 		if err := m.tokenStore.SaveToken(ctx, record); err != nil {
 			return fmt.Errorf("failed to save token: %w", err)

@@ -1457,6 +1457,9 @@ func (s *PostgresStore) GetSBOM(ctx context.Context, tenantID, assetID uuid.UUID
 	return &sbom, components, nil
 }
 
+// tokenUseMark is how old the time of the last use of a token gets before it is written again: a busy pipeline does not write on every request.
+const tokenUseMark = 5 * time.Minute
+
 // LookupTokenByHash retrieves an API token record by its SHA-256 hash (D8).
 // It runs under the tenant's RLS context, so a token of another tenant is invisible.
 func (s *PostgresStore) LookupTokenByHash(ctx context.Context, tenantID uuid.UUID, tokenHash string) (*auth.TokenRecord, error) {
@@ -1468,17 +1471,35 @@ func (s *PostgresStore) LookupTokenByHash(ctx context.Context, tenantID uuid.UUI
 			scanSourceID  *uuid.UUID
 			rateLimit     *int
 			quota         *int64
+			userID        *uuid.UUID
+			held          string
+			unmarked      bool
 		)
+		// A person's token ends with their membership and with the person, as a session does (D268).
 		err := tx.QueryRow(ctx, `
-			SELECT id, tenant_id, name, encode(hash, 'hex'), role, scopes, expires_at, created_at, scan_source_id, rate_limit, quota
-			FROM api_token
-			WHERE tenant_id = $1 AND hash = decode($2, 'hex') AND revoked_at IS NULL`, tenantID, tokenHash).Scan(
-			&rec.ID, &rec.TenantID, &name, &rec.TokenHash, &roleStr, &rec.Scopes, &expiresAt, &rec.CreatedAt, &scanSourceID, &rateLimit, &quota)
+			SELECT t.id, t.tenant_id, t.name, encode(t.hash, 'hex'), t.role, t.scopes, t.expires_at, t.created_at, t.scan_source_id, t.rate_limit, t.quota,
+			       t.user_id, coalesce(m.role, ''), coalesce(t.last_used_at < now() - make_interval(secs => $3), TRUE) AND coalesce(t.expires_at > now(), TRUE)
+			FROM api_token t
+			LEFT JOIN app_user u ON u.id = t.user_id AND u.status = 'active'
+			LEFT JOIN tenant_member m ON m.tenant_id = t.tenant_id AND m.user_id = u.id
+			WHERE t.tenant_id = $1 AND t.hash = decode($2, 'hex') AND t.revoked_at IS NULL AND (t.user_id IS NULL OR m.user_id IS NOT NULL)`,
+			tenantID, tokenHash, tokenUseMark.Seconds()).Scan(
+			&rec.ID, &rec.TenantID, &name, &rec.TokenHash, &roleStr, &rec.Scopes, &expiresAt, &rec.CreatedAt, &scanSourceID, &rateLimit, &quota,
+			&userID, &held, &unmarked)
 		if err != nil {
 			return err
 		}
+		if unmarked {
+			if _, err := tx.Exec(ctx, `UPDATE api_token SET last_used_at = now() WHERE tenant_id = $1 AND id = $2`, tenantID, rec.ID); err != nil {
+				return err
+			}
+		}
 		rec.Subject = name
 		rec.Role = auth.Role(roleStr)
+		if userID != nil {
+			rec.UserID = *userID
+			rec.Role = auth.LowerRole(rec.Role, auth.Role(held))
+		}
 		rec.ScanSourceID = scanSourceID
 		rec.RateLimit = rateLimit
 		rec.Quota = quota
@@ -1499,8 +1520,8 @@ func (s *PostgresStore) LookupTokenByHash(ctx context.Context, tenantID uuid.UUI
 // SaveToken persists or updates an API token record (D8).
 func (s *PostgresStore) SaveToken(ctx context.Context, record *auth.TokenRecord) error {
 	query := `
-		INSERT INTO api_token (id, tenant_id, name, prefix, hash, role, scopes, expires_at, created_at, scan_source_id, rate_limit, quota)
-		VALUES ($1, $2, $3, $4, decode($5, 'hex'), $6, $7, $8, $9, $10, $11, $12)
+		INSERT INTO api_token (id, tenant_id, name, prefix, hash, role, scopes, expires_at, created_at, scan_source_id, rate_limit, quota, user_id)
+		VALUES ($1, $2, $3, $4, decode($5, 'hex'), $6, $7, $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (id) DO UPDATE SET
 			role = EXCLUDED.role,
 			scopes = EXCLUDED.scopes,
@@ -1529,7 +1550,7 @@ func (s *PostgresStore) SaveToken(ctx context.Context, record *auth.TokenRecord)
 	return s.withTenantTx(ctx, record.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, query,
 			record.ID, record.TenantID, record.Subject, prefix, record.TokenHash, string(record.Role),
-			scopes, expiresAt, createdAt, record.ScanSourceID, record.RateLimit, record.Quota,
+			scopes, expiresAt, createdAt, record.ScanSourceID, record.RateLimit, record.Quota, nullUUID(record.UserID),
 		)
 		return err
 	})
