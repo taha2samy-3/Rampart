@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
 	"rampart/internal/auth"
@@ -366,6 +367,30 @@ func TestRunTask_OnPostgreSQL(t *testing.T) {
 	if got := task(); got.RequestedAt != nil || got.LastOK == nil || !*got.LastOK {
 		t.Errorf("after it: %+v", got)
 	}
+	// A replica that saw the request, and got the lock only after another one had answered it.
+	older()
+	if code, body := ask(h.token, hourly.ID); code != http.StatusAccepted {
+		t.Fatalf("%d %s", code, body)
+	}
+	cfg := h.pool.Config()
+	looks := 0
+	cfg.PrepareConn = func(context.Context, *pgx.Conn) (bool, error) {
+		if looks++; looks == 2 { // the first is the look without the lock, the second takes the lock
+			hourly.IfAsked(ctx, f)
+		}
+		return true, nil
+	}
+	late, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer late.Close()
+	slow := hourly
+	slow.Pool = late
+	slow.IfAsked(ctx, f)
+	if looks != 2 || ran != 3 {
+		t.Errorf("%d looks, and one request made %d runs", looks, ran-2)
+	}
 	older()
 	hourly.Once(ctx, func(context.Context) {
 		if _, err := h.pool.Exec(ctx, `UPDATE scheduled_task SET started_at = now() - interval '6 minutes'`); err != nil {
@@ -527,12 +552,18 @@ func TestSilentSources_OnPostgreSQL(t *testing.T) {
 		t.Errorf("and stops again: %q", got)
 	}
 
-	// Reports that were never read are not a tool that stopped.
-	h.send("nightly", "sarif", []byte(`{"version":"2.1.0","runs":[{"tool":`), domain.UploadContext{Repository: "github.com/acme/never", Branch: "main"})
+	// Reports that were never read are not a tool that stopped. This source has no other report on the application.
+	source("broken", days(2))
+	h.send("broken", "sarif", []byte(`{"version":"2.1.0","runs":[{"tool":`), domain.UploadContext{Repository: "github.com/acme/silent", Branch: "main"})
 	if got := look(now.Add(4 * day)); len(got) != 0 {
 		t.Errorf("a tool whose report was never read: %q", got)
 	}
+	h.send("broken", "sarif", policyReport(t), domain.UploadContext{Repository: "github.com/acme/silent", Branch: "main"})
+	if got := look(now.Add(4 * day)); len(got) != 1 || !strings.Contains(got[0], "The source broken allows 2.") {
+		t.Errorf("and once one was read: %q", got)
+	}
 	source("nightly", days(30))
+	source("broken", days(30))
 	look(now.Add(4 * day))
 	if n := h.count(`SELECT count(*) FROM source_silence WHERE tenant_id = $1`, h.tenant); n != 0 {
 		t.Errorf("a longer silence is allowed now, and %d stay told", n)
