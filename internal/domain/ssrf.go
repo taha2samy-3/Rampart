@@ -268,7 +268,7 @@ func validateURL(rawURL string, allowlist *PlatformSSRFAllowlist, strictDNS bool
 	ips, err := net.LookupIP(hostname)
 	if err != nil {
 		if strictDNS {
-			return fmt.Errorf("%w: host %q does not resolve", ErrSSRFBlocked, hostname)
+			return fmt.Errorf("%w: host %q does not resolve: %w", ErrSSRFBlocked, hostname, err)
 		}
 		// Reconcile time: allow it; the dial-time guard resolves and checks again (D69).
 		return nil

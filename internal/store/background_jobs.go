@@ -34,13 +34,18 @@ const jobColumns = `
 	SELECT j.id, j.kind, j.state::text, j.attempt, j.max_attempts, j.attempted_at, j.finalized_at, j.scheduled_at,
 	       CASE j.kind WHEN 'parse' THEN r.scanner_family WHEN 'analyze_sbom' THEN j.args->>'analyzer_name' ELSE j.args->>'connector' END,
 	       r.id, a.id, a.name, a.slug,
-	       CASE j.kind WHEN 'parse' THEN r.error WHEN 'analyze_sbom' THEN (
-	           SELECT NULLIF(an.error, '') FROM sbom_analysis an
-	           WHERE an.tenant_id = $1 AND an.sbom_id = s.id AND an.analyzer_kind = j.args->>'analyzer_kind' AND an.analyzer_scope = j.args->>'analyzer_scope'
-	             AND an.analyzer_namespace = COALESCE(j.args->>'analyzer_namespace', '') AND an.analyzer_name = j.args->>'analyzer_name') END
+	       CASE j.kind WHEN 'parse' THEN r.error WHEN 'analyze_sbom' THEN NULLIF(an.error, '') END,
+	       CASE j.kind WHEN 'notify_delivery' THEN j.metadata->'output'->>'` + notifyReasonKey + `' END, ` + retryable + jobJoins
+
+// notifyReasonKey is jobs.NotifyReasonKey.
+const notifyReasonKey = "reason"
+
+const jobJoins = `
 	FROM picked j
 	LEFT JOIN ingest_run r ON j.kind = 'parse' AND r.tenant_id = $1 AND r.id = (j.args->>'ingest_run_id')::uuid
 	LEFT JOIN sbom s ON j.kind = 'analyze_sbom' AND s.tenant_id = $1 AND s.id = (j.args->>'sbom_id')::uuid
+	LEFT JOIN sbom_analysis an ON an.tenant_id = $1 AND an.sbom_id = s.id AND an.analyzer_kind = j.args->>'analyzer_kind' AND an.analyzer_scope = j.args->>'analyzer_scope'
+	      AND an.analyzer_namespace = COALESCE(j.args->>'analyzer_namespace', '') AND an.analyzer_name = j.args->>'analyzer_name'
 	LEFT JOIN asset t ON t.tenant_id = $1 AND t.id = s.asset_id
 	LEFT JOIN application a ON a.tenant_id = $1 AND a.id = COALESCE(r.application_id, t.application_id)`
 
@@ -132,8 +137,9 @@ func jobRows(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]domain.
 			attempted, finalized   *time.Time
 			scheduled              time.Time
 			name, app, slug, cause *string
+			reason                 *string
 		)
-		if err := rows.Scan(&j.ID, &kind, &state, &j.Attempt, &j.MaxAttempts, &attempted, &finalized, &scheduled, &name, &j.RunID, &j.ApplicationID, &app, &slug, &cause); err != nil {
+		if err := rows.Scan(&j.ID, &kind, &state, &j.Attempt, &j.MaxAttempts, &attempted, &finalized, &scheduled, &name, &j.RunID, &j.ApplicationID, &app, &slug, &cause, &reason, &j.CanRetry); err != nil {
 			return nil, err
 		}
 		for _, k := range jobKinds {
@@ -164,7 +170,7 @@ func jobRows(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]domain.
 			j.State, j.NextTryAt = domain.JobRetry, &scheduled
 		}
 		if j.State == domain.JobFailed || j.State == domain.JobRetry {
-			j.Error = deref(cause)
+			j.Error, j.Reason = deref(cause), deref(reason)
 		}
 		out = append(out, j)
 	}
@@ -181,10 +187,7 @@ func (s *PostgresStore) ScheduledTasks(ctx context.Context, tenantID uuid.UUID) 
 	at := map[string]int{}
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT t.id, t.every_seconds, t.started_at, t.ended_at, t.duration_ms, NOT (t.failed OR $1 = ANY(t.failed_tenants)), t.reason, t.steady_since, now(),
-			       EXISTS (SELECT 1 FROM pg_locks l WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
-			                 AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-			                 AND (l.classid::bigint << 32) | l.objid::bigint = t.lock_key)
+			SELECT t.id, t.every_seconds, t.started_at, t.ended_at, t.duration_ms, NOT (t.failed OR $1 = ANY(t.failed_tenants)), t.reason, t.steady_since, now(), `+taskRuns+`, t.requested_at, `+taskOffered+`
 			FROM scheduled_task t ORDER BY t.id`, tenantID)
 		if err != nil {
 			return err
@@ -198,7 +201,7 @@ func (s *PostgresStore) ScheduledTasks(ctx context.Context, tenantID uuid.UUID) 
 				reason         string
 				now            time.Time
 			)
-			if err := rows.Scan(&t.ID, &t.EverySeconds, &started, &ended, &t.DurationMs, &ok, &reason, &t.SteadySince, &now, &locked); err != nil {
+			if err := rows.Scan(&t.ID, &t.EverySeconds, &started, &ended, &t.DurationMs, &ok, &reason, &t.SteadySince, &now, &locked, &t.RequestedAt, &t.CanRun); err != nil {
 				return err
 			}
 			t.State, t.Runs = "idle", []domain.ScheduledTaskRun{}
@@ -219,6 +222,7 @@ func (s *PostgresStore) ScheduledTasks(ctx context.Context, tenantID uuid.UUID) 
 					t.State = "late"
 				}
 			}
+			t.CanRun = t.CanRun && !locked && t.RequestedAt == nil
 			at[t.ID] = len(out)
 			out = append(out, t)
 		}

@@ -275,7 +275,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	stopJobs := func() {}
 	// Notifications are one job per connector and message (docs/23 K4, D97): the worker resolves the connector and
 	// its secrets when it sends.
-	notifyWorker := &jobs.NotifyDeliveryWorker{Handle: func(ctx context.Context, a jobs.NotifyDeliveryArgs) error {
+	notifyWorker := &jobs.NotifyDeliveryWorker{Reason: connectors.SendReason, Handle: func(ctx context.Context, a jobs.NotifyDeliveryArgs) error {
 		var msg connectors.NotificationMessage
 		if err := json.Unmarshal(a.Message, &msg); err != nil {
 			return &jobs.PermanentError{Code: "bad_message", Err: err}
@@ -396,6 +396,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 
 	queryAPI := query.NewAPIWithAuth(storeBackend, feeds, authn)
+	if rq, ok := queue.(*jobs.RiverQueue); ok {
+		queryAPI.SetJobRetry(rq.RetryJobTx)
+	}
 	queryAPI.SetSSRFAllowlist(allowlist) // the connector dry-run validation applies the same scoped allowlist (D77, D82)
 	queryAPI.SetGateway(gw)
 	queryAPI.SetPublicURL(r.cfg.Server.PublicURL)

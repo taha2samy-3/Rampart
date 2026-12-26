@@ -31,6 +31,8 @@ type AnalyzerProbe func(ctx context.Context, target string, secure bool) (client
 type AnalysisDispatcher interface {
 	DispatchAnalyzer(ctx context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, trigger domain.AnalysisTrigger) (int, error)
 	DispatchAsset(ctx context.Context, tenantID, assetID uuid.UUID, trigger domain.AnalysisTrigger) (int, error)
+	// Retry queues one analysis that failed; false when it is already pending or running.
+	Retry(ctx context.Context, tenantID, sbomID uuid.UUID, ref domain.AnalyzerRef) (bool, error)
 }
 
 // SetAnalysisDispatcher lets a person ask for an analysis. Without one (analysis switched off) the two endpoints answer 409.
@@ -487,6 +489,11 @@ func (a *API) manualCooldownUntil(r *http.Request, tenantID, assetID uuid.UUID) 
 	if err != nil {
 		return nil
 	}
+	return a.cooldownOf(analyses)
+}
+
+// cooldownOf is when the last manual one of some analyses lets the next begin, or nil when it does now.
+func (a *API) cooldownOf(analyses []domain.SBOMAnalysis) *time.Time {
 	var last *time.Time
 	for _, an := range analyses {
 		if an.LastManualAt != nil && (last == nil || an.LastManualAt.After(*last)) {

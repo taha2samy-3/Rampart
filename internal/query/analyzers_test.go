@@ -478,3 +478,5 @@ func TestAnalyze_TheTriagerOfAnApplicationAsksForItsAssetsOnly(t *testing.T) {
 		t.Errorf("asked for: %v, want only %v", d.assets, own)
 	}
 }
+
+func (d *recordingDispatcher) Retry(context.Context, uuid.UUID, uuid.UUID, domain.AnalyzerRef) (bool, error) { return false, nil }

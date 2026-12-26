@@ -158,6 +158,12 @@ func (q *RiverQueue) EnqueueParseTx(ctx context.Context, tx pgx.Tx, args ParseJo
 	return err
 }
 
+// RetryJobTx puts a job that ended back in the queue, inside an open transaction. One that used up its attempts gets one more.
+func (q *RiverQueue) RetryJobTx(ctx context.Context, tx pgx.Tx, id int64) error {
+	_, err := q.client.JobRetryTx(ctx, tx, id)
+	return err
+}
+
 // AcquireTenantSlot enforces per-tenant queue concurrency using the tenant_queue_limit semaphore (D25 line 434).
 func AcquireTenantSlot(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, queueName string) (func(), error) {
 	if pool == nil || tenantID == uuid.Nil {

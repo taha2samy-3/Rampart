@@ -50,6 +50,7 @@ type API struct {
 	store         store.Store
 	feeds         *enrich.FeedStore
 	feedSync      FeedSyncer
+	jobRetry      store.JobRetry
 	pushTokenDir  string       // where a feed plugin's token file may be; empty is domain.FeedPushTokensDir (tests set a temp directory)
 	probeClient   *http.Client // the connection test of the feeds page; nil is the guarded feed client (enrich.NewFeedHTTPClient)
 	authn         *auth.Authenticator
@@ -314,6 +315,8 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/connectors/catalogue", a.handleConnectorCatalogue)
 	routes.HandleFunc("GET /api/v1/integration-packages", a.handleListPackages)
 	routes.HandleFunc("GET /api/v1/jobs", a.handleListJobs)
+	routes.HandleFunc("POST /api/v1/jobs/{id}/retry", a.handleRetryJob)
+	routes.HandleFunc("POST /api/v1/schedule/{id}/run", a.handleRunTask)
 	routes.HandleFunc("GET /api/v1/feeds", a.handleListFeeds)
 	routes.HandleFunc("POST /api/v1/feeds/test-connection", a.handleTestFeedsConnection)
 	routes.HandleFunc("GET /api/v1/feeds/test-connection", a.handleTestFeedsConnection)

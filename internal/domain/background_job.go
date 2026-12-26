@@ -22,6 +22,16 @@ const (
 	JobFailed  = "failed" // and not tried again
 )
 
+// Why a notification was not sent (D267).
+const (
+	SendRefused      = "refused"       // the service answered and did not take the message
+	SendNotReachable = "not_reachable" // nothing answered at the address
+	SendTimedOut     = "timed_out"
+	SendCredentials  = "credentials" // they are missing, or the service refused them
+	SendNotAllowed   = "not_allowed" // Rampart may not call the address (D69)
+	SendOther        = "other"
+)
+
 // BackgroundJob is one job of the queue.
 type BackgroundJob struct {
 	ID    int64  `json:"id"`
@@ -37,8 +47,12 @@ type BackgroundJob struct {
 	RunID       *uuid.UUID `json:"run_id,omitempty"`
 	Attempt     int        `json:"attempt"`
 	MaxAttempts int        `json:"max_attempts"`
-	// Error is what the run or the analysis says about its failure. A notification's is only in the server's log.
+	// Error is what the run or the analysis says about its failure. A notification has a Reason instead.
 	Error string `json:"error,omitempty"`
+	// Reason is the class of a notification's failure. The error can hold an address or a secret, so it is only in the server's log.
+	Reason string `json:"reason,omitempty"`
+	// CanRetry says that it failed for good and may be asked for again (D267).
+	CanRetry bool `json:"can_retry"`
 	// At is when it started (running) or when its last attempt ended.
 	At         time.Time  `json:"at"`
 	DurationMs *int64     `json:"duration_ms,omitempty"`
@@ -73,6 +87,9 @@ type ScheduledTask struct {
 	Reason     string     `json:"reason,omitempty"` // of a failure: database or other; the error itself is in the server's log
 	DurationMs *int64     `json:"duration_ms,omitempty"`
 	NextAt     *time.Time `json:"next_at,omitempty"`
+	// CanRun says that it may be asked for now, ahead of its time; RequestedAt that it was, and has not begun (D267).
+	CanRun      bool       `json:"can_run"`
+	RequestedAt *time.Time `json:"requested_at,omitempty"`
 	// SteadySince is since when it has come round without a gap, so that a task whose good runs are not listed can be drawn.
 	SteadySince *time.Time `json:"steady_since,omitempty"`
 	// Runs are those of the last day, the oldest first. Of a task that runs every few minutes only those that failed.
@@ -83,4 +100,21 @@ type ScheduledTask struct {
 type ScheduledTaskRun struct {
 	At time.Time `json:"at"`
 	OK bool      `json:"ok"`
+}
+
+// TaskNews is a scheduled task that a tenant is told about: it failed three times in a row, or it works again (Failures is 0).
+type TaskNews struct {
+	ID       string
+	Failures int
+	Reason   string
+}
+
+// SilentSource is a tool that reported on an application and stopped, for longer than its source allows.
+type SilentSource struct {
+	Source          string
+	ApplicationID   uuid.UUID
+	ApplicationName string
+	Tool            string
+	LastReportAt    time.Time
+	Days            int
 }

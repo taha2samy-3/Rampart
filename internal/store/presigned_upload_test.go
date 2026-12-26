@@ -45,6 +45,7 @@ type uploadHarness struct {
 	// processor is the one the queue uses.
 	processor *ingest.Processor
 	api       *query.API
+	queue     *jobs.RiverQueue
 	// formatHint is the format the harness declares at upload; empty lets the processor detect it.
 	formatHint string
 	syncer     *enrich.FeedSyncer
@@ -113,8 +114,9 @@ func newUploadHarness(t *testing.T) *uploadHarness {
 	api.SetScorer(h.scorer)
 	api.SetIntelSource(h.syncer)
 	api.SetObjectStore(h.objects)
+	api.SetJobRetry(queue.RetryJobTx)
 	api.RegisterRoutes(mux)
-	h.api = api
+	h.api, h.queue = api, queue
 	h.server = httptest.NewServer(mux)
 	t.Cleanup(h.server.Close)
 	return h

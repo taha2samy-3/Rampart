@@ -19,6 +19,9 @@ const (
 	NotifyAttestationEnding = "attestation_expiring" // a manual control's attestation ends in 14 days, then in 1 day (D123)
 	NotifyFeedSync          = "feed_sync"            // a feed sync round finished, every feed well
 	NotifyFeedSyncFailed    = "feed_sync_failed"     // a feed sync round finished with at least one feed failing
+	NotifyTaskFailing       = "task_failing"         // a scheduled task went wrong three times in a row (D267)
+	NotifyTaskRecovered     = "task_recovered"       // and it works again
+	NotifySourceSilent      = "source_silent"        // a tool stopped reporting on an application for longer than its source allows (D267)
 	NotifyAnalyzerError     = "analyzer_error"       // an analyzer failed on an SBOM through every retry; its findings are kept
 	NotifyCampaign          = "campaign"             // a campaign started, ends within 7 days, then within 1 day, or is late (D240)
 	NotifyReport            = "report"               // a scheduled report was made, or could not be (D241)
@@ -36,7 +39,7 @@ const (
 var ConnectorEvents = []string{
 	EventFindingCreated, EventDigest, NotifyCloseHeld, NotifySLADueSoon, NotifySLABreached, NotifyAcceptanceAsked,
 	NotifyAcceptanceEnding, NotifyAcceptanceEnded, NotifyAttestationEnding, NotifyCampaign, NotifyAutomation,
-	NotifyFeedSync, NotifyFeedSyncFailed,
+	NotifyFeedSync, NotifyFeedSyncFailed, NotifyTaskFailing, NotifyTaskRecovered, NotifySourceSilent,
 }
 
 // NotificationRecipient is how a notification names its one recipient: the same "user:<e-mail>" the API names the
