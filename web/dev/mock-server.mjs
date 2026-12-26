@@ -602,6 +602,10 @@ function componentHistory(base, track) {
   };
 }
 
+// What was asked for on the Jobs page.
+const retriedJobs = new Set();
+const askedTasks = new Set();
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const p = url.pathname;
@@ -1459,11 +1463,19 @@ const server = http.createServer((req, res) => {
       const q = url.searchParams;
       return json(res, { items: items.filter((x) => (!q.get('outcome') || x.outcome === q.get('outcome')) && (!q.get('application') || x.applications.some((a) => a.id === q.get('application')))) });
     }
+    if (/^\/api\/v1\/jobs\/\d+\/retry$/.test(p) && req.method === 'POST') { retriedJobs.add(Number(p.split('/')[4])); res.writeHead(202); return res.end(); }
+    if (/^\/api\/v1\/schedule\/\w+\/run$/.test(p) && req.method === 'POST') {
+      const id = p.split('/')[4];
+      if (id === 'retention') return json(res, { title: 'Too many requests', status: 429, detail: 'The task ran less than 5 minutes ago. Try again in 140 seconds.' }, 429);
+      askedTasks.add(id);
+      res.writeHead(202);
+      return res.end();
+    }
     if (p === '/api/v1/jobs') {
       const at = (s) => new Date(Date.now() + s * 1000).toISOString();
       const app = { shop: APP_ROWS[0], billing: APP_ROWS[1], store: APP_ROWS[2], platform: APP_ROWS[3] };
       const j = (id, kind, name, of, state, when, ms, more = {}) => ({
-        id, kind, name, state, attempt: 1, max_attempts: 5, at: at(when), duration_ms: ms,
+        id, kind, name, state, can_retry: state === 'failed', attempt: 1, max_attempts: 5, at: at(when), duration_ms: ms,
         ...(of ? { application_id: app[of].id, application_name: app[of].name, application_slug: app[of].slug } : {}), ...(kind === 'report' ? { run_id: RUNS[id % RUNS.length].id } : {}), ...more,
       });
       const recent = [
@@ -1472,12 +1484,13 @@ const server = http.createServer((req, res) => {
         j(43, 'analysis', 'sonatype-oss-index', 'billing', 'retry', -190, undefined, { attempt: 2, next_try_at: at(170), error: 'The analyzer did not answer in 30 s.' }),
         j(44, 'analysis', 'rampart', 'shop', 'done', -260, 5400),
         j(45, 'report', 'sonarqube', 'store', 'done', -540, 1900),
-        j(46, 'notification', 'on-call', '', 'failed', -1500, 800, { attempt: 8, max_attempts: 8 }),
+        j(46, 'notification', 'on-call', '', 'failed', -1500, 800, { attempt: 8, max_attempts: 8, reason: 'credentials' }),
         j(47, 'report', 'semgrep', 'billing', 'done', -2200, 2600),
         j(48, 'report', 'sarif', 'platform', 'failed', -4100, 300, { error: 'The report ends in the middle of a value.' }),
       ];
+      for (const [i, x] of recent.entries()) if (retriedJobs.has(x.id)) recent[i] = { ...x, state: 'done', can_retry: false, error: undefined, reason: undefined, at: at(-1) };
       const task = (id, every, last, ms, more = {}) => ({
-        id, every_seconds: every, state: 'idle', last_at: at(-last), last_ok: true, duration_ms: ms, next_at: at(every - last), steady_since: at(-86400 * 3),
+        id, every_seconds: every, can_run: every > 300 && id !== 'feeds' && !askedTasks.has(id), requested_at: askedTasks.has(id) ? at(0) : undefined, state: 'idle', last_at: at(-last), last_ok: true, duration_ms: ms, next_at: at(every - last), steady_since: at(-86400 * 3),
         runs: every > 300 ? Array.from({ length: Math.floor((86400 - last) / every) + 1 }, (_, i) => ({ at: at(-last - i * every), ok: true })).reverse() : [], ...more,
       });
       const compliance = task('compliance', 21600, 5400, 2100, { last_ok: false, reason: 'database' });

@@ -16,10 +16,11 @@ export const FREQUENT_S = 300;
 
 /**
  * The jobs come with the live stream. A notification and a scheduled task say nothing there, so an open page (slow) asks again
- * once a minute.
+ * once a minute, and every few seconds while a task that somebody asked for has not begun.
  */
 export const useJobs = (slow = false) => useQuery({
-  queryKey: qk.jobs(), queryFn: ({ signal }) => get<JobsResponse>('/api/v1/jobs', { signal }), retry: false, refetchInterval: slow ? 60_000 : false,
+  queryKey: qk.jobs(), queryFn: ({ signal }) => get<JobsResponse>('/api/v1/jobs', { signal }), retry: false,
+  refetchInterval: (q) => (!slow ? false : q.state.data?.schedule.some((s) => s.requested_at) ? 5_000 : 60_000),
 });
 
 export const sum = (d: JobsResponse, k: 'running' | 'waiting' | 'retrying') => d.lanes.reduce((n, q) => n + q[k], 0);

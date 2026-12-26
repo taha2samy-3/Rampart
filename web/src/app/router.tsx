@@ -214,7 +214,14 @@ const complianceRoute = createRoute({
 const reportsRoute = createRoute({ getParentRoute: () => appRoute, path: '/reports', component: ReportsRoute });
 const policiesRoute = createRoute({ getParentRoute: () => appRoute, path: '/policies', component: PoliciesRoute });
 const aboutRoute = createRoute({ getParentRoute: () => appRoute, path: '/about', component: AboutRoute });
-const jobsRoute = createRoute({ getParentRoute: () => appRoute, path: '/jobs', component: JobsRoute });
+const jobsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/jobs',
+  validateSearch: (s: Record<string, unknown>): { tab?: 'schedule' } => ({ tab: s.tab === 'schedule' ? 'schedule' : undefined }),
+  component: function Jobs() {
+    return <JobsRoute tab={jobsRoute.useSearch().tab} />;
+  },
+});
 const feedsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/feeds',

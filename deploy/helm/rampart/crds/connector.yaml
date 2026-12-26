@@ -86,6 +86,9 @@ spec:
                           - automation_policy
                           - feed_sync
                           - feed_sync_failed
+                          - task_failing
+                          - task_recovered
+                          - source_silent
                 ticketing:
                   type: object
                   description: Policy for automated ticket opening (docs/16 D70 B3).

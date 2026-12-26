@@ -5883,3 +5883,40 @@ Code: `internal/query/gate.go`. Test: `TestGate_StaysClosedWhenResultsCannotBeRe
 - As everywhere now, a member sees the builds of the whole tenant. The read restriction for each application has to cover this too.
 
 Migration 111. Code: `internal/domain/gate.go`, `internal/store/gate_verdict.go`, `internal/query/gate_verdicts.go`, `web/src/features/gate/GateVerdicts.tsx`. Tests: `TestGateVerdicts_*`, `TestGate_KeepsItsVerdict`, `web/src/features/gate/gate.test.tsx`, `web/e2e/gate.spec.ts`, `hack/helm-tests/parser-switch.sh`.
+
+## D267: a failed job can be tried again, a scheduled task can run now, and people are told when work stops (2026-12-26)
+
+**Context.** The Jobs page (D261) shows the background work, and nobody could act on it. A report that failed because its parser was missing had to be sent again by the pipeline. A notification that was not sent gave no reason. A task that failed every day, or a scanner that stopped, was seen only by somebody who opened the page.
+
+**Decision: acting.**
+
+| Decision | Why |
+|---|---|
+| `POST /api/v1/jobs/{id}/retry` for a job of the caller's tenant that failed for good. `can_retry` in the list says which. It needs `integrations.manage`, the permission that retries tickets. | It is the same act on another queue. |
+| A report: the run goes back to `queued` and the job to the queue in one transaction. | A run that says "queued" with no job behind it would wait for ever. |
+| Refused for a report that was removed, or whose bytes are not the declared ones. | Another attempt reads the same bytes. |
+| An analysis is asked for again through its claim, under the 5-minute cooldown, and its old job stays as it ended. | The sweep may have queued the same analysis since. The claim is what keeps it single. The cooldown counts for this analyzer only: it guards that analyzer's quota. |
+| `POST /api/v1/schedule/{id}/run` writes the request to `scheduled_task.requested_at`. Each loop looks every 15 seconds, and looks again when it holds the lock. | The server that answers may not be the one that runs the task (D243). The second look makes one request one run. |
+| It needs `feeds.sync`, at most one start in 5 minutes. | A run works for every tenant, as a sync of the feeds does. |
+| Not offered for a task that comes round within 5 minutes, nor for the feeds. | The first gains nothing. The Feeds page has a button for each feed. |
+
+**Decision: why a notification was not sent.** The class is kept with the job: `refused`, `not_reachable`, `timed_out`, `credentials`, `not_allowed` (the address guard of D69) or `other`. The text of the error can hold an address or a secret, so it stays in the log.
+
+**Decision: telling people.**
+
+| Decision | Why |
+|---|---|
+| `task_failing` after three failures in a row, once, and `task_recovered` at the first good run after it. | One failure is often a database that restarts. A message for each run would be ignored. |
+| Counted for each tenant. Tasks that begin to fail together are one message. | A task can fail for one tenant only. A slow database fails many tasks. |
+| Not for the feeds. | Every round of theirs is a message already. |
+| `source_silent` when a tool that reported on an application sends nothing for longer than `ingestionPolicy.maxSilenceDays`, once, until it reports again. A source that does not set it tells nobody. | How long is normal differs for each pipeline, so it is in the resource and not in the code. |
+| A tool counts once one of its reports was read. After that any report counts, also a failed one or one of a pull request. | The question is whether the scanner still sends. |
+
+All three are events that a connector may name in `spec.routing.events`.
+
+**Limits.**
+- A tool that reports on pull requests only, and no longer on the main branch, is not silent.
+- A report that failed half-way and is tried again counts what its first attempt stored as known, so those findings are not announced as new.
+- River removes a job that was given up after 7 days, and a cancelled one after a day. Then there is nothing to try again.
+
+Migration 112. Code: `internal/store/job_control.go`, `internal/store/job_alerts.go`, `internal/schedule/schedule.go`, `internal/connectors/reason.go`, `internal/scoring/job_alerts.go`, `internal/query/job_control.go`, `web/src/features/jobs/AskButton.tsx`. Tests: `TestRetryJob_*`, `TestRunTask_OnPostgreSQL`, `TestTaskAlerts_OnPostgreSQL`, `TestSilentSources_OnPostgreSQL`, `TestSendReason*`, `web/src/routes/jobs/jobs.test.tsx`, `web/e2e/background.spec.ts`.

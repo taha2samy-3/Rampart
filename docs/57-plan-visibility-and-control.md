@@ -1,6 +1,6 @@
 # 57. Plan: what the server does and the UI does not show or control
 
-Status: planned 2026-12-25. Done: the gate that passed when it could not read a run (D265), and pull request 1 (D266). The rest is not started. Four pull requests, one after the other. Each one updates this page when it is merged.
+Status: planned 2026-12-25. Done: the gate that passed when it could not read a run (D265), and pull requests 1 (D266) and 2 (D267). The rest is not started. Four pull requests, one after the other. Each one updates this page when it is merged.
 
 How the list was made: every route of `openapi.json`, every table and every notification kind was compared with the web app, after the Jobs page (D261).
 
@@ -36,7 +36,9 @@ Built as planned, with a fifth outcome, `not_read`, for what D265 refuses.
 
 **Tests**: each outcome; the read failure that must refuse; a build asked twice; two tenants; the ingest token refused; the limit of the list; the browser on a desktop and a phone.
 
-## Pull request 2: jobs, control and alerts
+## Pull request 2: jobs, control and alerts (done, D267)
+
+Built as planned, with a sixth reason, `not_allowed`, for an address that Rampart may not call.
 
 **Server**
 - `POST /api/v1/jobs/{id}/retry` for a job that ended in failure. Only the caller's tenant and only the three job kinds of the Jobs page. An analysis goes through its claim, so it cannot run twice.
@@ -46,7 +48,7 @@ Built as planned, with a fifth outcome, `not_read`, for what D265 refuses.
 - Notification kinds `task_failing` (three failures in a row, once) and `task_recovered`.
 - Notification kind `source_silent`: a tool that reported on an application and stopped. How long is allowed is set in a resource, not in code, and there is no notice when it is not set.
 
-**To decide while building**: which resource holds the allowed silence. `ScanSource` is the first candidate, because it already describes one source.
+**Decided while building**: `ScanSource` holds the allowed silence, in `ingestionPolicy.maxSilenceDays`. A `ClusterScanSource` takes the same policy.
 
 **Tests**: roles, another tenant's job, a job that runs or already succeeded, the five minutes, two replicas, one notice for a series of failures, no secret in the reason.
 

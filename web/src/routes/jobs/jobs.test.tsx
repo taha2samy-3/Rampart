@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,10 +19,13 @@ vi.mock('@tanstack/react-router', async (orig) => ({
   ),
 }));
 
+let held: string[] = [];
+vi.mock('@/app/useAccess', () => ({ useAccess: () => ({ can: (_: undefined, p: string) => held.includes(p) }) }));
+
 const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
-const job = (id: number, over: Partial<Job> = {}): Job => ({ id, kind: 'report', name: 'trivy', state: 'done', attempt: 1, max_attempts: 8, at: at(-3), ...over });
+const job = (id: number, over: Partial<Job> = {}): Job => ({ id, kind: 'report', name: 'trivy', state: 'done', can_retry: false, attempt: 1, max_attempts: 8, at: at(-3), ...over });
 const task = (id: string, over: Partial<ScheduledTask> = {}): ScheduledTask => ({
-  id, every_seconds: 900, state: 'idle', last_at: at(-5), last_ok: true, duration_ms: 11_000, next_at: at(9.5), runs: [{ at: at(-5), ok: true }], ...over,
+  id, every_seconds: 900, can_run: false, state: 'idle', last_at: at(-5), last_ok: true, duration_ms: 11_000, next_at: at(9.5), runs: [{ at: at(-5), ok: true }], ...over,
 });
 const board = (over: Partial<JobsResponse> = {}): JobsResponse => ({
   lanes: [{ kind: 'report', running: 0, waiting: 0, retrying: 0 }, { kind: 'analysis', running: 0, waiting: 0, retrying: 0 }, { kind: 'notification', running: 0, waiting: 0, retrying: 0 }],
@@ -34,7 +37,7 @@ const show = (ui: ReactNode) => render(<QueryClientProvider client={new QueryCli
 const serve = (b: JobsResponse) => { answer = () => new Response(JSON.stringify(b), { headers: { 'Content-Type': 'application/json' } }); };
 const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent);
 
-beforeEach(() => { navigate.mockClear(); vi.stubGlobal('fetch', vi.fn(async () => answer())); });
+beforeEach(() => { held = []; navigate.mockClear(); vi.stubGlobal('fetch', vi.fn(async () => answer())); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the queue', () => {
@@ -86,8 +89,8 @@ describe('the queue', () => {
 describe('the schedule', () => {
   const open = async (schedule: ScheduledTask[]) => {
     serve(board({ schedule }));
-    const r = show(<JobsRoute />);
-    await userEvent.click(await screen.findByRole('tab', { name: 'Schedule' }));
+    const r = show(<JobsRoute tab="schedule" />);
+    await screen.findByRole('tab', { name: 'Schedule', selected: true });
     return r;
   };
 
@@ -166,4 +169,60 @@ it('has a name for every task of the server', async () => {
   const ids = [...go.slice(go.indexOf('const ('), go.indexOf(')\n', go.indexOf('const ('))).matchAll(/= "(\w+)"/g)].map((m) => m[1]);
   expect(ids.length).toBeGreaterThan(10);
   expect(Object.keys(en.jobs.schedule).sort()).toEqual([...ids].sort());
+});
+
+describe('asking for work', () => {
+  const calls = () => vi.mocked(fetch).mock.calls.filter(([, o]) => o?.method === 'POST').map(([u]) => String(u));
+  const failed = () => board({ recent: [
+    job(3, { kind: 'notification', name: 'on-call', state: 'failed', can_retry: true, reason: 'credentials' }),
+    job(4, { state: 'failed', can_retry: false, error: 'sha256_mismatch' }),
+    job(5, { kind: 'notification', name: 'chat', state: 'failed', can_retry: true, reason: 'from_a_newer_server' }),
+  ] });
+
+  it('says why a notification was not sent, to everyone, and offers another try to who may', async () => {
+    serve(failed());
+    const { unmount } = show(<JobsRoute />);
+    expect(await screen.findByText('The credentials are missing or were not accepted')).toBeInTheDocument();
+    expect(screen.getByText('The server log has the reason')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull();
+    unmount();
+
+    held = ['integrations.manage'];
+    const { container } = show(<JobsRoute />);
+    expect(await screen.findAllByRole('button', { name: /Try again/ })).toHaveLength(2);
+    expect(await axe(container)).toHaveNoViolations();
+    serve(board({ recent: [job(3, { kind: 'notification', name: 'on-call' })] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again: on-call' }));
+    expect(calls()).toEqual([expect.stringContaining('/api/v1/jobs/3/retry')]);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull()); // the list was read again
+  });
+
+  it('says what the server refused', async () => {
+    held = ['feeds.sync'];
+    serve(board({ schedule: [task('retention', { can_run: true }), task('tickets')] }));
+    show(<JobsRoute tab="schedule" />);
+    const run = await screen.findByRole('button', { name: 'Run now: Removal of old data' });
+    expect(screen.getAllByRole('button', { name: /Run now/ })).toHaveLength(1);
+    const list = answer;
+    vi.mocked(fetch).mockImplementation(async (_, o) => (o?.method === 'POST'
+      ? new Response(JSON.stringify({ title: 'Too many requests', status: 429, detail: 'Try again in 140 seconds.' }), { status: 429, headers: { 'Content-Type': 'application/problem+json' } })
+      : list()));
+    await userEvent.click(run);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 140 seconds.');
+    expect(calls()).toEqual([expect.stringContaining('/api/v1/schedule/retention/run')]);
+  });
+
+  it('shows a task that was asked for, and no button to who may not', async () => {
+    serve(board({ schedule: [task('retention', { can_run: false, requested_at: at(0) }), task('compliance', { can_run: true })] }));
+    show(<JobsRoute tab="schedule" />);
+    expect(await screen.findByText('Starts soon')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run now/ })).toBeNull();
+  });
+
+  it('keeps the tab in the address', async () => {
+    serve(board());
+    show(<JobsRoute />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Schedule' }));
+    expect(navigate).toHaveBeenCalledWith({ to: '/jobs', search: { tab: 'schedule' }, replace: true });
+  });
 });

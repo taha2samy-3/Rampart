@@ -256,6 +256,7 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `GET /inventory/components` | The packages of the latest SBOM of every asset |
 | `POST /inventory/components/scan` | Not implemented: answers 501 and names the analyze routes to use instead |
 | `GET /jobs` | What works in the background: the queue of the tenant, and the tasks that run on a schedule |
+| `POST /jobs/{id}/retry` | Try a job that failed for good again: a report, an analysis or a notification (administrator) |
 | `GET /license-groups` | The ClusterLicenseGroups and the tenant's LicenseGroups, with the version of the SPDX licence list their ids are checked against |
 | `GET /licenses` | The SPDX licence list as the spdxLicenses feed read it: what the OSI and the FSF say of each licence. Empty when the feed is off or has not run |
 | `GET /limits` | The limits on what the tenant may upload, whose each limit is, and how much of this hour's uploads is used (D233) |
@@ -288,6 +289,7 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `GET /runs` | List scanner ingest runs |
 | `GET /runs/{id}` | Get ingest run details |
 | `GET /runs/{id}/report` | Download raw scanner report |
+| `POST /schedule/{id}/run` | Run a scheduled task now, for every tenant (administrator); at most once in five minutes |
 | `GET /scoring` | The risk and SLA policies in force, and the environments and application types an application may declare |
 | `GET /settings` | The tenant's workflow settings |
 | `PATCH /settings` | Change the tenant's workflow settings (administrator) |

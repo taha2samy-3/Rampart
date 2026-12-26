@@ -162,4 +162,6 @@ func TestRefreshVulnerabilities(t *testing.T) {
 	}
 }
 
-func (d *refreshMockDispatcher) Retry(context.Context, uuid.UUID, uuid.UUID, domain.AnalyzerRef) (bool, error) { return false, nil }
+func (d *refreshMockDispatcher) Retry(context.Context, uuid.UUID, uuid.UUID, domain.AnalyzerRef) (bool, error) {
+	return false, nil
+}

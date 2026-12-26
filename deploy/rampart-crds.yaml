@@ -3475,6 +3475,9 @@ spec:
                           - automation_policy
                           - feed_sync
                           - feed_sync_failed
+                          - task_failing
+                          - task_recovered
+                          - source_silent
                 ticketing:
                   type: object
                   description: Policy for automated ticket opening (docs/16 D70 B3).
@@ -5808,6 +5811,12 @@ spec:
                       format: int64
                       minimum: 1
                       description: Lowers ingest.maxReportBytes for this source. It cannot raise it.
+                    maxSilenceDays:
+                      type: integer
+                      minimum: 1
+                      maximum: 365
+                      description: >-
+                        How many days a tool that reported on an application may send nothing before the tenant is told, once. Unset: nobody is told.
                     acceptedFormats:
                       type: array
                       maxItems: 50

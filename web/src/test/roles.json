@@ -173,13 +173,13 @@
     },
     {
       "name": "integrations.manage",
-      "description": "Test analyzers and trackers, see the identity providers, and retry tickets",
+      "description": "Test analyzers and trackers, see the identity providers, and retry tickets and failed jobs",
       "from": "admin",
       "tenant_wide": true
     },
     {
       "name": "feeds.sync",
-      "description": "Start a synchronisation of the feeds, for every tenant",
+      "description": "Start a synchronisation of the feeds or a scheduled task, for every tenant",
       "from": "admin",
       "tenant_wide": true
     },

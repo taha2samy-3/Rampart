@@ -113,6 +113,7 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | `scheduled_task`, one row for each task that repeats by itself, and `scheduled_task_run`, its runs of the last day; both are the platform's, written by the system role (109) | D261 |
 > | `finding.team`, `team_source`; `application.codeowners_assigns`, `assigned_team`, `ownership_by`, `ownership_at` (110) | D264 |
 > | `gate_verdict`: what the CI gate answered for a build, deleted 90 days after the pipeline last asked; `ingest_run_result.title` (111) | D266 |
+> | `scheduled_task.requested_at`; `scheduled_task_streak`, the failures in a row of a task for each tenant; `source_silence`, the tools that stopped and that the tenant was told about (112) | D267 |
 >
 > From schema version 6 on, each decision in 16 names its migration; `internal/store/migrations` is the DDL.
 
