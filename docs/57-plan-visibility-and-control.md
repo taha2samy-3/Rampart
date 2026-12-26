@@ -52,13 +52,13 @@ Built as planned, with a sixth reason, `not_allowed`, for an address that Rampar
 
 **Tests**: roles, another tenant's job, a job that runs or already succeeded, the five minutes, two replicas, one notice for a series of failures, no secret in the reason.
 
-## Pull request 3: sessions and tokens
+## Pull request 3: sessions and tokens (done, D268)
 
 **Server**
 - A member lists and ends their own sessions and tokens. An administrator does so for everyone in the tenant.
-- The list never holds a token or its hash: only the name, the prefix, the role, and the times.
+- The list never holds a token or its hash: only the name, the role, and the times. The stored prefix is one of the hash, so it is not sent.
 - `last_used_at` of a token is written at most once in a few minutes, so that a busy pipeline does not write on every request.
-- The current session is marked. Ending it signs the person out.
+- The current session is marked. The screen offers no End for it: that is the sign-out of the top bar.
 - Every ending is in the audit log.
 
 **Not planned**: the address and the browser of a session. They are personal data that Rampart does not store today, and storing them is the owner's decision.

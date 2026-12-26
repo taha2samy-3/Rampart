@@ -5920,3 +5920,36 @@ All three are events that a connector may name in `spec.routing.events`.
 - River removes a job that was given up after 7 days, and a cancelled one after a day. Then there is nothing to try again.
 
 Migration 112. Code: `internal/store/job_control.go`, `internal/store/job_alerts.go`, `internal/schedule/schedule.go`, `internal/connectors/reason.go`, `internal/scoring/job_alerts.go`, `internal/query/job_control.go`, `web/src/features/jobs/AskButton.tsx`. Tests: `TestRetryJob_*`, `TestRunTask_OnPostgreSQL`, `TestTaskAlerts_OnPostgreSQL`, `TestSilentSources_OnPostgreSQL`, `TestSendReason*`, `web/src/routes/jobs/jobs.test.tsx`, `web/e2e/background.spec.ts`.
+
+## D268: people see and end their sessions and tokens, and a person's token follows the person (2026-12-26)
+
+**Context.** Nobody could see where they were signed in, or which API tokens were good, and nobody could end one. A token made by `rampart login` lasts 30 days and held only the name and the role of the day it was made. A person who lost a role, or left the tenant, kept both through the token; only SCIM ended it, by comparing names. `rampart logout` removed the file and left the token good. `api_token.last_used_at` was never written, and no expired session or token was ever deleted, although each CI run makes a token.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| `GET` and `DELETE` on `/api/v1/sessions` and `/api/v1/tokens`. An administrator has everybody's of the tenant; everyone else their own. | The same rule as for the assistants (D242). |
+| Another person's session or token answers 404, not 403. | A refusal would say that the id exists. |
+| No token, hash or part of one is sent. | `prefix` is the start of the hash, so it helps nobody to recognise a token. |
+| `api_token.user_id` names the person of a token. It is refused once they are switched off or no longer a member. | A session behaves in the same way. |
+| Such a token has the lower of two roles: the one it was made with, and the one the person has now. | Losing a role takes effect at once. A higher role needs a new `rampart login`, so an old token does not gain rights unseen. |
+| A new password of the local administrator ends their tokens too. | It ended their sessions and assistants already. |
+| `DELETE /api/v1/tokens/current`, which `rampart logout` calls. The file is removed whatever the server answers, and the command says when the token is still good. | The token works wherever it was copied to. |
+| The token of a CI run is listed and an administrator can end it. It cannot end itself. | An ingest token uploads and asks the gate, and nothing else (D80). It lasts 15 minutes. |
+| `last_used_at` is written at most every 5 minutes. | A busy pipeline does not write on every request. |
+| Expired tokens go after a day. Expired sessions go at the next sweep, except the newest of each person. | The People page and SCIM read the provider and the groups of the last sign-in from it. |
+| The screen asks before it revokes a token that is not tied to a person. | Nobody can make that one again with `rampart login`. |
+| Each end is in the audit log with the person it was of. | The row is gone, so its id says nothing later. |
+
+**Existing tokens.** Migration 113 gives a token that is good now to the one member with that e-mail. It leaves out a token of a scan source, the first administrator token, and an e-mail that two members have. Those stay as they were and are listed as "Not tied to a person".
+
+**Not stored.** The address and the browser of a session. They are personal data, and storing them is the owner's decision.
+
+**Limits.**
+- The lists hold the 500 used last, with the total.
+- A token that is not tied to a person ends only by its date or by an administrator.
+
+**Also here.** CI ends the run of a pull request when a newer push arrives. The download of kube-apiserver for the operator tests is tried five times; one answer of 503 failed the job before.
+
+Code: `internal/store/signin.go`, `internal/query/signin.go`, `internal/store/postgres.go` (`LookupTokenByHash`), `internal/store/housekeeping.go`, `cmd/rampart/status.go`, `web/src/routes/administration/SignInsSection.tsx`. Tests: `TestSessions_*`, `TestTokens_*`, `TestCLILogout`, `web/src/routes/administration/signins.test.tsx`.

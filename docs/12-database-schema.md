@@ -114,6 +114,7 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | `finding.team`, `team_source`; `application.codeowners_assigns`, `assigned_team`, `ownership_by`, `ownership_at` (110) | D264 |
 > | `gate_verdict`: what the CI gate answered for a build, deleted 90 days after the pipeline last asked; `ingest_run_result.title` (111) | D266 |
 > | `scheduled_task.requested_at`; `scheduled_task_streak`, the failures in a row of a task for each tenant; `source_silence`, the tools that stopped and that the tenant was told about (112) | D267 |
+> | `api_token.user_id`, the person of a token made by `rampart login`; `api_token.last_used_at` is written, at most every five minutes (113) | D268 |
 >
 > From schema version 6 on, each decision in 16 names its migration; `internal/store/migrations` is the DDL.
 

@@ -291,6 +291,8 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `GET /runs/{id}/report` | Download raw scanner report |
 | `POST /schedule/{id}/run` | Run a scheduled task now, for every tenant (administrator); at most once in five minutes |
 | `GET /scoring` | The risk and SLA policies in force, and the environments and application types an application may declare |
+| `GET /sessions` | The browser sessions that are open: your own, or everybody's for an administrator (D268) |
+| `DELETE /sessions/{id}` | End a session: its browser is signed out at the next request |
 | `GET /settings` | The tenant's workflow settings |
 | `PATCH /settings` | Change the tenant's workflow settings (administrator) |
 | `GET /snapshots` | List historical posture snapshots |
@@ -304,6 +306,9 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `GET /ticket-trackers` | Returns TicketTracker bindings for the caller's tenant |
 | `GET /tickets` | Returns opened tickets and pending/failed outbox entries |
 | `POST /tickets/{id}/retry` | Put a failed ticket outbox entry back to reserved (administrator) |
+| `GET /tokens` | The API tokens that are good now: your own, or everybody's for an administrator (D268). Never the token or its hash |
+| `DELETE /tokens/current` | End the token that makes this request; `rampart logout` calls it |
+| `DELETE /tokens/{id}` | End a token: it is refused from the next request on |
 | `GET /trackers` | Cluster and tenant external tracker containers visible to the caller's tenant |
 | `GET /trackers/events` | What happened to one tracker container |
 | `POST /trackers/test` | Probe a tracker's health and metadata without secrets (administrator) |

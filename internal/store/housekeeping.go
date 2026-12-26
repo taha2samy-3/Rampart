@@ -43,6 +43,11 @@ func Housekeeping(ctx context.Context, system *pgxpool.Pool, now time.Time) (Hou
 		{"webhook_delivery", `DELETE FROM webhook_delivery WHERE expires_at < $1`, now},
 		// An assistant's grant that ran out, or whose code nobody came for (D242).
 		{"assistant_grant", `DELETE FROM assistant_grant WHERE expires_at < $1 OR code_used_at IS NULL AND code_expires_at < $1`, now},
+		// Tokens that ran out or were ended, one for each build (D268). A day is kept, so that the list and the audit log agree on what just ended.
+		{"api_token", `DELETE FROM api_token WHERE expires_at < $1 OR revoked_at < $1`, now.Add(-24 * time.Hour)},
+		// Sessions that ran out. The newest of each person stays: the People page and SCIM read the provider and the groups of the last sign-in from it.
+		{"session", `DELETE FROM session s WHERE s.expires_at < $1 AND EXISTS (SELECT 1 FROM session n
+			WHERE n.tenant_id = s.tenant_id AND n.user_id = s.user_id AND (n.created_at, n.id) > (s.created_at, s.id))`, now},
 		{"quota_usage", `DELETE FROM quota_usage WHERE window_start < $1`, now.Add(-QuotaKeep)},
 		{"held_close", `DELETE FROM held_close WHERE decided_at IS NOT NULL AND decided_at < $1`, now.Add(-HeldCloseKeep)},
 		{"gate_verdict", `DELETE FROM gate_verdict WHERE asked_at < $1`, now.Add(-GateVerdictKeep)},

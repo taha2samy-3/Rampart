@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request ends the run of the one before it. main and the tags run to the end: they publish.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
   # The Go version comes from go.mod so CI cannot drift from the code.
   GO_VERSION_FILE: go.mod
@@ -187,7 +192,13 @@ jobs:
       - name: Install kube-apiserver and etcd (envtest)
         run: |
           go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
-          echo "KUBEBUILDER_ASSETS=$(setup-envtest use -p path)" >> "$GITHUB_ENV"
+          # The list of versions is a file on GitHub, which answers 503 at times.
+          for i in 1 2 3 4 5; do
+            dir=$(setup-envtest use -p path) && break
+            sleep $((i * 10))
+          done
+          [ -n "$dir" ] || { echo "::error::kube-apiserver and etcd could not be downloaded"; exit 1; }
+          echo "KUBEBUILDER_ASSETS=$dir" >> "$GITHUB_ENV"
       - name: Race detector
         run: |
           set -o pipefail

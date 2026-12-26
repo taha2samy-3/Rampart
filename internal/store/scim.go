@@ -233,7 +233,7 @@ func settleSCIMUser(ctx context.Context, tx pgx.Tx, c domain.SCIMConnection, u *
 func endAccess(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID) error {
 	for _, q := range []string{
 		`UPDATE api_token t SET revoked_at = now() FROM app_user a WHERE t.tenant_id = $1 AND a.id = $2 AND t.revoked_at IS NULL AND t.scan_source_id IS NULL
-			AND (lower(t.name) = lower(a.email) OR t.name = a.subject)`,
+			AND (t.user_id = $2 OR t.user_id IS NULL AND (lower(t.name) = lower(a.email) OR t.name = a.subject))`,
 		`DELETE FROM session WHERE tenant_id = $1 AND user_id = $2`,
 		`DELETE FROM assistant_grant WHERE tenant_id = $1 AND user_id = $2`,
 		`DELETE FROM tenant_member WHERE tenant_id = $1 AND user_id = $2`,

@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilitySummary } from '@/api/types';
+import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilitySummary } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -111,6 +111,9 @@ export interface Scenario {
   vulnerabilityList?: ((params: URLSearchParams) => { items: VulnerabilitySummary[]; total: number; next_cursor?: string }) | 'error';
   /** GET /api/v1/assistants; a DELETE takes the assistant off the list. */
   assistants?: Assistants | 'error';
+  /** GET /api/v1/sessions and /api/v1/tokens; a DELETE takes one off its list. */
+  sessions?: SignIns | 'error';
+  tokens?: AccessTokens | 'error';
   /** The hierarchy nodes the caller holds a role on, and the nodes GET /api/v1/hierarchy lists. */
   hierarchyAccess?: Record<string, string>;
   hierarchy?: ({ path: string; name: string } & Partial<HierarchyUnit>)[] | 'error';
@@ -388,6 +391,17 @@ export function mockFetch(sc: Scenario): Calls {
         role: tenant, permissions: [...permissionsOf(tenant, sc), ...(sc.tenantPermissions ?? [])], applications: sc.access ?? {}, application_permissions: held(sc.access),
         hierarchies: sc.hierarchyAccess ?? {}, hierarchy_permissions: held(sc.hierarchyAccess),
       });
+    }
+    const endable = /^\/api\/v1\/(sessions|tokens)(?:\/(.+))?$/.exec(path);
+    if (endable) {
+      const what = endable[1] as 'sessions' | 'tokens';
+      const list = sc[what];
+      if (list === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      if (init?.method !== 'DELETE') return json(list ?? { everyone: false, total: 0, items: [] });
+      if (!list?.items.some((x) => x.id === endable[2])) return json({ type: 'u', title: 'It was not found, or it ended already', status: 404 }, 404);
+      const items = list.items.filter((x) => x.id !== endable[2]);
+      Object.assign(sc, { [what]: { ...list, items, total: list.total - 1 } });
+      return new Response(null, { status: 204 });
     }
     if (path === '/api/v1/assistants') {
       if (sc.assistants === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);

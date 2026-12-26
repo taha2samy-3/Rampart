@@ -32,6 +32,7 @@ function withFeedRound(body) {
 
 const PORT = Number(process.env.MOCK_PORT ?? 8099);
 let scenario = process.env.MOCK_SCENARIO ?? 'populated';
+const ended = new Set(); // sessions and tokens that somebody ended
 let dataMode = scenario === 'loggedout' ? 'populated' : scenario;
 let tenantSlug = 'acme';
 const SCENARIOS = ['loggedout', 'empty', 'populated', 'error'];
@@ -765,6 +766,7 @@ const server = http.createServer((req, res) => {
     }
     if (p === '/api/v1/access-bindings' && req.method === 'POST') { res.writeHead(201, { 'Content-Type': 'application/json' }); return res.end('{"id":"bn-new"}'); }
     if (p.startsWith('/api/v1/assistants/') && req.method === 'DELETE') { res.writeHead(204); return res.end(); }
+    if (/^\/api\/v1\/(sessions|tokens)\//.test(p) && req.method === 'DELETE') { ended.add(p.split('/').pop()); res.writeHead(204); return res.end(); }
     if (p.startsWith('/api/v1/access-bindings/') && req.method === 'DELETE') { res.writeHead(204); return res.end(); }
     if (p === '/api/v1/audit' && req.method === 'GET') {
       const w = (n) => new Date(Date.now() - n * 3600000).toISOString();
@@ -1681,6 +1683,21 @@ const server = http.createServer((req, res) => {
             scim: { endpoint: '/scim/v2/acme/okta', users: 412, switched_off: 37, groups: 18, last_change: new Date(Date.now() - 42 * 60000).toISOString() } },
           { id: 'idp-2', scope: 'cluster', name: 'corp-saml', display_name: 'Corporate SAML', type: 'saml', enabled: true, entity_id: 'https://sso.acme.example/saml/metadata', saml_metadata_endpoint: '/auth/saml/corp-saml/metadata' },
         ] });
+      }
+      if (p === '/api/v1/sessions' || p === '/api/v1/tokens') {
+        const h = (n) => new Date(Date.now() + n * 3600000).toISOString();
+        const items = (p === '/api/v1/sessions' ? [
+          { id: 'se1', person: 'sara@acme.example', provider: 'okta', signed_in_at: h(-3), last_seen_at: h(-0.01), expires_at: h(21), current: true },
+          { id: 'se2', person: 'omar@acme.example', provider: 'okta', signed_in_at: h(-7), last_seen_at: h(-0.4), expires_at: h(17), current: false },
+          { id: 'se3', person: 'lina@acme.example', provider: 'okta', signed_in_at: h(-20), last_seen_at: h(-5), expires_at: h(4), current: false },
+          { id: 'se4', person: 'admin@rampart.local', signed_in_at: h(-1), last_seen_at: h(-0.8), expires_at: h(23), current: false },
+        ] : [
+          { id: 'to1', kind: 'person', name: 'sara@acme.example', role: 'admin', created_at: h(-90), last_used_at: h(-0.3), expires_at: h(630), current: false },
+          { id: 'to2', kind: 'person', name: 'omar@acme.example', role: 'maintainer', created_at: h(-500), last_used_at: h(-190), expires_at: h(220), current: false },
+          { id: 'to3', kind: 'server', name: 'admin@rampart.local', role: 'admin', created_at: h(-2000), expires_at: h(6760), current: false },
+          { id: 'to4', kind: 'pipeline', name: 'github:acme/checkout', role: 'ingest', scan_source: 'github-checkout', created_at: h(-0.1), last_used_at: h(-0.05), expires_at: h(0.15), current: false },
+        ]).filter((x) => dataMode !== 'empty' && !ended.has(x.id));
+        return json(res, { everyone: true, total: items.length, items });
       }
       if (p === '/api/v1/assistants') {
         const h = (n) => new Date(Date.now() + n * 3600000).toISOString();

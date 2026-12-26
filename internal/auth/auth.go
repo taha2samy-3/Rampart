@@ -65,6 +65,14 @@ func (r Role) Rank() int {
 	}
 }
 
+// LowerRole is the one of the two that may less.
+func LowerRole(a, b Role) Role {
+	if b.Rank() < a.Rank() {
+		return b
+	}
+	return a
+}
+
 // TokenRecord holds the metadata associated with an issued API token (D8).
 type TokenRecord struct {
 	ID           uuid.UUID  `json:"id"`
@@ -73,11 +81,13 @@ type TokenRecord struct {
 	TenantID     uuid.UUID  `json:"tenant_id"`
 	Role         Role       `json:"role"`
 	ScanSourceID *uuid.UUID `json:"scan_source_id,omitempty"`
-	Scopes       []string   `json:"scopes"`
-	RateLimit    *int       `json:"rate_limit,omitempty"`
-	Quota        *int64     `json:"quota,omitempty"`
-	ExpiresAt    time.Time  `json:"expires_at"`
-	CreatedAt    time.Time  `json:"created_at"`
+	// UserID is the person of a token made by `rampart login` (D268): it ends with their membership, and never may more than they may.
+	UserID    uuid.UUID `json:"user_id"`
+	Scopes    []string  `json:"scopes"`
+	RateLimit *int      `json:"rate_limit,omitempty"`
+	Quota     *int64    `json:"quota,omitempty"`
+	ExpiresAt time.Time `json:"expires_at"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type authContextKey struct{}
@@ -101,6 +111,17 @@ type ContextUser struct {
 	IdP        string
 	IdPSubject string
 	Groups     []string
+	// Set for API tokens only: which one, and the person it is of, if it is a person's (D268).
+	TokenID     uuid.UUID
+	TokenUserID uuid.UUID
+}
+
+// Person is who the caller is, in a browser or with a token of their own. It is empty for a token of nobody, as a pipeline's.
+func (u *ContextUser) Person() uuid.UUID {
+	if u.UserID != uuid.Nil {
+		return u.UserID
+	}
+	return u.TokenUserID
 }
 
 // BindingCaller is the user as the access bindings see them.
@@ -237,6 +258,14 @@ type Authenticator struct {
 // SetSessions enables authentication by session cookie when a request carries no API token.
 func (a *Authenticator) SetSessions(m *SessionManager) { a.sessions = m }
 
+// SessionIdle is how long a session may be idle, and zero when browsers cannot sign in.
+func (a *Authenticator) SessionIdle() time.Duration {
+	if a.sessions == nil {
+		return 0
+	}
+	return a.sessions.cfg.Idle
+}
+
 // NewAuthenticator creates a new authenticator instance with default in-memory store.
 func NewAuthenticator() *Authenticator {
 	return &Authenticator{
@@ -291,6 +320,8 @@ func (a *Authenticator) AuthenticateRequest(r *http.Request) (*ContextUser, erro
 		ScanSourceID: record.ScanSourceID,
 		RateLimit:    record.RateLimit,
 		Quota:        record.Quota,
+		TokenID:      record.ID,
+		TokenUserID:  record.UserID,
 	}, nil
 }
 

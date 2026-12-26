@@ -244,17 +244,50 @@ func TestCLILogout(t *testing.T) {
 	cfgDir := filepath.Join(tmpDir, ".rampart")
 	_ = os.MkdirAll(cfgDir, 0700)
 	cfgFile := filepath.Join(cfgDir, "credentials.json")
-	_ = os.WriteFile(cfgFile, []byte(`{"server":"https://rampart.acme.corp","token":"abc"}`), 0600)
+	var asked []string
+	answer := http.StatusNoContent
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization"))
+		w.WriteHeader(answer)
+	}))
+	defer server.Close()
+	save := func() { _ = os.WriteFile(cfgFile, []byte(`{"server":"`+server.URL+`/","token":"abc"}`), 0600) }
+	save()
 
 	buf := &bytes.Buffer{}
 	if err := runLogout(nil, buf); err != nil {
 		t.Fatalf("runLogout failed: %v", err)
+	}
+	if len(asked) != 1 || asked[0] != "DELETE /api/v1/tokens/current Bearer abc" || strings.Contains(buf.String(), "not ended") {
+		t.Errorf("the token at the server: %q, %s", asked, buf.String())
 	}
 	if !strings.Contains(buf.String(), "Successfully logged out") {
 		t.Errorf("expected logout confirmation, got: %s", buf.String())
 	}
 	if _, err := os.Stat(cfgFile); !os.IsNotExist(err) {
 		t.Errorf("credentials file should have been deleted")
+	}
+
+	// The file goes whatever the server says, and a token that is still good is said.
+	for code, still := range map[int]bool{http.StatusUnauthorized: false, http.StatusNotFound: true, http.StatusInternalServerError: true} {
+		answer = code
+		save()
+		buf.Reset()
+		if err := runLogout(nil, buf); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(buf.String(), "not ended") != still || strings.Contains(buf.String(), "abc") {
+			t.Errorf("the server answered %d: %s", code, buf.String())
+		}
+		if _, err := os.Stat(cfgFile); !os.IsNotExist(err) {
+			t.Errorf("the server answered %d: the file is there", code)
+		}
+	}
+	server.Close()
+	save()
+	buf.Reset()
+	if err := runLogout(nil, buf); err != nil || !strings.Contains(buf.String(), "not ended") {
+		t.Errorf("no server: %v %s", err, buf.String())
 	}
 
 	// 2. Logout when no credentials exist

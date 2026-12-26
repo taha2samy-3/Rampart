@@ -16,6 +16,8 @@ export const qk = {
   retention: () => ['retention'] as const,
   roles: () => ['roles'] as const,
   assistants: ['assistants'] as const,
+  sessions: ['sessions'] as const,
+  tokens: ['tokens'] as const,
   people: (search: string) => ['people', search] as const,
   audit: (f: { actor?: string; action?: string }) => ['audit', f.actor ?? '', f.action ?? ''] as const,
   access: () => ['access'] as const,
