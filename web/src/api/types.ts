@@ -944,6 +944,34 @@ export interface Person {
   groups: string[];
   last_sign_in?: string;
 }
+/** A browser where somebody is signed in (docs/16 D268). */
+export interface SignIn {
+  id: string;
+  person: string;
+  /** The identity provider; absent for the local administrator. */
+  provider?: string;
+  signed_in_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  /** The one that asks. */
+  current: boolean;
+}
+/** At most 500 of the total. `everyone`: the list has everybody's, and not only the caller's own. */
+export interface SignIns { everyone: boolean; total: number; items: SignIn[] }
+/** An API token that is good now. The token itself is not kept by the server. */
+export interface AccessToken {
+  id: string;
+  kind: 'person' | 'pipeline' | 'server';
+  name: string;
+  /** What it may do now. */
+  role: string;
+  scan_source?: string;
+  created_at: string;
+  last_used_at?: string;
+  expires_at?: string;
+  current: boolean;
+}
+export interface AccessTokens { everyone: boolean; total: number; items: AccessToken[] }
 /** An AI assistant that somebody connected (docs/16 D242). */
 export interface Assistant {
   id: string;

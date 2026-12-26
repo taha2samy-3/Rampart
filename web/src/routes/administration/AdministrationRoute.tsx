@@ -12,6 +12,7 @@ import { LimitsSection } from './LimitsSection';
 import { PeopleSection } from './PeopleSection';
 import { RetentionSection } from './RetentionSection';
 import { RolesSection } from './RolesSection';
+import { SessionsSection, TokensSection } from './SignInsSection';
 import { cn } from '@/lib/cn';
 
 /** "PATCH /api/v1/findings/{id}" -> "PATCH findings/{id}": the route without the prefix every row repeats. */
@@ -115,6 +116,8 @@ export function AdministrationRoute() {
       <RolesSection />
       <LimitsSection />
       <RetentionSection />
+      <SessionsSection />
+      <TokensSection />
       <AssistantsSection />
       <ApiAccessSection />
     </div>
@@ -123,7 +126,7 @@ export function AdministrationRoute() {
 
 /**
  * How programs reach the API (moved here from the retired Integrations page, docs/50). It is guidance, not token
- * issuance: there is no token API (D82), and it does not describe tokens read from a Secret (tokenSecretRef) as a
+ * issuance: no token is made in the web application (D82), and it does not describe tokens read from a Secret (tokenSecretRef) as a
  * way in, because nothing reads them for authentication today (docs/51 step 4.2).
  */
 function ApiAccessSection() {

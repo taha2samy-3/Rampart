@@ -67,7 +67,7 @@ describe('administration: the audit log', () => {
     renderApp('/administration');
     const section = await screen.findByTestId('api-access');
     expect(within(section).getByRole('heading', { name: 'API access' })).toBeInTheDocument();
-    expect(within(section).getByText(/not listed or issued here/)).toBeInTheDocument();
+    expect(within(section).getByText(/No token is made here/)).toBeInTheDocument();
     expect(within(section).getByText(/CI federation/)).toBeInTheDocument();
     expect(within(section).getByText(/rampart login/)).toBeInTheDocument();
     expect(within(section).queryByText(/tokenSecretRef/)).toBeNull();
