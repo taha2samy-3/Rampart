@@ -2,8 +2,8 @@ apiVersion: v2
 name: rampart
 description: Application security posture management (ASPM) for Kubernetes. Brings scanner reports and SBOMs into one place, merges duplicates, ranks by real risk, sets deadlines and opens tickets.
 type: application
-version: 0.4.1
-appVersion: "0.4.1"
+version: 0.4.2
+appVersion: "0.4.2"
 home: https://github.com/taha2samy-3/Rampart
 icon: https://raw.githubusercontent.com/taha2samy-3/Rampart/main/web/public/favicon.svg
 sources:
