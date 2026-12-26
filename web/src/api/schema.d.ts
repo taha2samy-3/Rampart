@@ -6986,6 +6986,169 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/applications/{id}/ownership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who assigns the application's findings: its CODEOWNERS file (the default) or a person, and the team chosen for it (viewer) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Who assigns them */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OwnershipResponse"];
+                    };
+                };
+                /** @description Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The role does not allow it on this application */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description No such application */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The store does not keep it (in-memory) */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Turn the assignment from the CODEOWNERS file on or off, or choose the team of the application (maintainer); applied to its findings at once. An owner or a team a person gave to one finding stays */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["OwnershipRequest"];
+                };
+            };
+            responses: {
+                /** @description Who assigns them now, and how many findings changed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OwnershipResponse"];
+                    };
+                };
+                /** @description Neither value, an unknown field, or a team that is not one line of at most 128 characters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The role does not allow it on this application */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description No such application */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The store does not keep it (in-memory) */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
     "/api/v1/applications/{id}/catalog-info": {
         parameters: {
             query?: never;
@@ -8022,6 +8185,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The names of teams on findings and applications, those with the most open findings first (viewer) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description At most 500 teams */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TeamsResponse"];
+                    };
+                };
+                /** @description Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The role does not allow it */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description The store does not keep it (in-memory) */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -8034,6 +8269,8 @@ export interface components {
             note?: string;
             owner?: string;
             version?: number;
+            /** @description The name of the team that answers for it, or "" for no team */
+            team?: string;
         };
         BulkRequest: {
             ids?: string[];
@@ -9730,6 +9967,7 @@ export interface components {
             id: string;
             open: number;
             truncated?: boolean;
+            packages: components["schemas"]["ImpactPackage"][];
         };
         VulnerabilityRecord: {
             aliases: string[];
@@ -10019,6 +10257,8 @@ export interface components {
             weak_fingerprint: boolean;
             cross_tool?: string;
             decision?: string;
+            team?: string;
+            team_source?: string;
         };
         FindingEvent: {
             actor: string;
@@ -10043,6 +10283,7 @@ export interface components {
             risk: components["schemas"]["ScoreBreakdown"];
             /** Format: date-time */
             sla_due_date?: string;
+            package?: components["schemas"]["PackageVersions"];
         };
         GateResponse: {
             blocking?: components["schemas"]["GateFinding"][];
@@ -10669,6 +10910,50 @@ export interface components {
             /** Format: date-time */
             at: string;
             ok: boolean;
+        };
+        ImpactPackage: {
+            ecosystem?: string;
+            fixed_version?: string;
+            installed_version?: string;
+            latest_error?: string;
+            /** Format: date-time */
+            latest_published_at?: string;
+            latest_registry?: string;
+            latest_version?: string;
+            name: string;
+            open: number;
+            outdated?: string;
+            purl_base?: string;
+        };
+        PackageVersions: {
+            ecosystem?: string;
+            latest_error?: string;
+            /** Format: date-time */
+            latest_published_at?: string;
+            latest_registry?: string;
+            latest_version?: string;
+            outdated?: string;
+        };
+        OwnershipResponse: {
+            applied?: components["schemas"]["CodeownersApplied"];
+            assigned_team: string;
+            from_codeowners: boolean;
+            /** Format: date-time */
+            updated_at?: string;
+            updated_by?: string;
+        };
+        TeamCount: {
+            name: string;
+            open: number;
+        };
+        TeamsResponse: {
+            teams: components["schemas"]["TeamCount"][];
+        };
+        OwnershipRequest: {
+            /** @description Whether the CODEOWNERS file assigns the findings */
+            from_codeowners?: boolean;
+            /** @description The team of the application; "" gives the choice back to its resource or its Backstage entity */
+            assigned_team?: string;
         };
     };
     responses: never;

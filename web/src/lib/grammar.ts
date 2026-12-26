@@ -27,7 +27,7 @@ export interface ParsedQuery {
 /** Fields accepted in Phase 1 (D16). */
 export const KNOWN_FIELDS = [
   'state', 'severity', 'risk', 'score', 'category', 'scanner', 'rule', 'cve', 'cwe', 'app', 'asset',
-  'assettype', 'env', 'track', 'path', 'purl', 'tag', 'owner', 'kev', 'decision', 'fix', 'sla', 'age', 'seen',
+  'assettype', 'env', 'track', 'path', 'purl', 'tag', 'owner', 'team', 'kev', 'decision', 'fix', 'sla', 'age', 'seen',
   'source', 'run', 'acceptance', 'group', 'hierarchy', 'is', 'id',
 ] as const;
 
@@ -102,6 +102,9 @@ export function fieldValues(q: string, field: string): string[] {
 }
 
 /** Toggle one value of a field, keeping other terms untouched. */
+/** A name as a filter value: in quotes when it holds something the grammar reads. A quote itself cannot be written, and is left out. */
+export const quoteValue = (v: string) => (/^[\p{L}\p{N}_./@-]+$/u.test(v) ? v : `"${unquote(v)}"`);
+
 export function toggleFieldValue(q: string, field: string, value: string): string {
   const { parts } = splitOutsideQuotes(q, (c) => /\s/.test(c));
   const rest: string[] = [];
@@ -111,7 +114,8 @@ export function toggleFieldValue(q: string, field: string, value: string): strin
     if (m && (m[1] ?? '').toLowerCase() === field) current = splitOutsideQuotes(m[2] ?? '', (c) => c === ',').parts;
     else rest.push(p);
   }
-  const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
+  const same = (v: string) => unquote(v).toLowerCase() === unquote(value).toLowerCase();
+  const next = current.some(same) ? current.filter((v) => !same(v)) : [...current, value];
   if (next.length) rest.push(`${field}:${next.join(',')}`);
   return rest.join(' ');
 }

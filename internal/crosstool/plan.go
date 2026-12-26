@@ -65,7 +65,7 @@ func decided(f *domain.Finding) bool {
 // touched says whether somebody works on a finding or decided about it. Such a finding is never put aside.
 func touched(m Member) bool {
 	f := m.Finding
-	if m.Ticketed || f.SeverityOverrideReason != nil || f.OwnerSource == "manual" {
+	if m.Ticketed || f.SeverityOverrideReason != nil || f.OwnerSource == "manual" || f.TeamSource == "manual" {
 		return true
 	}
 	return !f.PutAside() && f.State != domain.StateOpen

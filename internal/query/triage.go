@@ -38,6 +38,8 @@ type PatchFindingRequest struct {
 	Note        string   `json:"note,omitempty"`
 	// Owner: the e-mail of a member of the tenant, or "" to clear (D59). Absent leaves it.
 	Owner *string `json:"owner,omitempty"`
+	// Team: the name of the team that answers for it, or "" for no team (D264). Absent leaves it.
+	Team *string `json:"team,omitempty"`
 	// Version is the version the caller read; the If-Match header says the same and wins. Without either,
 	// the decision applies to the version read at the start of the request.
 	Version *int `json:"version,omitempty"`
@@ -46,7 +48,7 @@ type PatchFindingRequest struct {
 func (p PatchFindingRequest) toTriage() (domain.TriageRequest, error) {
 	req := domain.TriageRequest{
 		State: domain.FindingState(p.State), Justification: p.Justification, ImpactStatement: p.ImpactStatement,
-		Severity: p.Severity, SeverityReason: p.SeverityReason, Tags: p.Tags, Note: p.Note, Owner: p.Owner,
+		Severity: p.Severity, SeverityReason: p.SeverityReason, Tags: p.Tags, Note: p.Note, Owner: p.Owner, Team: p.Team,
 	}
 	if p.DuplicateOf != "" {
 		id, err := uuid.Parse(p.DuplicateOf)
@@ -224,7 +226,8 @@ func (a *API) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("ETag", `"`+strconv.Itoa(finding.Version)+`"`)
 	mentioned := a.notifyMentions(r.Context(), tenantID, user, finding, p.Note)
-	_ = httpjson.Encode(w, FindingResponse{Finding: *finding, Risk: breakdown, SLADueDate: slaDue(finding, breakdown.Band), Occurrences: occs, Mentioned: mentioned})
+	_ = httpjson.Encode(w, FindingResponse{Finding: *finding, Risk: breakdown, SLADueDate: slaDue(finding, breakdown.Band), Occurrences: occs, Mentioned: mentioned,
+		Package: a.packageVersions(r.Context(), tenantID, finding)(finding)})
 }
 
 // notifyMentions tells each member a note mentions (@<e-mail>) that they were mentioned, in their own notifications

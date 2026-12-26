@@ -40,13 +40,14 @@ export function FindingActions({ row, onTriage, onAccept, onEdit, keys }: { row:
 export function WhatWasDecided({ finding: f }: { finding: Finding }) {
   const { t } = useTranslation();
   const reason = f.cross_tool === 'aside' ? undefined : f.state_reason; // DuplicateLine says it
-  const any = f.justification || f.impact_statement || reason || f.owner || f.codeowners?.length || f.tags?.length || f.severity_override_reason;
+  const any = f.justification || f.impact_statement || reason || f.owner || f.team || f.team_source || f.codeowners?.length || f.tags?.length || f.severity_override_reason;
   return (
     <>
       {f.risk_acceptance_id && <AcceptedLine id={f.risk_acceptance_id} />}
       {any && (
         <dl className="m-0 mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-15">
           <Fact label={t('triage.ownerLabel')} value={f.owner && f.owner_source === 'codeowners' ? t('triage.ownerFromCodeowners', { owner: f.owner }) : f.owner} />
+          <Fact label={t('triage.teamLabel')} value={f.team ? (f.team_source && f.team_source !== 'manual' ? t(`triage.teamFrom.${f.team_source}`, { team: f.team }) : f.team) : f.team_source === 'manual' ? t('triage.teamNobody') : undefined} />
           <Fact label={t('triage.codeownersLabel')} value={f.codeowners?.join(', ')} />
           <Fact label={t('triage.tagsLabel')} value={f.tags?.join(', ')} />
           <Fact label={t('triage.severityOverridden')} value={f.severity_override_reason} />
@@ -174,6 +175,7 @@ function describe(e: FindingEvent, t: TFunction): string {
   const str = (v: unknown) => (typeof v === 'string' ? v : Array.isArray(v) ? v.join(', ') : '');
   const from = e.type === 'state_changed' ? t(`state.${str(e.from)}`, { defaultValue: str(e.from) }) : str(e.from);
   const to = e.type === 'state_changed' ? t(`state.${str(e.to)}`, { defaultValue: str(e.to) }) : str(e.to);
+  if (!to && (e.type === 'owner_changed' || e.type === 'team_changed')) return t(`triage.events.${e.type}_none`, { actor });
   return t(`triage.events.${e.type}`, { actor, from, to, defaultValue: t('triage.events.default', { actor, type: e.type.replace(/_/g, ' ') }) });
 }
 

@@ -1,25 +1,35 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useId, useState, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getApplicationCatalogInfo, getApplicationCodeowners, qk, toProblem } from '@/api';
-import type { ApplicationPage, CatalogInfo, Codeowners } from '@/api/types';
-import { ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr } from '@/components';
+import { getApplicationCatalogInfo, getApplicationCodeowners, getApplicationOwnership, qk, toProblem, updateApplicationOwnership } from '@/api';
+import type { ApplicationPage, CatalogInfo, Codeowners, Ownership } from '@/api/types';
+import { useAccess } from '@/app/useAccess';
+import { Button, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr, useToast } from '@/components';
+import { TeamInput } from '@/features/triage/TeamInput';
 import { absoluteDateTime } from '@/lib/format';
 
 /** The open states, as the counts of the application page have them. */
 const OPEN = 'state:open,under_investigation,affected';
 
 /**
- * Who answers for the application: its team, who is paged, the owners its CODEOWNERS file gives to each path (D186),
+ * Who answers for the application: who gets its findings (D264), its team, who is paged, the owners its CODEOWNERS file gives to each path (D186),
  * and its Backstage entity (D193). CI sends both files; the page shows how Rampart reads them.
  */
 export function ApplicationOwnershipSection({ app }: { app: ApplicationPage }) {
   const { t } = useTranslation();
   const catalog = useQuery({ queryKey: qk.applications.catalogInfo(app.id), queryFn: ({ signal }) => getApplicationCatalogInfo(app.id, signal), retry: false });
   const owners = useQuery({ queryKey: qk.applications.codeowners(app.id), queryFn: ({ signal }) => getApplicationCodeowners(app.id, signal), retry: false });
+  const assign = useQuery({ queryKey: qk.applications.ownership(app.id), queryFn: ({ signal }) => getApplicationOwnership(app.id, signal), retry: false });
+  const { can } = useAccess();
   return (
     <div className="space-y-8">
+      <section aria-labelledby="own-assign">
+        <h2 id="own-assign" className="text-16 font-semibold">{t('ownership.assign')}</h2>
+        <Loaded q={assign} title={t('ownership.assignFailed')}>
+          {(o) => (can(app.id, 'applications.edit') ? <AssignForm o={o} id={app.id} /> : <AssignText o={o} />)}
+        </Loaded>
+      </section>
       <section aria-labelledby="own-team">
         <h2 id="own-team" className="text-16 font-semibold">{t('ownership.team')}</h2>
         <Loaded q={catalog} title={t('ownership.catalogFailed')}>{(c) => <Team c={c} slug={app.slug} />}</Loaded>
@@ -41,6 +51,70 @@ function Loaded<T>({ q, title, children }: { q: UseQueryResult<T>; title: string
   if (q.isPending) return <Skeleton className="mt-2 h-10 w-full max-w-[72ch]" />;
   if (q.isError) return <div className="mt-2"><ProblemMessage problem={toProblem(q.error)} title={title} onRetry={() => void q.refetch()} /></div>;
   return <>{children(q.data)}</>;
+}
+
+function AssignText({ o }: { o: Ownership }) {
+  const { t } = useTranslation();
+  return (
+    <p className="m-0 mt-2 max-w-[72ch] text-15">
+      {t(o.from_codeowners ? 'ownership.fileOn' : 'ownership.fileOff')}{' '}
+      <span className="text-ink-2">{t(o.from_codeowners ? 'ownership.fromFileOn' : 'ownership.fromFileOff')} {t('ownership.manualStays')}</span>
+    </p>
+  );
+}
+
+function AssignForm({ o, id }: { o: Ownership; id: string }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [fromFile, setFromFile] = useState(o.from_codeowners);
+  const [team, setTeam] = useState(o.assigned_team);
+  const ids = { file: useId(), team: useId() };
+  const body = {
+    ...(fromFile !== o.from_codeowners && { from_codeowners: fromFile }),
+    ...(team.trim() !== o.assigned_team && { assigned_team: team.trim() }),
+  };
+  const save = useMutation({
+    mutationFn: () => updateApplicationOwnership(id, body),
+    onSuccess: (r) => {
+      toast.info(t('ownership.saved', { count: r.applied?.changed ?? 0 }));
+      qc.setQueryData(qk.applications.ownership(id), r);
+      void qc.invalidateQueries({ queryKey: qk.applications.catalogInfo(id) });
+      void qc.invalidateQueries({ queryKey: qk.findings.all() });
+      void qc.invalidateQueries({ queryKey: qk.teams() });
+    },
+  });
+  return (
+    <form
+      className="mt-2 flex max-w-[72ch] flex-col gap-3 text-15"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (Object.keys(body).length > 0) save.mutate();
+      }}
+    >
+      <div>
+        <label className="flex w-fit cursor-pointer items-center gap-2 py-1 font-medium">
+          <input type="checkbox" className="size-4 accent-[var(--accent)]" aria-describedby={ids.file} checked={fromFile} onChange={(e) => setFromFile(e.target.checked)} />
+          {t('ownership.fromFile')}
+        </label>
+        <p id={ids.file} className="m-0 text-ink-2">{t(fromFile ? 'ownership.fromFileOn' : 'ownership.fromFileOff')} {t('ownership.manualStays')}</p>
+      </div>
+      <div className="flex max-w-[40ch] flex-col gap-1">
+        <label htmlFor={ids.team} className="font-medium">{t('ownership.setTeam')}</label>
+        <TeamInput id={ids.team} value={team} onChange={setTeam} describedBy={`${ids.team}-help`} />
+        <p id={`${ids.team}-help`} className="m-0 text-14 text-ink-2">{t('ownership.setTeamHelp')}</p>
+      </div>
+      {save.isError && <ProblemMessage problem={toProblem(save.error)} title={t('ownership.saveFailed')} />}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant="primary" loading={save.isPending} disabled={Object.keys(body).length === 0}>
+          {save.isPending ? t('ownership.saving') : t('ownership.save')}
+        </Button>
+        {o.updated_at && o.updated_by && (
+          <span className="text-14 text-ink-2">{t('ownership.changedBy', { by: o.updated_by.replace(/^user:/, ''), at: absoluteDateTime(o.updated_at) })}</span>
+        )}
+      </div>
+    </form>
+  );
 }
 
 function Facts({ rows }: { rows: [string, ReactNode][] }) {
@@ -69,7 +143,7 @@ function Team({ c, slug }: { c: CatalogInfo; slug: string }) {
             c.team ? (
               <>
                 <span className="font-medium">{c.team}</span>{' '}
-                <span className="text-ink-2">{t(c.team_source === 'backstage' ? 'ownership.fromBackstage' : 'ownership.fromResource')}</span>
+                <span className="text-ink-2">{t(c.team_source === 'manual' ? 'ownership.fromManual' : c.team_source === 'backstage' ? 'ownership.fromBackstage' : 'ownership.fromResource')}</span>
               </>
             ) : none,
           ],
@@ -80,6 +154,8 @@ function Team({ c, slug }: { c: CatalogInfo; slug: string }) {
       <p className="m-0 mt-2 max-w-[72ch] text-15 text-ink-2">
         {t('ownership.teamHow')}{' '}
         <Link to="/findings" search={{ q: `app:${slug} owner:none ${OPEN}` }} className="text-accent underline">{t('ownership.noOwner')}</Link>
+        {', '}
+        <Link to="/findings" search={{ q: `app:${slug} team:none ${OPEN}` }} className="text-accent underline">{t('ownership.noTeam')}</Link>
       </p>
     </>
   );

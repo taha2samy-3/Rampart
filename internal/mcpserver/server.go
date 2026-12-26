@@ -211,7 +211,7 @@ func (t *tools) search(ctx context.Context, _ *mcp.CallToolRequest, in searchInp
 func (t *tools) shape(it object, full bool) object {
 	f := child(it, "finding")
 	out := pick(f, "id", "title", "state", "severity", "risk_band", "risk_score", "category", "vulnerability_id", "rule_id", "location", "application_id",
-		"kev", "sla_due_date", "sla_breached_at", "sla_paused_at", "owner", "first_seen", "last_seen", "track", "duplicate_of_id")
+		"kev", "sla_due_date", "sla_breached_at", "sla_paused_at", "owner", "team", "first_seen", "last_seen", "track", "duplicate_of_id")
 	t.link(out, "/findings/")
 	if !full {
 		short(out, "title", 300)

@@ -131,6 +131,9 @@ export interface Finding {
   owner?: string;
   /** Who set the owner: the application's CODEOWNERS file, or a person (D186). */
   owner_source?: 'codeowners' | 'manual';
+  /** The team that answers for it, by name, and where the name comes from (D264). */
+  team?: string;
+  team_source?: 'codeowners' | 'application' | 'manual';
   /** The code owners of the finding's file, as the application's CODEOWNERS names them (D186). */
   codeowners?: string[];
   severity_override_reason?: string;
@@ -164,10 +167,24 @@ export interface Decision {
   no_deadline?: boolean;
 }
 
+/** What the tenant's package registries say of a finding's package (D263). */
+export interface PackageVersions {
+  /** The registry ecosystem; absent when there is no registry to ask, as for the packages of a distribution. */
+  ecosystem?: string;
+  latest_version?: string;
+  latest_published_at?: string;
+  latest_registry?: string;
+  latest_error?: string;
+  /** current, major, minor, patch or behind; absent when the versions cannot be compared. */
+  outdated?: string;
+}
+
 export interface FindingRow {
   finding: Finding;
   risk: ScoreBreakdown;
   sla_due_date?: string | null;
+  /** Absent when the finding names no package. */
+  package?: PackageVersions;
 }
 
 /** The answer of PATCH /api/v1/findings/{id}: the finding as stored, and the members its note mentioned and notified (D188). */
@@ -288,6 +305,8 @@ export interface TriageBody {
   removeTags?: string[];
   /** The e-mail of a member of the tenant; "" clears it (D59). */
   owner?: string;
+  /** The name of a team; "" says that no team has it (D264). */
+  team?: string;
 }
 
 /** A file that supports a risk acceptance (docs/16 D60). */
@@ -409,6 +428,21 @@ export interface Codeowners {
   /** The lines GitHub would skip too. */
   invalid_lines: number[];
 }
+
+/** GET and PATCH /applications/{id}/ownership: who assigns its findings (D264). */
+export interface Ownership {
+  /** The CODEOWNERS file assigns them; the default. */
+  from_codeowners: boolean;
+  /** The team a person chose for the application; empty when nobody did. */
+  assigned_team: string;
+  updated_by?: string;
+  updated_at?: string;
+  /** PATCH only. */
+  applied?: { findings: number; changed: number };
+}
+
+/** GET /teams: a team somebody or something named, and its open findings. */
+export interface TeamCount { name: string; open: number }
 
 export interface CatalogEntity {
   ref: string;
@@ -809,7 +843,15 @@ export interface ImpactApplication {
   max_risk_score: number;
   asset_ids: string[];
 }
-export interface VulnerabilityImpact { id: string; findings: number; open: number; applications: ImpactApplication[]; truncated?: boolean }
+/** One installed version of a package that has the vulnerability, and what to upgrade it to. */
+export interface ImpactPackage extends PackageVersions {
+  name: string;
+  purl_base?: string;
+  installed_version?: string;
+  fixed_version?: string;
+  open: number;
+}
+export interface VulnerabilityImpact { id: string; findings: number; open: number; applications: ImpactApplication[]; packages?: ImpactPackage[]; truncated?: boolean }
 
 /** An in-app message: what a deadline or expiry sweep found (docs/16 D45). */
 export interface AppNotification { id: string; kind: string; title: string; body?: string; link?: string; created_at: string; unread: boolean }
@@ -1737,7 +1779,7 @@ export interface TenantCoverageRow {
   name: string;
   team?: string;
   // where the team comes from: the Application resource, or the owner of its Backstage entity (D193)
-  team_source?: 'resource' | 'backstage' | '';
+  team_source?: 'manual' | 'resource' | 'backstage' | '';
   on_call?: string;
   labels?: Record<string, string>;
   covered_categories: string[];

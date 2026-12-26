@@ -425,6 +425,76 @@
           }
         }
       }
+    },
+    "packageRegistries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "ecosystem"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "ecosystem": {
+            "enum": [
+              "npm",
+              "pypi",
+              "maven",
+              "golang",
+              "cargo",
+              "nuget",
+              "rubygems"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https?://"
+          },
+          "resolutionOrder": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "internal": {
+            "type": "boolean"
+          },
+          "packages": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            }
+          },
+          "cacheValidity": {
+            "type": "string"
+          },
+          "rateLimitPerMinute": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "if": {
+          "properties": {
+            "internal": {
+              "const": true
+            }
+          },
+          "required": [
+            "internal"
+          ]
+        },
+        "then": {
+          "required": [
+            "url"
+          ]
+        }
+      }
     }
   }
 }

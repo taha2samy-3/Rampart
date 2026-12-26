@@ -5795,3 +5795,63 @@ Code: `internal/schedule`, `internal/store/background_jobs.go`, `internal/query/
 | CI fails when a route, a migration or a kind is missing. | The gap came from nobody being told. |
 
 **Limits.** The check sees that a thing is named, not that what is said about it is right. The first schema in docs/12 is still the design, with the notes at the top saying what changed.
+
+## D263: a finding says that a newer version of its package exists (2026-12-26)
+
+**Context.** The newest version of a package (D175) was shown only in the tables of packages. Somebody who opened a CVE of a package, or read the list of findings, did not see it. The owner asked for both.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| The list of findings has a column "Newest version": the newest version, and under it the version that has the fix. | They answer two questions: what is the smallest upgrade that fixes it, and what is the newest one. |
+| The page of a finding, its pane, the window of a CVE in an application, and the page of a vulnerability say it too. The last one lists each installed version with its open findings. | What to upgrade is the first thing asked of a CVE. |
+| When it is not known, the page says why: no registry is declared for the ecosystem, the last check failed, or the packages of a Linux distribution have no registry. | "Not known" alone reads like a fault. |
+| The sweep also asks about the packages of open findings, not only about those of an SBOM. | A Trivy report without an SBOM names packages too. |
+| Nothing is written on the finding. The versions are read with the page of findings, in one query. | A new version would otherwise rewrite every finding of the package. |
+| The chart value `packageRegistries` declares the registries. It is empty by default. | The names of the packages go to the registry, so which one is asked stays the administrator's choice (D175). |
+
+**Found while building it.** The filter `fix:true` read the column `finding.fix_available`, which nothing writes, so it never matched. It reads the fixed version of the report now, and the filters have "A fix is known".
+
+**Limits.**
+- Without a declared registry nothing is asked, and every package reads "Not known".
+- The sweep reads all open findings of a tenant every ten minutes, without an index for it.
+- A list with an open finding beside it hides the column; the pane says the version.
+
+Code: `internal/query/package_versions.go`, `internal/store/package_latest.go`, `web/src/features/packages/NewestVersion.tsx`. Tests: `TestNewestVersionOnFindings`, `web/src/features/packages/newestVersion.test.tsx`, `web/e2e/ownership.spec.ts`, `hack/helm-tests/registries.sh`.
+
+## D264: a finding has a team, from the CODEOWNERS file unless a person says otherwise (2026-12-26)
+
+**Context.** D186 gives a finding the code owners of its path, and makes a person of that list its owner. A team in the file (`@acme/payments`) was only shown. The owner asked that the file gives a finding its team by default, and that a person can turn that off and choose the team in the web application.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| `finding.team` is a name, and `team_source` says where it comes from. Rampart keeps no list of teams and no accounts of GitHub. | Agreed before: Rampart knows a team by its name only. |
+| The order: a person's choice for that finding; the first team the file names for the path; the team of the application. | The nearest statement wins, and an SCA finding of an image, which has no path in the repository, still gets a team. |
+| The team in `@organisation/team` is its last part. A GitLab role (`@@maintainer`) is not a team. | A file names teams of its own organisation, and the other places say "payments". |
+| Each application has a switch, "Assign the findings from the CODEOWNERS file", on by default. Off, the file sets neither a team nor an owner. What it had set is taken back; the list of code owners stays to read. | One switch with one meaning. Somebody who turns the file off does not expect it to go on naming people. |
+| The team of the application can be chosen in the web application. It comes before the team of the Application resource and the owner in Backstage; empty gives the choice back to them. | The owner asked to assign it there. The page says "chosen here", so it is seen that it differs from the resource. |
+| A maintainer changes the switch and the application's team. A triager gives a finding, or many at once, to a team. | The same roles as for the file and for the owner. |
+| "No team" set by a person is a choice too, and stays. | As for the owner (D186). |
+| `team:payments` and `team:none` filter, whatever the case. `GET /api/v1/teams` lists the names in use. | The menu suggests them; any other name is taken. |
+| "Most late, by team" on the overview counts by the finding's team. | One application can have the work of several teams. |
+
+**Two writers at once.** The file is applied after every scan and whenever something changes. One run at a time works on an application, and a finding that a person changed after it was read is read again and not written over. Before, a person's change in that moment was lost.
+
+**Limits.**
+- A finding stored before this version gets its team at the next scan of its application, or when the switch, the file or the team is changed.
+- A person's choice for one finding cannot be given back to the file; the person can only name another team.
+- "My team" is not a filter yet: it comes with the reading restriction per application.
+- Automation policies do not read the team. They read `codeowners`.
+
+Migration 110. Code: `internal/store/codeowners.go`, `internal/domain/codeowners.go`, `internal/query/ownership.go`, `web/src/routes/applications/ApplicationOwnershipSection.tsx`. Tests: `TestTeamOwnership*`, `TestCodeownersTeam`, `TestApplicationTeam`, `web/src/features/triage/team.test.tsx`, `web/e2e/ownership.spec.ts`.
+
+## D265: the CI gate stays closed when it cannot read what a run found (2026-12-26)
+
+**Context.** The gate answered "pass" when the results of a finished run could not be read from the database: it took that for "nothing new". It also sent the text of the database error to the pipeline when the runs could not be read.
+
+**Decision.** Both cases fail the gate, with a reason that says what could not be read. The error is in the server's log only.
+
+Code: `internal/query/gate.go`. Test: `TestGate_StaysClosedWhenResultsCannotBeRead`.

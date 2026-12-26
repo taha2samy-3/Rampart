@@ -246,6 +246,8 @@ jobs:
         run: hack/helm-tests/mcp.sh
       - name: Workers and autoscaling (D243)
         run: hack/helm-tests/workers.sh
+      - name: package registries (D263)
+        run: hack/helm-tests/registries.sh
       - uses: sigstore/cosign-installer@v3.7.0
       - name: Every pinned parser module is signed by its repository's CI (A18, D185)
         run: hack/verify-module-signatures.sh
@@ -459,7 +461,7 @@ jobs:
         run: hack/e2e/backup-drill.sh
       - name: ShellCheck
         if: always()
-        run: shellcheck -S warning hack/e2e/backup-drill.sh hack/helm-tests/cnpg-backup.sh hack/helm-tests/operator-switch.sh hack/helm-tests/collector.sh hack/helm-tests/mcp.sh hack/helm-tests/workers.sh hack/verify-image.sh
+        run: shellcheck -S warning hack/e2e/backup-drill.sh hack/helm-tests/cnpg-backup.sh hack/helm-tests/operator-switch.sh hack/helm-tests/collector.sh hack/helm-tests/mcp.sh hack/helm-tests/workers.sh hack/helm-tests/registries.sh hack/verify-image.sh
 
   airgap:
     # The air-gapped profile (docs/55 H12, D196): values-airgap.yaml with the NetworkPolicy on and no HTTPS egress. The

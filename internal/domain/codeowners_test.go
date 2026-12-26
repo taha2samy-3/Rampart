@@ -169,3 +169,45 @@ func FuzzCodeownersMatch(f *testing.F) {
 		}
 	})
 }
+
+// D264: the team is the last part of the first owner that is a team; people, GitLab roles and broken names are not teams.
+func TestCodeownersTeam(t *testing.T) {
+	for _, c := range []struct {
+		owners []string
+		want   string
+	}{
+		{nil, ""},
+		{[]string{"@acme/payments"}, "payments"},
+		{[]string{"@mona", "mona@acme.example", "@acme/payments", "@acme/web"}, "payments"},
+		{[]string{"@group/sub/team"}, "team"},
+		{[]string{"@acme/Payments"}, "Payments"},
+		{[]string{"@@maintainer"}, ""},
+		{[]string{"@@org/role"}, ""},
+		{[]string{"@mona", "docs@acme.example"}, ""},
+		{[]string{"a/b@acme.example"}, ""},
+		{[]string{"@acme/"}, ""},
+		{[]string{"@/payments"}, ""},
+		{[]string{"@acme/" + strings.Repeat("t", 129), "@acme/web"}, "web"},
+	} {
+		if got := CodeownersTeam(c.owners); got != c.want {
+			t.Errorf("%v: %q, want %q", c.owners, got, c.want)
+		}
+	}
+}
+
+func TestApplicationTeam(t *testing.T) {
+	for _, c := range []struct{ chosen, resource, catalog, team, source, name string }{
+		{"", "", "", "", "", ""},
+		{"core", "billing", "group:default/web", "core", "manual", "core"},
+		{"", "billing", "group:default/web", "billing", "resource", "billing"},
+		{"", "", "group:default/web", "group:default/web", "backstage", "web"},
+		{"", "", "group:web", "group:web", "backstage", "web"},
+		{"", "", "user:default/jane", "user:default/jane", "backstage", ""},
+		{"a/b", "", "", "a/b", "manual", "a/b"},
+	} {
+		team, source := ApplicationTeam(c.chosen, c.resource, c.catalog)
+		if team != c.team || source != c.source || TeamName(team) != c.name {
+			t.Errorf("%+v: %q %q %q", c, team, source, TeamName(team))
+		}
+	}
+}

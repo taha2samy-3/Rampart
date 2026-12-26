@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,5 +152,48 @@ func TestGate_NativeSBOMRun(t *testing.T) {
 	}
 	if len(resp2.Runs) == 0 || resp2.Runs[0] != sbomRunID.String() {
 		t.Errorf("expected run %s in runs list, got %v", sbomRunID, resp2.Runs)
+	}
+}
+
+// gateResultsFail is a store that knows the runs of a build and cannot read what one of them found.
+type gateResultsFail struct {
+	*mockGateStore
+	runsErr error
+}
+
+func (g *gateResultsFail) ListRunResults(context.Context, uuid.UUID, uuid.UUID) ([]*domain.IngestRunResult, error) {
+	return nil, errors.New("pq: connection reset by 10.0.0.7")
+}
+
+func (g *gateResultsFail) ListRunsForGate(ctx context.Context, tenantID, sourceID uuid.UUID, commit, digest string) ([]*domain.IngestRun, error) {
+	if g.runsErr != nil {
+		return nil, g.runsErr
+	}
+	return g.mockGateStore.ListRunsForGate(ctx, tenantID, sourceID, commit, digest)
+}
+
+// D265: the gate answered "pass" when the results of a finished run could not be read, as if nothing was new.
+func TestGate_StaysClosedWhenResultsCannotBeRead(t *testing.T) {
+	for name, runsErr := range map[string]error{"the results": nil, "the runs": errors.New("pq: connection reset by 10.0.0.7")} {
+		t.Run(name, func(t *testing.T) {
+			st := &gateResultsFail{mockGateStore: newMockGateStore(), runsErr: runsErr}
+			tenantID := uuid.New()
+			authn := auth.NewAuthenticatorWithStore(st)
+			st.runs = []*domain.IngestRun{{ID: uuid.New(), TenantID: tenantID, Format: "semgrep", Status: domain.RunCompleted, CreatedAt: time.Now()}}
+			mux := http.NewServeMux()
+			query.NewAPIWithAuth(st, nil, authn).RegisterRoutes(mux)
+			req := httptest.NewRequest("POST", "/api/v1/gate", bytes.NewBufferString(`{"source":"default","context":{"commit":"c1"},"expect":["semgrep"]}`))
+			req.Header.Set("Authorization", "Bearer "+authn.DefaultAdminToken(tenantID))
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			var resp query.GateResponse
+			_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+			if rec.Code != http.StatusOK || resp.Pass || len(resp.Reasons) != 1 || !strings.Contains(resp.Reasons[0], "could not read") {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			if strings.Contains(rec.Body.String(), "10.0.0.7") {
+				t.Fatalf("the text of the database reached the caller: %s", rec.Body)
+			}
+		})
 	}
 }

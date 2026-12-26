@@ -111,6 +111,7 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | Kinds of the retention policies and `HierarchyNode`; `hierarchy_node.managed_by`, `resource_namespace`, `resource_name` (107) | D244 |
 > | `feed_state.queue_position`, `started_at`, `finished_at`, `duration_ms`, `progress`, `first_sync` (108) | D257 |
 > | `scheduled_task`, one row for each task that repeats by itself, and `scheduled_task_run`, its runs of the last day; both are the platform's, written by the system role (109) | D261 |
+> | `finding.team`, `team_source`; `application.codeowners_assigns`, `assigned_team`, `ownership_by`, `ownership_at` (110) | D264 |
 >
 > From schema version 6 on, each decision in 16 names its migration; `internal/store/migrations` is the DDL.
 

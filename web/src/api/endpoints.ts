@@ -1,6 +1,6 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { RiskHistory, TenantCharts, AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, CatalogInfo, Codeowners, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TriageBody, TriageResult, BulkBody, BulkResult, Person, VulnerabilitySummary, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
-  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
+import type { Ownership, TeamCount, RiskHistory, TenantCharts, AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, CatalogInfo, Codeowners, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TriageBody, TriageResult, BulkBody, BulkResult, Person, VulnerabilitySummary, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
+  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, PackageVersions, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 /** The same, with the sign-in methods of one tenant: its own identity providers are listed for it only. */
@@ -127,9 +127,10 @@ export async function getFindingOccurrences(id: string, signal?: AbortSignal): P
   return raw.occurrences ?? [];
 }
 /** The package a scanner named for a finding, read from its latest occurrence; null for a finding with none (a query may not return undefined). */
-export async function getFindingPackage(id: string, signal?: AbortSignal): Promise<PackageEvidence | null> {
-  const raw = await get<{ occurrences?: { location?: { package?: PackageEvidence } }[] | null }>(`/api/v1/findings/${encodeURIComponent(id)}`, { signal });
-  return (raw.occurrences ?? []).find((o) => o.location?.package)?.location?.package ?? null;
+export async function getFindingPackage(id: string, signal?: AbortSignal): Promise<(PackageEvidence & { versions?: PackageVersions }) | null> {
+  const raw = await get<{ occurrences?: { location?: { package?: PackageEvidence } }[] | null; package?: PackageVersions }>(`/api/v1/findings/${encodeURIComponent(id)}`, { signal });
+  const pkg = (raw.occurrences ?? []).find((o) => o.location?.package)?.location?.package;
+  return pkg ? { ...pkg, versions: raw.package } : null;
 }
 export const getVulnerability = (id: string, signal?: AbortSignal) => get<VulnerabilityDetail>(`/api/v1/vulnerabilities/${encodeURIComponent(id)}`, { signal });
 export const refreshVulnerability = (id: string, signal?: AbortSignal) => post<VulnerabilityDetail>(`/api/v1/vulnerabilities/${encodeURIComponent(id)}/refresh`, {}, { signal });
@@ -315,6 +316,12 @@ export async function getApplicationSources(id: string, signal?: AbortSignal): P
 
 /** The CODEOWNERS file of an application, as Rampart reads it (D186). */
 export const getApplicationCodeowners = (id: string, signal?: AbortSignal) => get<Codeowners>(`/api/v1/applications/${encodeURIComponent(id)}/codeowners`, { signal });
+/** Whether that file assigns the findings, and the team a person chose for the application (D264). */
+export const getApplicationOwnership = (id: string, signal?: AbortSignal) => get<Ownership>(`/api/v1/applications/${encodeURIComponent(id)}/ownership`, { signal });
+export const updateApplicationOwnership = (id: string, body: Partial<Pick<Ownership, 'from_codeowners' | 'assigned_team'>>) =>
+  patch<Ownership>(`/api/v1/applications/${encodeURIComponent(id)}/ownership`, body);
+/** The names of the teams in use, those with the most open findings first. */
+export const listTeams = async (signal?: AbortSignal): Promise<TeamCount[]> => (await get<{ teams: TeamCount[] }>('/api/v1/teams', { signal })).teams ?? [];
 /** Its team, on-call and Backstage entity (D176, D193). */
 export const getApplicationCatalogInfo = (id: string, signal?: AbortSignal) => get<CatalogInfo>(`/api/v1/applications/${encodeURIComponent(id)}/catalog-info`, { signal });
 

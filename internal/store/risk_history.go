@@ -41,7 +41,8 @@ func (s *PostgresStore) TenantCharts(ctx context.Context, tenantID uuid.UUID, da
 		if c.LateApps, err = late(ctx, tx, tenantID, `a.id, a.slug, a.name`); err != nil {
 			return err
 		}
-		c.LateTeams, err = late(ctx, tx, tenantID, `NULL::uuid, '', coalesce(nullif(a.team, ''), e.owner_ref, '')`)
+		c.LateTeams, err = late(ctx, tx, tenantID, `NULL::uuid, '', coalesce(CASE WHEN f.team_source IS NOT NULL THEN coalesce(f.team, '') END,
+			nullif(a.assigned_team, ''), nullif(a.team, ''), regexp_replace(e.owner_ref, '^group:.*/', ''), '')`)
 		return err
 	})
 	return c, err

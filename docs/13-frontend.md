@@ -81,7 +81,8 @@ Objects managed by a CRD show a "Managed by Kubernetes" badge with the namespace
 - Facet rail on the left: state, risk band, severity, category, scanner, application, environment, owner, KEV, fix available, SLA status, age. Each facet shows counts from `groupBy` aggregates.
 - Virtualized table. Default columns: band shape, risk score with its segmented score bar (see §6), title, application, asset, location (file:line or package@version), scanners (icons, with count when correlated), state, SLA due (countdown, red when breached), first seen, owner. Column chooser and density toggle are stored per saved view.
 - Row click opens the finding in the inspector beside the list; Escape or its button closes it, and with nothing picked the list has the whole width (D248). Keyboard: `j/k` move, `x` select, `s` set state, `a` assign, `t` create ticket, `e` request risk acceptance, `?` help.
-- Bulk bar appears on selection: set state, assign, tag, ticket, group, accept risk. "Select all N matching" switches to filter-based bulk.
+- Columns and filters added later: the newest version of a package with the version that has the fix (D263), and the team under the application, with a filter for each team (D264).
+- Bulk bar appears on selection: set state, assign to a person or a team, tag, ticket, group, accept risk. "Select all N matching" switches to filter-based bulk.
 
 ### Finding detail
 - Header: title, risk score and band, state control, SLA countdown, owner, tickets.

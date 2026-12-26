@@ -10,6 +10,7 @@ import { PostureGauge, PostureOverTime, RiskCharts, TimeToFix } from '@/features
 import { openText } from '@/lib/apps';
 import { toBand } from '@/lib/band';
 import { absoluteDate, shortAge } from '@/lib/format';
+import { quoteValue } from '@/lib/grammar';
 
 const DAY = 86_400_000;
 const OVERDUE_ROWS = 5;
@@ -245,7 +246,7 @@ function Late({ id, title, rows }: { id: string; title: string; rows: LateGroup[
           wide
           rows={rows.map((g) => ({
             key: g.id ?? g.name,
-            label: g.slug ? <Link to="/findings" search={{ q: `app:${g.slug} sla:breached` }} title={g.name}>{g.name}</Link> : <span title={g.name}>{g.name || t('charts.noTeam')}</span>,
+            label: g.slug ? <Link to="/findings" search={{ q: `app:${g.slug} sla:breached` }} title={g.name}>{g.name}</Link> : <Link to="/findings" search={{ q: `team:${g.name ? quoteValue(g.name) : 'none'} sla:breached` }} title={g.name}>{g.name || t('charts.noTeam')}</Link>,
             n: g.late,
             strong: true,
             note: t('charts.lateOf', { open: g.open }),

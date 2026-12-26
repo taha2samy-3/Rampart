@@ -147,11 +147,20 @@ const (
 // labelKeyRe is a label key: a Kubernetes-style name with an optional prefix ("tier", "acme.com/cost-center").
 var labelKeyRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?/)?[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$`)
 
+// ValidTeam checks the name of a team: one line of at most 128 characters. Rampart keeps no list of teams, so any name
+// is taken (D264).
+func ValidTeam(team string) error {
+	if len(team) > maxTeam || strings.ContainsFunc(team, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return fmt.Errorf("team is one line of at most %d characters", maxTeam)
+	}
+	return nil
+}
+
 // validateOwnership checks team, onCall and labels and returns them trimmed (B4, D176).
 func (s ApplicationSpec) validateOwnership() (team, onCall string, labels map[string]string, err error) {
 	team, onCall = strings.TrimSpace(s.Team), strings.TrimSpace(s.OnCall)
-	if len(team) > maxTeam || strings.ContainsAny(team, "\n\r") {
-		return "", "", nil, fmt.Errorf("team is one line of at most %d characters", maxTeam)
+	if err := ValidTeam(team); err != nil {
+		return "", "", nil, err
 	}
 	if len(onCall) > maxOnCall || strings.ContainsAny(onCall, "\n\r") {
 		return "", "", nil, fmt.Errorf("onCall is one line of at most %d characters", maxOnCall)

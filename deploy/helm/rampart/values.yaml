@@ -138,7 +138,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 109
+  minSchemaVersion: 110
   # How many connections one pod may hold open: as rampart_app, and as rampart_system (background work). Every pod may
   # open both, so with N pods of the server and M workers the database must allow (N + M) x (maxConns + systemMaxConns).
   # That matters when something in front of PostgreSQL allows fewer, such as a PgBouncer pool in session mode: requests
@@ -551,6 +551,22 @@ sbomAnalyzer:
     osv: true    # OSV: advisories keyed by package and version range. Fed by feeds.defaultMirror.osv
     ghsa: true   # GitHub Security Advisories. No GHSA feed is built (docs/33); a GHSA id reaches Rampart as an alias inside an OSV record
     nvd: false   # NVD: keyed by CPE (a product name), not by package. Fed by feeds.defaultMirror.nvd. Off; docs/32 gives the value and not the reason
+
+# The package registries Rampart asks for the newest version of the packages it sees, one ClusterPackageRegistry each. It is what
+# "Newest version" shows on a finding, a vulnerability and a package. Empty: no registry is asked, and the newest version is not known.
+# Rampart sends the names of the packages to the registry, so the list is yours to fill. Without a url it is the public registry of the
+# ecosystem. ecosystem: npm | pypi | maven | golang | cargo | nuget | rubygems.
+#   packageRegistries:
+#     - ecosystem: npm
+#     - ecosystem: golang
+#     - name: acme-npm              # needed when two entries have the same ecosystem
+#       ecosystem: npm
+#       url: https://npm.acme.example
+#       internal: true
+#       packages: ["@acme/*"]       # asked of the internal registry only
+# The other keys are those of the resource: resolutionOrder, cacheValidity, rateLimitPerMinute, enabled. A registry that needs a password
+# is a PackageRegistry in the tenant's namespace, not a value here. The packages of a Linux distribution have no registry.
+packageRegistries: []
 
 # The default scoring policies and compliance frameworks of Rampart (the rampart-policies chart, https://github.com/Rampart-Aspm/policies):
 # the risk policy, the SLA policy (profile strictest) and eleven compliance frameworks, installed as the default of every tenant (a tenant

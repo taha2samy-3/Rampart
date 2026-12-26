@@ -28,6 +28,7 @@ import {
 } from '@/components';
 import { ComplianceSection } from '@/features/finding-inspector/ComplianceSection';
 import { EvidenceSection } from '@/features/finding-inspector/EvidenceSection';
+import { NewestVersion } from '@/features/packages/NewestVersion';
 import { VulnerabilityDetails } from '@/features/finding-inspector/VulnerabilitySection';
 import { toBand } from '@/lib/band';
 import { locationOf, whereText } from '@/lib/location';
@@ -317,6 +318,12 @@ export function FindingDetailModal({ change, onClose }: { change: FindingDetailT
                     {loc.component_name}{loc.installed_version ? ` ${loc.installed_version}` : ''}
                     {loc.fixed_version ? ` (${t('apps.detail.fixedIn', { version: loc.fixed_version })})` : ''}
                   </dd>
+                </>
+              )}
+              {row?.package && (
+                <>
+                  <dt className="text-ink-2">{t('vuln.newest')}</dt>
+                  <dd className="m-0"><NewestVersion p={row.package} /></dd>
                 </>
               )}
               <dt className="text-ink-2">{t('apps.detail.detectedBy')}</dt>

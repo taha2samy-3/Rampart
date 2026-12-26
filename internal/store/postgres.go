@@ -153,7 +153,7 @@ const findingCols = `id, tenant_id, finding_key, dedup_scope, asset_id, applicat
 	resolved_at, coalesce(resolution, ''), reopened_count, occurrence_count, version, created_at, updated_at,
 	coalesce(justification, ''), coalesce(impact_statement, ''), duplicate_of_id, tags, risk_acceptance_id,
 	coalesce(nullif(risk_band, ''), 'low'), kev, coalesce(epss_bucket, ''), sla_start, sla_due_date, sla_breached_at, sla_paused_at, secret_verified,
-	coalesce(owner, ''), coalesce(owner_source, ''), codeowners, coalesce(cross_tool, ''), coalesce(correlation_key, ''), coalesce(decision, '')`
+	coalesce(owner, ''), coalesce(owner_source, ''), codeowners, coalesce(team, ''), coalesce(team_source, ''), coalesce(cross_tool, ''), coalesce(correlation_key, ''), coalesce(decision, '')`
 
 func scanFinding(row pgx.Row) (*domain.Finding, error) {
 	var (
@@ -172,7 +172,7 @@ func scanFinding(row pgx.Row) (*domain.Finding, error) {
 		&f.ResolvedAt, &resolution, &f.ReopenedCount, &f.OccurrenceCount, &f.Version, &f.CreatedAt, &f.UpdatedAt,
 		&f.Justification, &f.ImpactStatement, &f.DuplicateOfID, &f.Tags, &f.RiskAcceptanceID,
 		&band, &f.KEV, &f.EPSSBucket, &f.SLAStart, &f.SLADue, &f.SLABreachedAt, &f.SLAPausedAt, &f.SecretVerified,
-		&f.Owner, &f.OwnerSource, &f.Codeowners, &f.CrossTool, &f.CorrelationKey, &f.Decision,
+		&f.Owner, &f.OwnerSource, &f.Codeowners, &f.Team, &f.TeamSource, &f.CrossTool, &f.CorrelationKey, &f.Decision,
 	)
 	if err != nil {
 		return nil, err
@@ -1632,14 +1632,15 @@ func (s *PostgresStore) SaveApplication(ctx context.Context, app domain.Applicat
 		attrsJSON = []byte("{}")
 	}
 	saved := false
+	var teamOf uuid.UUID // the application, when its team changed
 	err := s.withTenantTx(ctx, app.TenantID, func(tx pgx.Tx) error {
 		var prev domain.Application
 		var managedBy string
 		var existed bool
 		var prevOwners, prevAttrs []byte
-		err := tx.QueryRow(ctx, `SELECT managed_by, business_criticality, internet_facing, data_classification, compensating_controls, owners, attributes
+		err := tx.QueryRow(ctx, `SELECT managed_by, business_criticality, internet_facing, data_classification, compensating_controls, owners, attributes, id, team
 			FROM application WHERE tenant_id = $1 AND slug = $2 FOR UPDATE`, app.TenantID, app.Slug).
-			Scan(&managedBy, &prev.BusinessCriticality, &prev.InternetFacing, &prev.DataClassification, &prev.CompensatingControls, &prevOwners, &prevAttrs)
+			Scan(&managedBy, &prev.BusinessCriticality, &prev.InternetFacing, &prev.DataClassification, &prev.CompensatingControls, &prevOwners, &prevAttrs, &prev.ID, &prev.Team)
 		switch {
 		case err == nil:
 			existed = true
@@ -1654,6 +1655,9 @@ func (s *PostgresStore) SaveApplication(ctx context.Context, app domain.Applicat
 			return nil
 		}
 		saved = true
+		if existed && prev.Team != app.Team {
+			teamOf = prev.ID
+		}
 		createdAt := app.CreatedAt
 		if createdAt.IsZero() {
 			createdAt = time.Now().UTC()
@@ -1707,6 +1711,10 @@ func (s *PostgresStore) SaveApplication(ctx context.Context, app domain.Applicat
 		_, err = tx.Exec(ctx, `UPDATE application SET rescore_needed = TRUE WHERE tenant_id = $1 AND slug = $2`, app.TenantID, app.Slug)
 		return err
 	})
+	if err == nil && teamOf != uuid.Nil {
+		// Its findings follow the new team (D264). A failure is repaired by the next scan, which does the same.
+		_, err = s.ApplyApplicationCodeowners(ctx, app.TenantID, teamOf)
+	}
 	if err != nil || !saved || (app.Selectors.Empty() && app.Hostname == "") {
 		return err
 	}
@@ -2299,6 +2307,8 @@ func (s *PostgresStore) UpdateFindingTriage(ctx context.Context, tenantID uuid.U
 				owner = $23,
 				-- D186: a person who changes the owner decides it; CODEOWNERS no longer replaces it.
 				owner_source = CASE WHEN owner IS DISTINCT FROM $23 THEN 'manual' ELSE owner_source END,
+				-- D264: the same for the team.
+				team = $26, team_source = CASE WHEN coalesce(team, '') IS DISTINCT FROM coalesce($26, '') THEN 'manual' ELSE team_source END,
 				cross_tool = $24, decision = $25,
 				version = version + 1, updated_at = NOW()
 			WHERE tenant_id = $1 AND id = $2 AND version = $3`,
@@ -2306,7 +2316,7 @@ func (s *PostgresStore) UpdateFindingTriage(ctx context.Context, tenantID uuid.U
 			string(f.State), prev, reason, resolution, f.ResolvedAt,
 			just, impact, f.DuplicateOfID,
 			string(f.Severity), override, tags, f.ReopenedCount, f.RiskAcceptanceID,
-			f.RiskScore, riskBand(f), f.SLADue, f.SLAPausedAt, f.SLABreachedAt, f.SLAStart, nonEmpty(f.Owner), nonEmpty(f.CrossTool), nonEmpty(f.Decision))
+			f.RiskScore, riskBand(f), f.SLADue, f.SLAPausedAt, f.SLABreachedAt, f.SLAStart, nonEmpty(f.Owner), nonEmpty(f.CrossTool), nonEmpty(f.Decision), nonEmpty(f.Team))
 		if err != nil {
 			return err
 		}

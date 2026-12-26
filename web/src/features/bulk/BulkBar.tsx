@@ -5,6 +5,7 @@ import { bulkTriage, qk, toProblem } from '@/api';
 import type { BulkResult, FindingState, TriageBody } from '@/api/types';
 import { Button, Dialog, DialogClose, DialogContent, Input, ProblemMessage, Select } from '@/components';
 import { CampaignForm } from '@/features/campaigns/CampaignForm';
+import { TeamInput } from '@/features/triage/TeamInput';
 import { splitTags } from '@/features/triage/EditDialog';
 import { JUSTIFICATIONS } from '@/lib/triage';
 
@@ -84,17 +85,20 @@ function BulkForm({ target, onDone }: { target: { ids: string[] } | { q: string 
   const [state, setState] = useState<FindingState | ''>('');
   const [justification, setJustification] = useState<string>(JUSTIFICATIONS[0]);
   const [owner, setOwner] = useState('');
+  const [team, setTeam] = useState('');
   const [addTags, setAddTags] = useState('');
   const [removeTags, setRemoveTags] = useState('');
   const [note, setNote] = useState('');
   const [result, setResult] = useState<BulkResult | null>(null);
-  const ids = { state: useId(), just: useId(), owner: useId(), add: useId(), remove: useId(), note: useId() };
+  const ids = { state: useId(), just: useId(), owner: useId(), team: useId(), add: useId(), remove: useId(), note: useId() };
 
   const patch: TriageBody = {};
   if (state) patch.state = state;
   if (state === 'not_affected') patch.justification = justification;
   const o = owner.trim();
   if (o) patch.owner = o.toLowerCase() === 'nobody' ? '' : o;
+  const tm = team.trim();
+  if (tm) patch.team = tm.toLowerCase() === 'nobody' ? '' : tm;
   if (splitTags(addTags).length) patch.addTags = splitTags(addTags);
   if (splitTags(removeTags).length) patch.removeTags = splitTags(removeTags);
   if (note.trim()) patch.note = note.trim();
@@ -165,6 +169,11 @@ function BulkForm({ target, onDone }: { target: { ids: string[] } | { q: string 
         <label htmlFor={ids.owner} className="font-medium">{t('bulk.owner')}</label>
         <Input id={ids.owner} autoComplete="off" value={owner} onChange={(e) => setOwner(e.target.value)} />
         <p className="m-0 text-14 text-ink-2">{t('bulk.ownerHelp')}</p>
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={ids.team} className="font-medium">{t('bulk.team')}</label>
+        <TeamInput id={ids.team} value={team} onChange={setTeam} describedBy={`${ids.team}-help`} />
+        <p id={`${ids.team}-help`} className="m-0 text-14 text-ink-2">{t('bulk.teamHelp')}</p>
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.add} className="font-medium">{t('bulk.addTags')}</label>

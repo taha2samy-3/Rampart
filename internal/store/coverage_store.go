@@ -15,7 +15,7 @@ type ApplicationCoverageRow struct {
 	Slug          string    `json:"slug"`
 	Name          string    `json:"name"`
 	Team          string    `json:"team,omitempty"`
-	// TeamSource says where Team came from: "resource" (the Application resource) or "backstage" (the owner of its
+	// TeamSource says where Team came from: "manual" (a person chose it in Rampart), "resource" (the Application resource) or "backstage" (the owner of its
 	// catalog entity, used only when the resource names no team; D193).
 	TeamSource        string            `json:"team_source,omitempty"`
 	OnCall            string            `json:"on_call,omitempty"`
@@ -35,8 +35,8 @@ func (s *PostgresStore) ListCoverageApplications(ctx context.Context, tenantID u
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT a.id, a.slug, a.name,
-			       CASE WHEN coalesce(a.team, '') <> '' THEN a.team ELSE coalesce(c.owner_ref, '') END,
-			       CASE WHEN coalesce(a.team, '') <> '' THEN 'resource' WHEN c.owner_ref IS NOT NULL THEN 'backstage' ELSE '' END,
+			       CASE WHEN a.assigned_team <> '' THEN a.assigned_team WHEN coalesce(a.team, '') <> '' THEN a.team ELSE coalesce(c.owner_ref, '') END,
+			       CASE WHEN a.assigned_team <> '' THEN 'manual' WHEN coalesce(a.team, '') <> '' THEN 'resource' WHEN c.owner_ref IS NOT NULL THEN 'backstage' ELSE '' END,
 			       coalesce(a.on_call, ''), a.labels
 			  FROM application a
 			  LEFT JOIN application_catalog_entity c ON c.tenant_id = a.tenant_id AND c.application_id = a.id

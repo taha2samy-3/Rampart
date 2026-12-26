@@ -39,7 +39,7 @@ Open http://localhost:8080. `init.sh` prints the accounts: two demo users in Dex
 The chart's own database needs the [CloudNativePG](https://cloudnative-pg.io) operator in the cluster first (or set `database.cnpg.enabled=false` and give your own PostgreSQL). The parsers are separate images, and a values file inside the chart delivers them: without it, most uploads are refused.
 
 ```sh
-helm pull oci://ghcr.io/taha2samy-3/charts/rampart --version 0.4.1 --untar
+helm pull oci://ghcr.io/taha2samy-3/charts/rampart --version 0.4.2 --untar
 helm install rampart ./rampart --namespace rampart-system --create-namespace \
   -f rampart/values-parsers-v1-init.yaml
 ```
@@ -52,7 +52,7 @@ helm install rampart ./rampart --namespace rampart-system --create-namespace \
 kubectl apply --server-side -f https://raw.githubusercontent.com/taha2samy-3/Rampart/main/deploy/rampart-crds.yaml
 ```
 
-The Helm chart carries the same files in its `crds/` folder, and Helm installs that folder on the first install only: it never updates it on an upgrade. So before an upgrade apply the same file of the version you go to: put its tag, for example `v0.4.1`, in place of `main` in the address. What each resource means is in [docs/04-crds.md](docs/04-crds.md).
+The Helm chart carries the same files in its `crds/` folder, and Helm installs that folder on the first install only: it never updates it on an upgrade. So before an upgrade apply the same file of the version you go to: put its tag, for example `v0.4.2`, in place of `main` in the address. What each resource means is in [docs/04-crds.md](docs/04-crds.md).
 
 ## How people sign in
 

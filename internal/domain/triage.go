@@ -49,6 +49,8 @@ type TriageRequest struct {
 	// Owner assigns the finding: nil leaves it, "" clears it, an e-mail sets it (D59). The caller checks that the
 	// e-mail belongs to a member of the tenant; ApplyTriage only normalizes it.
 	Owner *string
+	// Team gives the finding to a team by name: nil leaves it, "" says that no team has it (D264).
+	Team *string
 	// ViaRiskAcceptance is set only by the risk-acceptance flow (owner, expiry, approval; docs/01 C5). It is not
 	// part of any API body: a plain decision cannot accept a risk, because that would be an acceptance that never expires.
 	ViaRiskAcceptance bool
@@ -147,8 +149,15 @@ func ApplyTriage(f *Finding, req TriageRequest, actor string, now time.Time) ([]
 			return nil, &TriageError{Msg: "owner must be the e-mail of a member of the tenant, or empty to clear it"}
 		}
 	}
-	changed := stateChange || req.Severity != "" || req.Tags != nil || note != "" || strings.TrimSpace(req.ImpactStatement) != "" || strings.TrimSpace(req.Justification) != "" || req.Owner != nil
-	if !changed || (stateChange && req.State == f.State && justification == "" && req.Severity == "" && req.Tags == nil && note == "" && req.Owner == nil) {
+	var team string
+	if req.Team != nil {
+		team = strings.TrimSpace(*req.Team)
+		if err := ValidTeam(team); err != nil {
+			return nil, &TriageError{Msg: err.Error()}
+		}
+	}
+	changed := stateChange || req.Severity != "" || req.Tags != nil || note != "" || strings.TrimSpace(req.ImpactStatement) != "" || strings.TrimSpace(req.Justification) != "" || req.Owner != nil || req.Team != nil
+	if !changed || (stateChange && req.State == f.State && justification == "" && req.Severity == "" && req.Tags == nil && note == "" && req.Owner == nil && req.Team == nil) {
 		return nil, ErrNothingToChange
 	}
 
@@ -233,6 +242,10 @@ func ApplyTriage(f *Finding, req TriageRequest, actor string, now time.Time) ([]
 	if req.Owner != nil && owner != f.Owner {
 		event("owner_changed", f.Owner, owner, "")
 		f.Owner = owner
+	}
+	if req.Team != nil && team != f.Team {
+		event("team_changed", f.Team, team, "")
+		f.Team, f.TeamSource = team, "manual"
 	}
 	if note != "" {
 		event("note_added", nil, nil, note)
