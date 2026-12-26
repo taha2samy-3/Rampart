@@ -97,8 +97,9 @@ func (a *API) handleGate(w http.ResponseWriter, r *http.Request) {
 
 	deadline := time.Now().Add(timeout)
 	var resp GateResponse
+	var build gateBuild
 	for {
-		resp = a.evaluateGate(r.Context(), tenantID, source, req, failOn)
+		resp, build = a.evaluateGate(r.Context(), tenantID, source, req, failOn)
 		if !req.Wait || resp.final() || time.Now().After(deadline) {
 			if req.Wait && !resp.final() {
 				resp.Pass = false // D26: a timeout fails the gate
@@ -112,6 +113,7 @@ func (a *API) handleGate(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(2 * time.Second):
 		}
 	}
+	a.keepVerdict(r.Context(), tenantID, source, req, failOn, resp, build)
 	w.Header().Set("Content-Type", "application/json")
 	_ = httpjson.Encode(w, resp)
 }
@@ -128,13 +130,15 @@ func (g GateResponse) final() bool {
 
 // evaluateGate looks at the runs of the build once. A run that is not finished yet makes the verdict
 // "waiting"; a failed run fails the gate with its reason (fail closed).
-func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req GateRequest, failOn domain.Severity) GateResponse {
+func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req GateRequest, failOn domain.Severity) (GateResponse, gateBuild) {
 	resp := GateResponse{Pass: true, Reasons: []string{}, Runs: []string{}}
+	build := gateBuild{}
 	runs, err := a.store.ListRunsForGate(ctx, tenantID, source, req.Context.Commit, req.Context.ImageDigest)
 	if err != nil {
 		slog.Error("gate: could not read the runs", "tenant", tenantID, "error", err)
 		resp.Pass, resp.Reasons = false, append(resp.Reasons, "could not read the runs of this build")
-		return resp
+		build.unread = true
+		return resp, build
 	}
 	// The newest run of each expected input.
 	sort.Slice(runs, func(i, j int) bool { return runs[i].CreatedAt.After(runs[j].CreatedAt) })
@@ -146,6 +150,9 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 				break
 			}
 		}
+		if run != nil {
+			build.add(run)
+		}
 		switch {
 		case run == nil:
 			resp.Pass = false
@@ -154,12 +161,14 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 			resp.Pass = false
 			resp.Reasons = append(resp.Reasons, fmt.Sprintf("waiting for %s: the run is %s", want, run.Status))
 		case run.Status == domain.RunFailed, run.Status == domain.RunStale:
-			resp.Pass = false
+			resp.Pass, build.failed = false, true
 			resp.Runs = append(resp.Runs, run.ID.String())
 			resp.Reasons = append(resp.Reasons, fmt.Sprintf("%s: the run %s (%s)", want, run.Status, run.Error))
 		default:
 			resp.Runs = append(resp.Runs, run.ID.String())
-			a.gateRun(ctx, tenantID, run, failOn, &resp)
+			if !a.gateRun(ctx, tenantID, run, failOn, &resp) {
+				build.unread = true
+			}
 		}
 	}
 	if len(resp.Blocking) > 0 {
@@ -186,7 +195,7 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 	if resp.Pass {
 		resp.Reasons = append(resp.Reasons, "no new or reactivated finding at "+string(failOn)+" or above")
 	}
-	return resp
+	return resp, build
 }
 
 // runMatches says whether a run is the one the pipeline declared: by scanner family in its report, by the family or
@@ -218,13 +227,14 @@ func (a *API) runMatches(ctx context.Context, tenantID uuid.UUID, r *domain.Inge
 
 // gateRun adds one run's new and reactivated findings to the verdict. Both kinds of run store them as
 // ingest_run_result rows: an ephemeral run against its baseline, a tracked run as what the merge created or reactivated.
-func (a *API) gateRun(ctx context.Context, tenantID uuid.UUID, run *domain.IngestRun, failOn domain.Severity, resp *GateResponse) {
+// It is false when they could not be read.
+func (a *API) gateRun(ctx context.Context, tenantID uuid.UUID, run *domain.IngestRun, failOn domain.Severity, resp *GateResponse) bool {
 	results, err := a.store.ListRunResults(ctx, tenantID, run.ID)
 	if err != nil { // not knowing what is new is not the same as nothing new: the gate stays closed (D265)
 		slog.Error("gate: could not read the results of a run", "run", run.ID, "tenant", tenantID, "error", err)
 		resp.Pass = false
 		resp.Reasons = append(resp.Reasons, fmt.Sprintf("could not read the results of the run %s", run.ID))
-		return
+		return false
 	}
 	if len(results) > 0 {
 		for _, res := range results {
@@ -234,7 +244,7 @@ func (a *API) gateRun(ctx context.Context, tenantID uuid.UUID, run *domain.Inges
 			case res.IsNew:
 				resp.Summary.New++
 				if res.Severity.Rank() >= failOn.Rank() || res.GatePolicy != "" {
-					resp.Blocking = append(resp.Blocking, GateFinding{Key: res.FindingKey, Severity: string(res.Severity), Path: res.Location.PrimaryPath(), Run: run.ID.String(), Policy: res.GatePolicy, Reason: res.GateReason})
+					resp.Blocking = append(resp.Blocking, GateFinding{Key: res.FindingKey, Title: res.Title, Severity: string(res.Severity), Path: res.Location.PrimaryPath(), Run: run.ID.String(), Policy: res.GatePolicy, Reason: res.GateReason})
 				}
 			default:
 				resp.Summary.Existing++
@@ -243,10 +253,11 @@ func (a *API) gateRun(ctx context.Context, tenantID uuid.UUID, run *domain.Inges
 		if run.Stats.Parsed > 0 && !isEphemeralRun(results) {
 			resp.Summary.Existing = max(resp.Summary.Existing, run.Stats.Parsed-countNew(results))
 		}
-		return
+		return true
 	}
 	// A run with no stored results has nothing new (a tracked run with only existing findings).
 	resp.Summary.Existing += run.Stats.Parsed
+	return true
 }
 
 func countNew(rs []*domain.IngestRunResult) int {

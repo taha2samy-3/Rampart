@@ -1016,7 +1016,7 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 				stats.Untouched++
 			}
 			added = append(added, &domain.IngestRunResult{
-				TenantID: run.TenantID, IngestRunID: run.ID, FindingKey: b.rec.FindingKey, IsNew: isNew,
+				TenantID: run.TenantID, IngestRunID: run.ID, FindingKey: b.rec.FindingKey, IsNew: isNew, Title: b.rec.Title,
 				Severity: b.rec.Severity, Category: b.rec.Category, Location: b.rec.Location, CreatedAt: pp.ScanFinished,
 			})
 		}
@@ -1104,7 +1104,7 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 		}
 		stats.Closed++
 		results = append(results, &domain.IngestRunResult{
-			TenantID: run.TenantID, IngestRunID: run.ID, FindingKey: f.FindingKey, IsFixed: true,
+			TenantID: run.TenantID, IngestRunID: run.ID, FindingKey: f.FindingKey, IsFixed: true, Title: f.Title,
 			Severity: f.Severity, Category: f.Category, Location: f.Location, CreatedAt: pp.ScanFinished,
 		})
 	}

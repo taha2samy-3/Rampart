@@ -15,6 +15,8 @@ const (
 	QuotaKeep = 48 * time.Hour
 	// HeldCloseKeep keeps a decided held close for 90 days, so the run page still shows who decided and when.
 	HeldCloseKeep = 90 * 24 * time.Hour
+	// GateVerdictKeep keeps what the CI gate answered for 90 days after the pipeline last asked (D266).
+	GateVerdictKeep = 90 * 24 * time.Hour
 	// ComplianceSnapshotKeep keeps the daily compliance readings 400 days: a year of evidence for an annual audit
 	// (PCI DSS, SOC 2 Type II), with a month to spare (D102).
 	ComplianceSnapshotKeep = 400 * 24 * time.Hour
@@ -43,6 +45,7 @@ func Housekeeping(ctx context.Context, system *pgxpool.Pool, now time.Time) (Hou
 		{"assistant_grant", `DELETE FROM assistant_grant WHERE expires_at < $1 OR code_used_at IS NULL AND code_expires_at < $1`, now},
 		{"quota_usage", `DELETE FROM quota_usage WHERE window_start < $1`, now.Add(-QuotaKeep)},
 		{"held_close", `DELETE FROM held_close WHERE decided_at IS NOT NULL AND decided_at < $1`, now.Add(-HeldCloseKeep)},
+		{"gate_verdict", `DELETE FROM gate_verdict WHERE asked_at < $1`, now.Add(-GateVerdictKeep)},
 		{"compliance_snapshot", `DELETE FROM compliance_snapshot WHERE day < $1::date`, now.Add(-ComplianceSnapshotKeep)},
 	} {
 		tag, err := system.Exec(ctx, q.sql, q.arg)

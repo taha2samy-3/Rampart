@@ -271,6 +271,8 @@ type IngestRunResult struct {
 	// GatePolicy is the automation policy that makes the CI gate fail for this finding, and GateReason what it says (D230).
 	GatePolicy string `json:"gate_policy,omitempty"`
 	GateReason string `json:"gate_reason,omitempty"`
+	// Title is what the finding is called: a finding of a pull request is in no other table (D266).
+	Title string `json:"title,omitempty"`
 }
 
 // Finding represents the deduplicated, triaged vulnerability entity (D11, D18, D28).
