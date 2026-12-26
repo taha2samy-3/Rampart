@@ -5939,6 +5939,7 @@ Migration 112. Code: `internal/store/job_control.go`, `internal/store/job_alerts
 | The token of a CI run is listed and an administrator can end it. It cannot end itself. | An ingest token uploads and asks the gate, and nothing else (D80). It lasts 15 minutes. |
 | `last_used_at` is written at most every 5 minutes. | A busy pipeline does not write on every request. |
 | Expired tokens go after a day. Expired sessions go at the next sweep, except the newest of each person. | The People page and SCIM read the provider and the groups of the last sign-in from it. |
+| The screen asks before it revokes a token that is not tied to a person. | Nobody can make that one again with `rampart login`. |
 | Each end is in the audit log with the person it was of. | The row is gone, so its id says nothing later. |
 
 **Existing tokens.** Migration 113 gives a token that is good now to the one member with that e-mail. It leaves out a token of a scan source, the first administrator token, and an e-mail that two members have. Those stay as they were and are listed as "Not tied to a person".

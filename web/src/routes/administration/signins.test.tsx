@@ -31,7 +31,7 @@ describe('who is signed in (docs/16 D268)', () => {
     expect(a.getAllByText(/2026/)).toHaveLength(3);
     const b = row(t, 'bob@acme.example');
     expect(b.getByText('Local account')).toBeInTheDocument();
-    expect(b.getByRole('button', { name: /^End the session of bob@acme\.example since .*2026/ })).toBeInTheDocument();
+    expect(b.getByRole('button', { name: /^Sign out bob@acme\.example, signed in since .*2026/ })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -39,8 +39,8 @@ describe('who is signed in (docs/16 D268)', () => {
     const user = userEvent.setup();
     const calls = mockFetch({ loggedIn: true, role: 'admin', sessions: list([here, his]) });
     renderApp('/administration');
-    await user.click(within(await table('Signed in now')).getByRole('button', { name: /^End the session of bob/ }));
-    expect(await screen.findByText('The session of bob@acme.example ended.')).toBeInTheDocument();
+    await user.click(within(await table('Signed in now')).getByRole('button', { name: /^Sign out bob/ }));
+    expect(await screen.findByText('bob@acme.example is signed out of that browser.')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('bob@acme.example')).toBeNull());
     expect(screen.getByText('ann@acme.example')).toBeInTheDocument();
     expect(ended(calls)).toEqual(['/api/v1/sessions/s2']);
@@ -53,7 +53,7 @@ describe('who is signed in (docs/16 D268)', () => {
     renderApp('/administration');
     const t = await table('Signed in now');
     sc.sessions = list([here]);
-    await user.click(within(t).getByRole('button', { name: /^End the session of bob/ }));
+    await user.click(within(t).getByRole('button', { name: /^Sign out bob/ }));
     expect(await screen.findByText('It was not found, or it ended already')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('bob@acme.example')).toBeNull());
   });
@@ -92,9 +92,26 @@ describe('the API tokens (docs/16 D268)', () => {
     const user = userEvent.setup();
     const calls = mockFetch({ loggedIn: true, role: 'admin', tokens: list([cli, ci]) });
     renderApp('/administration');
-    await user.click(within(await table('API tokens')).getByRole('button', { name: /^End the token of github:acme\/shop made/ }));
-    expect(await screen.findByText('The token of github:acme/shop ended.')).toBeInTheDocument();
+    await user.click(within(await table('API tokens')).getByRole('button', { name: /^Revoke the token of github:acme\/shop made/ }));
+    expect(await screen.findByText('The token of github:acme/shop is revoked.')).toBeInTheDocument();
     expect(ended(calls)).toEqual(['/api/v1/tokens/t2']);
+  });
+
+  it('asks before it revokes one that nobody can make again', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({ loggedIn: true, role: 'admin', tokens: list([first, cli]) });
+    renderApp('/administration');
+    const press = async () => user.click(within(await table('API tokens')).getByRole('button', { name: /^Revoke the token of admin@rampart\.local/ }));
+    await press();
+    const dialog = await screen.findByRole('dialog', { name: 'Revoke this token?' });
+    expect(within(dialog).getByText(/^admin@rampart\.local: .*cannot be undone/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(ended(calls)).toEqual([]);
+    await press();
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByText('The token of admin@rampart.local is revoked.')).toBeInTheDocument();
+    expect(ended(calls)).toEqual(['/api/v1/tokens/t3']);
   });
 
   it('says that there is none, and that one list failed without hiding the other', async () => {

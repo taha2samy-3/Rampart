@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { endSession, endToken, listSessions, listTokens, qk, toProblem } from '@/api';
 import type { AccessToken, SignIn } from '@/api/types';
-import { Button, EmptyState, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr, useToast } from '@/components';
+import { Button, Dialog, DialogContent, EmptyState, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr, useToast } from '@/components';
 import { formatDateTime } from '@/lib/format';
 import { useRoleName } from './useRoleName';
 
@@ -21,6 +21,10 @@ interface ListProps<T> {
   /** What is said once it ended, and the name of the button for one of them. */
   ended: (x: T) => string;
   endOne: (x: T) => string;
+  /** The word on the button. */
+  verb: string;
+  /** What to read before one that cannot be made again ends; nothing for the others. */
+  warning?: (x: T) => string | undefined;
   head: (everyone: boolean) => ReactNode;
   row: (x: T, everyone: boolean) => ReactNode;
   cols: (everyone: boolean) => ReactNode;
@@ -37,6 +41,7 @@ function EndableList<T extends { id: string; current: boolean }>(p: ListProps<T>
     onError: (e) => toast.problem(toProblem(e)),
     onSettled: () => client.invalidateQueries({ queryKey: p.queryKey }), // after a refusal too: somebody else may have ended it
   });
+  const [asking, setAsking] = useState<T>();
   const data = q.data;
   return (
     <section className="mt-8" aria-labelledby={p.id}>
@@ -49,14 +54,14 @@ function EndableList<T extends { id: string; current: boolean }>(p: ListProps<T>
         {data && data.items.length > 0 && (
           <Table stack aria-label={p.title} className="min-w-[937px]">
             <colgroup>{p.cols(data.everyone)}<col className="w-[137px]" /></colgroup>
-            <THead><tr>{p.head(data.everyone)}<Th align="end"><span className="sr-only">{t('admin.endOne')}</span></Th></tr></THead>
+            <THead><tr>{p.head(data.everyone)}<Th align="end"><span className="sr-only">{p.verb}</span></Th></tr></THead>
             <TBody>
               {data.items.map((x) => (
                 <Tr key={x.id}>
                   {p.row(x, data.everyone)}
                   <Td align="end">
                     {x.current ? <span className="text-ink-2">{t('admin.thisBrowser')}</span> : (
-                      <Button variant="ghost" className="h-7" loading={end.isPending && end.variables.id === x.id} aria-label={p.endOne(x)} onClick={() => end.mutate(x)}>{t('admin.endOne')}</Button>
+                      <Button className="h-7" loading={end.isPending && end.variables.id === x.id} aria-label={p.endOne(x)} onClick={() => (p.warning?.(x) ? setAsking(x) : end.mutate(x))}>{p.verb}</Button>
                     )}
                   </Td>
                 </Tr>
@@ -66,6 +71,17 @@ function EndableList<T extends { id: string; current: boolean }>(p: ListProps<T>
         )}
         {data && data.total > data.items.length && <p className="m-0 mt-2 text-15 text-ink-2">{t('admin.endableMore', { shown: data.items.length, total: data.total })}</p>}
       </div>
+      <Dialog open={asking !== undefined} onOpenChange={(open) => !open && setAsking(undefined)}>
+        {asking && (
+          <DialogContent title={t('admin.tokenAsk')} closeLabel={t('common.close')}>
+            <p className="m-0 text-15">{p.warning?.(asking)}</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button onClick={() => setAsking(undefined)}>{t('common.cancel')}</Button>
+              <Button variant="primary" onClick={() => { end.mutate(asking); setAsking(undefined); }}>{p.verb}</Button>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
     </section>
   );
 }
@@ -76,7 +92,7 @@ export function SessionsSection() {
   return (
     <EndableList<SignIn>
       id="sessions-h" title={t('admin.sessionsTitle')} intro={t('admin.sessionsIntro')} failed={t('admin.sessionsFailed')} none={t('admin.sessionsNone')}
-      queryKey={qk.sessions} load={listSessions} end={endSession}
+      verb={t('admin.sessionVerb')} queryKey={qk.sessions} load={listSessions} end={endSession}
       ended={(s) => t('admin.sessionEnded', { person: s.person })}
       endOne={(s) => t('admin.sessionEnd', { person: s.person, at: formatDateTime(s.signed_in_at) })}
       cols={(everyone) => <>{everyone && <col />}<col className={everyone ? 'w-[171px]' : undefined} /><col className="w-[194px]" /><col className="w-[194px]" /><col className="w-[194px]" /></>}
@@ -101,7 +117,7 @@ export function TokensSection() {
   return (
     <EndableList<AccessToken>
       id="tokens-h" title={t('admin.tokensTitle')} intro={t('admin.tokensIntro')} failed={t('admin.tokensFailed')} none={t('admin.tokensNone')}
-      queryKey={qk.tokens} load={listTokens} end={endToken}
+      verb={t('admin.tokenVerb')} warning={(x) => (x.kind === 'server' ? t('admin.tokenWarning', { name: x.name }) : undefined)} queryKey={qk.tokens} load={listTokens} end={endToken}
       ended={(x) => t('admin.tokenEnded', { name: x.name })}
       endOne={(x) => t('admin.tokenEnd', { name: x.name, at: formatDateTime(x.created_at) })}
       cols={() => <><col /><col className="w-[137px]" /><col className="w-[194px]" /><col className="w-[194px]" /><col className="w-[194px]" /></>}
