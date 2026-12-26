@@ -115,6 +115,7 @@ spec:
     fieldMerge: scanner          # scanner | keep (which side wins for text and severity on update)
     maxClosePercent: 50          # hold the close step above this share of a scope
     maxReportBytes: 536870912    # lowers ingest.maxReportBytes for this source; cannot raise it
+    maxSilenceDays: 3            # tell the tenant, once, when a tool that reported on an application sends nothing for so long (D267); unset: nobody is told
     acceptedFormats: [sarif, trivy, cyclonedx]   # names of Parser resources ("sbom-" may be left out); empty: any
   trackedRefs: [main, "release/*"]   # other branches produce ephemeral runs for the CI gate only
   tokenSecretRef:                # the operator mints an ingest token into this Secret if absent
@@ -607,7 +608,8 @@ spec:
     applications: [Payments API]                       # names; a message about no single application is then not sent
     events: [finding_created, sla_breached]            # finding_created takes the digest of a large run too
     # The events: finding_created, digest, close_held, sla_due_soon, sla_breached, acceptance_requested, acceptance_expiring,
-    # acceptance_expired, attestation_expiring, campaign, automation_policy, feed_sync, feed_sync_failed
+    # acceptance_expired, attestation_expiring, campaign, automation_policy, feed_sync, feed_sync_failed,
+    # task_failing, task_recovered, source_silent
 
 ---
 # Microsoft Teams Notifier (Power Automate Workflows webhook with Adaptive Cards)

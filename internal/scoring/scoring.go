@@ -461,6 +461,10 @@ func RunSweeper(ctx context.Context, sc *Scorer, sys store.Store, pool *pgxpool.
 				log.Warn("acceptance expiry warning failed", "tenant", t, "error", err)
 				schedule.FailFor(ctx, t, err)
 			}
+			if _, err := sc.WarnSilentSources(ctx, t, now); err != nil {
+				log.Warn("looking for scanners that stopped failed", "tenant", t, "error", err)
+				schedule.FailFor(ctx, t, err)
+			}
 			if _, err := sc.WarnExpiringAttestations(ctx, t, now); err != nil {
 				log.Warn("attestation expiry warning failed", "tenant", t, "error", err)
 				schedule.FailFor(ctx, t, err)
@@ -480,7 +484,9 @@ func RunSweeper(ctx context.Context, sc *Scorer, sys store.Store, pool *pgxpool.
 			task.Locked(ctx, func(ctx context.Context) {
 				RecomputeChanged(ctx, sc, sys, log)
 				announceCampaigns(ctx, sc, sys, log)
+				announceTasks(ctx, sc, sys, log)
 			})
+			task.IfAsked(ctx, sweep)
 		case <-slow.C:
 			task.Once(ctx, sweep)
 		}

@@ -66,3 +66,15 @@ func TestWithoutADatabase(t *testing.T) {
 	}
 	Task{ID: Reports}.Record(context.Background(), Result{})
 }
+
+// Every task has a name for the messages.
+func TestNames(t *testing.T) {
+	for _, id := range []string{Feeds, Deadlines, Acceptances, Exceptions, Dedup, Tickets, Reports, Analyses, PackageVersions, ReportIngest, ClusterReports, Retention, Compliance} {
+		if Names[id] == "" {
+			t.Errorf("%s has none", id)
+		}
+	}
+	if len(Names) != 13 {
+		t.Errorf("%d names: a task without a constant, or one that this test does not know", len(Names))
+	}
+}

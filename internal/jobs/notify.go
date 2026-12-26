@@ -35,13 +35,21 @@ type NotifyDeliveryHandler func(ctx context.Context, args NotifyDeliveryArgs) er
 type NotifyDeliveryWorker struct {
 	river.WorkerDefaults[NotifyDeliveryArgs]
 	Handle NotifyDeliveryHandler
+	// Reason sorts an error into a class that may be shown (D267). It is kept with the job.
+	Reason func(error) string
 }
+
+// NotifyReasonKey is where the class of the last failure is in the output of the job.
+const NotifyReasonKey = "reason"
 
 func (w *NotifyDeliveryWorker) Work(ctx context.Context, job *river.Job[NotifyDeliveryArgs]) error {
 	if w.Handle == nil {
 		return ErrNoHandler
 	}
 	err := w.Handle(ctx, job.Args)
+	if err != nil && w.Reason != nil {
+		_ = river.RecordOutput(ctx, map[string]string{NotifyReasonKey: w.Reason(err)}) // it fails only outside a worker
+	}
 	if IsPermanent(err) {
 		return river.JobCancel(err)
 	}

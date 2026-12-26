@@ -42,3 +42,24 @@ test('on a phone the schedule is told in words, without the line of time', async
   await expect(failed).toContainText('in 5 h');
   await expect(page.locator('main table svg.w-full, main table rect.fill-critical').first()).toBeHidden();
 });
+
+// docs/16 D267: an administrator asks for a failed job again, and for a scheduled task now.
+test('a failed job again, and a task now', async ({ page, consoleErrors }) => {
+  await page.goto('/jobs');
+  const row = page.getByRole('row', { name: /on-call/ });
+  await expect(row).toContainText('The credentials are missing or were not accepted');
+  await row.getByRole('button', { name: 'Try again: on-call' }).click();
+  await expect(row).toContainText('Done');
+  await expect(row.getByRole('button')).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Schedule' }).click();
+  await expect(page).toHaveURL(/tab=schedule/);
+  const dates = page.getByRole('row', { name: /Risk scores and deadlines/ });
+  await dates.getByRole('button', { name: /Run now/ }).click();
+  await expect(dates).toContainText('Starts soon');
+  const old = page.getByRole('row', { name: /Removal of old data/ });
+  await old.getByRole('button', { name: /Run now/ }).click();
+  await expect(old.getByRole('alert')).toContainText('Try again in 140 seconds');
+  await expect(page.getByRole('row', { name: /^Tickets/ }).getByRole('button')).toHaveCount(0); // it comes round every minute
+  consoleErrors.length = 0; // the refusal above
+});

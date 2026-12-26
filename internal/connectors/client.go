@@ -159,7 +159,7 @@ func NewSafeClientWithConfig(cfg SafeClientConfig) *SafeClient {
 				var lerr error
 				ips, lerr = net.DefaultResolver.LookupIP(ctx, "ip", host)
 				if lerr != nil {
-					return nil, fmt.Errorf("%w: dns lookup failed for %q: %v", ErrSSRFDialBlocked, host, lerr)
+					return nil, fmt.Errorf("%w: dns lookup failed for %q: %w", ErrSSRFDialBlocked, host, lerr)
 				}
 				if len(ips) == 0 {
 					return nil, fmt.Errorf("%w: no IPs found for %q", ErrSSRFDialBlocked, host)
@@ -287,7 +287,7 @@ func (c *SafeClient) Do(req *http.Request) ([]byte, int, http.Header, error) {
 	// without this a request outside the scope could ride a connection another connector opened (D77).
 	if !c.cfg.AllowLoopback {
 		if err := domain.ValidateOutboundURL(req.URL.String(), allowlist); err != nil {
-			return nil, 0, nil, fmt.Errorf("%w: %v", ErrSSRFDialBlocked, err)
+			return nil, 0, nil, fmt.Errorf("%w: %w", ErrSSRFDialBlocked, err)
 		}
 	}
 	resp, err := c.httpClient.Do(req)
@@ -357,7 +357,7 @@ func (c *SafeClient) DoWithRetry(ctx context.Context, req *http.Request, idempot
 					backoff *= 2
 					continue
 				}
-				return body, status, headers, fmt.Errorf("rate limited (429) after %d attempts", attempt+1)
+				return body, status, headers, fmt.Errorf("rate limited after %d attempts: %w", attempt+1, StatusError(status))
 			}
 
 			// 5xx server error on idempotent request
@@ -369,7 +369,7 @@ func (c *SafeClient) DoWithRetry(ctx context.Context, req *http.Request, idempot
 				backoff *= 2
 				continue
 			}
-			return body, status, headers, fmt.Errorf("server error (%d)", status)
+			return body, status, headers, fmt.Errorf("server error: %w", StatusError(status))
 		}
 
 		// Dial or network error

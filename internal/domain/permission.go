@@ -67,8 +67,8 @@ var permissionCatalogue = []PermissionInfo{
 	{PermManageAccess, "access.manage", "Give and take away roles, up to what one holds", "owner", false, true},
 	{PermReadAudit, "audit.read", "Read and download the audit log", "admin", true, true},
 	{PermEditSettings, "settings.edit", "Change the workflow settings of the tenant", "admin", true, true},
-	{PermManageIntegrations, "integrations.manage", "Test analyzers and trackers, see the identity providers, and retry tickets", "admin", true, true},
-	{PermSyncFeeds, "feeds.sync", "Start a synchronisation of the feeds, for every tenant", "admin", true, true},
+	{PermManageIntegrations, "integrations.manage", "Test analyzers and trackers, see the identity providers, and retry tickets and failed jobs", "admin", true, true},
+	{PermSyncFeeds, "feeds.sync", "Start a synchronisation of the feeds or a scheduled task, for every tenant", "admin", true, true},
 	{PermAdminister, "administer", "Give roles on the whole tenant", "admin", true, false},
 }
 

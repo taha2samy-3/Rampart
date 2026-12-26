@@ -28,6 +28,9 @@ type IngestionPolicy struct {
 	MaxReportBytes *int64 `json:"maxReportBytes,omitempty"`
 	// AcceptedFormats are the names of the parsers this source may use, as in the Parser resources. Empty: any.
 	AcceptedFormats []string `json:"acceptedFormats,omitempty"`
+	// MaxSilenceDays is how long a tool that reported on an application may send nothing before the tenant is told, once (D267).
+	// Unset: nobody is told.
+	MaxSilenceDays *int `json:"maxSilenceDays,omitempty"`
 	// TrackedRefs are the branches (or tags, or environments by name) whose runs change the inventory (docs/04, D10): an
 	// exact name, a prefix ending in * ("release/*", "hotfix-*"), or * for every ref. Any other ref is ephemeral and
 	// feeds only the CI gate. Empty: the defaults (main, master, default, release/*, prod, production). A pull request
@@ -37,6 +40,9 @@ type IngestionPolicy struct {
 
 // MaxTrackedRefs bounds the list, so a source cannot make every upload walk a long one.
 const MaxTrackedRefs = 50
+
+// MaxMaxSilenceDays is the highest maxSilenceDays.
+const MaxMaxSilenceDays = 365
 
 // MaxAcceptedFormats bounds the list of acceptedFormats.
 const MaxAcceptedFormats = 50
@@ -136,6 +142,9 @@ func (p *IngestionPolicy) Validate() error {
 	}
 	if p.MaxReportBytes != nil && *p.MaxReportBytes <= 0 {
 		return fmt.Errorf("maxReportBytes must be positive, got %d", *p.MaxReportBytes)
+	}
+	if p.MaxSilenceDays != nil && (*p.MaxSilenceDays < 1 || *p.MaxSilenceDays > MaxMaxSilenceDays) {
+		return fmt.Errorf("maxSilenceDays must be between 1 and %d, got %d", MaxMaxSilenceDays, *p.MaxSilenceDays)
 	}
 	if len(p.AcceptedFormats) > MaxAcceptedFormats {
 		return fmt.Errorf("acceptedFormats has at most %d entries, got %d", MaxAcceptedFormats, len(p.AcceptedFormats))

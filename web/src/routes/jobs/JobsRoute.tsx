@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
-import { Link } from '@tanstack/react-router';
+import { useEffect } from 'react';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { PageTitle } from '@/app/PageTitle';
+import { useAccess } from '@/app/useAccess';
 import { ProblemMessage, Spinner, Table, Tabs, TabsContent, TabsList, TabsTrigger, TBody, Td, Th, THead, Tr } from '@/components';
 import { IconCheck, IconHistory, IconJobs, IconWarning } from '@/components/icons';
 import { toProblem } from '@/api';
+import { AskButton } from '@/features/jobs/AskButton';
 import { JobResult } from '@/features/jobs/JobResult';
 import { FREQUENT_S, jobTitle, sum, useJobs, type Job, type JobLane, type JobsResponse, type ScheduledTask } from '@/features/jobs/jobs';
 import { absoluteDateTime, sinceShort, tookShort, untilShort } from '@/lib/format';
@@ -12,9 +14,9 @@ import { useNow } from '@/lib/useNow';
 import { cn } from '@/lib/cn';
 
 /** What works in the background: the queue, with what runs, waits and ended, and what runs on a schedule. */
-export function JobsRoute() {
+export function JobsRoute({ tab }: { tab?: 'schedule' }) {
   const { t } = useTranslation();
-  const [tab, setTab] = useState('queue');
+  const navigate = useNavigate();
   const q = useJobs(true);
   const now = useNow(10_000);
   useEffect(() => { document.title = `${t('nav.jobs')} · Rampart`; }, [t]);
@@ -23,7 +25,7 @@ export function JobsRoute() {
       <PageTitle nav="jobs">{t('nav.jobs')}</PageTitle>
       <p className="mt-1.5 max-w-[80ch] text-15 text-ink-2">{t('jobs.subtitle')}</p>
       {q.isPending ? <div className="py-10"><Spinner /></div> : q.isError ? <ProblemMessage problem={toProblem(q.error)} /> : (
-        <Tabs value={tab} onValueChange={setTab} className="mt-3">
+        <Tabs value={tab ?? 'queue'} onValueChange={(v) => void navigate({ to: '/jobs', search: { tab: v === 'schedule' ? v : undefined }, replace: true })} className="mt-3">
           <TabsList label={t('nav.jobs')}>
             <TabsTrigger value="queue" icon={IconJobs}>{t('jobs.tabQueue')}</TabsTrigger>
             <TabsTrigger value="schedule" icon={IconHistory}>{t('jobs.tabSchedule')}</TabsTrigger>
@@ -38,6 +40,8 @@ export function JobsRoute() {
 
 function Queue({ data, now }: { data: JobsResponse; now: number }) {
   const { t } = useTranslation();
+  const { can } = useAccess();
+  const mayRetry = can(undefined, 'integrations.manage');
   return (
     <>
       <div className="mt-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
@@ -70,9 +74,13 @@ function Queue({ data, now }: { data: JobsResponse; now: number }) {
               <Td className="py-1.5 align-top whitespace-normal">
                 <JobName job={j} />
                 {j.error && <span className="block text-14 text-ink-2">{j.error}</span>}
+                {j.reason && <span className="block text-14 text-ink-2">{t(`jobs.sendReason.${j.reason}`, { defaultValue: t('jobs.sendReason.other') })}</span>}
               </Td>
               <Td className="py-1.5 align-top text-ink-2">{t(`jobs.kind.${j.kind}`)}</Td>
-              <Td className="py-1.5 align-top"><JobResult job={j} /></Td>
+              <Td className="py-1.5 align-top">
+                <JobResult job={j} />
+                {j.can_retry && mayRetry && <div className="mt-1"><AskButton path={`/api/v1/jobs/${j.id}/retry`} label={t('jobs.tryAgain')} about={jobTitle(t, j)} /></div>}
+              </Td>
               <Td align="end" className="py-1.5 align-top">{j.duration_ms !== undefined ? tookShort(j.duration_ms) : ''}</Td>
               <Td align="end" className="py-1.5 align-top text-ink-2"><time dateTime={j.at} title={absoluteDateTime(j.at)}>{sinceShort(j.at, now)}</time></Td>
             </Tr>
@@ -128,6 +136,8 @@ const HOURS = 6;
 
 function Schedule({ items, now }: { items: ScheduledTask[]; now: number }) {
   const { t } = useTranslation();
+  const { can } = useAccess();
+  const mayRun = can(undefined, 'feeds.sync'); // a run works for every tenant
   const failed = items.filter((s) => s.last_ok === false).length;
   const late = items.filter((s) => s.state === 'late').length;
   if (items.length === 0) return <p role="status" className="m-0 mt-5 text-ink-2">{t('jobs.noSchedule')}</p>;
@@ -142,11 +152,11 @@ function Schedule({ items, now }: { items: ScheduledTask[]; now: number }) {
           <tr>
             <Th className="w-[27%]">{t('jobs.colTask')}</Th>
             <Th className="w-[17%]">{t('jobs.colLast')}</Th>
-            <Th className="w-[46%]">
+            <Th className="w-[41%]">
               <span className="sr-only">{t('jobs.colTime')}</span>
               <span aria-hidden="true" className="grid grid-cols-3"><span>{t('jobs.hoursAgo', { n: HOURS })}</span><span className="text-center font-semibold text-ink">{t('jobs.now')}</span><span className="text-end">{t('jobs.inHours', { n: HOURS })}</span></span>
             </Th>
-            <Th align="end" className="w-[10%]">{t('jobs.colNext')}</Th>
+            <Th align="end" className="w-[15%]">{t('jobs.colNext')}</Th>
           </tr>
         </THead>
         <TBody>
@@ -160,7 +170,10 @@ function Schedule({ items, now }: { items: ScheduledTask[]; now: number }) {
                 <LastRun of={s} now={now} />
               </Td>
               <Td className="px-3 max-sm:hidden!"><Line of={s} now={now} /></Td>
-              <Td align="end" className="py-2">{s.state === 'late' ? t('jobs.overdue') : untilShort(s.next_at, now)}</Td>
+              <Td align="end" className="py-2">
+                {s.requested_at ? t('jobs.requested') : s.state === 'late' ? t('jobs.overdue') : untilShort(s.next_at, now)}
+                {s.can_run && mayRun && <div className="mt-1"><AskButton path={`/api/v1/schedule/${s.id}/run`} label={t('jobs.runNow')} about={t(`jobs.schedule.${s.id}`)} /></div>}
+              </Td>
             </Tr>
           ))}
         </TBody>

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -41,63 +42,99 @@ type Task struct {
 	Log   *slog.Logger
 }
 
-// Loop runs f now and at every interval until ctx ends.
+// Names are what the messages call the tasks. The web app has its own words (en.ts, jobs.schedule).
+var Names = map[string]string{
+	Feeds: "Vulnerability feeds", Deadlines: "Risk scores and deadlines", Acceptances: "Risk acceptances that end", Exceptions: "Exceptions",
+	Dedup: "Matching between tools", Tickets: "Tickets", Reports: "Scheduled reports", Analyses: "SBOMs due for analysis",
+	PackageVersions: "Latest package versions", ReportIngest: "Reports from storage", ClusterReports: "Reports from the cluster",
+	Retention: "Removal of old data", Compliance: "Compliance snapshots",
+}
+
+// AskedEvery is how often a loop looks whether somebody asked for its task.
+const AskedEvery = 15 * time.Second
+
+// Loop runs f now, at every interval, and when somebody asks for it (D267), until ctx ends.
 func (t Task) Loop(ctx context.Context, f func(context.Context)) {
 	t.Once(ctx, f)
 	tick := time.NewTicker(t.Every)
 	defer tick.Stop()
+	asked := time.NewTicker(AskedEvery)
+	defer asked.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 			t.Once(ctx, f)
+		case <-asked.C:
+			t.IfAsked(ctx, f)
 		}
 	}
+}
+
+// IfAsked runs f as Once does, when somebody asked for the task and no replica took the request yet.
+func (t Task) IfAsked(ctx context.Context, f func(context.Context)) {
+	if t.Pool == nil || t.Every <= Frequent || !t.asked(ctx, t.Pool) {
+		return
+	}
+	t.locked(ctx, func(ctx context.Context, db conn) {
+		if t.asked(ctx, db) { // another replica may have run it between the two looks
+			t.run(ctx, db, f)
+		}
+	})
+}
+
+func (t Task) asked(ctx context.Context, db conn) bool {
+	var yes bool
+	err := db.QueryRow(ctx, `SELECT requested_at IS NOT NULL FROM scheduled_task WHERE id = $1`, t.ID).Scan(&yes)
+	return err == nil && yes // no row: it never ran, so nobody could ask
 }
 
 // Once runs f and records it. It does nothing while another replica holds the lock. What f calls says with Fail and FailFor
 // what did not work.
 func (t Task) Once(ctx context.Context, f func(context.Context)) {
-	t.locked(ctx, func(ctx context.Context, db execer) {
-		run := &run{}
-		started := time.Now()
-		t.begin(ctx, db, started)
-		f(context.WithValue(ctx, runKey{}, run))
-		if ctx.Err() != nil {
-			return // the server stops: this run did not end, and the next one is at the next start
-		}
-		t.record(ctx, db, Result{Started: started, Took: time.Since(started), Failed: run.failed, Tenants: run.tenants, Reason: run.reason})
-	})
+	t.locked(ctx, func(ctx context.Context, db conn) { t.run(ctx, db, f) })
+}
+
+func (t Task) run(ctx context.Context, db conn, f func(context.Context)) {
+	run := &run{}
+	started := time.Now()
+	t.begin(ctx, db, started)
+	f(context.WithValue(ctx, runKey{}, run))
+	if ctx.Err() != nil {
+		return // the server stops: this run did not end, and the next one is at the next start
+	}
+	t.record(ctx, db, Result{Started: started, Took: time.Since(started), Failed: run.failed, Tenants: run.tenants, Reason: run.reason})
 }
 
 // Locked runs f under the lock of the task, without a record.
 func (t Task) Locked(ctx context.Context, f func(context.Context)) {
-	t.locked(ctx, func(ctx context.Context, _ execer) { f(ctx) })
+	t.locked(ctx, func(ctx context.Context, _ conn) { f(ctx) })
 }
 
-type execer interface {
+type conn interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
 // locked gives f the connection that holds the lock, so that the record needs no second one: every task holds one already,
 // and the pool is small.
-func (t Task) locked(ctx context.Context, f func(context.Context, execer)) {
+func (t Task) locked(ctx context.Context, f func(context.Context, conn)) {
 	if t.Pool == nil {
 		f(ctx, nil)
 		return
 	}
-	conn, err := t.Pool.Acquire(ctx)
+	c, err := t.Pool.Acquire(ctx)
 	if err != nil {
 		return
 	}
-	defer conn.Release()
+	defer c.Release()
 	var got bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, t.Lock).Scan(&got); err != nil || !got {
+	if err := c.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, t.Lock).Scan(&got); err != nil || !got {
 		return
 	}
-	defer func() { _, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, t.Lock) }()
-	f(ctx, conn)
+	defer func() { _, _ = c.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, t.Lock) }()
+	f(ctx, c)
 }
 
 // Frequent is the longest interval of a task whose good runs are not kept one by one: there would be hundreds a day.
@@ -106,13 +143,13 @@ const Frequent = 5 * time.Minute
 // keepRuns is how long a run is listed.
 const keepRuns = 24 * time.Hour
 
-func (t Task) begin(ctx context.Context, db execer, at time.Time) {
+func (t Task) begin(ctx context.Context, db conn, at time.Time) {
 	if db == nil {
 		return
 	}
 	_, err := db.Exec(ctx, `
 		INSERT INTO scheduled_task (id, lock_key, every_seconds, started_at, steady_since) VALUES ($1, $2, $3, $4, $4)
-		ON CONFLICT (id) DO UPDATE SET lock_key = EXCLUDED.lock_key, every_seconds = EXCLUDED.every_seconds, started_at = EXCLUDED.started_at,
+		ON CONFLICT (id) DO UPDATE SET lock_key = EXCLUDED.lock_key, every_seconds = EXCLUDED.every_seconds, started_at = EXCLUDED.started_at, requested_at = NULL,
 			steady_since = CASE WHEN scheduled_task.started_at + 2 * EXCLUDED.every_seconds * interval '1 second' + interval '2 minutes' < EXCLUDED.started_at
 				THEN EXCLUDED.started_at ELSE scheduled_task.steady_since END`,
 		t.ID, t.Lock, int(t.Every.Seconds()), at)
@@ -135,7 +172,7 @@ func (t Task) Record(ctx context.Context, r Result) {
 	}
 }
 
-func (t Task) record(ctx context.Context, db execer, r Result) {
+func (t Task) record(ctx context.Context, db conn, r Result) {
 	if db == nil {
 		return
 	}
@@ -153,6 +190,14 @@ func (t Task) record(ctx context.Context, db execer, r Result) {
 			WITH old AS (DELETE FROM scheduled_task_run WHERE task_id = $1 AND started_at < $5)
 			INSERT INTO scheduled_task_run (task_id, started_at, failed, failed_tenants) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
 			t.ID, r.Started, r.Failed, r.Tenants, r.Started.Add(-keepRuns))
+	}
+	if err == nil && t.ID != Feeds { // every round of the feeds is a message already
+		_, err = db.Exec(ctx, `
+			WITH bad AS (SELECT id FROM tenant WHERE $2 OR id = ANY($3)),
+			     more AS (INSERT INTO scheduled_task_streak AS s (task_id, tenant_id, failures) SELECT $1, id, 1 FROM bad
+			              ON CONFLICT (task_id, tenant_id) DO UPDATE SET failures = s.failures + 1),
+			     well AS (DELETE FROM scheduled_task_streak WHERE task_id = $1 AND NOT told AND NOT ($2 OR tenant_id = ANY($3)))
+			UPDATE scheduled_task_streak SET failures = 0 WHERE task_id = $1 AND told AND failures > 0 AND NOT ($2 OR tenant_id = ANY($3))`, t.ID, r.Failed, r.Tenants)
 	}
 	t.warn(ctx, err)
 }

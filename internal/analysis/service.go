@@ -301,6 +301,11 @@ func (s *Service) DispatchAnalyzer(ctx context.Context, tenantID uuid.UUID, ref 
 	return queued, errors.Join(errs...)
 }
 
+// Retry queues one analysis that failed, because a person asks. It reports false when one is already pending or running.
+func (s *Service) Retry(ctx context.Context, tenantID, sbomID uuid.UUID, ref domain.AnalyzerRef) (bool, error) {
+	return s.enqueueOne(ctx, tenantID, sbomID, ref, domain.TriggerManual)
+}
+
 // enqueueOne claims the analysis and queues its job. It reports false, with no error, when one is already pending or running.
 func (s *Service) enqueueOne(ctx context.Context, tenantID, sbomID uuid.UUID, ref domain.AnalyzerRef, trigger domain.AnalysisTrigger) (bool, error) {
 	rec := domain.SBOMAnalysis{TenantID: tenantID, SBOMID: sbomID, Analyzer: ref, Trigger: trigger}

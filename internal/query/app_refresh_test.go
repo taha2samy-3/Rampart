@@ -161,3 +161,7 @@ func TestRefreshVulnerabilities(t *testing.T) {
 		t.Fatalf("a viewer cannot re-score the tenant: %d", c)
 	}
 }
+
+func (d *refreshMockDispatcher) Retry(context.Context, uuid.UUID, uuid.UUID, domain.AnalyzerRef) (bool, error) {
+	return false, nil
+}

@@ -444,10 +444,10 @@ func (r *NotificationRouter) buildNotifier(ctx context.Context, tenantID uuid.UU
 			secKey := domain.ConnectorSecretStorageKey(conn.Name, conn.Spec.Slack.TokenSecretRef.Key)
 			b, err := r.secretResolver.GetSecretMaterial(ctx, tenantID, secKey)
 			if err != nil {
-				return nil, fmt.Errorf("connector %q failed to resolve token secret %q: %w", conn.Name, conn.Spec.Slack.TokenSecretRef.Name, err)
+				return nil, fmt.Errorf("connector %q failed to resolve token secret %q: %w", conn.Name, conn.Spec.Slack.TokenSecretRef.Name, secretMissing(err))
 			}
 			if len(b) == 0 {
-				return nil, fmt.Errorf("connector %q token secret %q exists but value is empty", conn.Name, conn.Spec.Slack.TokenSecretRef.Name)
+				return nil, fmt.Errorf("connector %q token secret %q exists but value is empty: %w", conn.Name, conn.Spec.Slack.TokenSecretRef.Name, ErrCredentials)
 			}
 			token = string(b)
 		}
@@ -465,10 +465,10 @@ func (r *NotificationRouter) buildNotifier(ctx context.Context, tenantID uuid.UU
 			secKey := domain.ConnectorSecretStorageKey(conn.Name, conn.Spec.Teams.WebhookSecretRef.Key)
 			b, err := r.secretResolver.GetSecretMaterial(ctx, tenantID, secKey)
 			if err != nil {
-				return nil, fmt.Errorf("connector %q failed to resolve webhook URL secret %q: %w", conn.Name, conn.Spec.Teams.WebhookSecretRef.Name, err)
+				return nil, fmt.Errorf("connector %q failed to resolve webhook URL secret %q: %w", conn.Name, conn.Spec.Teams.WebhookSecretRef.Name, secretMissing(err))
 			}
 			if len(b) == 0 {
-				return nil, fmt.Errorf("connector %q webhook URL secret %q exists but value is empty", conn.Name, conn.Spec.Teams.WebhookSecretRef.Name)
+				return nil, fmt.Errorf("connector %q webhook URL secret %q exists but value is empty: %w", conn.Name, conn.Spec.Teams.WebhookSecretRef.Name, ErrCredentials)
 			}
 			webhookURL = string(b)
 		}
@@ -486,10 +486,10 @@ func (r *NotificationRouter) buildNotifier(ctx context.Context, tenantID uuid.UU
 			secKey := domain.ConnectorSecretStorageKey(conn.Name, conn.Spec.Webhook.SecretRef.Key)
 			b, err := r.secretResolver.GetSecretMaterial(ctx, tenantID, secKey)
 			if err != nil {
-				return nil, fmt.Errorf("connector %q failed to resolve HMAC secret %q: %w", conn.Name, conn.Spec.Webhook.SecretRef.Name, err)
+				return nil, fmt.Errorf("connector %q failed to resolve HMAC secret %q: %w", conn.Name, conn.Spec.Webhook.SecretRef.Name, secretMissing(err))
 			}
 			if len(b) == 0 {
-				return nil, fmt.Errorf("connector %q HMAC secret %q exists but value is empty", conn.Name, conn.Spec.Webhook.SecretRef.Name)
+				return nil, fmt.Errorf("connector %q HMAC secret %q exists but value is empty: %w", conn.Name, conn.Spec.Webhook.SecretRef.Name, ErrCredentials)
 			}
 			secret = b
 		}
@@ -517,10 +517,10 @@ func (r *NotificationRouter) buildNotifier(ctx context.Context, tenantID uuid.UU
 				secKey := domain.ConnectorSecretStorageKey(conn.Name, conn.Spec.Email.SMTP.CredentialsSecretRef.Key)
 				b, err := r.secretResolver.GetSecretMaterial(ctx, tenantID, secKey)
 				if err != nil {
-					return nil, fmt.Errorf("connector %q failed to resolve SMTP credentials %q: %w", conn.Name, conn.Spec.Email.SMTP.CredentialsSecretRef.Name, err)
+					return nil, fmt.Errorf("connector %q failed to resolve SMTP credentials %q: %w", conn.Name, conn.Spec.Email.SMTP.CredentialsSecretRef.Name, secretMissing(err))
 				}
 				if len(b) == 0 {
-					return nil, fmt.Errorf("connector %q SMTP credentials secret %q exists but value is empty", conn.Name, conn.Spec.Email.SMTP.CredentialsSecretRef.Name)
+					return nil, fmt.Errorf("connector %q SMTP credentials secret %q exists but value is empty: %w", conn.Name, conn.Spec.Email.SMTP.CredentialsSecretRef.Name, ErrCredentials)
 				}
 				parts := strings.SplitN(string(b), ":", 2)
 				if len(parts) == 2 {
@@ -621,7 +621,7 @@ func (r *NotificationRouter) buildPluginNotifier(ctx context.Context, tenantID u
 		}
 		b, err := r.secretResolver.GetSecretMaterial(ctx, tenantID, domain.ConnectorSecretStorageKey(conn.Name, n))
 		if err != nil {
-			return nil, fmt.Errorf("connector %q failed to resolve secret %q: %w", conn.Name, n, err)
+			return nil, fmt.Errorf("connector %q failed to resolve secret %q: %w", conn.Name, n, secretMissing(err))
 		}
 		secrets[n] = string(b)
 	}

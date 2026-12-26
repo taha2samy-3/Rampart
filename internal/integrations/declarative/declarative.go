@@ -581,6 +581,13 @@ func NewNotifier(spec *Spec, config map[string]any, secrets map[string]string, d
 // ErrEgress refuses a request whose rendered host is not one the package declared.
 var ErrEgress = errors.New("integration package: host not in egress")
 
+// AnswerError is the HTTP status of an answer that did not meet send.expect.
+type AnswerError int
+
+func (e AnswerError) Error() string {
+	return fmt.Sprintf("integration package: the answer did not meet send.expect (status %d)", int(e))
+}
+
 func hostAllowed(host string, egress []string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	for _, e := range egress {
@@ -648,7 +655,7 @@ func (n *Notifier) Send(ctx context.Context, message map[string]string) error {
 		return err
 	}
 	if ok, _ := out.Value().(bool); !ok {
-		return fmt.Errorf("integration package: the answer did not meet send.expect (status %d)", status)
+		return AnswerError(status)
 	}
 	return nil
 }

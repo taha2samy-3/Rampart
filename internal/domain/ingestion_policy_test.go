@@ -17,6 +17,7 @@ func TestIngestionPolicy_Validate(t *testing.T) {
 		{CloseScope: "asset"},
 		{FieldMerge: "scanner"}, {FieldMerge: "keep"},
 		{MaxReportBytes: ptr[int64](1)},
+		{MaxSilenceDays: ptr(1)}, {MaxSilenceDays: ptr(365)},
 		{AcceptedFormats: []string{"sarif", "cluster:trivy"}},
 		{CloseOldFindings: ptr(false), DoNotReactivate: ptr(true)},
 	}
@@ -34,6 +35,8 @@ func TestIngestionPolicy_Validate(t *testing.T) {
 		"fieldMerge must be":             {FieldMerge: "merge"},
 		"maxReportBytes must be":         {MaxReportBytes: ptr[int64](0)},
 		"got -5":                         {MaxReportBytes: ptr[int64](-5)},
+		"maxSilenceDays must be":         {MaxSilenceDays: ptr(0)},
+		"between 1 and 365, got 366":     {MaxSilenceDays: ptr(366)},
 		"is not the name of a parser":    {AcceptedFormats: []string{"sarif", ""}},
 		`" sarif" is not the name`:       {AcceptedFormats: []string{" sarif"}},
 		"acceptedFormats has at most 50": {AcceptedFormats: strings.Split(strings.Repeat("a,", 50)+"a", ",")},

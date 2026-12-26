@@ -154,7 +154,7 @@ func (s *SlackNotifier) Send(ctx context.Context, msg NotificationMessage) error
 		return fmt.Errorf("slack postMessage error: %w", err)
 	}
 	if status != http.StatusOK {
-		return fmt.Errorf("slack error: status %d", status)
+		return fmt.Errorf("slack error: %w", StatusError(status))
 	}
 
 	var resp struct {
@@ -166,7 +166,7 @@ func (s *SlackNotifier) Send(ctx context.Context, msg NotificationMessage) error
 		return err
 	}
 	if !resp.OK {
-		return fmt.Errorf("slack api error: %s", resp.Error)
+		return fmt.Errorf("slack api error: %w", slackError(resp.Error))
 	}
 	return nil
 }
@@ -268,10 +268,10 @@ func (t *TeamsNotifier) Send(ctx context.Context, msg NotificationMessage) error
 	sanitizedURL := SanitizeURL(t.webhookURL)
 	_, status, _, err := t.client.DoWithRetry(ctx, req, true)
 	if err != nil {
-		return fmt.Errorf("teams webhook delivery error to %s: %v", sanitizedURL, sanitizeErrorURL(err, t.webhookURL))
+		return fmt.Errorf("teams webhook delivery error to %s: %w", sanitizedURL, sanitizeErrorURL(err, t.webhookURL))
 	}
 	if status < 200 || status >= 300 {
-		return fmt.Errorf("teams webhook endpoint %s returned status %d", sanitizedURL, status)
+		return fmt.Errorf("teams webhook endpoint %s returned %w", sanitizedURL, StatusError(status))
 	}
 	return nil
 }
@@ -347,10 +347,10 @@ func (w *WebhookNotifier) Send(ctx context.Context, msg NotificationMessage) err
 	sanitizedURL := SanitizeURL(w.url)
 	_, status, _, err := w.client.DoWithRetry(ctx, req, true)
 	if err != nil {
-		return fmt.Errorf("webhook delivery to %s failed: %v", sanitizedURL, sanitizeErrorURL(err, w.url))
+		return fmt.Errorf("webhook delivery to %s failed: %w", sanitizedURL, sanitizeErrorURL(err, w.url))
 	}
 	if status < 200 || status >= 300 {
-		return fmt.Errorf("webhook endpoint %s returned status %d", sanitizedURL, status)
+		return fmt.Errorf("webhook endpoint %s returned %w", sanitizedURL, StatusError(status))
 	}
 	return nil
 }
@@ -405,7 +405,7 @@ func sanitizeErrorURL(err error, rawURL string) error {
 	if errors.As(err, &urlErr) {
 		return SanitizeError(err)
 	}
-	if rawURL != "" {
+	if rawURL != "" && strings.Contains(err.Error(), rawURL) {
 		sanitized := SanitizeURL(rawURL)
 		errStr := strings.ReplaceAll(err.Error(), rawURL, sanitized)
 		return errors.New(errStr)
