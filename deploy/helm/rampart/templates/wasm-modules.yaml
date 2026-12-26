@@ -13,7 +13,7 @@ data:
   digests.json: |
     {
     {{- $first := true }}
-    {{- range $name, $m := .Values.parsers.modules }}
+    {{- range $name, $m := (include "rampart.wasmModules" . | fromYaml) }}
     {{- if not $first }},{{ end }}
       {{ $name | quote }}: {{ required (printf "parsers.modules.%s.sha256 is required with parsers.delivery.mode=imageVolume or initContainer" $name) $m.sha256 | quote }}
     {{- $first = false }}

@@ -160,4 +160,4 @@ It is worked out when it is read, so provenance that arrives after the image sta
 
 ## 9. CI gate
 
-`POST /api/v1/gate` with `{source, context{commit|imageDigest}, expect[], wait: true}`: waits for the declared runs (and linked Dependency-Track sync runs) to reach a final, scored status, compares the run's *new* and *reactivated* findings with `failOn` and with the automation policies that have `failGate` (D230), returns `{pass: bool, reasons[], summary, url}` and the SARIF subset for PR annotation. `rampart gate --wait` in CLI.
+`POST /api/v1/gate` with `{source, context{commit|imageDigest}, expect[], wait: true}`: waits for the declared runs to reach a final, scored status, compares the run's *new* and *reactivated* findings with `failOn` and with the automation policies that have `failGate` (D230), returns `{pass, reasons[], summary{new, fixed, existing}, blocking[], runs[]}`. `rampart gate --wait` in CLI. Each final answer is kept for 90 days: `GET /api/v1/gate-verdicts`, the CI gate tab of Ingestion and the Builds tab of an application (D266).

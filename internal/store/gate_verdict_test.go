@@ -102,8 +102,15 @@ func TestGateVerdicts_TheStoryOfABuild(t *testing.T) {
 		t.Errorf("a finding of a pull request is not in the inventory: %+v", b)
 	}
 
-	// The same again: one row, with a later time.
+	// The same again: one row, with a later time. Only the new verdict was told to the open pages.
+	events := func() int {
+		return h.count(`SELECT count(*) FROM live_event WHERE tenant_id = $1 AND topic = 'ingests' AND application_id IS NULL`, h.tenant)
+	}
+	told := events()
 	h.askGate("p1", nil)
+	if told != 1 || events() != told {
+		t.Errorf("the live stream: %d, then %d", told, events())
+	}
 	again := h.verdicts("").Items
 	if len(again) != 1 || again[0].Asked != 2 || again[0].ID != v.ID || !again[0].AskedAt.After(v.AskedAt) || !again[0].CreatedAt.Equal(v.CreatedAt) {
 		t.Fatalf("asked twice: %+v", again)

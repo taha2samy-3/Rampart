@@ -147,7 +147,7 @@ const deepFindingRoute = createRoute({
 const ingestionRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/ingestion',
-  validateSearch: (s: Record<string, unknown>): IngestionSearch => ({ sel: str(s.sel) }),
+  validateSearch: (s: Record<string, unknown>): IngestionSearch => ({ sel: str(s.sel), tab: s.tab === 'storage' || s.tab === 'cluster' || s.tab === 'gate' ? s.tab : undefined }),
   component: function Ingestion() {
     return <IngestionRoute search={ingestionRoute.useSearch()} />;
   },
@@ -177,7 +177,7 @@ const workflowRoute = createRoute({
 });
 
 export interface ApplicationSearch {
-  tab?: 'overview' | 'cves' | 'sbom' | 'graph' | 'licenses' | 'attest' | 'sources' | 'ownership' | 'settings';
+  tab?: 'overview' | 'cves' | 'sbom' | 'graph' | 'licenses' | 'attest' | 'sources' | 'builds' | 'ownership' | 'settings';
 }
 
 const overviewRoute = createRoute({ getParentRoute: () => appRoute, path: '/overview', component: OverviewRoute });
@@ -193,7 +193,7 @@ const applicationRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/applications/$id',
   validateSearch: (s: Record<string, unknown>): ApplicationSearch => ({
-    tab: ['overview', 'cves', 'sbom', 'graph', 'licenses', 'attest', 'sources', 'ownership', 'settings'].includes(s.tab as string) ? (s.tab as ApplicationSearch['tab']) : undefined,
+    tab: ['overview', 'cves', 'sbom', 'graph', 'licenses', 'attest', 'sources', 'builds', 'ownership', 'settings'].includes(s.tab as string) ? (s.tab as ApplicationSearch['tab']) : undefined,
   }),
   component: function Application() {
     return <ApplicationRoute id={applicationRoute.useParams().id} search={applicationRoute.useSearch()} />;

@@ -5855,3 +5855,31 @@ Migration 110. Code: `internal/store/codeowners.go`, `internal/domain/codeowners
 **Decision.** Both cases fail the gate, with a reason that says what could not be read. The error is in the server's log only.
 
 Code: `internal/query/gate.go`. Test: `TestGate_StaysClosedWhenResultsCannotBeRead`.
+
+## D266: what the CI gate answered is kept, and everyone sees it (2026-12-26)
+
+**Context.** `POST /api/v1/gate` told the pipeline whether a build may go on and kept nothing. Who wanted to know why a pull request was refused had to find the log of the pipeline, and nobody could see how often builds are refused, or that reports never arrive. The answer also named a finding by its key only: `title` was declared and never filled.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| Every final answer is a row of `gate_verdict`: the build, its applications and runs, what was expected, the threshold, the result, the counts, the reasons and the findings that block. | These are the questions that somebody asks about a refused build. |
+| Five results: `passed`, `blocked`, `run_failed`, `not_read`, `timed_out`. When several are true, a finding that blocks comes first. | A finding is what a developer can act on. `not_read` is the case of D265: calling it a failed report would send somebody to look at a report that is good. |
+| An answer that only says "still waiting" is not kept. | It is not a decision. A pipeline without `--wait` asks again and again. |
+| The same answer about the same build moves the time of its row and counts. Another answer is another row. | A build that was refused and then passed shows both, and a pipeline that asks each minute does not fill the table. |
+| At most 50 blocking findings are stored, the worst first, with the full count beside them. A difference past the fiftieth is still another answer. | A first scan can bring thousands. |
+| A verdict that cannot be stored changes nothing for the pipeline; the server logs it. | The gate decides builds. Its history must not. |
+| The title of what a run found is stored with the run's results. | A finding of a pull request is in no other table. |
+| `GET /api/v1/gate-verdicts` is for every member; an ingest token may not read it. Verdicts go 90 days after the pipeline last asked. | As for held closes. A pipeline's token uploads and asks; it does not read (D80). |
+| The web application has a tab **CI gate** on Ingestion, for all builds, and a tab **Builds** on each application. | One is for who runs the pipelines, the other for who works on the application. |
+| A finding in the list is a link when the inventory has it now. | One of a pull request has no page until it is merged. |
+
+**Also here.** A parser that is switched off in the chart no longer needs its image and SHA-256 when the modules are delivered. Before, `parsers.defaultParsers.eslint.enabled: false` still stopped Helm with "parsers.modules.eslint.sha256 is required".
+
+**Limits.**
+- A build of which no report arrived has no application, because the pipeline does not name one. It is on the Ingestion page only.
+- What was found before this version has no title, and its key stands there.
+- As everywhere now, a member sees the builds of the whole tenant. The read restriction for each application has to cover this too.
+
+Migration 111. Code: `internal/domain/gate.go`, `internal/store/gate_verdict.go`, `internal/query/gate_verdicts.go`, `web/src/features/gate/GateVerdicts.tsx`. Tests: `TestGateVerdicts_*`, `TestGate_KeepsItsVerdict`, `web/src/features/gate/gate.test.tsx`, `web/e2e/gate.spec.ts`, `hack/helm-tests/parser-switch.sh`.

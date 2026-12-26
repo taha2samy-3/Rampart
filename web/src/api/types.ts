@@ -232,6 +232,46 @@ export type RunStatus =
   | 'queued' | 'parsing' | 'merging' | 'enriching' | 'scoring'
   | 'completed' | 'completed_with_errors' | 'failed' | 'stale';
 
+/** How the CI gate decided a build (internal/domain/gate.go). */
+export type GateOutcome = 'passed' | 'blocked' | 'run_failed' | 'not_read' | 'timed_out';
+
+/** A finding that refused a build, as it was then. `finding_id` is there when it is in the inventory now. */
+export interface GateBlocking {
+  key: string;
+  title?: string;
+  severity: string;
+  path?: string;
+  run: string;
+  policy?: string;
+  reason?: string;
+  finding_id?: string;
+}
+
+/** One stored answer of the CI gate (D266). */
+export interface GateVerdict {
+  id: string;
+  scan_source_id: string;
+  commit?: string;
+  image_digest?: string;
+  repository?: string;
+  branch?: string;
+  pipeline_url?: string;
+  applications: { id: string; name: string }[];
+  runs: string[];
+  expected: string[];
+  fail_on: string;
+  outcome: GateOutcome;
+  reasons: string[];
+  new: number;
+  fixed: number;
+  existing: number;
+  blocking_count: number;
+  blocking: GateBlocking[];
+  asked: number;
+  created_at: string;
+  asked_at: string;
+}
+
 /** One ingest run (internal/query/runs.go RunView, internal/domain IngestRun). */
 export interface RunRow {
   id: string;

@@ -1,6 +1,6 @@
 # 57. Plan: what the server does and the UI does not show or control
 
-Status: planned 2026-12-25. Done before the first pull request: the gate that passed when it could not read a run (D265). The rest is not started. Four pull requests, one after the other. Each one updates this page when it is merged.
+Status: planned 2026-12-25. Done: the gate that passed when it could not read a run (D265), and pull request 1 (D266). The rest is not started. Four pull requests, one after the other. Each one updates this page when it is merged.
 
 How the list was made: every route of `openapi.json`, every table and every notification kind was compared with the web app, after the Jobs page (D261).
 
@@ -15,9 +15,11 @@ How the list was made: every route of `openapi.json`, every table and every noti
 | 7 | API tokens | `rampart login` makes one for 30 days. No route lists or revokes them, and `api_token.last_used_at` is never written | 3 |
 | 8 | VEX import | CLI and API only | 4 |
 
-## Pull request 1: CI gate verdicts
+## Pull request 1: CI gate verdicts (done, D266)
 
-**A defect to fix first.** `gateRun` in `internal/query/gate.go` ignores an error of `ListRunResults`. The run then counts as one with nothing new, so the gate can pass while its findings could not be read. It must fail closed (D26). The error text of the database is also sent to the caller; it belongs in the log.
+Built as planned, with a fifth outcome, `not_read`, for what D265 refuses.
+
+**A defect to fix first (done, D265).** `gateRun` in `internal/query/gate.go` ignores an error of `ListRunResults`. The run then counts as one with nothing new, so the gate can pass while its findings could not be read. It must fail closed (D26). The error text of the database is also sent to the caller; it belongs in the log.
 
 **Server**
 - Table `gate_verdict` (tenant RLS): source, commit, image digest, branch, applications, runs, what was expected, `fail_on`, outcome, counts, reasons, and the blocking findings. The list of findings is bounded, and the full count is kept beside it.

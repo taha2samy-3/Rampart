@@ -38,9 +38,21 @@ CREATE INDEX idx_gate_verdict_application ON gate_verdict USING gin (application
 CREATE INDEX idx_gate_verdict_asked ON gate_verdict (asked_at);
 GRANT SELECT, INSERT, UPDATE, DELETE ON gate_verdict TO rampart_app, rampart_system;
 
+-- A new verdict refreshes the open pages (D91). One that is only asked again does not.
+-- +goose StatementBegin
+CREATE FUNCTION live_event_gate() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO live_event (tenant_id, topic) SELECT DISTINCT c.tenant_id, 'ingests' FROM changed c;
+    RETURN NULL;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER live_gate_verdict_ins AFTER INSERT ON gate_verdict REFERENCING NEW TABLE AS changed
+    FOR EACH STATEMENT EXECUTE FUNCTION live_event_gate();
+
 -- A pull request's finding is in no other table, so its title was lost, and the gate could name a finding by its key only.
 ALTER TABLE ingest_run_result ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT '';
 
 -- +goose Down
 ALTER TABLE ingest_run_result DROP COLUMN IF EXISTS title;
 DROP TABLE IF EXISTS gate_verdict;
+DROP FUNCTION IF EXISTS live_event_gate();

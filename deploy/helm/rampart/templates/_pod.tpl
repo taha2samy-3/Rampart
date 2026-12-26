@@ -71,7 +71,7 @@ template:
               mv "/wasm/$name/parser.wasm.part" "/wasm/$name/parser.wasm"
               echo "fetched $name"
             }
-            {{- range $name, $m := .Values.parsers.modules }}
+            {{- range $name, $m := (include "rampart.wasmModules" . | fromYaml) }}
             fetch {{ $name | quote }} {{ required (printf "parsers.modules.%s.image is required with parsers.delivery.mode=initContainer" $name) $m.image | quote }} {{ required (printf "parsers.modules.%s.sha256 is required with parsers.delivery.mode=initContainer" $name) $m.sha256 | quote }}
             {{- end }}
         env:
@@ -301,7 +301,7 @@ template:
             readOnly: true
           {{- end }}
           {{- if eq (default "none" .Values.parsers.delivery.mode) "imageVolume" }}
-          {{- range $name, $m := .Values.parsers.modules }}
+          {{- range $name, $m := (include "rampart.wasmModules" . | fromYaml) }}
           - name: {{ printf "wasm-%s" $name | trunc 63 | trimSuffix "-" }}
             mountPath: {{ printf "%s/%s" $.Values.parsers.delivery.mountPath $name }}
             readOnly: true
@@ -326,7 +326,7 @@ template:
         emptyDir: {}
       {{- end }}
       {{- if eq (default "none" .Values.parsers.delivery.mode) "imageVolume" }}
-      {{- range $name, $m := .Values.parsers.modules }}
+      {{- range $name, $m := (include "rampart.wasmModules" . | fromYaml) }}
       - name: {{ printf "wasm-%s" $name | trunc 63 | trimSuffix "-" }}
         image:
           reference: {{ required (printf "parsers.modules.%s.image is required with parsers.delivery.mode=imageVolume" $name) $m.image | quote }}

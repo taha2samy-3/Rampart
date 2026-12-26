@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 const APP = '/applications/a0000001-0000-4000-8000-000000000001';
 const PAGES = [
   '/overview', '/findings', '/applications', '/applications?group=unit', '/inventory', '/vulnerabilities', '/reports', '/workflow', '/workflow?tab=held_closes',
-  '/workflow?tab=groups', '/compliance', '/ingestion', '/parsers', '/parsers?tab=analyzers', '/policies', '/feeds', '/jobs', '/ticketing', '/ticketing?tab=queue',
+  '/workflow?tab=groups', '/compliance', '/ingestion', '/ingestion?tab=gate', '/parsers', '/parsers?tab=analyzers', '/policies', '/feeds', '/jobs', '/ticketing', '/ticketing?tab=queue',
   '/notifiers', '/identity-providers', '/administration', '/about',
   ...['overview', 'cves', 'sbom', 'graph', 'licenses', 'attest', 'sources', 'settings'].map((tab) => `${APP}?tab=${tab}`),
 ];

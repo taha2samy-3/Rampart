@@ -266,3 +266,22 @@ What every process of Rampart must reach (NetworkPolicy egress rules): DNS, Post
     {{- end }}
       protocol: TCP
 {{- end }}
+
+{{/*
+The WASM modules to deliver, as YAML: all of parsers.modules, without those that have neither image nor SHA-256 and belong to
+a parser that is switched off (D266). A module that is wanted and has none of the two stops the render, where it is used.
+*/}}
+{{- define "rampart.wasmModules" -}}
+{{- $reports := .Values.parsers.defaultParsers | default dict -}}
+{{- $sboms := (.Values.sbomParsers | default dict).defaultSBOMParsers | default dict -}}
+{{- $out := dict -}}
+{{- range $name, $m := .Values.parsers.modules -}}
+{{- $set := ternary $sboms $reports (hasPrefix "sbom-" $name) -}}
+{{- $own := index $set (trimPrefix "sbom-" $name) | default dict -}}
+{{- $off := or (eq (toString $set.enabled) "false") (eq (toString $own.enabled) "false") -}}
+{{- if or $m.image $m.sha256 (not $off) -}}
+{{- $_ := set $out $name $m -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}

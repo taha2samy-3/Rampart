@@ -55,6 +55,10 @@ export const qk = {
     all: () => ['held-closes'] as const,
     list: (decision?: string) => ['held-closes', 'list', decision ?? ''] as const,
   },
+  gateVerdicts: {
+    all: () => ['gate-verdicts'] as const,
+    list: (application: string, outcome: string) => ['gate-verdicts', 'list', application, outcome] as const,
+  },
   runs: {
     all: () => ['runs'] as const,
     list: () => ['runs', 'list'] as const,

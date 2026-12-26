@@ -225,6 +225,117 @@
         "x-schema-from": "handleGate"
       }
     },
+    "/api/v1/gate-verdicts": {
+      "get": {
+        "summary": "What the CI gate answered for each build, the one asked last first",
+        "description": "A build asked again with the same result keeps its row, and asked_at moves. An answer that only says that reports are still awaited is not kept. Verdicts are kept for 90 days.",
+        "tags": [
+          "gate"
+        ],
+        "parameters": [
+          {
+            "name": "application",
+            "in": "query",
+            "description": "The id of an application that the build reported on",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "passed",
+                "blocked",
+                "run_failed",
+                "not_read",
+                "timed_out"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateVerdictsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/risk-acceptances": {
       "get": {
         "summary": "List risk acceptances",
@@ -17985,6 +18096,185 @@
           }
         },
         "additionalProperties": false
+      },
+      "GateApplication": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.GateApplication"
+      },
+      "GateBlocking": {
+        "properties": {
+          "finding_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "policy": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "run": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "run",
+          "severity"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.GateBlocking"
+      },
+      "GateVerdict": {
+        "properties": {
+          "applications": {
+            "items": {
+              "$ref": "#/components/schemas/GateApplication"
+            },
+            "type": "array"
+          },
+          "asked": {
+            "type": "integer"
+          },
+          "asked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "blocking": {
+            "items": {
+              "$ref": "#/components/schemas/GateBlocking"
+            },
+            "type": "array"
+          },
+          "blocking_count": {
+            "type": "integer"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "existing": {
+            "type": "integer"
+          },
+          "expected": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fail_on": {
+            "type": "string"
+          },
+          "fixed": {
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "image_digest": {
+            "type": "string"
+          },
+          "new": {
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "pipeline_url": {
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "runs": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scan_source_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "applications",
+          "asked",
+          "asked_at",
+          "blocking",
+          "blocking_count",
+          "created_at",
+          "existing",
+          "expected",
+          "fail_on",
+          "fixed",
+          "id",
+          "new",
+          "outcome",
+          "reasons",
+          "runs",
+          "scan_source_id"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.GateVerdict"
+      },
+      "GateVerdictsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GateVerdict"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.GateVerdictsResponse"
       }
     }
   }
