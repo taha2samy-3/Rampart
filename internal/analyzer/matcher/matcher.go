@@ -192,6 +192,7 @@ func (m *Matcher) MatchComponentsReport(ctx context.Context, components []domain
 				Location: domain.Location{
 					Package: &domain.PackageLocation{
 						Purl:             comp.Purl,
+						PurlBase:         comp.PurlBase,
 						ComponentName:    comp.Name,
 						InstalledVersion: comp.Version,
 						FixedVersion:     adv.Fixed,

@@ -450,7 +450,10 @@
               "golang",
               "cargo",
               "nuget",
-              "rubygems"
+              "rubygems",
+              "github",
+              "wolfi",
+              "chainguard"
             ]
           },
           "url": {

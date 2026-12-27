@@ -23,6 +23,7 @@ type publishedClient func(ctx context.Context, f *fetcher, p Package, versions [
 var publishedClients = map[string]publishedClient{
 	"npm": npmPublished, "pypi": each(pypiPublished), "maven": each(mavenPublished), "golang": each(goPublished),
 	"cargo": each(cargoPublished), "nuget": each(nugetPublished), "rubygems": each(gemPublished),
+	"github": each(githubPublished), "wolfi": apkPublished, "chainguard": apkPublished,
 }
 
 // each asks for one version at a time. The first request was waited for by the resolver, the others wait here.
@@ -75,7 +76,7 @@ func (r *Resolver) Published(ctx context.Context, hc *http.Client, regs []Regist
 		if err := l.Wait(ctx); err != nil {
 			return out, err
 		}
-		got, err := c(ctx, &fetcher{http: hc, reg: reg, wait: l.Wait}, p, missing)
+		got, err := c(ctx, &fetcher{http: hc, reg: reg, resolver: r, wait: l.Wait}, p, missing)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			errs = append(errs, fmt.Errorf("%s: %w", reg.Key, err))
 		}

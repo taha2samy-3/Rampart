@@ -22,11 +22,16 @@ type PackageVersions struct {
 	Ecosystem string `json:"ecosystem,omitempty"`
 	// LatestVersion is empty until a declared registry has answered; LatestError says why the last attempt failed.
 	LatestVersion     string     `json:"latest_version,omitempty"`
+	LatestCommit      string     `json:"latest_commit,omitempty"`
 	LatestPublishedAt *time.Time `json:"latest_published_at,omitempty"`
 	LatestRegistry    string     `json:"latest_registry,omitempty"`
 	LatestError       string     `json:"latest_error,omitempty"`
 	// Outdated is current, major, minor, patch or behind; empty when the versions cannot be compared.
 	Outdated string `json:"outdated,omitempty"`
+	// Resolved tag and compare status for pinned GitHub Actions commit SHAs.
+	InstalledTag  string `json:"installed_tag,omitempty"`
+	CompareStatus string `json:"compare_status,omitempty"`
+	BehindBy      *int   `json:"behind_by,omitempty"`
 }
 
 // ImpactPackage is one installed version of a package that has the vulnerability.
@@ -55,9 +60,18 @@ func (a *API) packageVersions(ctx context.Context, tenantID uuid.UUID, findings 
 		return none
 	}
 	var bases []string
+	var vers []store.PackageVersion
+	seenVer := map[store.PackageVersion]bool{}
 	for _, f := range findings {
 		if p := packageOf(f); p != nil && p.PurlBase != "" {
 			bases = append(bases, p.PurlBase)
+			if p.InstalledVersion != "" && strings.HasPrefix(strings.ToLower(p.PurlBase), "pkg:github/") && registry.IsGitSHA(p.InstalledVersion) {
+				pv := store.PackageVersion{PurlBase: p.PurlBase, Version: p.InstalledVersion}
+				if !seenVer[pv] {
+					seenVer[pv] = true
+					vers = append(vers, pv)
+				}
+			}
 		}
 	}
 	slices.Sort(bases)
@@ -65,6 +79,16 @@ func (a *API) packageVersions(ctx context.Context, tenantID uuid.UUID, findings 
 	if err != nil {
 		slog.Default().Warn("findings: the newest versions could not be read", "tenant", tenantID, "error", err)
 		return none
+	}
+	var pub map[store.PackageVersion]store.VersionPublished
+	if len(vers) > 0 {
+		if pvr, ok := a.store.(store.VersionPublishedReader); ok {
+			if m, perr := pvr.VersionsPublished(ctx, tenantID, vers); perr == nil {
+				pub = m
+			} else {
+				slog.Default().Warn("findings: resolved github refs could not be read", "tenant", tenantID, "error", perr)
+			}
+		}
 	}
 	return func(f *domain.Finding) *PackageVersions {
 		p := packageOf(f)
@@ -75,9 +99,12 @@ func (a *API) packageVersions(ctx context.Context, tenantID uuid.UUID, findings 
 		if pkg, ok := registry.PackageOfPurl(p.PurlBase); ok {
 			out.Ecosystem = pkg.Ecosystem
 		}
+		if pv, ok := pub[store.PackageVersion{PurlBase: p.PurlBase, Version: p.InstalledVersion}]; ok {
+			out.InstalledTag, out.CompareStatus, out.BehindBy = pv.ResolvedTag, pv.CompareStatus, pv.BehindBy
+		}
 		if l, ok := known[p.PurlBase]; ok {
-			out.LatestVersion, out.LatestPublishedAt, out.LatestRegistry, out.LatestError = l.LatestVersion, l.PublishedAt, l.Registry, l.Error
-			out.Outdated = registry.Outdated(l.Ecosystem, p.InstalledVersion, l.LatestVersion)
+			out.LatestVersion, out.LatestCommit, out.LatestPublishedAt, out.LatestRegistry, out.LatestError = l.LatestVersion, l.LatestCommit, l.PublishedAt, l.Registry, l.Error
+			out.Outdated = registry.OutdatedWithRef(l.Ecosystem, p.InstalledVersion, l.LatestVersion, l.LatestCommit, out.InstalledTag, out.CompareStatus)
 		}
 		return out
 	}

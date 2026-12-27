@@ -1966,7 +1966,7 @@ spec:
                 enabled: {type: boolean, default: true}
                 ecosystem:
                   type: string
-                  enum: [npm, pypi, maven, golang, cargo, nuget, rubygems]
+                  enum: [npm, pypi, maven, golang, cargo, nuget, rubygems, github, wolfi, chainguard]
                 url:
                   type: string
                   description: Registry base URL. Omitted, the ecosystem's public registry. Required when internal.
@@ -4797,7 +4797,7 @@ spec:
                 enabled: {type: boolean, default: true}
                 ecosystem:
                   type: string
-                  enum: [npm, pypi, maven, golang, cargo, nuget, rubygems]
+                  enum: [npm, pypi, maven, golang, cargo, nuget, rubygems, github, wolfi, chainguard]
                 url:
                   type: string
                   description: Registry base URL. Omitted, the ecosystem's public registry. Required when internal.

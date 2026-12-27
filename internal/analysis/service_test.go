@@ -350,7 +350,7 @@ func TestTheFindingKnowsThePackageTheAnalyzerNamedByReference(t *testing.T) {
 		t.Fatalf("occurrences: %d %v", len(occs), err)
 	}
 	pkg := occs[0].Location.Package
-	if pkg == nil || pkg.Purl != "pkg:npm/lib0@1.0.0" || pkg.ComponentName != "lib0" || pkg.InstalledVersion != "1.0.0" || pkg.FixedVersion != "1.0.1" {
+	if pkg == nil || pkg.Purl != "pkg:npm/lib0@1.0.0" || pkg.PurlBase != "pkg:npm/lib0" || pkg.ComponentName != "lib0" || pkg.InstalledVersion != "1.0.0" || pkg.FixedVersion != "1.0.1" {
 		t.Fatalf("package: %+v", pkg)
 	}
 	if occs[0].ScannerFamily != "analyzer:sonatype" {

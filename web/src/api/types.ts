@@ -172,11 +172,16 @@ export interface PackageVersions {
   /** The registry ecosystem; absent when there is no registry to ask, as for the packages of a distribution. */
   ecosystem?: string;
   latest_version?: string;
+  latest_commit?: string;
   latest_published_at?: string;
   latest_registry?: string;
   latest_error?: string;
   /** current, major, minor, patch or behind; absent when the versions cannot be compared. */
   outdated?: string;
+  /** Resolved tag and compare status for pinned GitHub Actions commit SHAs. */
+  installed_tag?: string;
+  compare_status?: string;
+  behind_by?: number;
 }
 
 export interface FindingRow {

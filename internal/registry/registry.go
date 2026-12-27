@@ -19,10 +19,10 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// Registry is one PackageRegistry or ClusterPackageRegistry in force.
+// PackageRegistry is one PackageRegistry or ClusterPackageRegistry in force.
 type Registry struct {
 	Key       string // a stable identity: "cluster/<name>" or "<namespace>/<name>"
-	Ecosystem string // npm, pypi, maven, golang, cargo, nuget, rubygems
+	Ecosystem string // npm, pypi, maven, golang, cargo, nuget, rubygems, github, wolfi, chainguard
 	URL       string
 	Order     int  // resolutionOrder: lower is asked first
 	Internal  bool // a registry of the organisation's own packages
@@ -57,6 +57,7 @@ func (p Package) FullName() string {
 // Latest is what a registry says about a package.
 type Latest struct {
 	Version   string
+	CommitSHA string     // GitHub Actions / github: commit SHA that the latest release or tag points to
 	Published *time.Time // nil when the registry does not say (npm dist-tags, RubyGems latest.json, NuGet flat container)
 	Registry  string     // the Key of the registry that answered
 }
@@ -64,23 +65,38 @@ type Latest struct {
 // ErrNotFound means the registry does not have the package; the next registry is asked.
 var ErrNotFound = errors.New("package not found in the registry")
 
+// RateLimitError is returned when an upstream registry (e.g., GitHub API) refuses further calls until ResetAt.
+type RateLimitError struct {
+	Registry string
+	ResetAt  time.Time
+	Message  string
+}
+
+func (e *RateLimitError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return fmt.Sprintf("rate limited until %s", e.ResetAt.UTC().Format(time.RFC3339))
+}
+
 // Ecosystems are the ecosystems a client is built for. The CRD lists exactly these (D175): an ecosystem is added to
 // the CRD with its client, never before.
-var Ecosystems = []string{"npm", "pypi", "maven", "golang", "cargo", "nuget", "rubygems"}
+var Ecosystems = []string{"npm", "pypi", "maven", "golang", "cargo", "nuget", "rubygems", "github", "wolfi", "chainguard"}
 
 type client func(ctx context.Context, f *fetcher, p Package) (Latest, error)
 
 var clients = map[string]client{
 	"npm": npmLatest, "pypi": pypiLatest, "maven": mavenLatest, "golang": goLatest,
 	"cargo": cargoLatest, "nuget": nugetLatest, "rubygems": gemLatest,
+	"github": githubLatest, "wolfi": apkLatest, "chainguard": apkLatest,
 }
 
-// EcosystemOfPurlType maps a purl type to a registry ecosystem; "" when no client reads it.
+// EcosystemOfPurlType maps a purl type to a registry ecosystem; "" when no client reads it (or when namespace decides, as for apk).
 func EcosystemOfPurlType(t string) string {
 	switch strings.ToLower(t) {
 	case "gem":
 		return "rubygems"
-	case "npm", "pypi", "maven", "golang", "cargo", "nuget":
+	case "npm", "pypi", "maven", "golang", "cargo", "nuget", "github":
 		return strings.ToLower(t)
 	}
 	return ""
@@ -137,12 +153,30 @@ type Resolver struct {
 	HTTP     *http.Client
 	mu       sync.Mutex
 	limiters map[string]*rate.Limiter
+	apkCache map[string]*apkIndexCache
+	apkMu    map[string]*sync.Mutex
+	ghTags   map[string]*ghTagCache
+	now      func() time.Time
 }
 
 // NewResolver makes a resolver with a 20 s timeout per request. Redirects keep the default policy, which does not
 // send the Authorization header to another host.
 func NewResolver() *Resolver {
-	return &Resolver{HTTP: &http.Client{Timeout: 20 * time.Second}, limiters: map[string]*rate.Limiter{}}
+	return &Resolver{
+		HTTP:     &http.Client{Timeout: 20 * time.Second},
+		limiters: map[string]*rate.Limiter{},
+		apkCache: map[string]*apkIndexCache{},
+		apkMu:    map[string]*sync.Mutex{},
+		ghTags:   map[string]*ghTagCache{},
+		now:      func() time.Time { return time.Now().UTC() },
+	}
+}
+
+func (r *Resolver) clock() time.Time {
+	if r.now != nil {
+		return r.now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 func (r *Resolver) limiter(reg Registry) *rate.Limiter {
@@ -183,7 +217,7 @@ func (r *Resolver) ResolveWith(ctx context.Context, hc *http.Client, regs []Regi
 		if err := r.limiter(reg).Wait(ctx); err != nil {
 			return Latest{}, err
 		}
-		l, err := c(ctx, &fetcher{http: hc, reg: reg}, p)
+		l, err := c(ctx, &fetcher{http: hc, reg: reg, resolver: r}, p)
 		if err == nil && strings.TrimSpace(l.Version) != "" {
 			l.Registry = reg.Key
 			return l, nil
@@ -206,8 +240,10 @@ const maxBody = 16 << 20
 type fetcher struct {
 	http         *http.Client
 	reg          Registry
+	resolver     *Resolver
 	wait         func(context.Context) error // the registry's rate limit, for a client that makes several requests
 	registration string                      // NuGet: where the registrations are, once the service index was read
+	headers      map[string]string           // optional extra request headers (e.g., GitHub API version)
 }
 
 // base is the registry's URL without a trailing slash.
@@ -215,22 +251,30 @@ func (f *fetcher) base() string { return strings.TrimRight(f.reg.URL, "/") }
 
 // get fetches url and returns the body of a 200 answer. 404 and 410 are ErrNotFound.
 func (f *fetcher) get(ctx context.Context, url, accept string) ([]byte, http.Header, error) {
-	return f.request(ctx, http.MethodGet, url, accept)
+	return f.request(ctx, http.MethodGet, url, accept, maxBody)
+}
+
+// getLimit fetches url with an explicit maximum body size (used for repository-wide APKINDEX.tar.gz).
+func (f *fetcher) getLimit(ctx context.Context, url, accept string, limit int64) ([]byte, http.Header, error) {
+	return f.request(ctx, http.MethodGet, url, accept, limit)
 }
 
 // head asks for the headers of url only.
 func (f *fetcher) head(ctx context.Context, url string) (http.Header, error) {
-	_, h, err := f.request(ctx, http.MethodHead, url, "")
+	_, h, err := f.request(ctx, http.MethodHead, url, "", maxBody)
 	return h, err
 }
 
-func (f *fetcher) request(ctx context.Context, method, url, accept string) ([]byte, http.Header, error) {
+func (f *fetcher) request(ctx context.Context, method, url, accept string, limit int64) ([]byte, http.Header, error) {
 	req, err := http.NewRequestWithContext(ctx, method, url, nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	if accept != "" {
 		req.Header.Set("Accept", accept)
+	}
+	for k, v := range f.headers {
+		req.Header.Set(k, v)
 	}
 	// crates.io refuses requests without a User-Agent; a generic one, with no deployment details (it reaches the public).
 	req.Header.Set("User-Agent", "rampart-registry-client")
@@ -248,15 +292,17 @@ func (f *fetcher) request(ctx context.Context, method, url, accept string) ([]by
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return nil, nil, ErrNotFound
+	case resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") == "0"):
+		return nil, nil, parseRateLimit(resp.Header, f.reg.Key, method, url, resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		return nil, nil, fmt.Errorf("%s %s: HTTP %d", method, redact(url), resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(body) > maxBody {
-		return nil, nil, fmt.Errorf("GET %s: the answer is larger than %d bytes", redact(url), maxBody)
+	if int64(len(body)) > limit {
+		return nil, nil, fmt.Errorf("GET %s: the answer is larger than %d bytes", redact(url), limit)
 	}
 	return body, resp.Header, nil
 }
@@ -272,26 +318,56 @@ func redact(u string) string {
 }
 
 // PackageOfPurl reads a package url, with or without its version, as the package a registry is asked about; false
-// when its type has no client. purl percent-encoding is undone (pkg:npm/%40acme/core is @acme/core).
+// when its type (or namespace, for apk) has no client. purl percent-encoding is undone (pkg:npm/%40acme/core is @acme/core).
+// Sub-actions under pkg:github/owner/repo/subpath normalize to owner/repo so GitHub Releases/Tags API resolves the repo.
 func PackageOfPurl(purl string) (Package, bool) {
 	p, err := packageurl.FromString(purl)
 	if err != nil {
 		return Package{}, false
 	}
-	eco := EcosystemOfPurlType(p.Type)
-	if eco == "" || p.Name == "" {
+	t := strings.ToLower(p.Type)
+	ns := p.Namespace
+	name := p.Name
+	switch t {
+	case "apk":
+		nsLower := strings.ToLower(ns)
+		if (nsLower == "wolfi" || nsLower == "chainguard") && name != "" {
+			return Package{Ecosystem: nsLower, Namespace: nsLower, Name: name}, true
+		}
+		return Package{}, false
+	case "github":
+		if ns == "" || name == "" {
+			return Package{}, false
+		}
+		// Normalize nested paths like pkg:github/github/codeql-action/analyze -> owner=github, repo=codeql-action.
+		if owner, rest, ok := strings.Cut(ns, "/"); ok && owner != "" {
+			repo, _, _ := strings.Cut(rest, "/")
+			if repo != "" {
+				return Package{Ecosystem: "github", Namespace: owner, Name: repo}, true
+			}
+		}
+		return Package{Ecosystem: "github", Namespace: ns, Name: name}, true
+	}
+	eco := EcosystemOfPurlType(t)
+	if eco == "" || name == "" {
 		return Package{}, false
 	}
-	return Package{Ecosystem: eco, Namespace: p.Namespace, Name: p.Name}, true
+	return Package{Ecosystem: eco, Namespace: ns, Name: name}, true
 }
 
-// PurlTypes are the purl types of the ecosystems given, for selecting packages (rubygems is gem).
+// PurlTypes are the purl prefix patterns (without pkg: and trailing /%) of the ecosystems given, for selecting packages.
+// rubygems maps to gem; wolfi and chainguard map to apk/wolfi and apk/chainguard so Alpine apk packages are never queried.
 func PurlTypes(ecosystems []string) []string {
 	var out []string
 	for _, e := range ecosystems {
-		if e == "rubygems" {
+		switch e {
+		case "rubygems":
 			out = append(out, "gem")
-		} else {
+		case "wolfi":
+			out = append(out, "apk/wolfi")
+		case "chainguard":
+			out = append(out, "apk/chainguard")
+		default:
 			out = append(out, e)
 		}
 	}

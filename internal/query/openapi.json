@@ -12313,6 +12313,18 @@
           },
           "not_compared": {
             "$ref": "#/components/schemas/Gap"
+          },
+          "behind_by": {
+            "type": "integer"
+          },
+          "compare_status": {
+            "type": "string"
+          },
+          "installed_tag": {
+            "type": "string"
+          },
+          "latest_commit": {
+            "type": "string"
           }
         },
         "required": [
@@ -18501,6 +18513,18 @@
           },
           "purl_base": {
             "type": "string"
+          },
+          "behind_by": {
+            "type": "integer"
+          },
+          "compare_status": {
+            "type": "string"
+          },
+          "installed_tag": {
+            "type": "string"
+          },
+          "latest_commit": {
+            "type": "string"
           }
         },
         "required": [
@@ -18529,6 +18553,18 @@
             "type": "string"
           },
           "outdated": {
+            "type": "string"
+          },
+          "behind_by": {
+            "type": "integer"
+          },
+          "compare_status": {
+            "type": "string"
+          },
+          "installed_tag": {
+            "type": "string"
+          },
+          "latest_commit": {
             "type": "string"
           }
         },
@@ -19060,6 +19096,18 @@
             "type": "string"
           },
           "vulnerability_id": {
+            "type": "string"
+          },
+          "behind_by": {
+            "type": "integer"
+          },
+          "compare_status": {
+            "type": "string"
+          },
+          "installed_tag": {
+            "type": "string"
+          },
+          "latest_commit": {
             "type": "string"
           }
         },

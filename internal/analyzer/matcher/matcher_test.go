@@ -121,6 +121,9 @@ func TestMatcher_MatchesVulnerableComponents(t *testing.T) {
 		if lodashFinding.Severity != domain.SeverityHigh {
 			t.Errorf("expected SeverityHigh, got %v", lodashFinding.Severity)
 		}
+		if lodashFinding.Location.Package.PurlBase != "pkg:npm/lodash" {
+			t.Errorf("expected purl_base pkg:npm/lodash, got %q", lodashFinding.Location.Package.PurlBase)
+		}
 		if lodashFinding.Location.Package.InstalledVersion != "4.17.20" {
 			t.Errorf("expected installed version 4.17.20, got %s", lodashFinding.Location.Package.InstalledVersion)
 		}
@@ -136,6 +139,9 @@ func TestMatcher_MatchesVulnerableComponents(t *testing.T) {
 	} else {
 		if log4jFinding.Severity != domain.SeverityCritical {
 			t.Errorf("expected SeverityCritical, got %v", log4jFinding.Severity)
+		}
+		if log4jFinding.Location.Package.PurlBase != "pkg:maven/org.apache.logging.log4j/log4j-core" {
+			t.Errorf("expected purl_base pkg:maven/org.apache.logging.log4j/log4j-core, got %q", log4jFinding.Location.Package.PurlBase)
 		}
 		if log4jFinding.Location.Package.InstalledVersion != "2.14.1" {
 			t.Errorf("expected installed version 2.14.1, got %s", log4jFinding.Location.Package.InstalledVersion)

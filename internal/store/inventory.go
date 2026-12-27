@@ -65,11 +65,16 @@ type InventoryComponent struct {
 	// asked yet, none is declared for the ecosystem, or none has the package; LatestError says why the last attempt
 	// failed (the last good answer is kept). Outdated is current, major, minor, patch or behind; empty when unknown.
 	LatestVersion     string     `json:"latest_version,omitempty"`
+	LatestCommit      string     `json:"latest_commit,omitempty"`
 	LatestPublishedAt *time.Time `json:"latest_published_at,omitempty"`
 	LatestRegistry    string     `json:"latest_registry,omitempty"`
 	LatestFetchedAt   *time.Time `json:"latest_fetched_at,omitempty"` // when a registry last answered
 	LatestError       string     `json:"latest_error,omitempty"`
 	Outdated          string     `json:"outdated,omitempty"`
+	// Resolved tag and compare status for pinned GitHub Actions commit SHAs.
+	InstalledTag  string `json:"installed_tag,omitempty"`
+	CompareStatus string `json:"compare_status,omitempty"`
+	BehindBy      *int   `json:"behind_by,omitempty"`
 
 	// Identity as the SBOM states it (docs/54 W7, D160); omitted when it states nothing.
 	CPE           string               `json:"cpe,omitempty"`
@@ -239,8 +244,9 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 			       COALESCE(NULLIF(a.display_name, ''), a.key), COALESCE(app.name, ''), COALESCE(vc.n, 0),
 			       COALESCE(comp.cpe, ''), COALESCE(comp.supplier, ''), comp.authors, COALESCE(comp.publisher, ''),
 			       COALESCE(comp.copyright, ''), COALESCE(comp.component_type, ''), comp.external_refs,
-			       COALESCE(pl.latest_version, ''), pl.published_at, COALESCE(pl.registry, ''), pl.fetched_at, COALESCE(pl.error, ''),
-			       COALESCE(pl.ecosystem, ''), pv.published_at
+			       COALESCE(pl.latest_version, ''), COALESCE(pl.latest_commit, ''), pl.published_at, COALESCE(pl.registry, ''), pl.fetched_at, COALESCE(pl.error, ''),
+			       COALESCE(pl.ecosystem, ''), pv.published_at,
+			       COALESCE(pv.resolved_tag, ''), COALESCE(pv.compare_status, ''), pv.behind_by
 			FROM comp
 			JOIN asset a ON a.id = comp.asset_id AND a.tenant_id = $1
 			LEFT JOIN package_latest pl ON pl.tenant_id = $1 AND pl.purl_base = comp.purl_base
@@ -260,10 +266,11 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 			var ecosystem string
 			if err := rows.Scan(&c.Name, &c.Version, &c.Purl, &licenses, &c.Direct, &c.AssetID, &c.Track, &c.Asset, &c.Application, &c.Vulnerabilities,
 				&c.CPE, &c.Supplier, &c.Authors, &c.Publisher, &c.Copyright, &c.ComponentType, &refsJSON,
-				&c.LatestVersion, &c.LatestPublishedAt, &c.LatestRegistry, &c.LatestFetchedAt, &c.LatestError, &ecosystem, &c.PublishedAt); err != nil {
+				&c.LatestVersion, &c.LatestCommit, &c.LatestPublishedAt, &c.LatestRegistry, &c.LatestFetchedAt, &c.LatestError, &ecosystem, &c.PublishedAt,
+				&c.InstalledTag, &c.CompareStatus, &c.BehindBy); err != nil {
 				return err
 			}
-			c.Outdated = registry.Outdated(ecosystem, c.Version, c.LatestVersion)
+			c.Outdated = registry.OutdatedWithRef(ecosystem, c.Version, c.LatestVersion, c.LatestCommit, c.InstalledTag, c.CompareStatus)
 			if len(refsJSON) > 0 {
 				_ = json.Unmarshal(refsJSON, &c.ExternalRefs)
 			}

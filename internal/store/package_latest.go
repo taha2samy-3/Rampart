@@ -19,6 +19,7 @@ type PackageLatest struct {
 	FetchedAt     time.Time
 	ExpiresAt     time.Time
 	Error         string
+	LatestCommit  string
 }
 
 // StalePackages returns, for the purl types given (pkg:npm/, pkg:gem/...), the packages of the tenant's current
@@ -67,16 +68,17 @@ func (s *PostgresStore) StalePackages(ctx context.Context, tenantID uuid.UUID, p
 func (s *PostgresStore) SavePackageLatest(ctx context.Context, tenantID uuid.UUID, p PackageLatest) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO package_latest (tenant_id, purl_base, ecosystem, latest_version, published_at, registry, fetched_at, expires_at, error)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			INSERT INTO package_latest (tenant_id, purl_base, ecosystem, latest_version, published_at, registry, fetched_at, expires_at, error, latest_commit)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (tenant_id, purl_base) DO UPDATE SET
 				latest_version = CASE WHEN EXCLUDED.error = '' THEN EXCLUDED.latest_version ELSE package_latest.latest_version END,
 				published_at   = CASE WHEN EXCLUDED.error = '' THEN EXCLUDED.published_at   ELSE package_latest.published_at END,
 				registry       = CASE WHEN EXCLUDED.error = '' THEN EXCLUDED.registry       ELSE package_latest.registry END,
 				fetched_at     = CASE WHEN EXCLUDED.error = '' THEN EXCLUDED.fetched_at     ELSE package_latest.fetched_at END,
+				latest_commit  = CASE WHEN EXCLUDED.error = '' THEN EXCLUDED.latest_commit  ELSE package_latest.latest_commit END,
 				expires_at     = EXCLUDED.expires_at,
 				error          = EXCLUDED.error`,
-			tenantID, p.PurlBase, p.Ecosystem, p.LatestVersion, p.PublishedAt, p.Registry, p.FetchedAt, p.ExpiresAt, p.Error)
+			tenantID, p.PurlBase, p.Ecosystem, p.LatestVersion, p.PublishedAt, p.Registry, p.FetchedAt, p.ExpiresAt, p.Error, p.LatestCommit)
 		return err
 	})
 }
@@ -86,9 +88,9 @@ func (s *PostgresStore) GetPackageLatest(ctx context.Context, tenantID uuid.UUID
 	var p *PackageLatest
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var r PackageLatest
-		err := tx.QueryRow(ctx, `SELECT purl_base, ecosystem, latest_version, published_at, registry, fetched_at, expires_at, error
+		err := tx.QueryRow(ctx, `SELECT purl_base, ecosystem, latest_version, published_at, registry, fetched_at, expires_at, error, latest_commit
 			FROM package_latest WHERE tenant_id = $1 AND purl_base = $2`, tenantID, purlBase).
-			Scan(&r.PurlBase, &r.Ecosystem, &r.LatestVersion, &r.PublishedAt, &r.Registry, &r.FetchedAt, &r.ExpiresAt, &r.Error)
+			Scan(&r.PurlBase, &r.Ecosystem, &r.LatestVersion, &r.PublishedAt, &r.Registry, &r.FetchedAt, &r.ExpiresAt, &r.Error, &r.LatestCommit)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -112,7 +114,7 @@ func (s *PostgresStore) PackagesLatest(ctx context.Context, tenantID uuid.UUID, 
 		return out, nil
 	}
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT purl_base, ecosystem, latest_version, published_at, registry, fetched_at, expires_at, error
+		rows, err := tx.Query(ctx, `SELECT purl_base, ecosystem, latest_version, published_at, registry, fetched_at, expires_at, error, latest_commit
 			FROM package_latest WHERE tenant_id = $1 AND purl_base = ANY($2)`, tenantID, purlBases)
 		if err != nil {
 			return err

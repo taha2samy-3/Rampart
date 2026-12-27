@@ -87,4 +87,22 @@ func TestPackageRegistry_CredentialsSynced(t *testing.T) {
 	if r := st.GetCondition("Ready"); r.Status != "False" || !strings.Contains(r.Message, "ClusterPackageRegistry") {
 		t.Fatalf("cluster registry with a Secret must be refused, got %+v", r)
 	}
+
+	for eco, wantURL := range map[string]string{
+		"github":     "https://api.github.com",
+		"wolfi":      "https://packages.wolfi.dev/os",
+		"chainguard": "https://packages.cgr.dev/os",
+	} {
+		sp, err := domain.ParseClusterPackageRegistrySpec([]byte(`{"ecosystem":"` + eco + `"}`))
+		if err != nil || sp.URL != wantURL {
+			t.Fatalf("ParseClusterPackageRegistrySpec(%s): %+v %v, want URL %q", eco, sp, err, wantURL)
+		}
+		st, err := op.ReconcileClusterPackageRegistry(ctx, &operator.PolicyCR{
+			Metadata: operator.Metadata{Name: eco + "-public", Generation: 1},
+			Spec:     map[string]any{"ecosystem": eco},
+		})
+		if err != nil || st.GetCondition("Ready").Status != "True" {
+			t.Fatalf("cluster %s registry: %v %+v", eco, err, st.Conditions)
+		}
+	}
 }

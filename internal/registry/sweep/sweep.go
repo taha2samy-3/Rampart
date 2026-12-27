@@ -26,6 +26,7 @@ type Store interface {
 	ListPoliciesByKind(ctx context.Context, tenantID uuid.UUID, kind string) ([]domain.StoredPolicyObject, error)
 	StalePackages(ctx context.Context, tenantID uuid.UUID, purlTypes []string, now time.Time, limit int) ([]string, error)
 	SavePackageLatest(ctx context.Context, tenantID uuid.UUID, p store.PackageLatest) error
+	PackagesLatest(ctx context.Context, tenantID uuid.UUID, purlBases []string) (map[string]store.PackageLatest, error)
 	UndatedVersions(ctx context.Context, tenantID uuid.UUID, purlTypes []string, now time.Time, limit int) ([]store.PackageVersion, error)
 	SaveVersionsPublished(ctx context.Context, tenantID uuid.UUID, versions []store.VersionPublished) error
 	// TenantInternalPackages is Tenant.spec.internalPackages (docs/54 W7, D160).
@@ -142,6 +143,7 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID) (int, error) {
 		}
 	}
 	hc := s.Client(tenantID)
+	limited := map[string]*registry.RateLimitError{}
 	for _, pb := range stale {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
@@ -155,14 +157,28 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID) (int, error) {
 		if internalPkg.Internal(domain.SBOMComponent{PurlBase: pb}) {
 			asked = internalRegs
 		}
-		l, rerr := s.Resolver.ResolveWith(ctx, hc, asked, pkg)
+		eligible := registry.Eligible(asked, pkg)
+		active, rlSkip := filterNotLimited(eligible, limited)
+		if len(eligible) > 0 && len(active) == 0 {
+			now = s.now()
+			row.Error, row.FetchedAt, row.ExpiresAt = truncate(rlSkip.Error(), 500), now, rlSkip.ResetAt
+			if err := s.Store.SavePackageLatest(ctx, tenantID, row); err != nil {
+				return 0, fmt.Errorf("saving %s: %w", pb, err)
+			}
+			continue
+		}
+		l, rerr := s.Resolver.ResolveWith(ctx, hc, active, pkg)
 		now = s.now()
+		var rl *registry.RateLimitError
 		switch {
 		case rerr == nil:
-			row.LatestVersion, row.PublishedAt, row.Registry, row.FetchedAt = l.Version, l.Published, l.Registry, now
+			row.LatestVersion, row.LatestCommit, row.PublishedAt, row.Registry, row.FetchedAt = l.Version, l.CommitSHA, l.Published, l.Registry, now
 			row.ExpiresAt = now.Add(validity(regs, l.Registry))
 		case errors.Is(rerr, context.Canceled) || errors.Is(rerr, context.DeadlineExceeded):
 			return 0, rerr
+		case errors.As(rerr, &rl):
+			recordRateLimit(limited, rl, active)
+			row.Error, row.FetchedAt, row.ExpiresAt = truncate(rl.Error(), 500), now, rl.ResetAt
 		default:
 			row.Error, row.FetchedAt, row.ExpiresAt = truncate(rerr.Error(), 500), now, now.Add(retryAfter)
 			if errors.Is(rerr, registry.ErrNotFound) && !hasOther(rerr) {
@@ -181,6 +197,21 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID) (int, error) {
 	if err != nil {
 		return len(stale), err
 	}
+	var ghBases []string
+	seenGH := map[string]bool{}
+	for _, v := range versions {
+		if pkg, ok := registry.PackageOfPurl(v.PurlBase); ok && pkg.Ecosystem == "github" && registry.IsGitSHA(v.Version) && !seenGH[v.PurlBase] {
+			seenGH[v.PurlBase] = true
+			ghBases = append(ghBases, v.PurlBase)
+		}
+	}
+	var latestByPurl map[string]store.PackageLatest
+	if len(ghBases) > 0 {
+		latestByPurl, err = s.Store.PackagesLatest(ctx, tenantID, ghBases)
+		if err != nil {
+			return len(stale), fmt.Errorf("reading latest github refs: %w", err)
+		}
+	}
 	for from := 0; from < len(versions); {
 		to := from + 1
 		for to < len(versions) && versions[to].PurlBase == versions[from].PurlBase {
@@ -190,7 +221,7 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID) (int, error) {
 		if internalPkg.Internal(domain.SBOMComponent{PurlBase: versions[from].PurlBase}) {
 			asked = internalRegs
 		}
-		if err := s.published(ctx, tenantID, hc, regs, asked, versions[from:to]); err != nil {
+		if err := s.published(ctx, tenantID, hc, regs, asked, versions[from:to], latestByPurl[versions[from].PurlBase], limited); err != nil {
 			return len(stale) + from, err
 		}
 		from = to
@@ -198,35 +229,131 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID) (int, error) {
 	return len(stale) + len(versions), nil
 }
 
-// published asks when the versions of one package were published (D222).
-func (s *Sweeper) published(ctx context.Context, tenantID uuid.UUID, hc *http.Client, regs, asked []registry.Registry, versions []store.PackageVersion) error {
+// published asks when the versions of one package were published (D222), and for pinned GitHub Actions SHAs resolves
+// their tag and comparison against latest.
+func (s *Sweeper) published(ctx context.Context, tenantID uuid.UUID, hc *http.Client, regs, asked []registry.Registry, versions []store.PackageVersion, latest store.PackageLatest, limited map[string]*registry.RateLimitError) error {
 	pkg, ok := registry.PackageOfPurl(versions[0].PurlBase)
 	if !ok {
 		return nil
 	}
-	names := make([]string, 0, len(versions))
+	eligible := registry.Eligible(asked, pkg)
+	active, rlSkip := filterNotLimited(eligible, limited)
+	if len(eligible) > 0 && len(active) == 0 {
+		now := s.now()
+		rows := make([]store.VersionPublished, 0, len(versions))
+		for _, v := range versions {
+			rows = append(rows, store.VersionPublished{PackageVersion: v, FetchedAt: now, ExpiresAt: rlSkip.ResetAt, Error: truncate(rlSkip.Error(), 500)})
+		}
+		if err := s.Store.SaveVersionsPublished(ctx, tenantID, rows); err != nil {
+			return fmt.Errorf("saving the dates of %s: %w", versions[0].PurlBase, err)
+		}
+		return nil
+	}
+
+	var normal, shas []store.PackageVersion
 	for _, v := range versions {
-		names = append(names, v.Version)
+		if pkg.Ecosystem == "github" && registry.IsGitSHA(v.Version) {
+			shas = append(shas, v)
+		} else {
+			normal = append(normal, v)
+		}
 	}
-	dates, err := s.Resolver.Published(ctx, hc, asked, pkg, names)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	now := s.now()
+
 	rows := make([]store.VersionPublished, 0, len(versions))
-	for _, v := range versions {
+	if len(normal) > 0 {
+		names := make([]string, 0, len(normal))
+		for _, v := range normal {
+			names = append(names, v.Version)
+		}
+		dates, err := s.Resolver.Published(ctx, hc, active, pkg, names)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		now := s.now()
+		var rl *registry.RateLimitError
+		if errors.As(err, &rl) {
+			recordRateLimit(limited, rl, active)
+		}
+		for _, v := range normal {
+			row := store.VersionPublished{PackageVersion: v, FetchedAt: now, ExpiresAt: now.Add(validity(regs, ""))}
+			if at, ok := dates[v.Version]; ok {
+				row.PublishedAt = &at
+			} else if rl != nil {
+				row.Error, row.ExpiresAt = truncate(rl.Error(), 500), rl.ResetAt
+			} else if err != nil {
+				row.Error, row.ExpiresAt = truncate(err.Error(), 500), now.Add(retryAfter)
+			}
+			rows = append(rows, row)
+		}
+	}
+
+	for _, v := range shas {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		curActive, curSkip := filterNotLimited(eligible, limited)
+		now := s.now()
 		row := store.VersionPublished{PackageVersion: v, FetchedAt: now, ExpiresAt: now.Add(validity(regs, ""))}
-		if at, ok := dates[v.Version]; ok {
-			row.PublishedAt = &at
+		if len(eligible) > 0 && len(curActive) == 0 {
+			row.Error, row.ExpiresAt = truncate(curSkip.Error(), 500), curSkip.ResetAt
+			rows = append(rows, row)
+			continue
+		}
+		ref, err := s.Resolver.ResolveGitHubRef(ctx, hc, curActive, pkg, v.Version, latest.LatestVersion, latest.LatestCommit)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		now = s.now()
+		row.FetchedAt = now
+		row.ResolvedTag = ref.ResolvedTag
+		row.CompareStatus = ref.CompareStatus
+		row.BehindBy = ref.BehindBy
+		row.PublishedAt = ref.PublishedAt
+		if err == nil && latest.LatestVersion != "" && ref.CompareStatus != "" {
+			row.ComparedAgainst = latest.LatestVersion
+		}
+		var rl *registry.RateLimitError
+		if errors.As(err, &rl) {
+			recordRateLimit(limited, rl, curActive)
+			row.Error, row.ExpiresAt = truncate(rl.Error(), 500), rl.ResetAt
 		} else if err != nil {
 			row.Error, row.ExpiresAt = truncate(err.Error(), 500), now.Add(retryAfter)
 		}
 		rows = append(rows, row)
 	}
+
 	if err := s.Store.SaveVersionsPublished(ctx, tenantID, rows); err != nil {
 		return fmt.Errorf("saving the dates of %s: %w", versions[0].PurlBase, err)
 	}
 	return nil
+}
+
+func filterNotLimited(regs []registry.Registry, limited map[string]*registry.RateLimitError) ([]registry.Registry, *registry.RateLimitError) {
+	if len(limited) == 0 {
+		return regs, nil
+	}
+	var out []registry.Registry
+	var earliest *registry.RateLimitError
+	for _, r := range regs {
+		if rl, ok := limited[r.Key]; ok {
+			if earliest == nil || rl.ResetAt.Before(earliest.ResetAt) {
+				earliest = rl
+			}
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, earliest
+}
+
+func recordRateLimit(limited map[string]*registry.RateLimitError, rl *registry.RateLimitError, active []registry.Registry) {
+	if rl.Registry != "" {
+		limited[rl.Registry] = rl
+		return
+	}
+	for _, r := range active {
+		limited[r.Key] = rl
+	}
 }
 
 func (s *Sweeper) now() time.Time {

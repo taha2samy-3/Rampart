@@ -9847,6 +9847,10 @@ export interface components {
             /** Format: date-time */
             published_at?: string;
             not_compared?: components["schemas"]["Gap"];
+            behind_by?: number;
+            compare_status?: string;
+            installed_tag?: string;
+            latest_commit?: string;
         };
         Item: {
             error?: string;
@@ -11566,6 +11570,10 @@ export interface components {
             open: number;
             outdated?: string;
             purl_base?: string;
+            behind_by?: number;
+            compare_status?: string;
+            installed_tag?: string;
+            latest_commit?: string;
         };
         PackageVersions: {
             ecosystem?: string;
@@ -11575,6 +11583,10 @@ export interface components {
             latest_registry?: string;
             latest_version?: string;
             outdated?: string;
+            behind_by?: number;
+            compare_status?: string;
+            installed_tag?: string;
+            latest_commit?: string;
         };
         OwnershipResponse: {
             applied?: components["schemas"]["CodeownersApplied"];
@@ -11724,6 +11736,10 @@ export interface components {
             severity: string;
             title: string;
             vulnerability_id: string;
+            behind_by?: number;
+            compare_status?: string;
+            installed_tag?: string;
+            latest_commit?: string;
         };
     };
     responses: never;

@@ -1,4 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { I18nextProvider } from 'react-i18next';
+import i18n from '@/lib/i18n';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -112,8 +114,59 @@ describe('the newest version, on the finding', () => {
   });
 });
 
+import { InstalledVersion, LatestVersion } from './VersionCells';
+import type { PackageRow } from './packages';
+
 it('the link opens the registries, not the feeds', async () => {
   mockFetch({ loggedIn: true });
   renderApp('/feeds?tab=registries');
   expect(await screen.findByRole('tab', { name: /registries/i, selected: true })).toBeInTheDocument();
+});
+
+describe('pinned GitHub Actions SHA rendering', () => {
+  const baseRow = (overrides: Partial<PackageRow>): PackageRow => ({
+    purl: 'pkg:github/actions/checkout@11bd71901bb5b14a51823b1670d0081c744f12a0',
+    name: 'actions/checkout',
+    version: '11bd71901bb5b14a51823b1670d0081c744f12a0',
+    type: 'github',
+    vulnerabilities: 0,
+    licenses: [],
+    license_expression: null,
+    license_ids: [],
+    licenses_not_recognised: [],
+    license_groups: [],
+    ...overrides,
+  });
+
+  it('shows short SHA with resolved tag and commit count behind', async () => {
+    const r = row(1, loc('actions/checkout', '11bd71901bb5b14a51823b1670d0081c744f12a0', undefined, 'github'), {
+      ecosystem: 'github',
+      latest_version: 'v4.2.2',
+      latest_commit: '11bd71901bb5b14a51823b1670d0081c744f12a0',
+      installed_tag: 'v4.1.0',
+      compare_status: 'behind',
+      behind_by: 12,
+      outdated: 'behind',
+    });
+    mockFetch({ loggedIn: true, findings: [r], occurrences: [{ id: 'o1', location: r.finding.location }], vuln: { record: { id: 'CVE-2026-1000' } } });
+    renderApp('/findings/f-1');
+    await screen.findByRole('heading', { level: 1, name: 'Finding 1' });
+    const fact = (await screen.findByText('Newest version')).closest<HTMLElement>('div, dl')!;
+    expect(fact).toHaveTextContent(/v4\.2\.2, 12 commits behind/);
+    expect(within(fact).getByText('v4.2.2').parentElement).toHaveAttribute('title', expect.stringContaining('commit 11bd719'));
+  });
+
+  it('shows diverged and resolved tag in package version cells', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <div>
+          <InstalledVersion p={baseRow({ installed_tag: 'v4.1.0' })} />
+          <LatestVersion p={baseRow({ latest_version: 'v4.2.2', compare_status: 'diverged', latest_commit: 'abcdef0123456789' })} />
+        </div>
+      </I18nextProvider>,
+    );
+    expect(screen.getByText('11bd719 (v4.1.0)')).toBeInTheDocument();
+    expect(screen.getByText('Diverged')).toBeInTheDocument();
+    expect(screen.getByTitle(/commit abcdef0/)).toBeInTheDocument();
+  });
 });
