@@ -190,7 +190,7 @@ func ValidateParserSpec(name string, raw []byte) error {
 // TenantParserRuntimes are the runtimes a parser a tenant owns may use: data only. A tenant's resource is not reviewed by
 // the platform administrator, so it must not run compiled code (WASM, native) or a script (Lua) in the server, which
 // docs/19 reserves for the cluster-scoped kinds that the administrator installs (docs/34 F14).
-var TenantParserRuntimes = map[string]bool{"mapping": true, "declarative": true}
+var TenantParserRuntimes = map[string]bool{"mapping": true}
 
 // ValidateTenantParserSpec is ValidateParserSpec for a namespaced Parser: the same checks, and a runtime a tenant may use.
 func ValidateTenantParserSpec(name string, raw []byte) error {

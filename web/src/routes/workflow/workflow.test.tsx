@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { acceptance, mockFetch, renderApp } from '@/test/helpers';
+import { acceptance, findingGroup, mockFetch, renderApp } from '@/test/helpers';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -64,5 +64,28 @@ describe('workflow route', () => {
     const d = await detail();
     expect(await d.findByRole('button', { name: 'Withdraw' })).toBeInTheDocument();
     expect(d.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  });
+
+  it('does not link an unsafe group ticket URL and keeps https links', async () => {
+    mockFetch({
+      loggedIn: true,
+      groups: [
+        findingGroup(1, { id: 'grp-bad', ticket: { status: 'done', external_ref: 'GRP-1', url: 'javascript:alert(1)' } as never }),
+        findingGroup(2, { id: 'grp-ok', ticket: { status: 'done', external_ref: 'GRP-2', url: 'https://jira.example.com/browse/GRP-2' } as never }),
+      ],
+    });
+    const first = renderApp('/workflow?tab=groups&sel=grp-bad');
+    expect(await screen.findByText(/Ticket/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /GRP-1/ })).toBeNull();
+    first.unmount();
+
+    mockFetch({
+      loggedIn: true,
+      groups: [
+        findingGroup(2, { id: 'grp-ok', ticket: { status: 'done', external_ref: 'GRP-2', url: 'https://jira.example.com/browse/GRP-2' } as never }),
+      ],
+    });
+    renderApp('/workflow?tab=groups&sel=grp-ok');
+    expect(await screen.findByRole('link', { name: /GRP-2/ })).toHaveAttribute('href', 'https://jira.example.com/browse/GRP-2');
   });
 });

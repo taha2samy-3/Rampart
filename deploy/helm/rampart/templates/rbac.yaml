@@ -12,7 +12,7 @@ metadata:
 {{- end }}
 {{- /*
 D1: only the operator and the collector talk to the Kubernetes API. Secrets are never readable cluster-wide:
-the operator creates a Role per tenant namespace and may bind only the reader ClusterRole below.
+the operator creates a RoleBinding per tenant namespace and may bind only the reader ClusterRole below.
 */}}
 {{- if .Values.operator.enabled }}
 ---

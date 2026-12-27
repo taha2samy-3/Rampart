@@ -138,4 +138,35 @@ describe('compliance', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('sanitizes unsafe source and attestation evidence URLs while preserving https links', async () => {
+    mockFetch({
+      loggedIn: true,
+      apps: [app(1)],
+      taxonomyStatus: {
+        'owasp-top10-2021': {
+          source: 'javascript:alert(1)',
+          status: [
+            {
+              ...ctl('A01:2021', 'Broken Access Control', 'clear', bands(0, 0, 0, 0), []),
+              manual: true,
+              attestation: { id: 'a-bad', status: 'passed', evidence_url: 'javascript:alert(2)', attested_by: 'user:a', attested_at: '2026-11-01T00:00:00Z', expires_at: '2027-11-01T00:00:00Z' },
+            },
+            {
+              ...ctl('A02:2021', 'Crypto', 'clear', bands(0, 0, 0, 0), []),
+              manual: true,
+              attestation: { id: 'a-ok', status: 'passed', evidence_url: 'https://proof.example.com/1', attested_by: 'user:a', attested_at: '2026-11-01T00:00:00Z', expires_at: '2027-11-01T00:00:00Z' },
+            },
+          ],
+        } as unknown as { status: Record<string, unknown>[] },
+      },
+    });
+    renderApp('/compliance');
+    await screen.findByRole('table', { name: 'Controls' });
+    expect(screen.getByText('javascript:alert(1)')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'javascript:alert(1)' })).toBeNull();
+    const links = screen.getAllByRole('link', { name: 'Evidence' });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', 'https://proof.example.com/1');
+  });
 });

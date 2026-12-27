@@ -146,10 +146,14 @@ func sealerOf(st SecretMaterialStore) SecretSealer {
 	return nil
 }
 
-// SetOwnNamespace is Rampart's own namespace, where the Secrets of cluster-wide identity providers are (D198).
+// SetOwnNamespace is Rampart's own namespace, where the Secrets of cluster-wide identity providers are (D198)
+// and which no Tenant resource may claim.
 func (op *Operator) SetOwnNamespace(ns string) {
 	if op.clusterIdps != nil {
 		op.clusterIdps.namespace = ns
+	}
+	if op.tenants != nil {
+		op.tenants.ownNamespace = ns
 	}
 }
 

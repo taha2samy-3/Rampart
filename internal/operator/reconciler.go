@@ -65,7 +65,8 @@ func (s *EncryptingSecretStore) DeleteSecretMaterialPrefix(ctx context.Context, 
 
 // TenantReconciler handles reconciliation of Tenant custom resources.
 type TenantReconciler struct {
-	store apply.ConfigStore
+	store        apply.ConfigStore
+	ownNamespace string
 }
 
 func NewTenantReconciler(store apply.ConfigStore) *TenantReconciler {
@@ -104,11 +105,14 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, cr *TenantCR) (*Tenant
 	}
 
 	// D20: the binding between namespaces and a tenant comes only from spec.namespaces.
+	// Validate every requested namespace (including Rampart's own namespace) before claiming any in PostgreSQL.
 	for _, ns := range cr.Spec.Namespaces {
-		if err := domain.ValidateTenantNamespace(ns, ""); err != nil {
+		if err := domain.ValidateTenantNamespace(ns, r.ownNamespace); err != nil {
 			status.SetCondition("Ready", "False", "ReservedNamespace", err.Error())
 			return status, nil
 		}
+	}
+	for _, ns := range cr.Spec.Namespaces {
 		if err := r.store.ClaimNamespace(ctx, tenant.ID, ns); err != nil {
 			if errors.Is(err, apply.ErrNamespaceOwned) {
 				status.SetCondition("Ready", "False", "NamespaceOwnedByOtherTenant",

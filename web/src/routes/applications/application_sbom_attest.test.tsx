@@ -148,6 +148,12 @@ describe('Application Route: SBOM, Attest & CVE Sections', () => {
     expect(await within(section).findByRole('link', { name: 'SEC-42' })).toHaveAttribute('href', 'https://jira.example/browse/SEC-42');
   });
 
+  it('renders an unsafe renewal ticket URL as plain text', async () => {
+    const { section } = await openWith('maintainer', { status: 'opened', ref: 'SEC-99', url: 'javascript:alert(1)' });
+    expect(await within(section).findByText('SEC-99')).toBeInTheDocument();
+    expect(within(section).queryByRole('link', { name: 'SEC-99' })).toBeNull();
+  });
+
   it('shows a ticket that gave up, with why, and lets only an administrator try again', async () => {
     const admin = await openWith('admin', { status: 'failed', error: 'tracker HTTP 401: bad credentials' });
     expect(await within(admin.section).findByText('Could not be opened')).toBeInTheDocument();

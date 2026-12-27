@@ -441,7 +441,14 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 	settle := func(state domain.AnalysisState, why string) error {
 		now := s.now()
 		rec.State, rec.Error, rec.FinishedAt = state, why, &now
-		return s.save(ctx, rec)
+		saved, err := s.saveNotRunning(ctx, rec)
+		if err != nil {
+			return err
+		}
+		if !saved {
+			s.log.Warn("analysis: skipping settle because another attempt is running", "sbom", args.SBOMID, "analyzer", ref.Name)
+		}
+		return nil
 	}
 
 	all, err := s.analyzers(ctx, args.TenantID)
@@ -473,8 +480,13 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 
 	started := s.now().Truncate(time.Microsecond)
 	rec.State, rec.StartedAt, rec.Components, rec.Error, rec.FinishedAt = domain.AnalysisRunning, &started, len(comps), "", nil
-	if err := s.save(ctx, rec); err != nil {
+	saved, err := s.saveNotRunning(ctx, rec)
+	if err != nil {
 		return err
+	}
+	if !saved {
+		s.log.Warn("analysis: skipping run because another attempt is already running", "sbom", args.SBOMID, "analyzer", ref.Name)
+		return nil
 	}
 
 	// An internal package is never sent outside the cluster (docs/54 W7, D160). Whether a component is internal is decided
@@ -496,11 +508,14 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 	rec.Findings = len(findings)
 
 	// Fence against a stale worker whose claim was freed and re-claimed while calling the analyzer.
-	if cur, gerr := s.store.GetSBOMAnalysis(ctx, args.TenantID, args.SBOMID, ref); gerr == nil && cur != nil {
-		if cur.State != domain.AnalysisRunning || cur.StartedAt == nil || !cur.StartedAt.Equal(started) {
-			s.log.Warn("analysis: skipping merge because claim was replaced by a newer attempt", "sbom", args.SBOMID, "analyzer", ref.Name)
-			return nil
-		}
+	// Note: s.merge runs in its own transaction, so this fail-closed check narrows the window and saveFenced protects final state.
+	owned, oerr := s.checkRunningOwner(ctx, args.TenantID, args.SBOMID, ref, started)
+	if oerr != nil {
+		return s.failed(ctx, rec, args, attempt, maxAttempts, started, "merge", oerr)
+	}
+	if !owned {
+		s.log.Warn("analysis: skipping merge because claim was replaced by a newer attempt", "sbom", args.SBOMID, "analyzer", ref.Name)
+		return nil
 	}
 
 	res, run, mergeErr := s.merge(ctx, src, sbom, ref, findings, false)
@@ -510,7 +525,7 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 	rec.Created, rec.Closed = res.Stats.Created, res.Stats.Closed
 	finished := s.now()
 	rec.State, rec.FinishedAt = domain.AnalysisCompleted, &finished
-	saved, err := s.saveFenced(ctx, rec, started)
+	saved, err = s.saveFenced(ctx, rec, started)
 	if err != nil {
 		return err
 	}
@@ -635,6 +650,15 @@ func (s *Service) save(ctx context.Context, rec domain.SBOMAnalysis) error {
 	return s.store.SaveSBOMAnalysis(ctx, rec)
 }
 
+func (s *Service) saveNotRunning(ctx context.Context, rec domain.SBOMAnalysis) (bool, error) {
+	if fs, ok := s.store.(interface {
+		SaveSBOMAnalysisIfNotRunning(ctx context.Context, a domain.SBOMAnalysis) (bool, error)
+	}); ok {
+		return fs.SaveSBOMAnalysisIfNotRunning(ctx, rec)
+	}
+	return true, s.store.SaveSBOMAnalysis(ctx, rec)
+}
+
 func (s *Service) saveFenced(ctx context.Context, rec domain.SBOMAnalysis, started time.Time) (bool, error) {
 	if fs, ok := s.store.(interface {
 		SaveSBOMAnalysisIfStartedAt(ctx context.Context, a domain.SBOMAnalysis, expectedStartedAt time.Time) (bool, error)
@@ -642,6 +666,21 @@ func (s *Service) saveFenced(ctx context.Context, rec domain.SBOMAnalysis, start
 		return fs.SaveSBOMAnalysisIfStartedAt(ctx, rec, started)
 	}
 	return true, s.store.SaveSBOMAnalysis(ctx, rec)
+}
+
+// checkRunningOwner verifies this worker still owns the running claim (failing closed on store errors).
+func (s *Service) checkRunningOwner(ctx context.Context, tenantID, sbomID uuid.UUID, ref domain.AnalyzerRef, started time.Time) (bool, error) {
+	cur, err := s.store.GetSBOMAnalysis(ctx, tenantID, sbomID, ref)
+	if err != nil {
+		if isNotFound(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("checking analysis claim: %w", err)
+	}
+	if cur == nil || cur.State != domain.AnalysisRunning || cur.StartedAt == nil || !cur.StartedAt.Equal(started) {
+		return false, nil
+	}
+	return true, nil
 }
 
 func (s *Service) event(ctx context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, outcome, msg string, detail map[string]string, took time.Duration, actor string) {

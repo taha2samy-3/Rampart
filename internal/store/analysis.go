@@ -148,6 +148,28 @@ func (s *PostgresStore) SaveSBOMAnalysisIfStartedAt(ctx context.Context, a domai
 	return updated, err
 }
 
+// SaveSBOMAnalysisIfNotRunning writes a claimed or settled analysis only if another worker is not currently running it.
+// This prevents a stale worker resuming at the start of Run from overwriting a newer active claim's started_at token.
+func (s *PostgresStore) SaveSBOMAnalysisIfNotRunning(ctx context.Context, a domain.SBOMAnalysis) (bool, error) {
+	updated := false
+	err := s.withTenantTx(ctx, a.TenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE sbom_analysis
+			   SET state = $7, attempts = $8, error = $9, components = $10, findings = $11, created = $12, closed = $13,
+			       started_at = $14, finished_at = $15, input_digest = $16, updated_at = NOW()
+			 WHERE tenant_id = $1 AND sbom_id = $2 AND analyzer_kind = $3 AND analyzer_scope = $4 AND analyzer_namespace = $5 AND analyzer_name = $6
+			   AND state <> 'running'`,
+			a.TenantID, a.SBOMID, a.Analyzer.Kind, a.Analyzer.Scope, a.Analyzer.Namespace, a.Analyzer.Name,
+			string(a.State), a.Attempts, a.Error, a.Components, a.Findings, a.Created, a.Closed, a.StartedAt, a.FinishedAt, a.InputDigest)
+		if err != nil {
+			return err
+		}
+		updated = tag.RowsAffected() == 1
+		return nil
+	})
+	return updated, err
+}
+
 // GetSBOMAnalysis returns the record of an analysis, or ErrNotFound.
 func (s *PostgresStore) GetSBOMAnalysis(ctx context.Context, tenantID, sbomID uuid.UUID, ref domain.AnalyzerRef) (*domain.SBOMAnalysis, error) {
 	var a domain.SBOMAnalysis

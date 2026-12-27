@@ -142,6 +142,39 @@ func TestSBOMAnalysis_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("a new claim must start clean: %+v", back)
 	}
 
+	// Fencing on PostgreSQL: SaveSBOMAnalysisIfNotRunning and SaveSBOMAnalysisIfStartedAt.
+	fenceRef := domain.AnalyzerRef{Kind: "external", Scope: "cluster", Name: "fence-check"}
+	if ok, err := appStore.ClaimSBOMAnalysis(ctx, rec(newMain, fenceRef), time.Hour); err != nil || !ok {
+		t.Fatalf("fence claim: %v %v", ok, err)
+	}
+	t1 := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	t2 := time.Now().UTC().Truncate(time.Microsecond)
+	fr := rec(newMain, fenceRef)
+	fr.State, fr.StartedAt = domain.AnalysisRunning, &t2
+	if ok, err := appStore.SaveSBOMAnalysisIfNotRunning(ctx, fr); err != nil || !ok {
+		t.Fatalf("starting pending row must succeed: %v %v", ok, err)
+	}
+	if ok, err := appStore.SaveSBOMAnalysisIfNotRunning(ctx, fr); err != nil || ok {
+		t.Fatalf("overwriting running row must be refused: %v %v", ok, err)
+	}
+	stale := fr
+	stale.State, stale.Error = domain.AnalysisFailed, "stale"
+	if ok, err := appStore.SaveSBOMAnalysisIfStartedAt(ctx, stale, t1); err != nil || ok {
+		t.Fatalf("stale started_at write must be refused: %v %v", ok, err)
+	}
+	// Retry path: current worker moves running -> pending, and a subsequent fenced write on pending is refused.
+	retry := fr
+	retry.State, retry.Error = domain.AnalysisPending, "transient"
+	if ok, err := appStore.SaveSBOMAnalysisIfStartedAt(ctx, retry, t2); err != nil || !ok {
+		t.Fatalf("current worker retry transition must succeed: %v %v", ok, err)
+	}
+	if ok, err := appStore.SaveSBOMAnalysisIfStartedAt(ctx, fr, t2); err != nil || ok {
+		t.Fatalf("fenced write while pending must be refused: %v %v", ok, err)
+	}
+	if ok, err := appStore.SaveSBOMAnalysisIfNotRunning(ctx, fr); err != nil || !ok {
+		t.Fatalf("retry worker claiming pending row must succeed: %v %v", ok, err)
+	}
+
 	// what is due
 	now := time.Now().UTC()
 	settle := func(sbom uuid.UUID, r domain.AnalyzerRef, st domain.AnalysisState, ago time.Duration) {

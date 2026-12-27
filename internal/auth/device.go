@@ -128,7 +128,9 @@ func (m *DeviceAuthManager) pruneLocked(now time.Time) {
 	for code, req := range m.byDevice {
 		if now.After(req.ExpiresAt) {
 			delete(m.byDevice, code)
-			delete(m.byUser, req.UserCode)
+			if m.byUser[req.UserCode] == req {
+				delete(m.byUser, req.UserCode)
+			}
 		}
 	}
 }
@@ -224,6 +226,12 @@ func (m *DeviceAuthManager) VerifyUserCode(ctx context.Context, rawUserCode stri
 		delete(m.byUser, norm)
 		return ErrExpiredToken
 	}
+	if req.Denied {
+		return ErrAccessDenied
+	}
+	if req.Approved {
+		return ErrInvalidGrant
+	}
 
 	if user == nil || user.TenantID == domain.NilID {
 		return errors.New("user has no active tenant")
@@ -270,6 +278,9 @@ func (m *DeviceAuthManager) DenyUserCode(rawUserCode string) error {
 		delete(m.byDevice, req.DeviceCode)
 		delete(m.byUser, norm)
 		return ErrExpiredToken
+	}
+	if req.Approved {
+		return ErrInvalidGrant
 	}
 	req.Denied = true
 	return nil

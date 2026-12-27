@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"rampart/internal/domain"
 	"rampart/internal/httpjson"
@@ -314,7 +315,12 @@ func (h *Handlers) login(w http.ResponseWriter, r *http.Request) {
 			problem(w, r, http.StatusBadRequest, "bad-request", "Identity provider OIDC configuration is incomplete", "")
 			return
 		}
-		redirectURL := h.canonicalBaseURL(r) + "/auth/oidc/" + url.PathEscape(idp) + "/callback"
+		base := h.canonicalBaseURL(r)
+		if base == "" {
+			problem(w, r, http.StatusBadRequest, "validation", "Cannot determine server base URL", "Configure server.publicUrl.")
+			return
+		}
+		redirectURL := base + "/auth/oidc/" + url.PathEscape(idp) + "/callback"
 		oidcClient = h.getOrInitOIDCClient(idpObj, redirectURL)
 	} else {
 		problem(w, r, http.StatusNotFound, "not-found", "Unknown sign-in method", "")
@@ -404,7 +410,12 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 			loginError(w, r, "no_access")
 			return
 		}
-		redirectURL := h.canonicalBaseURL(r) + "/auth/oidc/" + url.PathEscape(idpParam) + "/callback"
+		base := h.canonicalBaseURL(r)
+		if base == "" {
+			loginError(w, r, "invalid_host")
+			return
+		}
+		redirectURL := base + "/auth/oidc/" + url.PathEscape(idpParam) + "/callback"
 		oidcClient = h.getOrInitOIDCClient(idpObj, redirectURL)
 	} else {
 		http.NotFound(w, r)
@@ -528,10 +539,15 @@ func (h *Handlers) switchTenant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	groups := p.Session.Groups
-	if p.Session.IdP.Name != "" && p.Session.IdP.Name != "default" && h.IdPs != nil {
+	if p.Session.IdP.Name != "" {
+		if h.IdPs == nil {
+			problem(w, r, http.StatusForbidden, "forbidden", "Cannot verify session identity provider scope", "")
+			return
+		}
 		idpObj, ierr := h.IdPs.GetIdentityProvider(r.Context(), nil, p.Session.IdP.Name)
-		if ierr != nil || idpObj == nil || idpObj.TenantID != nil {
-			// A tenant-scoped provider's groups must never carry into another tenant (D212).
+		if ierr != nil || idpObj == nil || idpObj.TenantID != nil || (p.Session.IdP.ID != uuid.Nil && idpObj.ID != p.Session.IdP.ID) {
+			// A tenant-scoped provider's groups must never carry into another tenant (D212),
+			// even if the tenant named its provider "default".
 			problem(w, r, http.StatusForbidden, "forbidden", "Sessions from a tenant-scoped identity provider cannot switch tenant", "")
 			return
 		}
@@ -714,10 +730,14 @@ func (h *Handlers) localLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
+	if len(s) <= n {
+		return s
 	}
-	return s
+	i := n
+	for i > 0 && !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return s[:i]
 }
 
 func (h *Handlers) canonicalBaseURL(r *http.Request) string {
@@ -966,7 +986,7 @@ func (h *Handlers) deviceVerify(w http.ResponseWriter, r *http.Request) {
 			problem(w, r, http.StatusInternalServerError, "internal", "Denial failed", err.Error())
 			return
 		}
-		if strings.Contains(r.Header.Get("Accept"), "text/html") || r.Header.Get("Content-Type") == "application/x-www-form-urlencoded" {
+		if strings.Contains(r.Header.Get("Accept"), "text/html") || strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = fmt.Fprint(w, `<!DOCTYPE html><html><head><title>Authorization Denied</title></head><body><h2>Authorization Denied</h2><p>The device request was denied.</p></body></html>`)
 			return
@@ -976,6 +996,10 @@ func (h *Handlers) deviceVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.DeviceAuth.VerifyUserCode(r.Context(), userCode, user); err != nil {
+		if errors.Is(err, ErrAccessDenied) {
+			problem(w, r, http.StatusBadRequest, "access_denied", "User code has already been denied", "")
+			return
+		}
 		if errors.Is(err, ErrInvalidGrant) {
 			problem(w, r, http.StatusBadRequest, "invalid_grant", "Invalid or unknown user code", "")
 			return
@@ -988,7 +1012,7 @@ func (h *Handlers) deviceVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if strings.Contains(r.Header.Get("Accept"), "text/html") || r.Header.Get("Content-Type") == "application/x-www-form-urlencoded" {
+	if strings.Contains(r.Header.Get("Accept"), "text/html") || strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
 <html>

@@ -19,8 +19,11 @@ metadata:
   {{- end }}
 spec:
   # Bound retries and total runtime so a wedged migration cannot outlive Helm's timeout for hours.
-  backoffLimit: 6
-  activeDeadlineSeconds: 600
+  # Configurable via .Values.migrate for large tenants running long backfills.
+  backoffLimit: {{ .Values.migrate.backoffLimit | default 6 }}
+  {{- if .Values.migrate.activeDeadlineSeconds }}
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  {{- end }}
   ttlSecondsAfterFinished: 86400
   template:
     metadata:

@@ -3,9 +3,11 @@ package query_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -454,5 +456,83 @@ func TestSyncRefusalNamesTheRealReason(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "enabled: false") || strings.Contains(rec.Body.String(), "egress") {
 		t.Errorf("a feed switched off in the ClusterFeed must be explained as that: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+type blockingSyncer struct {
+	mu      sync.Mutex
+	calls   int
+	err     error
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingSyncer) Start(_ context.Context, _ string, _ []string) error {
+	b.mu.Lock()
+	b.calls++
+	err := b.err
+	b.mu.Unlock()
+	if b.started != nil {
+		select {
+		case b.started <- struct{}{}:
+		default:
+		}
+	}
+	if b.release != nil {
+		<-b.release
+	}
+	return err
+}
+
+func TestFeedSyncCooldownAtomicAndRollbackOnFailure(t *testing.T) {
+	st := ingest.NewMemoryStore()
+	tenantID := uuid.MustParse("01931f6a-0000-7000-8000-000000000000")
+	authn := auth.NewAuthenticatorWithStore(st)
+	token := authn.DefaultAdminToken(tenantID)
+	api := query.NewAPIWithAuth(st, enrich.NewFeedStore(), authn)
+	bs := &blockingSyncer{started: make(chan struct{}, 1), release: make(chan struct{})}
+	api.SetFeedSyncer(bs)
+	mux := http.NewServeMux()
+	api.RegisterRoutes(mux)
+
+	send := func() int {
+		req := httptest.NewRequest("POST", "/api/v1/feeds/sync?feed=cisa_kev", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	codes := make(chan int, 2)
+	go func() { codes <- send() }()
+	<-bs.started
+	// Second concurrent POST while Start is still running must immediately get 429.
+	codes <- send()
+	close(bs.release)
+
+	c1, c2 := <-codes, <-codes
+	if !((c1 == http.StatusAccepted && c2 == http.StatusTooManyRequests) || (c1 == http.StatusTooManyRequests && c2 == http.StatusAccepted)) {
+		t.Fatalf("expected one 202 and one 429 for concurrent sync triggers, got %d and %d", c1, c2)
+	}
+
+	// Failed Start must roll back the reserved cooldown timestamp so the next call succeeds.
+	api2 := query.NewAPIWithAuth(st, enrich.NewFeedStore(), authn)
+	fs2 := &blockingSyncer{err: errors.New("boom")}
+	api2.SetFeedSyncer(fs2)
+	mux2 := http.NewServeMux()
+	api2.RegisterRoutes(mux2)
+	post2 := func() int {
+		req := httptest.NewRequest("POST", "/api/v1/feeds/sync?feed=cisa_kev", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		mux2.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := post2(); code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 on failed start, got %d", code)
+	}
+	fs2.err = nil
+	if code := post2(); code != http.StatusAccepted {
+		t.Fatalf("expected cooldown rolled back after failed start (202), got %d", code)
 	}
 }

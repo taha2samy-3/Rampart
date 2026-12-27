@@ -49,7 +49,11 @@ func (h *Handlers) federatedLogout(w http.ResponseWriter, r *http.Request, p *Se
 			h.Logger.Warn("oidc logout: the ID token does not open; logout goes without id_token_hint", "idp", link.Name, "err", err)
 			hint = ""
 		}
-		client := h.getOrInitOIDCClient(idpObj, h.oidcRedirectURL(r, idpObj.Name))
+		redir := h.oidcRedirectURL(r, idpObj.Name)
+		if redir == "" {
+			return ""
+		}
+		client := h.getOrInitOIDCClient(idpObj, redir)
 		return client.EndSessionURL(ctx, hint, h.postLogoutRedirect(r))
 	case domain.IdPSAML:
 		tenantSlug := h.tenantOf(ctx, tenantID)["slug"]
@@ -92,7 +96,11 @@ func (h *Handlers) federatedLogout(w http.ResponseWriter, r *http.Request, p *Se
 
 // oidcRedirectURL is the callback address the sign-in used for this provider, so the cached client is shared.
 func (h *Handlers) oidcRedirectURL(r *http.Request, idp string) string {
-	return h.canonicalBaseURL(r) + "/auth/oidc/" + url.PathEscape(idp) + "/callback"
+	base := h.canonicalBaseURL(r)
+	if base == "" {
+		return ""
+	}
+	return base + "/auth/oidc/" + url.PathEscape(idp) + "/callback"
 }
 
 // postLogoutRedirect is where the OIDC provider sends the browser back after logout: the root of server.publicUrl.
@@ -327,7 +335,12 @@ func (h *Handlers) oidcBackchannelLogout(w http.ResponseWriter, r *http.Request)
 		fail(http.StatusBadRequest, "invalid_request", "back-channel logout is not enabled for this identity provider")
 		return
 	}
-	client := h.getOrInitOIDCClient(idpObj, h.oidcRedirectURL(r, idpObj.Name))
+	redir := h.oidcRedirectURL(r, idpObj.Name)
+	if redir == "" {
+		fail(http.StatusBadRequest, "invalid_request", "cannot determine server base URL")
+		return
+	}
+	client := h.getOrInitOIDCClient(idpObj, redir)
 	lt, err := client.VerifyLogoutToken(r.Context(), raw, h.clock())
 	if err != nil {
 		h.Logger.Warn("oidc logout token refused", "idp", idp, "err", err)

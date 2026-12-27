@@ -350,9 +350,8 @@ func (a *Authenticator) authenticateSession(r *http.Request) (*ContextUser, erro
 }
 
 // Middleware creates an HTTP middleware that extracts and validates the token.
-// Always rejects unauthenticated requests with 401 Unauthorized; the legacy boolean parameter
-// is ignored so no caller can accidentally enable anonymous admin access.
-func (a *Authenticator) Middleware(_ bool) func(http.Handler) http.Handler {
+// Always rejects unauthenticated requests with 401 Unauthorized.
+func (a *Authenticator) Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			user, err := a.AuthenticateRequest(r)

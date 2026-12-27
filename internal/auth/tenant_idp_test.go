@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -200,5 +201,66 @@ func TestTenantProvider_CannotSwitchEvenIfMemberElsewhere(t *testing.T) {
 	_ = e.st.UpsertMember(context.Background(), e.evil, id, auth.RoleViewer)
 	if code := e.switchTo(t, c, "evil"); code != http.StatusForbidden {
 		t.Errorf("tenant-scoped IdP session should not switch tenant, got %d", code)
+	}
+}
+
+// A tenant-scoped provider named "default" must still be blocked from switching tenants (M1),
+// and a missing IdP store fails closed for federated sessions.
+func TestTenantProviderNamedDefault_AndNilIdPStore_CannotSwitch(t *testing.T) {
+	ctx := context.Background()
+	st := ingest.NewMemoryStore()
+	victim, evil := domain.NewID(), domain.NewID()
+	for slug, id := range map[string]uuid.UUID{"victim": victim, "evil": evil} {
+		if err := st.CreateTenant(ctx, &domain.Tenant{ID: id, Slug: slug, DisplayName: slug}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tenantIdP := domain.IdentityProvider{
+		ID: domain.NewID(), TenantID: &victim, Name: "default", Type: domain.IdPOIDC,
+		Spec: domain.IdentityProviderSpec{Type: domain.IdPOIDC, OIDC: &domain.IdPOIDCConfig{Issuer: "https://idp.victim.test"}},
+	}
+	if err := st.SaveIdentityProvider(ctx, &victim, tenantIdP); err != nil {
+		t.Fatal(err)
+	}
+	userID, _ := st.UpsertUser(ctx, auth.User{Issuer: "https://idp.victim.test", Subject: "alice", Email: "alice@victim.test", Tenant: victim})
+	_ = st.UpsertMember(ctx, victim, userID, auth.RoleViewer)
+	_ = st.UpsertMember(ctx, evil, userID, auth.RoleViewer)
+
+	key := make([]byte, 32)
+	sm, err := auth.NewSessionManager(st, auth.SessionConfig{Key: key, Absolute: time.Hour, Idle: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authn := auth.NewAuthenticatorWithStore(st)
+	authn.SetSessions(sm)
+	cookieVal, _, err := sm.CreateFederated(ctx, victim, userID, auth.IdPLink{ID: tenantIdP.ID, Name: "default", Subject: "alice"}, "", []string{"admins"}, auth.SessionLimits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, idps := range map[string]auth.IdPStore{"tenant-default-idp": st, "nil-idp-store": nil} {
+		h := auth.NewHandlers(auth.HandlerDeps{
+			Sessions: sm, Identity: st, Tenants: st, IdPs: idps, Authn: authn,
+		})
+		mux := http.NewServeMux()
+		h.RegisterRoutes(mux)
+		sreq := httptest.NewRequest("GET", "/auth/session", nil)
+		sreq.AddCookie(&http.Cookie{Name: sm.CookieName(), Value: cookieVal})
+		srec := httptest.NewRecorder()
+		mux.ServeHTTP(srec, sreq)
+		var sess struct {
+			CSRFToken string `json:"csrfToken"`
+		}
+		_ = json.Unmarshal(srec.Body.Bytes(), &sess)
+
+		req := httptest.NewRequest("POST", "/auth/tenant", strings.NewReader(`{"tenant":"evil"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-CSRF-Token", sess.CSRFToken)
+		req.AddCookie(&http.Cookie{Name: sm.CookieName(), Value: cookieVal})
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s: expected 403 Forbidden, got %d: %s", name, rec.Code, rec.Body.String())
+		}
 	}
 }

@@ -16,8 +16,6 @@ var (
 	// ErrNoHandler fails a job instead of acknowledging work nobody did: River retries it
 	// (25 attempts) until a handler is registered.
 	ErrNoHandler = errors.New("jobs: no handler registered for this job kind")
-
-	ErrConcurrencyLimitExceeded = errors.New("jobs: tenant queue concurrency limit exceeded")
 )
 
 // RiverQueue implements JobQueue on top of River (D2, D4, D25).

@@ -79,10 +79,21 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 			if !m.allow(w, "oauth:ip:"+ClientIP(r), m.apiRate, m.apiBurst) {
 				return
 			}
-		} else if strings.HasPrefix(path, "/auth/device/") { // unauthenticated RFC 8628 device endpoints
+		} else if path == "/auth/device" || strings.HasPrefix(path, "/auth/device/") { // RFC 8628 device endpoints (per-endpoint bucket)
+			bucket := "other"
+			switch path {
+			case "/auth/device":
+				bucket = "page"
+			case "/auth/device/code":
+				bucket = "code"
+			case "/auth/device/verify":
+				bucket = "verify"
+			case "/auth/device/token":
+				bucket = "token"
+			}
 			deviceRate := math.Min(m.apiRate, 5)
 			deviceBurst := int(math.Min(float64(m.apiBurst), 10))
-			if !m.allow(w, "device:ip:"+ClientIP(r), deviceRate, deviceBurst) {
+			if !m.allow(w, "device:"+bucket+":ip:"+ClientIP(r), deviceRate, deviceBurst) {
 				return
 			}
 		} else if strings.HasPrefix(path, "/ingest/v1") {

@@ -267,18 +267,28 @@ func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "not-found", "Feed "+requestedFeed+" not found")
 		return
 	}
+	// Reserve the cooldown slot atomically before Start so concurrent POSTs cannot bypass it.
+	// Note: cooldown state is in-memory per API replica (multi-replica deployments enforce per pod).
 	a.feedSyncMu.Lock()
 	cooldown := a.effectiveFeedSyncCooldown()
+	now := time.Now().UTC()
 	if cooldown > 0 && !a.lastFeedSyncAt.IsZero() {
-		if wait := cooldown - time.Since(a.lastFeedSyncAt); wait > 0 {
+		if wait := cooldown - now.Sub(a.lastFeedSyncAt); wait > 0 {
 			a.feedSyncMu.Unlock()
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 			problem(w, http.StatusTooManyRequests, "rate-limited", "A feed sync was started recently; wait before syncing again")
 			return
 		}
 	}
+	prevSyncAt := a.lastFeedSyncAt
+	a.lastFeedSyncAt = now
 	a.feedSyncMu.Unlock()
 	if err := a.feedSync.Start(r.Context(), requestedFeed, names); err != nil {
+		a.feedSyncMu.Lock()
+		if a.lastFeedSyncAt.Equal(now) {
+			a.lastFeedSyncAt = prevSyncAt
+		}
+		a.feedSyncMu.Unlock()
 		if errors.Is(err, enrich.ErrFeedOff) {
 			problem(w, http.StatusConflict, "feed-off", feedOffMessage(requestedFeed, enrich.FeedOffServerConfig))
 			return
@@ -290,14 +300,11 @@ func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusInternalServerError, "internal", "Could not start the sync: "+err.Error())
 		return
 	}
-	a.feedSyncMu.Lock()
-	a.lastFeedSyncAt = time.Now().UTC()
-	a.feedSyncMu.Unlock()
 	target := "all"
 	if requestedFeed != "" {
 		target = requestedFeed
 	}
-	writeJSON(w, http.StatusAccepted, FeedSyncResponse{Status: "started", Feed: target, Message: "Sync started", StartedAt: time.Now().UTC()})
+	writeJSON(w, http.StatusAccepted, FeedSyncResponse{Status: "started", Feed: target, Message: "Sync started", StartedAt: now})
 }
 
 func (a *API) getFeedItemsAndMirror(ctx context.Context) (*domain.FeedMirrorSpec, []FeedItemResponse, error) {
