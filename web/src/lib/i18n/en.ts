@@ -254,6 +254,9 @@ export const en = {
     matrixPercentile: 'Higher EPSS than {{pct}}% of all scored CVEs.',
     matrixShowNumbers: 'Show the numbers',
     matrixKevLegend: 'Outlined ring = known exploited (CISA KEV)',
+    matrixShowChart: 'CVSS vs EPSS chart',
+    matrixLayoutSide: 'Side',
+    matrixLayoutTop: 'Top',
     noMatchBody: 'Try another search, or leave out the KEV filter.',
   },
   reports: {

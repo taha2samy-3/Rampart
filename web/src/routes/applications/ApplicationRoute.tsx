@@ -92,7 +92,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
 
   return (
     <div className="h-full overflow-y-auto">
-      <article className={cn('mx-auto px-6 py-5', tab === 'graph' ? 'max-w-[1600px]' : 'max-w-[1234px]')}>
+      <article className={cn('mx-auto px-6 py-5', tab === 'graph' || tab === 'cves' ? 'max-w-[1600px]' : 'max-w-[1234px]')}>
         <Link to="/applications" className="text-15">{t('apps.back')}</Link>
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-3">
           <div>
@@ -320,8 +320,34 @@ function RiskOverTime({ app, slug }: { app: ApplicationPage; slug: string }) {
 
 /** Linked CVSS × EPSS scatter plot, top vulnerable package bars, and package-grouped CVE table for one application. */
 function ApplicationCveMatrix({ appId, active }: { appId: string; active: boolean }) {
+  const { t } = useTranslation();
   const [selectedPkg, setSelectedPkg] = useState<string | null>(null);
   const [hoveredPkg, setHoveredPkg] = useState<string | null>(null);
+  const [showChart, setShowChart] = useState<boolean>(() => {
+    try {
+      const v = window.localStorage.getItem('rampart.cveMatrix.show');
+      return v === null ? true : v === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [layout, setLayout] = useState<'side' | 'top'>(() => {
+    try {
+      return window.localStorage.getItem('rampart.cveMatrix.layout') === 'top' ? 'top' : 'side';
+    } catch {
+      return 'side';
+    }
+  });
+
+  const toggleChart = (next: boolean) => {
+    setShowChart(next);
+    try { window.localStorage.setItem('rampart.cveMatrix.show', next ? '1' : '0'); } catch { /* ignore */ }
+  };
+  const changeLayout = (next: 'side' | 'top') => {
+    setLayout(next);
+    try { window.localStorage.setItem('rampart.cveMatrix.layout', next); } catch { /* ignore */ }
+  };
+
   const matrix = useQuery({
     queryKey: qk.vulnerabilities.matrix({ applicationId: appId, limit: 500 }),
     queryFn: ({ signal }) => getVulnerabilityMatrix({ applicationId: appId, limit: 500, signal }),
@@ -341,27 +367,44 @@ function ApplicationCveMatrix({ appId, active }: { appId: string; active: boolea
         onSelectPkg={setSelectedPkg}
         hoveredPkg={hoveredPkg}
         onHoverPkg={setHoveredPkg}
+        layout={layout}
+        onLayoutChange={changeLayout}
       />
     );
   }
   if (!matrix.data || matrix.data.points.length === 0) return null;
+  const sideActive = showChart && layout === 'side';
   return (
     <div className="mb-6">
-      <CvssEpssMatrixSection
-        data={matrix.data}
-        selectedPkg={selectedPkg}
-        onSelectPkg={setSelectedPkg}
-        hoveredPkg={hoveredPkg}
-        onHoverPkg={setHoveredPkg}
-      />
-      <div className="mt-4 overflow-x-auto">
-        <PackageMatrixTable
-          points={matrix.data.points}
-          selectedPkg={selectedPkg}
-          hoveredPkg={hoveredPkg}
-          onHoverPkg={setHoveredPkg}
-          hideApplication
-        />
+      <div className="mb-3 flex flex-wrap items-center gap-4">
+        <label className="flex min-h-6 items-center gap-2 text-15">
+          <input type="checkbox" checked={showChart} onChange={(e) => toggleChart(e.target.checked)} />
+          {t('vulnerabilities.matrixShowChart')}
+        </label>
+      </div>
+      <div className={cn(sideActive && 'grid grid-cols-1 items-start gap-5 xl:grid-cols-[368px_minmax(0,1fr)] 2xl:grid-cols-[430px_minmax(0,1fr)]')}>
+        {showChart && (
+          <div className={cn(sideActive && 'xl:sticky xl:top-4 xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto')}>
+            <CvssEpssMatrixSection
+              data={matrix.data}
+              selectedPkg={selectedPkg}
+              onSelectPkg={setSelectedPkg}
+              hoveredPkg={hoveredPkg}
+              onHoverPkg={setHoveredPkg}
+              layout={layout}
+              onLayoutChange={changeLayout}
+            />
+          </div>
+        )}
+        <div className={cn('min-w-0 overflow-x-auto', showChart && !sideActive && 'mt-4')}>
+          <PackageMatrixTable
+            points={matrix.data.points}
+            selectedPkg={selectedPkg}
+            hoveredPkg={hoveredPkg}
+            onHoverPkg={setHoveredPkg}
+            hideApplication
+          />
+        </div>
       </div>
     </div>
   );
