@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Pull request reviewer powered by OpenRouter (default: qwen/qwen4-max).
+"""Full-repository pull request reviewer powered by OpenRouter (default: qwen/qwen4-max).
 
-Zero third-party dependencies. Intended to run from .github/workflows/ai-review.yml
-on a trusted default-branch checkout so untrusted PR code never executes with secrets.
+Zero third-party dependencies. Runs from .github/workflows/ai-review.yml on a trusted
+default-branch checkout while reading PR head code strictly as static text files through
+bounded, read-only tools (read_file, list_dir, search_text, get_pr_diff) — never executing
+untrusted PR code or shell commands.
 """
 
 from __future__ import annotations
@@ -19,13 +21,19 @@ import urllib.request
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "qwen/qwen4-max"
-MAX_DIFF_CHARS = 240_000
+DEFAULT_REASONING_EFFORT = "medium"
+DEFAULT_MAX_TOOL_TURNS = 18
+MAX_TOKENS = 32768
+MAX_INLINE_DIFF_CHARS = 80_000
+MAX_TOOL_OUTPUT_CHARS = 24_000
+MAX_READ_LINES = 400
+MAX_SEARCH_MATCHES = 60
+MAX_LIST_ENTRIES = 200
 MAX_COMMENT_CHARS = 60_000
 MAX_AGENTS_CHARS = 16_000
 MAX_FILES_PAGES = 3
 
-# Large generated files whose raw hunks crowd out hand-written logic.
-# They are still listed in the changed-files summary table.
+# Large generated files skipped from inline diff overview (still readable on demand via read_file/get_pr_diff).
 SKIP_DIFF_PATHS = {
     "web/src/api/schema.d.ts",
     "internal/query/openapi.json",
@@ -39,13 +47,78 @@ SKIP_DIFF_PATHS = {
     "web/bun.lockb",
 }
 
+SKIP_SEARCH_DIRS = {".git", "node_modules", ".cache", "dist", "build", "__pycache__"}
+BINARY_SUFFIXES = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".wasm",
+    ".gz", ".tar", ".zip", ".tgz", ".woff", ".woff2", ".ttf", ".bin", ".exe",
+}
+
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Read a text file in full or by line range from the checked-out PR repository.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Repository-relative file path."},
+                    "start_line": {"type": "integer", "description": "1-indexed start line (default 1)."},
+                    "end_line": {"type": "integer", "description": "1-indexed inclusive end line (at most 400 lines per call)."},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_dir",
+            "description": "List files and subdirectories at a repository-relative directory path.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Repository-relative directory path (default '.')."},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_text",
+            "description": "Search text or regex across the entire PR repository to find callers, definitions, migrations, tests, and schema references.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Literal substring or regex pattern to search for."},
+                    "path": {"type": "string", "description": "Optional repository-relative directory or file to scope search (default '.')."},
+                    "regex": {"type": "boolean", "description": "Treat query as a Python regular expression (default false)."},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_pr_diff",
+            "description": "Return the unified git diff for a specific changed file path (or summary of all diff sections when path is empty).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Changed file path to fetch diff for (omit for index of diff sections)."},
+                },
+            },
+        },
+    },
+]
+
 
 def should_skip_diff(path: str) -> bool:
     if path in SKIP_DIFF_PATHS:
         return True
-    if path.endswith(".min.js") or path.endswith(".min.css") or path.endswith(".lock"):
-        return True
-    return False
+    return path.endswith((".min.js", ".min.css", ".lock"))
 
 
 def github_request(
@@ -85,7 +158,6 @@ def fetch_pr_files(repo: str, pr_number: str, token: str) -> list[dict]:
 
 
 def split_diff_sections(diff_text: str) -> list[tuple[str, str]]:
-    """Splits a unified git diff into (path, section_text) tuples."""
     if not diff_text.strip():
         return []
     parts = re.split(r"(?m)^(?=diff --git )", diff_text)
@@ -100,14 +172,15 @@ def split_diff_sections(diff_text: str) -> list[tuple[str, str]]:
 
 
 def filter_diff(
-    diff_text: str, max_chars: int = MAX_DIFF_CHARS
-) -> tuple[str, list[str], list[str]]:
-    """Drops noisy generated files and bounds total diff size while reporting every omitted file."""
+    diff_text: str, max_chars: int = MAX_INLINE_DIFF_CHARS
+) -> tuple[str, list[str], list[str], dict[str, str]]:
     kept: list[str] = []
     skipped_generated: list[str] = []
     skipped_size: list[str] = []
+    by_path: dict[str, str] = {}
     used = 0
     for path, section in split_diff_sections(diff_text):
+        by_path[path] = section
         if should_skip_diff(path):
             skipped_generated.append(path)
             continue
@@ -116,25 +189,187 @@ def filter_diff(
             continue
         kept.append(section)
         used += len(section)
-    return "".join(kept), skipped_generated, skipped_size
+    return "".join(kept), skipped_generated, skipped_size, by_path
+
+
+class RepoTools:
+    """Strictly read-only static file tools confined to repo_root."""
+
+    def __init__(self, repo_root: Path, diff_by_path: dict[str, str]) -> None:
+        self.root = repo_root.resolve()
+        self.diff_by_path = diff_by_path
+        self.inspected_files: set[str] = set()
+        self.call_log: list[str] = []
+
+    def _safe_path(self, rel: str) -> Path:
+        raw = (rel or ".").strip()
+        if raw.startswith(("/", "\\")):
+            raise ValueError(f"path must be repository-relative: {rel!r}")
+        cleaned = raw or "."
+        target = (self.root / cleaned).resolve()
+        if target != self.root and self.root not in target.parents:
+            raise ValueError(f"path escapes repository root: {rel!r}")
+        if target != self.root:
+            parts = target.relative_to(self.root).parts
+            if ".git" in parts:
+                raise ValueError("access to .git is forbidden")
+        return target
+
+    def read_file(self, path: str, start_line: int = 1, end_line: int | None = None) -> str:
+        target = self._safe_path(path)
+        if not target.is_file():
+            return f"ERROR: file not found: {path}"
+        if target.suffix.lower() in BINARY_SUFFIXES:
+            return f"ERROR: binary file skipped: {path}"
+        rel = str(target.relative_to(self.root))
+        try:
+            raw = target.read_bytes()
+        except OSError as exc:
+            return f"ERROR: cannot read {rel}: {exc}"
+        if b"\x00" in raw[:4096]:
+            return f"ERROR: binary content skipped: {rel}"
+        lines = raw.decode("utf-8", errors="replace").splitlines()
+        total = len(lines)
+        start = max(1, int(start_line or 1))
+        if end_line is None:
+            end = min(total, start + MAX_READ_LINES - 1)
+        else:
+            end = min(total, int(end_line), start + MAX_READ_LINES - 1)
+        if start > total and total > 0:
+            return f"{rel}: requested start_line {start} exceeds total lines ({total})."
+        self.inspected_files.add(rel)
+        body = [f"{i}: {lines[i - 1]}" for i in range(start, end + 1)]
+        text = "\n".join(body)
+        if len(text) > MAX_TOOL_OUTPUT_CHARS:
+            text = text[:MAX_TOOL_OUTPUT_CHARS] + "\n... [truncated]"
+        header = f"=== {rel} (lines {start}-{end} of {total}) ==="
+        if end < total:
+            header += f" [more lines remain; call read_file with start_line={end + 1}]"
+        return f"{header}\n{text}"
+
+    def list_dir(self, path: str = ".") -> str:
+        target = self._safe_path(path)
+        if not target.is_dir():
+            return f"ERROR: directory not found: {path}"
+        entries = sorted(
+            (p for p in target.iterdir() if p.name != ".git"),
+            key=lambda p: (not p.is_dir(), p.name.lower()),
+        )
+        lines = [f"{p.name}/" if p.is_dir() else p.name for p in entries[:MAX_LIST_ENTRIES]]
+        if len(entries) > MAX_LIST_ENTRIES:
+            lines.append(f"... [{len(entries) - MAX_LIST_ENTRIES} more entries omitted]")
+        rel = "." if target == self.root else str(target.relative_to(self.root))
+        return f"=== dir: {rel} ({len(entries)} entries) ===\n" + "\n".join(lines)
+
+    def search_text(self, query: str, path: str = ".", regex: bool = False) -> str:
+        if not query:
+            return "ERROR: query must not be empty"
+        target = self._safe_path(path)
+        if not target.exists():
+            return f"ERROR: path not found: {path}"
+        matcher = re.compile(query) if regex else None
+        candidates: list[Path] = []
+        if target.is_file():
+            candidates = [target]
+        else:
+            for root_dir, dirs, files in os.walk(target):
+                dirs[:] = sorted(d for d in dirs if d not in SKIP_SEARCH_DIRS)
+                for fn in sorted(files):
+                    fp = Path(root_dir) / fn
+                    if fp.suffix.lower() not in BINARY_SUFFIXES:
+                        candidates.append(fp)
+
+        hits: list[str] = []
+        for fp in candidates:
+            if len(hits) >= MAX_SEARCH_MATCHES:
+                break
+            try:
+                raw = fp.read_bytes()
+            except OSError:
+                continue
+            if len(raw) > 2 * 1024 * 1024 or b"\x00" in raw[:4096]:
+                continue
+            rel = str(fp.relative_to(self.root))
+            text = raw.decode("utf-8", errors="replace")
+            for idx, line in enumerate(text.splitlines(), 1):
+                matched = bool(matcher.search(line)) if matcher else (query in line)
+                if matched:
+                    hits.append(f"{rel}:{idx}: {line[:220]}")
+                    if len(hits) >= MAX_SEARCH_MATCHES:
+                        break
+        if not hits:
+            return f"No matches for {query!r} under {path or '.'}."
+        out = "\n".join(hits)
+        if len(hits) >= MAX_SEARCH_MATCHES:
+            out += f"\n... [stopped at {MAX_SEARCH_MATCHES} matches; narrow query or path]"
+        return out
+
+    def get_pr_diff(self, path: str = "") -> str:
+        p = (path or "").strip()
+        if not p:
+            return "Changed diff sections:\n" + "\n".join(
+                f"- `{k}` ({len(v)} chars)" for k, v in sorted(self.diff_by_path.items())
+            )
+        diff = self.diff_by_path.get(p)
+        if diff is None:
+            return f"ERROR: no diff section for {p!r}"
+        if len(diff) > MAX_TOOL_OUTPUT_CHARS:
+            return diff[:MAX_TOOL_OUTPUT_CHARS] + "\n... [diff truncated; use read_file for full file]"
+        return diff
+
+    def execute(self, name: str, raw_args: str) -> str:
+        try:
+            args = json.loads(raw_args) if raw_args else {}
+        except json.JSONDecodeError as exc:
+            return f"ERROR: invalid JSON arguments: {exc}"
+        if not isinstance(args, dict):
+            return "ERROR: tool arguments must be a JSON object"
+        try:
+            if name == "read_file":
+                self.call_log.append(f"read_file({args.get('path', '')}, {args.get('start_line', 1)}-{args.get('end_line', 'auto')})")
+                return self.read_file(
+                    str(args.get("path", "")),
+                    int(args.get("start_line") or 1),
+                    int(args["end_line"]) if args.get("end_line") is not None else None,
+                )
+            if name == "list_dir":
+                self.call_log.append(f"list_dir({args.get('path', '.')})")
+                return self.list_dir(str(args.get("path") or "."))
+            if name == "search_text":
+                self.call_log.append(f"search_text({args.get('query', '')!r}, path={args.get('path', '.')!r})")
+                return self.search_text(
+                    str(args.get("query", "")),
+                    str(args.get("path") or "."),
+                    bool(args.get("regex", False)),
+                )
+            if name == "get_pr_diff":
+                self.call_log.append(f"get_pr_diff({args.get('path', '')})")
+                return self.get_pr_diff(str(args.get("path") or ""))
+            return f"ERROR: unknown tool {name!r}"
+        except Exception as exc:
+            return f"ERROR: {exc}"
 
 
 def call_openrouter(
     api_key: str,
     model: str,
     repo: str,
-    system_prompt: str,
-    user_prompt: str,
+    messages: list[dict],
+    *,
+    tools: list[dict] | None = None,
+    reasoning_effort: str = "",
 ) -> dict:
-    payload = {
+    payload: dict = {
         "model": model,
         "temperature": 0.2,
-        "max_tokens": 16384,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
+        "max_tokens": MAX_TOKENS,
+        "messages": messages,
     }
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
+    if reasoning_effort and model.startswith("qwen/qwen4"):
+        payload["reasoning"] = {"effort": reasoning_effort}
     data = json.dumps(payload).encode("utf-8")
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -167,6 +402,20 @@ def call_openrouter(
     raise RuntimeError(f"OpenRouter failed after retries: {last_err}")
 
 
+def merge_usage(total: dict, usage: dict) -> None:
+    for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+        val = usage.get(key)
+        if isinstance(val, (int, float)):
+            total[key] = int(total.get(key, 0) + val)
+    cost = usage.get("cost")
+    if isinstance(cost, (int, float)):
+        total["cost"] = float(total.get("cost", 0.0) + cost)
+    details = usage.get("completion_tokens_details") or {}
+    rt = details.get("reasoning_tokens")
+    if isinstance(rt, (int, float)):
+        total["reasoning_tokens"] = int(total.get("reasoning_tokens", 0) + rt)
+
+
 def extract_review_text(response: dict) -> tuple[str, str]:
     choices = response.get("choices") or []
     if not choices:
@@ -181,10 +430,88 @@ def extract_review_text(response: dict) -> tuple[str, str]:
         )
     text = (content or "").strip()
     if not text:
-        raise RuntimeError(
-            f"OpenRouter returned empty content (finish_reason={finish})."
-        )
+        raise RuntimeError(f"OpenRouter returned empty content (finish_reason={finish}).")
     return text, finish
+
+
+def run_agent_review(
+    api_key: str,
+    model: str,
+    repo: str,
+    system_prompt: str,
+    user_prompt: str,
+    repo_tools: RepoTools | None,
+    *,
+    reasoning_effort: str = "",
+    max_turns: int = DEFAULT_MAX_TOOL_TURNS,
+) -> tuple[str, str, dict, int]:
+    messages: list[dict] = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+    total_usage: dict = {}
+    turns = 0
+
+    if repo_tools is None:
+        resp = call_openrouter(api_key, model, repo, messages, reasoning_effort=reasoning_effort)
+        merge_usage(total_usage, resp.get("usage") or {})
+        text, finish = extract_review_text(resp)
+        return text, finish, total_usage, 1
+
+    for turn in range(1, max_turns + 1):
+        turns = turn
+        allow_tools = turn < max_turns
+        if not allow_tools:
+            messages.append({
+                "role": "user",
+                "content": (
+                    "You have reached the tool inspection limit. Write the complete final Markdown code review now "
+                    "using only what you verified in the diff and files you read."
+                ),
+            })
+        resp = call_openrouter(
+            api_key,
+            model,
+            repo,
+            messages,
+            tools=TOOLS if allow_tools else None,
+            reasoning_effort=reasoning_effort,
+        )
+        merge_usage(total_usage, resp.get("usage") or {})
+        choices = resp.get("choices") or []
+        if not choices:
+            raise RuntimeError(f"OpenRouter returned no choices on turn {turn}.")
+        choice = choices[0]
+        finish = str(choice.get("finish_reason") or "unknown")
+        msg = choice.get("message") or {}
+        tool_calls = msg.get("tool_calls") or []
+
+        if not tool_calls or not allow_tools:
+            text, finish = extract_review_text(resp)
+            return text, finish, total_usage, turns
+
+        assistant_msg: dict = {
+            "role": "assistant",
+            "content": msg.get("content"),
+            "tool_calls": tool_calls,
+        }
+        if msg.get("reasoning_details") is not None:
+            assistant_msg["reasoning_details"] = msg["reasoning_details"]
+        messages.append(assistant_msg)
+
+        for tc in tool_calls:
+            fn = tc.get("function") or {}
+            name = str(fn.get("name") or "")
+            raw_args = str(fn.get("arguments") or "{}")
+            result = repo_tools.execute(name, raw_args)
+            print(f"  [turn {turn}] {name} -> {len(result)} chars", flush=True)
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tc.get("id", ""),
+                "content": result,
+            })
+
+    raise RuntimeError("Review loop exited without producing a report.")
 
 
 def parse_command(event_name: str, body: str, focus_input: str) -> str:
@@ -205,21 +532,35 @@ def build_prompts(
     skipped_size: list[str],
     agents_md: str,
     extra_focus: str,
+    full_repo_enabled: bool,
 ) -> tuple[str, str]:
+    tool_guidance = (
+        "You have read-only tools (`read_file`, `list_dir`, `search_text`, `get_pr_diff`) giving full access "
+        "to the ENTIRE checked-out PR repository — NOT just the diff hunks.\n"
+        "Before writing your final report:\n"
+        "- Inspect full changed files where context matters (not only +/- lines).\n"
+        "- Use `search_text` to check callers, callees, SQL schemas, prior migrations, RLS policies, CRDs, Helm charts, and frontend bindings across the whole repo.\n"
+        "- Verify claims directly (e.g. compare SQL backfills against Go canonicalization functions, check all callers of modified functions, check test assertions).\n"
+        "- Batch independent tool calls together in parallel turns to stay thorough and efficient.\n"
+        if full_repo_enabled
+        else "Review the provided unified diff thoroughly."
+    )
+
     system_prompt = (
-        "You are a senior principal software & security engineer performing a thorough pull request review "
+        "You are a senior principal software & security engineer performing a thorough, full-repository pull request review "
         "for the Rampart ASPM repository (Go backend, PostgreSQL with FORCE ROW LEVEL SECURITY, Kubernetes CRDs/Helm, "
         "React/TypeScript frontend).\n\n"
-        "Be strictly grounded in the provided diff and project rules. Never invent bugs, line numbers, APIs, or metrics "
-        "that are not supported by the diff. Clearly distinguish confirmed defects from questions or suggestions.\n\n"
-        "Output clean, structured Markdown with these sections:\n"
+        f"{tool_guidance}\n\n"
+        "Be strictly grounded in code you actually read. Never invent bugs, line numbers, APIs, or metrics. "
+        "Clearly distinguish confirmed defects from questions or suggestions.\n\n"
+        "Output clean, complete Markdown with these exact sections:\n"
         "1. **Verdict** (`APPROVE`, `COMMENT`, or `REQUEST_CHANGES`) with a concise 2-3 sentence summary.\n"
         "2. **Critical & High Issues** (bugs, security flaws, auth/RLS bypasses, data loss, race conditions, broken migrations).\n"
         "3. **Medium & Low Issues** (edge cases, error handling, maintainability, UI/UX or accessibility gaps).\n"
         "4. **Rampart Guardrails Check** (zero-mock honesty, CRD mirror/bundle/compat, RLS & schema version bump, OpenAPI sync, single-flight/rate limits).\n"
         "5. **Test Coverage Assessment** (what is tested vs missing tests worth adding).\n"
         "6. **Actionable Checklist** (concrete next steps ordered by priority).\n\n"
-        "Cite exact file paths and lines/symbols from the diff for every finding. If a section has no findings, explicitly say 'None found'."
+        "Cite exact file paths, line numbers, and symbols for every finding. If a section has no findings, explicitly write 'None found'."
     )
     if agents_md:
         system_prompt += f"\n\n### Project Rules (AGENTS.md)\n{agents_md[:MAX_AGENTS_CHARS]}"
@@ -231,12 +572,12 @@ def build_prompts(
     notes: list[str] = []
     if skipped_generated:
         notes.append(
-            "Generated/lock files omitted from raw diff body (verify presence only): "
+            "Generated/lock files omitted from inline diff overview (still accessible via `get_pr_diff`/`read_file`): "
             + ", ".join(f"`{p}`" for p in skipped_generated)
         )
     if skipped_size:
         notes.append(
-            "Files omitted from raw diff body due to size cap (explicitly note they were NOT reviewed line-by-line): "
+            "Files omitted from inline diff overview due to size cap — inspect them via `get_pr_diff`/`read_file`: "
             + ", ".join(f"`{p}`" for p in skipped_size)
         )
 
@@ -254,8 +595,8 @@ def build_prompts(
     if extra_focus:
         user_parts.extend(["", "### Extra Instructions from Reviewer", extra_focus])
     if notes:
-        user_parts.extend(["", "### Diff Omissions", "\n".join(f"- {n}" for n in notes)])
-    user_parts.extend(["", "### Unified Diff", "```diff", diff_text.strip(), "```"])
+        user_parts.extend(["", "### Inline Diff Omissions", "\n".join(f"- {n}" for n in notes)])
+    user_parts.extend(["", "### Inline Diff Overview", "```diff", diff_text.strip(), "```"])
     return system_prompt, "\n".join(user_parts)
 
 
@@ -265,30 +606,38 @@ def build_report_markdown(
     run_url: str,
     usage: dict,
     finish_reason: str,
+    turns: int,
     files: list[dict],
     skipped_generated: list[str],
     skipped_size: list[str],
+    inspected_files: list[str],
+    call_log: list[str],
     extra_focus: str,
     review_text: str,
+    mode_label: str,
 ) -> str:
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     prompt_toks = usage.get("prompt_tokens", "n/a")
     comp_toks = usage.get("completion_tokens", "n/a")
+    reasoning_toks = usage.get("reasoning_tokens", 0)
     total_toks = usage.get("total_tokens", "n/a")
     cost = usage.get("cost")
     cost_str = f"${cost:.5f}" if isinstance(cost, (int, float)) else "n/a"
 
     gen_set = set(skipped_generated)
     size_set = set(skipped_size)
+    inspected_set = set(inspected_files)
     table_rows = []
     for f in files:
         name = f.get("filename", "")
-        if name in gen_set:
-            status = "Skipped (generated)"
+        if name in inspected_set:
+            status = "Full file read + diff"
+        elif name in gen_set:
+            status = "Generated (listed)"
         elif name in size_set:
-            status = "Skipped (size cap)"
+            status = "Diff via tool / omitted"
         else:
-            status = "Reviewed"
+            status = "Inline diff"
         table_rows.append(
             f"| `{name}` | {f.get('status', '')} | +{f.get('additions', 0)} / -{f.get('deletions', 0)} | {status} |"
         )
@@ -297,10 +646,11 @@ def build_report_markdown(
         f"# AI Code Review — PR #{pr['number']}: {pr.get('title', '')}",
         "",
         f"- **Model**: `{model}` (via OpenRouter)",
+        f"- **Mode**: {mode_label} (`{turns}` turn{'s' if turns != 1 else ''}, `{len(call_log)}` tool call{'s' if len(call_log) != 1 else ''})",
         f"- **Generated**: {now}",
         f"- **PR**: {pr.get('html_url', '')}",
         f"- **Head SHA**: `{pr.get('head', {}).get('sha', '')[:12]}`",
-        f"- **Tokens**: prompt `{prompt_toks}` / completion `{comp_toks}` / total `{total_toks}` (cost: `{cost_str}`)",
+        f"- **Tokens**: prompt `{prompt_toks}` / completion `{comp_toks}` (reasoning `{reasoning_toks}`) / total `{total_toks}` (cost: `{cost_str}`)",
         f"- **Finish reason**: `{finish_reason}`",
     ]
     if run_url:
@@ -312,20 +662,36 @@ def build_report_markdown(
     if table_rows:
         lines.extend(
             [
-                "| File | Change | Lines | Diff Status |",
+                "| File | Change | Lines | Coverage |",
                 "| --- | --- | --- | --- |",
                 *table_rows,
             ]
         )
     else:
         lines.append("No changed files returned.")
+
+    if inspected_files:
+        extra_context = [p for p in sorted(inspected_files) if p not in {f.get("filename", "") for f in files}]
+        if extra_context:
+            lines.extend(["", f"## Additional Repository Files Inspected ({len(extra_context)})", ""])
+            lines.extend(f"- `{p}`" for p in extra_context)
+
+    if call_log:
+        lines.extend([
+            "",
+            "<details>",
+            f"<summary>Tool calls executed ({len(call_log)})</summary>",
+            "",
+            *(f"- `{c}`" for c in call_log),
+            "",
+            "</details>",
+        ])
+
     if finish_reason == "length":
-        lines.extend(
-            [
-                "",
-                "> **Warning**: Model output hit `max_tokens` (`finish_reason=length`) and may be truncated.",
-            ]
-        )
+        lines.extend([
+            "",
+            "> **Warning**: Model output hit `max_tokens` (`finish_reason=length`) and may be truncated.",
+        ])
     lines.append("")
     return "\n".join(lines)
 
@@ -356,8 +722,15 @@ def main() -> int:
         raise RuntimeError(f"Invalid PR number: {pr_number!r}")
 
     model = os.environ.get("OPENROUTER_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    reasoning_effort = os.environ.get("REASONING_EFFORT", DEFAULT_REASONING_EFFORT).strip()
+    max_turns = max(2, int(os.environ.get("MAX_TOOL_TURNS", str(DEFAULT_MAX_TOOL_TURNS)).strip() or DEFAULT_MAX_TOOL_TURNS))
     run_url = os.environ.get("RUN_URL", "").strip()
     report_path = Path(os.environ.get("REPORT_PATH", "ai-review-report.md"))
+    post_comment = os.environ.get("POST_COMMENT", "true").strip().lower() not in ("0", "false", "no")
+
+    repo_root_env = os.environ.get("REPO_ROOT", "").strip()
+    repo_root = Path(repo_root_env) if repo_root_env else None
+    full_repo_enabled = bool(repo_root and repo_root.is_dir())
 
     pr_raw, _ = github_request(f"https://api.github.com/repos/{repo}/pulls/{pr_number}", gh_token)
     pr = json.loads(pr_raw.decode("utf-8"))
@@ -367,8 +740,10 @@ def main() -> int:
         gh_token,
         accept="application/vnd.github.v3.diff",
     )
-    diff_text, skipped_gen, skipped_size = filter_diff(diff_raw.decode("utf-8", errors="replace"))
-    if not diff_text.strip() and not skipped_gen:
+    diff_text, skipped_gen, skipped_size, diff_by_path = filter_diff(
+        diff_raw.decode("utf-8", errors="replace")
+    )
+    if not diff_by_path:
         raise RuntimeError("PR diff is empty; nothing to review.")
 
     agents_md = ""
@@ -376,49 +751,68 @@ def main() -> int:
     if agents_file.is_file():
         agents_md = agents_file.read_text(encoding="utf-8", errors="replace")
 
+    repo_tools = RepoTools(repo_root, diff_by_path) if full_repo_enabled and repo_root is not None else None
     system_prompt, user_prompt = build_prompts(
-        pr, files, diff_text, skipped_gen, skipped_size, agents_md, extra_focus
+        pr, files, diff_text, skipped_gen, skipped_size, agents_md, extra_focus, full_repo_enabled
     )
-    print(f"Calling OpenRouter model={model} pr=#{pr_number} diff_chars={len(diff_text)} files={len(files)}")
-    response = call_openrouter(api_key, model, repo, system_prompt, user_prompt)
-    review_text, finish_reason = extract_review_text(response)
-    usage = response.get("usage") or {}
+    mode_label = "Full-repo read-only tools + diff" if full_repo_enabled else "Diff only"
+    print(
+        f"Calling OpenRouter model={model} reasoning={reasoning_effort or 'default'} "
+        f"mode={mode_label!r} max_turns={max_turns} pr=#{pr_number} files={len(files)}",
+        flush=True,
+    )
+    review_text, finish_reason, usage, turns = run_agent_review(
+        api_key,
+        model,
+        repo,
+        system_prompt,
+        user_prompt,
+        repo_tools,
+        reasoning_effort=reasoning_effort,
+        max_turns=max_turns,
+    )
 
+    inspected = sorted(repo_tools.inspected_files) if repo_tools else []
+    call_log = repo_tools.call_log if repo_tools else []
     report_md = build_report_markdown(
         pr=pr,
         model=model,
         run_url=run_url,
         usage=usage,
         finish_reason=finish_reason,
+        turns=turns,
         files=files,
         skipped_generated=skipped_gen,
         skipped_size=skipped_size,
+        inspected_files=inspected,
+        call_log=call_log,
         extra_focus=extra_focus,
         review_text=review_text,
+        mode_label=mode_label,
     )
     report_path.write_text(report_md, encoding="utf-8")
-    print(f"Saved report to {report_path} ({len(report_md)} chars)")
+    print(f"Saved report to {report_path} ({len(report_md)} chars, finish={finish_reason}, usage={usage})", flush=True)
 
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as sf:
             sf.write(report_md + "\n")
 
-    comment_body = report_md
-    if len(comment_body) > MAX_COMMENT_CHARS:
-        comment_body = (
-            comment_body[:MAX_COMMENT_CHARS].rstrip()
-            + f"\n\n---\n\n> **Comment truncated** due to GitHub's comment size limit. "
-            f"Download the complete `.md` report artifact from the workflow run: {run_url}\n"
+    if post_comment:
+        comment_body = report_md
+        if len(comment_body) > MAX_COMMENT_CHARS:
+            comment_body = (
+                comment_body[:MAX_COMMENT_CHARS].rstrip()
+                + f"\n\n---\n\n> **Comment truncated** due to GitHub's comment size limit. "
+                f"Download the complete `.md` report artifact from the workflow run: {run_url}\n"
+            )
+        github_request(
+            f"https://api.github.com/repos/{repo}/issues/{pr_number}/comments",
+            gh_token,
+            method="POST",
+            payload={"body": comment_body},
         )
-
-    github_request(
-        f"https://api.github.com/repos/{repo}/issues/{pr_number}/comments",
-        gh_token,
-        method="POST",
-        payload={"body": comment_body},
-    )
-    print(f"Posted review comment to PR #{pr_number}")
+        print(f"Posted review comment to PR #{pr_number}", flush=True)
     return 0
 
 
