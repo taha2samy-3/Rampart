@@ -13,7 +13,7 @@ import (
 func TestTenantCannotClaimReservedOrInvalidNamespaces(t *testing.T) {
 	ctx := context.Background()
 	op := operator.NewOperator(apply.NewMemoryConfigStore(), operator.NewMockSecretProvider(), newMemorySecretStore(), nil)
-	for _, bad := range []string{"kube-system", "kube-public", "default", "rampart-system", "Bad_Name"} {
+	for _, bad := range []string{"kube-system", "kube-public", "kube-node-lease", "rampart-system", "Bad_Name"} {
 		st, err := op.ReconcileTenant(ctx, &operator.TenantCR{
 			Metadata: operator.Metadata{Name: "acme"},
 			Spec:     operator.TenantSpec{DisplayName: "Acme", Namespaces: []string{bad}},

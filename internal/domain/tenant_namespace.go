@@ -10,8 +10,9 @@ var dns1123LabelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // reservedTenantNamespaces lists Kubernetes system and common platform namespaces
 // that a Tenant resource may never claim or bind Rampart's secret-reader role in.
+// Note: "default" is intentionally allowed unless it is Rampart's own namespace,
+// because deploy/compose/resources/default-resources.yaml and single-tenant setups bind it.
 var reservedTenantNamespaces = map[string]bool{
-	"default":              true,
 	"kube-system":          true,
 	"kube-public":          true,
 	"kube-node-lease":      true,

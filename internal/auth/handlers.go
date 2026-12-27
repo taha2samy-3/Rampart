@@ -532,7 +532,6 @@ func (h *Handlers) switchTenant(w http.ResponseWriter, r *http.Request) {
 		idpObj, ierr := h.IdPs.GetIdentityProvider(r.Context(), nil, p.Session.IdP.Name)
 		if ierr != nil || idpObj == nil || idpObj.TenantID != nil {
 			// A tenant-scoped provider's groups must never carry into another tenant (D212).
-			groups = nil
 			problem(w, r, http.StatusForbidden, "forbidden", "Sessions from a tenant-scoped identity provider cannot switch tenant", "")
 			return
 		}
