@@ -4,9 +4,10 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { getApplication, getApplicationTrend, getScoring, qk, toProblem } from '@/api';
+import { getApplication, getApplicationTrend, getScoring, getVulnerabilityMatrix, qk, toProblem } from '@/api';
 import type { ApplicationPage } from '@/api/types';
 import { ApplicationScoreCard, BandShape, BAND_LABEL, BAND_TEXT_CLASS, DeadlineBar, EmptyState, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components';
+import { CvssEpssMatrixSection, PackageMatrixTable } from '@/features/cve-matrix';
 import { PostureGauge, PostureOverTime, RiskCharts, TimeToFix } from '@/features/risk/RiskCharts';
 import { openText, whereText, worstBand } from '@/lib/apps';
 import { PackageCheck } from './PackageCheck';
@@ -242,6 +243,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
             </TabsContent>
 
             <TabsContent value="cves" forceMount className="mt-4 data-[state=inactive]:hidden focus-visible:outline-none">
+              <ApplicationCveMatrix appId={app.id} active={tab === 'cves'} />
               <PackageCheck appId={app.id} />
               <ChangesSection appId={app.id} onSelectFinding={(f) => setSelectedFinding(f)} />
             </TabsContent>
@@ -313,5 +315,54 @@ function RiskOverTime({ app, slug }: { app: ApplicationPage; slug: string }) {
       </RiskCharts>
       <ComponentsOverTime id={id} days={days} />
     </>
+  );
+}
+
+/** Linked CVSS × EPSS scatter plot, top vulnerable package bars, and package-grouped CVE table for one application. */
+function ApplicationCveMatrix({ appId, active }: { appId: string; active: boolean }) {
+  const [selectedPkg, setSelectedPkg] = useState<string | null>(null);
+  const [hoveredPkg, setHoveredPkg] = useState<string | null>(null);
+  const matrix = useQuery({
+    queryKey: qk.vulnerabilities.matrix({ applicationId: appId, limit: 500 }),
+    queryFn: ({ signal }) => getVulnerabilityMatrix({ applicationId: appId, limit: 500, signal }),
+    enabled: active,
+    staleTime: 60_000,
+    retry: false,
+  });
+  if (!active) return null;
+  if (matrix.isPending || matrix.isError) {
+    return (
+      <CvssEpssMatrixSection
+        data={matrix.data}
+        isPending={matrix.isPending}
+        error={matrix.isError ? matrix.error : undefined}
+        onRetry={() => void matrix.refetch()}
+        selectedPkg={selectedPkg}
+        onSelectPkg={setSelectedPkg}
+        hoveredPkg={hoveredPkg}
+        onHoverPkg={setHoveredPkg}
+      />
+    );
+  }
+  if (!matrix.data || matrix.data.points.length === 0) return null;
+  return (
+    <div className="mb-6">
+      <CvssEpssMatrixSection
+        data={matrix.data}
+        selectedPkg={selectedPkg}
+        onSelectPkg={setSelectedPkg}
+        hoveredPkg={hoveredPkg}
+        onHoverPkg={setHoveredPkg}
+      />
+      <div className="mt-4 overflow-x-auto">
+        <PackageMatrixTable
+          points={matrix.data.points}
+          selectedPkg={selectedPkg}
+          hoveredPkg={hoveredPkg}
+          onHoverPkg={setHoveredPkg}
+          hideApplication
+        />
+      </div>
+    </div>
   );
 }

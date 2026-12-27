@@ -8743,6 +8743,101 @@
         "x-schema-from": "handleListVulnerabilities"
       }
     },
+    "/api/v1/vulnerabilities/matrix": {
+      "get": {
+        "summary": "CVSS × EPSS scatter plot points and per-package vulnerability roll-ups for active CVE findings",
+        "tags": [
+          "vulnerabilities"
+        ],
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "query",
+            "description": "restrict to one application",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "part of the vulnerability id, title, summary, or package name/purl",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "kev",
+            "in": "query",
+            "description": "true for those in the CISA KEV catalogue only",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000,
+              "default": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/VulnerabilityMatrix"
+                    }
+                  ],
+                  "nullable": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-schema-from": "handleVulnerabilityMatrix"
+      }
+    },
     "/api/v1/dashboards/charts": {
       "get": {
         "summary": "The charts of the whole tenant: open findings per day and band, new and fixed, ages, deadlines, time to fix, and the applications and teams with late findings",
@@ -17854,6 +17949,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "cvss_score": {
+            "type": "number"
           }
         },
         "required": [
@@ -18817,6 +18915,165 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/query.SignInsResponse"
+      },
+      "VulnerabilityMatrix": {
+        "properties": {
+          "packages": {
+            "items": {
+              "$ref": "#/components/schemas/VulnerabilityMatrixPackage"
+            },
+            "type": "array"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/VulnerabilityMatrixPoint"
+            },
+            "type": "array"
+          },
+          "total_points": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "without_cvss": {
+            "type": "integer"
+          },
+          "without_epss": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "packages",
+          "points",
+          "total_points",
+          "without_cvss",
+          "without_epss"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.VulnerabilityMatrix"
+      },
+      "VulnerabilityMatrixPackage": {
+        "properties": {
+          "kev": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "latest_version": {
+            "type": "string"
+          },
+          "max_cvss": {
+            "type": "number"
+          },
+          "max_epss": {
+            "type": "number"
+          },
+          "max_severity": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "open_findings": {
+            "type": "integer"
+          },
+          "purl_base": {
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "vulnerabilities": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kev",
+          "key",
+          "max_severity",
+          "name",
+          "open_findings",
+          "vulnerabilities"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.VulnerabilityMatrixPackage"
+      },
+      "VulnerabilityMatrixPoint": {
+        "properties": {
+          "application_id": {
+            "type": "string"
+          },
+          "application_name": {
+            "type": "string"
+          },
+          "applications": {
+            "type": "integer"
+          },
+          "cvss_score": {
+            "type": "number"
+          },
+          "cvss_vector": {
+            "type": "string"
+          },
+          "epss_percentile": {
+            "type": "number"
+          },
+          "epss_score": {
+            "type": "number"
+          },
+          "fixed_version": {
+            "type": "string"
+          },
+          "installed_version": {
+            "type": "string"
+          },
+          "kev": {
+            "type": "boolean"
+          },
+          "latest_version": {
+            "type": "string"
+          },
+          "open_findings": {
+            "type": "integer"
+          },
+          "outdated": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "purl_base": {
+            "type": "string"
+          },
+          "risk_score": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "vulnerability_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applications",
+          "kev",
+          "open_findings",
+          "risk_score",
+          "severity",
+          "title",
+          "vulnerability_id"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.VulnerabilityMatrixPoint"
       }
     }
   }

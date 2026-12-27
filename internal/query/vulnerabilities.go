@@ -45,6 +45,59 @@ type VulnerabilityLister interface {
 	ListVulnerabilities(ctx context.Context, tenantID uuid.UUID, search string, kevOnly bool, after *domain.VulnerabilityPosition, limit int) ([]domain.VulnerabilitySummary, int, error)
 }
 
+// VulnerabilityMatrixReader returns CVSS × EPSS points and package roll-ups for active CVE findings.
+type VulnerabilityMatrixReader interface {
+	VulnerabilityMatrix(ctx context.Context, tenantID uuid.UUID, appID *uuid.UUID, search string, kevOnly bool, limit int) (*domain.VulnerabilityMatrix, error)
+}
+
+// handleVulnerabilityMatrix handles GET /api/v1/vulnerabilities/matrix.
+func (a *API) handleVulnerabilityMatrix(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := a.resolveTenant(r)
+	if err != nil {
+		problem(w, http.StatusUnauthorized, "unauthorized", "Authentication required")
+		return
+	}
+	st, ok := a.store.(VulnerabilityMatrixReader)
+	if !ok {
+		problem(w, http.StatusNotImplemented, "unsupported", "The vulnerability matrix needs PostgreSQL")
+		return
+	}
+	q := r.URL.Query()
+	var appID *uuid.UUID
+	if s := strings.TrimSpace(q.Get("application_id")); s != "" {
+		parsed, err := uuid.Parse(s)
+		if err != nil {
+			problem(w, http.StatusBadRequest, "validation", "application_id must be a UUID")
+			return
+		}
+		appID = &parsed
+	}
+	search := strings.TrimSpace(q.Get("q"))
+	if len(search) > 200 || strings.ContainsRune(search, 0) || !utf8.ValidString(search) {
+		problem(w, http.StatusBadRequest, "validation", "q is at most 200 characters of text")
+		return
+	}
+	kev := q.Get("kev")
+	if kev != "" && kev != "true" && kev != "false" {
+		problem(w, http.StatusBadRequest, "validation", "kev is true or false")
+		return
+	}
+	limit := 500
+	if s := q.Get("limit"); s != "" {
+		if limit, err = strconv.Atoi(s); err != nil || limit < 1 || limit > 2000 {
+			problem(w, http.StatusBadRequest, "validation", "limit is a number from 1 to 2000")
+			return
+		}
+	}
+	res, err := st.VulnerabilityMatrix(r.Context(), tenantID, appID, search, kev == "true", limit)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "building vulnerability matrix failed", "err", err)
+		problem(w, http.StatusInternalServerError, "internal", "Failed to build the vulnerability matrix")
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 // VulnerabilityList is GET /api/v1/vulnerabilities.
 type VulnerabilityList struct {
 	Items      []domain.VulnerabilitySummary `json:"items"`

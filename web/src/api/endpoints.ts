@@ -1,5 +1,5 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
-import type { AccessTokens, SignIns, GateVerdict, Ownership, TeamCount, RiskHistory, TenantCharts, AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, CatalogInfo, Codeowners, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TriageBody, TriageResult, BulkBody, BulkResult, Person, VulnerabilitySummary, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
+import type { AccessTokens, SignIns, GateVerdict, Ownership, TeamCount, RiskHistory, TenantCharts, AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, CatalogInfo, Codeowners, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TriageBody, TriageResult, BulkBody, BulkResult, Person, VulnerabilitySummary, VulnerabilityMatrix, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
   GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, PackageVersions, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
@@ -220,6 +220,18 @@ export async function listPeople(args: { q?: string; cursor?: string; signal?: A
 export async function listVulnerabilities(args: { q?: string; kev?: boolean; cursor?: string; signal?: AbortSignal }): Promise<Page<VulnerabilitySummary> & { total: number }> {
   const raw = await get<{ items: VulnerabilitySummary[]; total: number; next_cursor?: string }>('/api/v1/vulnerabilities', { query: { q: args.q || undefined, kev: args.kev ? 'true' : undefined, cursor: args.cursor }, signal: args.signal });
   return { items: raw.items, total: raw.total, nextCursor: raw.next_cursor ?? '' };
+}
+export async function getVulnerabilityMatrix(args: { applicationId?: string; q?: string; kev?: boolean; limit?: number; signal?: AbortSignal }): Promise<VulnerabilityMatrix> {
+  const raw = await get<VulnerabilityMatrix>('/api/v1/vulnerabilities/matrix', {
+    query: {
+      application_id: args.applicationId || undefined,
+      q: args.q || undefined,
+      kev: args.kev ? 'true' : undefined,
+      limit: args.limit,
+    },
+    signal: args.signal,
+  });
+  return { ...raw, points: raw.points ?? [], packages: raw.packages ?? [] };
 }
 export async function listAssistants(signal?: AbortSignal): Promise<Assistants> {
   const raw = await get<Omit<Assistants, 'items'> & { items?: Assistant[] | null }>('/api/v1/assistants', { signal });

@@ -1841,14 +1841,53 @@ const server = http.createServer((req, res) => {
     if (p === '/api/v1/inventory') return json(res, { assets: INVENTORY });
     if (p === '/api/v1/vulnerabilities') {
       const many = dataMode === 'empty' ? [] : [
-        { id: 'CVE-2024-3094', title: 'Malicious code in xz-utils', severity: 'critical', risk_score: 1000, epss_score: 0.862, kev: false, applications: 1, assets: 1, open_findings: 1 },
-        { id: 'CVE-2021-44228', title: 'Remote code execution in Apache Log4j', severity: 'critical', risk_score: 1000, epss_score: 0.944, kev: true, applications: 14, assets: 61, open_findings: 1284 },
-        { id: 'CVE-2024-21626', title: 'Container breakout through a leaked file descriptor in runc', severity: 'high', risk_score: 520, epss_score: 0.0004, kev: false, applications: 3, assets: 9, open_findings: 9 },
-        { id: 'GHSA-7jwh-3vrq-q3m8', title: 'pgproto3 SQL Injection via Protocol Message Size Overflow', severity: 'medium', risk_score: 280, kev: false, applications: 2, assets: 2, open_findings: 3 },
+        { id: 'CVE-2024-3094', title: 'Malicious code in xz-utils', severity: 'critical', risk_score: 1000, cvss_score: 10.0, epss_score: 0.862, kev: false, applications: 1, assets: 1, open_findings: 1 },
+        { id: 'CVE-2021-44228', title: 'Remote code execution in Apache Log4j', severity: 'critical', risk_score: 1000, cvss_score: 10.0, epss_score: 0.944, kev: true, applications: 14, assets: 61, open_findings: 1284 },
+        { id: 'CVE-2024-21626', title: 'Container breakout through a leaked file descriptor in runc', severity: 'high', risk_score: 520, cvss_score: 8.6, epss_score: 0.0004, kev: false, applications: 3, assets: 9, open_findings: 9 },
+        { id: 'GHSA-7jwh-3vrq-q3m8', title: 'pgproto3 SQL Injection via Protocol Message Size Overflow', severity: 'medium', risk_score: 280, cvss_score: 6.5, kev: false, applications: 2, assets: 2, open_findings: 3 },
       ];
       const find = (url.searchParams.get('q') ?? '').toLowerCase();
       const items = many.filter((v) => `${v.id} ${v.title}`.toLowerCase().includes(find) && (url.searchParams.get('kev') !== 'true' || v.kev));
       return json(res, { items, total: items.length });
+    }
+    if (p === '/api/v1/vulnerabilities/matrix') {
+      const allPoints = dataMode === 'empty' ? [] : [
+        { vulnerability_id: 'CVE-2021-44228', title: 'Remote code execution in Apache Log4j', severity: 'critical', risk_score: 1000, cvss_score: 10.0, epss_score: 0.944, epss_percentile: 0.999, kev: true, package: 'log4j-core', purl_base: 'pkg:maven/org.apache.logging.log4j/log4j-core', installed_version: '2.14.1', fixed_version: '2.17.1', latest_version: '2.24.0', outdated: 'minor', applications: 14, open_findings: 1284 },
+        { vulnerability_id: 'CVE-2021-45046', title: 'Apache Log4j Thread Context Lookup Pattern vulnerable to RCE', severity: 'critical', risk_score: 940, cvss_score: 9.0, epss_score: 0.892, epss_percentile: 0.997, kev: true, package: 'log4j-core', purl_base: 'pkg:maven/org.apache.logging.log4j/log4j-core', installed_version: '2.14.1', fixed_version: '2.16.0', latest_version: '2.24.0', outdated: 'minor', applications: 14, open_findings: 412 },
+        { vulnerability_id: 'CVE-2023-44270', title: 'Pillow uncontrolled resource consumption', severity: 'high', risk_score: 640, cvss_score: 7.5, epss_score: 0.012, epss_percentile: 0.82, kev: false, package: 'Pillow', purl_base: 'pkg:pypi/pillow', installed_version: '9.3.0', fixed_version: '10.0.0', latest_version: '11.0.0', outdated: 'major', applications: 2, application_id: 'app-payments', application_name: 'Payments Service', open_findings: 5 },
+        { vulnerability_id: 'CVE-2023-50447', title: 'Pillow arbitrary code execution via ImageMath.eval', severity: 'high', risk_score: 680, cvss_score: 8.1, epss_score: 0.045, epss_percentile: 0.91, kev: false, package: 'Pillow', purl_base: 'pkg:pypi/pillow', installed_version: '9.3.0', fixed_version: '10.2.0', latest_version: '11.0.0', outdated: 'major', applications: 1, application_id: 'app-payments', application_name: 'Payments Service', open_findings: 2 },
+        { vulnerability_id: 'CVE-2024-21626', title: 'Container breakout through a leaked file descriptor in runc', severity: 'high', risk_score: 520, cvss_score: 8.6, epss_score: 0.0004, epss_percentile: 0.14, kev: false, package: 'runc', purl_base: 'pkg:golang/github.com/opencontainers/runc', installed_version: '1.1.9', fixed_version: '1.1.12', applications: 3, open_findings: 9 },
+        { vulnerability_id: 'GHSA-7jwh-3vrq-q3m8', title: 'pgproto3 SQL Injection via Protocol Message Size Overflow', severity: 'medium', risk_score: 280, cvss_score: 6.5, kev: false, package: 'pgx', purl_base: 'pkg:golang/github.com/jackc/pgx', installed_version: 'v5.5.0', fixed_version: 'v5.5.4', applications: 2, open_findings: 3 },
+      ];
+      const find = (url.searchParams.get('q') ?? '').toLowerCase();
+      const appFilter = url.searchParams.get('application_id') ?? '';
+      const kevOnly = url.searchParams.get('kev') === 'true';
+      const points = allPoints.filter((pt) =>
+        (!find || `${pt.vulnerability_id} ${pt.title} ${pt.package} ${pt.purl_base}`.toLowerCase().includes(find)) &&
+        (!kevOnly || pt.kev) &&
+        (!appFilter || !pt.application_id || pt.application_id === appFilter),
+      );
+      const pkgMap = new Map();
+      for (const pt of points) {
+        const k = pt.purl_base || pt.package;
+        if (!k) continue;
+        const cur = pkgMap.get(k) ?? { key: k, name: pt.package, purl_base: pt.purl_base, latest_version: pt.latest_version, vulnerabilities: 0, open_findings: 0, kev: 0, max_cvss: undefined, max_epss: undefined, max_severity: pt.severity, versions: [] };
+        cur.vulnerabilities += 1;
+        cur.open_findings += pt.open_findings;
+        if (pt.kev) cur.kev += 1;
+        if (pt.cvss_score !== undefined && (cur.max_cvss === undefined || pt.cvss_score > cur.max_cvss)) cur.max_cvss = pt.cvss_score;
+        if (pt.epss_score !== undefined && (cur.max_epss === undefined || pt.epss_score > cur.max_epss)) cur.max_epss = pt.epss_score;
+        if (pt.installed_version && !cur.versions.includes(pt.installed_version)) cur.versions.push(pt.installed_version);
+        pkgMap.set(k, cur);
+      }
+      const packages = [...pkgMap.values()].sort((a, b) => b.kev - a.kev || b.vulnerabilities - a.vulnerabilities);
+      return json(res, {
+        points,
+        packages,
+        total_points: points.length,
+        without_epss: points.filter((pt) => pt.epss_score === undefined).length,
+        without_cvss: points.filter((pt) => pt.cvss_score === undefined).length,
+      });
     }
     if (p === '/api/v1/inventory/components') {
       return json(res, {

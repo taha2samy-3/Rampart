@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilitySummary } from '@/api/types';
+import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -109,6 +109,8 @@ export interface Scenario {
   people?: { items: Person[]; total: number; next_cursor?: string }[] | 'error';
   /** Pages of GET /vulnerabilities, or a function of the query. */
   vulnerabilityList?: ((params: URLSearchParams) => { items: VulnerabilitySummary[]; total: number; next_cursor?: string }) | 'error';
+  /** GET /vulnerabilities/matrix. */
+  vulnerabilityMatrix?: VulnerabilityMatrix | ((params: URLSearchParams) => VulnerabilityMatrix) | 'error';
   /** GET /api/v1/assistants; a DELETE takes the assistant off the list. */
   assistants?: Assistants | 'error';
   /** GET /api/v1/sessions and /api/v1/tokens; a DELETE takes one off its list. */
@@ -344,6 +346,13 @@ export function mockFetch(sc: Scenario): Calls {
         total: sc.inventory?.total ?? sc.inventory?.components?.length ?? 1,
         truncated: sc.inventory?.truncated ?? false,
       });
+    }
+    if (path === '/api/v1/vulnerabilities/matrix') {
+      if (sc.vulnerabilityMatrix === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
+      const data = typeof sc.vulnerabilityMatrix === 'function'
+        ? sc.vulnerabilityMatrix(new URL(url, 'http://x').searchParams)
+        : sc.vulnerabilityMatrix;
+      return json(data ?? { points: [], packages: [], total_points: 0, without_epss: 0, without_cvss: 0 });
     }
     if (path.startsWith('/api/v1/vulnerabilities/')) {
       if (sc.vuln?.error) return json({ type: 'u', title: 'boom', status: 500 }, 500);

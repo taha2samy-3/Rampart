@@ -110,6 +110,8 @@ export const qk = {
   vulnerabilities: {
     all: () => ['vulnerabilities'] as const,
     list: (q: string, kev: boolean) => ['vulnerabilities', 'list', q, kev] as const,
+    matrix: (args: { applicationId?: string; q?: string; kev?: boolean; limit?: number }) =>
+      ['vulnerabilities', 'matrix', args.applicationId ?? '', args.q ?? '', Boolean(args.kev), args.limit ?? 500] as const,
   },
   parsers: {
     all: () => ['parsers'] as const,

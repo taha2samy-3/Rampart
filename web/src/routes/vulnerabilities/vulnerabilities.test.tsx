@@ -17,15 +17,15 @@ const cells = (id: string) => within(screen.getByText(id).closest('tr')!).getAll
 describe('Vulnerabilities', () => {
   it("shows the server's counts, and does not call an unknown probability zero", async () => {
     mockFetch({ loggedIn: true, vulnerabilityList: () => ({ total: 4, items: [
-      vuln('CVE-2021-44228', { severity: 'critical', risk_score: 990, epss_score: 0.97, kev: true, applications: 12, assets: 40, open_findings: 1250 }),
-      vuln('CVE-2020-1'), vuln('CVE-2020-2', { epss_score: 0 }), vuln('CVE-2020-3', { epss_score: 0.0004, title: 'CVE-2020-3' }),
+      vuln('CVE-2021-44228', { severity: 'critical', risk_score: 990, cvss_score: 10.0, epss_score: 0.97, kev: true, applications: 12, assets: 40, open_findings: 1250 }),
+      vuln('CVE-2020-1'), vuln('CVE-2020-2', { epss_score: 0 }), vuln('CVE-2020-3', { cvss_score: 7.5, epss_score: 0.0004, title: 'CVE-2020-3' }),
     ] }) });
     renderApp('/vulnerabilities');
     await screen.findByRole('table', { name: 'Vulnerabilities' });
-    expect(cells('CVE-2021-44228')).toEqual(['CVE-2021-44228Title of CVE-2021-44228', 'Critical', '990', '97.0%', 'Yes, in KEV', '12', '40', '1250']);
-    expect(cells('CVE-2020-1').slice(3, 5)).toEqual(['Not known', 'Not in KEV']);
-    expect(cells('CVE-2020-2')[3]).toBe('0.0%');
-    expect(cells('CVE-2020-3').slice(0, 4)).toEqual(['CVE-2020-3', 'High', '640', '<0.1%']); // an id is not repeated as its title
+    expect(cells('CVE-2021-44228')).toEqual(['CVE-2021-44228Title of CVE-2021-44228', 'Critical', '990', '10.0', '97.0%', 'Yes, in KEV', '12', '40', '1250']);
+    expect(cells('CVE-2020-1').slice(3, 6)).toEqual(['Not scored', 'Not known', 'Not in KEV']);
+    expect(cells('CVE-2020-2')[4]).toBe('0.0%');
+    expect(cells('CVE-2020-3').slice(0, 5)).toEqual(['CVE-2020-3', 'High', '640', '7.5', '<0.1%']); // an id is not repeated as its title
     expect(screen.getByRole('status', { name: '' })).toHaveTextContent('4 vulnerabilities');
     const open = screen.getByRole('link', { name: '1250 open findings of CVE-2021-44228' });
     expect(new URL(open.getAttribute('href')!, 'http://x').searchParams.get('q')).toBe('cve:CVE-2021-44228 state:open,under_investigation,affected');
