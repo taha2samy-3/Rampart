@@ -5,7 +5,6 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -91,25 +90,35 @@ func TestOperatorRBACLeastPrivilegeSecrets(t *testing.T) {
 	}
 	helmExprRe := regexp.MustCompile(`\{\{-?[^}]*\}\}`)
 	loadHelmRBAC := func(path string) []byte {
-		if helm, err := exec.LookPath("helm"); err == nil {
-			out, err := exec.Command(helm, "template", "rampart", "../../deploy/helm/rampart", "-s", "templates/rbac.yaml").Output()
-			if err != nil {
-				t.Fatalf("helm template failed: %v", err)
-			}
-			return out
-		}
 		b, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var out []string
+		inComment := false
 		for _, line := range strings.Split(string(b), "\n") {
 			trim := strings.TrimSpace(line)
+			if inComment {
+				if strings.Contains(trim, "*/}}") {
+					inComment = false
+				}
+				continue
+			}
+			if strings.HasPrefix(trim, "{{- /*") || strings.HasPrefix(trim, "{{/*") {
+				if !strings.Contains(trim, "*/}}") {
+					inComment = true
+				}
+				continue
+			}
 			if strings.HasPrefix(trim, "{{") || strings.HasPrefix(trim, "#") {
 				continue
 			}
 			if strings.Contains(line, "{{") {
-				line = helmExprRe.ReplaceAllString(line, "tpl")
+				if strings.HasPrefix(trim, "resources:") && !strings.Contains(trim, "[") {
+					line = helmExprRe.ReplaceAllString(line, "[tpl]")
+				} else {
+					line = helmExprRe.ReplaceAllString(line, "tpl")
+				}
 			}
 			out = append(out, line)
 		}

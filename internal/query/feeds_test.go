@@ -511,7 +511,16 @@ func TestFeedSyncCooldownAtomicAndRollbackOnFailure(t *testing.T) {
 	close(bs.release)
 
 	c1, c2 := <-codes, <-codes
-	if !((c1 == http.StatusAccepted && c2 == http.StatusTooManyRequests) || (c1 == http.StatusTooManyRequests && c2 == http.StatusAccepted)) {
+	accepted, limited := 0, 0
+	for _, c := range []int{c1, c2} {
+		switch c {
+		case http.StatusAccepted:
+			accepted++
+		case http.StatusTooManyRequests:
+			limited++
+		}
+	}
+	if accepted != 1 || limited != 1 {
 		t.Fatalf("expected one 202 and one 429 for concurrent sync triggers, got %d and %d", c1, c2)
 	}
 

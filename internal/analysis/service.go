@@ -646,10 +646,6 @@ func (s *Service) failed(ctx context.Context, rec domain.SBOMAnalysis, args jobs
 	return cause
 }
 
-func (s *Service) save(ctx context.Context, rec domain.SBOMAnalysis) error {
-	return s.store.SaveSBOMAnalysis(ctx, rec)
-}
-
 func (s *Service) saveNotRunning(ctx context.Context, rec domain.SBOMAnalysis) (bool, error) {
 	if fs, ok := s.store.(interface {
 		SaveSBOMAnalysisIfNotRunning(ctx context.Context, a domain.SBOMAnalysis) (bool, error)
