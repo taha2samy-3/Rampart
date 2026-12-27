@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { getApplication, getApplicationTrend, getScoring, getVulnerabilityMatrix, qk, toProblem } from '@/api';
 import type { ApplicationPage } from '@/api/types';
 import { ApplicationScoreCard, BandShape, BAND_LABEL, BAND_TEXT_CLASS, DeadlineBar, EmptyState, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components';
-import { CvssEpssMatrixSection, PackageMatrixTable } from '@/features/cve-matrix';
+import { CvssEpssMatrixSection, PackageMatrixTable, type MatrixLayout } from '@/features/cve-matrix';
 import { PostureGauge, PostureOverTime, RiskCharts, TimeToFix } from '@/features/risk/RiskCharts';
 import { openText, whereText, worstBand } from '@/lib/apps';
 import { PackageCheck } from './PackageCheck';
@@ -331,11 +331,12 @@ function ApplicationCveMatrix({ appId, active }: { appId: string; active: boolea
       return true;
     }
   });
-  const [layout, setLayout] = useState<'side' | 'top'>(() => {
+  const [layout, setLayout] = useState<MatrixLayout>(() => {
     try {
-      return window.localStorage.getItem('rampart.cveMatrix.layout') === 'top' ? 'top' : 'side';
+      const v = window.localStorage.getItem('rampart.cveMatrix.layout');
+      return v === 'left' || v === 'top' || v === 'right' ? v : 'right';
     } catch {
-      return 'side';
+      return 'right';
     }
   });
 
@@ -343,7 +344,7 @@ function ApplicationCveMatrix({ appId, active }: { appId: string; active: boolea
     setShowChart(next);
     try { window.localStorage.setItem('rampart.cveMatrix.show', next ? '1' : '0'); } catch { /* ignore */ }
   };
-  const changeLayout = (next: 'side' | 'top') => {
+  const changeLayout = (next: MatrixLayout) => {
     setLayout(next);
     try { window.localStorage.setItem('rampart.cveMatrix.layout', next); } catch { /* ignore */ }
   };
@@ -373,7 +374,7 @@ function ApplicationCveMatrix({ appId, active }: { appId: string; active: boolea
     );
   }
   if (!matrix.data || matrix.data.points.length === 0) return null;
-  const sideActive = showChart && layout === 'side';
+  const sideActive = showChart && (layout === 'left' || layout === 'right');
   return (
     <div className="mb-6">
       <div className="mb-3 flex flex-wrap items-center gap-4">
@@ -382,9 +383,15 @@ function ApplicationCveMatrix({ appId, active }: { appId: string; active: boolea
           {t('vulnerabilities.matrixShowChart')}
         </label>
       </div>
-      <div className={cn(sideActive && 'grid grid-cols-1 items-start gap-5 xl:grid-cols-[368px_minmax(0,1fr)] 2xl:grid-cols-[430px_minmax(0,1fr)]')}>
+      <div
+        className={cn(
+          sideActive && 'grid grid-cols-1 items-start gap-5',
+          sideActive && layout === 'left' && 'xl:grid-cols-[368px_minmax(0,1fr)] 2xl:grid-cols-[430px_minmax(0,1fr)]',
+          sideActive && layout === 'right' && 'xl:grid-cols-[minmax(0,1fr)_368px] 2xl:grid-cols-[minmax(0,1fr)_430px]',
+        )}
+      >
         {showChart && (
-          <div className={cn(sideActive && 'xl:sticky xl:top-4 xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto')}>
+          <div className={cn(sideActive && 'xl:sticky xl:top-4 xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto', sideActive && layout === 'right' && 'xl:order-2')}>
             <CvssEpssMatrixSection
               data={matrix.data}
               selectedPkg={selectedPkg}
@@ -396,7 +403,7 @@ function ApplicationCveMatrix({ appId, active }: { appId: string; active: boolea
             />
           </div>
         )}
-        <div className={cn('min-w-0 overflow-x-auto', showChart && !sideActive && 'mt-4')}>
+        <div className={cn('min-w-0 overflow-x-auto', showChart && !sideActive && 'mt-4', sideActive && layout === 'right' && 'xl:order-1')}>
           <PackageMatrixTable
             points={matrix.data.points}
             selectedPkg={selectedPkg}

@@ -7,7 +7,7 @@ import { getVulnerabilityMatrix, listVulnerabilities, qk, toProblem } from '@/ap
 import type { VulnerabilitySummary } from '@/api/types';
 import { BAND_LABEL, BandShape, Button, EmptyState, Input, ProblemMessage, Skeleton, Table, Tabs, TabsContent, TabsList, TabsTrigger, TBody, Td, Th, THead, Tr } from '@/components';
 import { IconPackage, IconVulnerabilities } from '@/components/icons';
-import { CvssEpssMatrixSection, PackageMatrixTable } from '@/features/cve-matrix';
+import { CvssEpssMatrixSection, PackageMatrixTable, type MatrixLayout } from '@/features/cve-matrix';
 import { cn } from '@/lib/cn';
 import { formatProbability } from '@/lib/format';
 
@@ -23,11 +23,12 @@ function readBoolPref(key: string, fallback: boolean): boolean {
   }
 }
 
-function readLayoutPref(): 'side' | 'top' {
+function readLayoutPref(): MatrixLayout {
   try {
-    return window.localStorage.getItem(CHART_LAYOUT_KEY) === 'top' ? 'top' : 'side';
+    const v = window.localStorage.getItem(CHART_LAYOUT_KEY);
+    return v === 'left' || v === 'top' || v === 'right' ? v : 'right';
   } catch {
-    return 'side';
+    return 'right';
   }
 }
 
@@ -42,7 +43,7 @@ export function VulnerabilitiesRoute() {
   const [hoveredPkg, setHoveredPkg] = useState<string | null>(null);
   const [hoveredVuln, setHoveredVuln] = useState<string | null>(null);
   const [showChart, setShowChart] = useState<boolean>(() => readBoolPref(SHOW_CHART_KEY, true));
-  const [chartLayout, setChartLayout] = useState<'side' | 'top'>(readLayoutPref);
+  const [chartLayout, setChartLayout] = useState<MatrixLayout>(readLayoutPref);
 
   useEffect(() => {
     document.title = `${t('nav.vulnerabilities')} - Rampart`;
@@ -56,7 +57,7 @@ export function VulnerabilitiesRoute() {
     setShowChart(next);
     try { window.localStorage.setItem(SHOW_CHART_KEY, next ? '1' : '0'); } catch { /* ignore */ }
   };
-  const changeLayout = (next: 'side' | 'top') => {
+  const changeLayout = (next: MatrixLayout) => {
     setChartLayout(next);
     try { window.localStorage.setItem(CHART_LAYOUT_KEY, next); } catch { /* ignore */ }
   };
@@ -76,7 +77,8 @@ export function VulnerabilitiesRoute() {
   const rows = q.data?.pages.flatMap((p) => p.items) ?? [];
   const filtered = search !== '' || kev;
   const hasMatrix = Boolean(matrix.data && matrix.data.points.length > 0);
-  const sideActive = showChart && chartLayout === 'side' && (hasMatrix || (matrix.isPending && !q.isError && rows.length > 0));
+  const isSide = chartLayout === 'left' || chartLayout === 'right';
+  const sideActive = showChart && isSide && (hasMatrix || (matrix.isPending && !q.isError && rows.length > 0));
 
   const handleSelectPkg = (key: string | null) => {
     setSelectedPkg(key);
@@ -127,14 +129,20 @@ export function VulnerabilitiesRoute() {
         </span>
       </div>
 
-      <div className={cn(sideActive && 'mt-4 grid grid-cols-1 items-start gap-5 xl:grid-cols-[368px_minmax(0,1fr)] 2xl:grid-cols-[430px_minmax(0,1fr)]')}>
+      <div
+        className={cn(
+          sideActive && 'mt-4 grid grid-cols-1 items-start gap-5',
+          sideActive && chartLayout === 'left' && 'xl:grid-cols-[368px_minmax(0,1fr)] 2xl:grid-cols-[430px_minmax(0,1fr)]',
+          sideActive && chartLayout === 'right' && 'xl:grid-cols-[minmax(0,1fr)_368px] 2xl:grid-cols-[minmax(0,1fr)_430px]',
+        )}
+      >
         {showChart && (
-          <div className={cn(sideActive && 'xl:sticky xl:top-0 xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto')}>
+          <div className={cn(sideActive && 'xl:sticky xl:top-0 xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto', sideActive && chartLayout === 'right' && 'xl:order-2')}>
             {chartNode}
           </div>
         )}
 
-        <div className="min-w-0">
+        <div className={cn('min-w-0', sideActive && chartLayout === 'right' && 'xl:order-1')}>
           <Tabs value={tab} onValueChange={(v) => setTab(v as 'grouped' | 'package')} className={cn(!sideActive && 'mt-4')}>
             <TabsList label={t('vulnerabilities.table')}>
               <TabsTrigger value="grouped" icon={IconVulnerabilities}>{t('vulnerabilities.tabGrouped')}</TabsTrigger>
