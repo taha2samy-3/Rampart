@@ -22,9 +22,11 @@ import urllib.request
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "qwen/qwen4-max"
 DEFAULT_REASONING_EFFORT = "medium"
-DEFAULT_MAX_TOOL_TURNS = 18
-DEFAULT_AUDIT_MAX_TURNS = 30
-MAX_TOKENS = 32768
+DEFAULT_MAX_TOOL_TURNS = 24
+DEFAULT_AUDIT_MAX_TURNS = 45
+MAX_TOKENS = 49152
+DEFAULT_TURN_DELAY_SECONDS = 3.2
+MAX_OPENROUTER_RETRIES = 6
 MAX_INLINE_DIFF_CHARS = 80_000
 MAX_TOOL_OUTPUT_CHARS = 24_000
 MAX_READ_LINES = 400
@@ -351,6 +353,39 @@ class RepoTools:
             return f"ERROR: {exc}"
 
 
+def parse_openrouter_retry_wait(headers: dict[str, str], body: str, attempt: int) -> float:
+    """Computes a bounded retry wait from Retry-After or OpenRouter X-RateLimit-Reset (seconds or ms epoch)."""
+    now = time.time()
+    norm = {k.lower(): v for k, v in headers.items()}
+    ra = (norm.get("retry-after") or "").strip()
+    if ra:
+        try:
+            secs = float(ra)
+            if secs > 0:
+                return min(max(secs + 1.0, 5.0), 70.0)
+        except ValueError:
+            pass
+    reset_raw = (norm.get("x-ratelimit-reset") or "").strip()
+    if not reset_raw:
+        try:
+            parsed = json.loads(body)
+            meta_headers = (parsed.get("error") or {}).get("metadata", {}).get("headers") or {}
+            reset_raw = str(meta_headers.get("X-RateLimit-Reset") or meta_headers.get("x-ratelimit-reset") or "").strip()
+        except Exception:
+            reset_raw = ""
+    if reset_raw:
+        try:
+            epoch = float(reset_raw)
+            if epoch > 1e12:  # OpenRouter sends millisecond timestamps.
+                epoch /= 1000.0
+            wait = epoch - now + 1.5
+            if wait > 0:
+                return min(max(wait, 5.0), 70.0)
+        except ValueError:
+            pass
+    return min(max(10.0 * (attempt + 1), 5.0), 70.0)
+
+
 def call_openrouter(
     api_key: str,
     model: str,
@@ -380,7 +415,7 @@ def call_openrouter(
     }
 
     last_err: Exception | None = None
-    for attempt in range(3):
+    for attempt in range(MAX_OPENROUTER_RETRIES + 1):
         req = urllib.request.Request(
             OPENROUTER_URL, data=data, headers=headers, method="POST"
         )
@@ -388,16 +423,20 @@ def call_openrouter(
             with urllib.request.urlopen(req, timeout=300) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
-            body = err.read().decode("utf-8", errors="replace")[:500]
-            if err.code in (429, 502, 503, 504) and attempt < 2:
-                time.sleep(2 ** (attempt + 1))
+            body = err.read().decode("utf-8", errors="replace")[:800]
+            if err.code in (429, 502, 503, 504) and attempt < MAX_OPENROUTER_RETRIES:
+                wait_s = parse_openrouter_retry_wait(dict(err.headers.items()), body, attempt)
+                print(f"OpenRouter HTTP {err.code}; waiting {wait_s:.1f}s before retry {attempt + 1}/{MAX_OPENROUTER_RETRIES}", flush=True)
+                time.sleep(wait_s)
                 last_err = RuntimeError(f"OpenRouter HTTP {err.code}: {body}")
                 continue
             raise RuntimeError(f"OpenRouter HTTP {err.code}: {body}") from err
         except (urllib.error.URLError, TimeoutError) as err:
             last_err = err
-            if attempt < 2:
-                time.sleep(2 ** (attempt + 1))
+            if attempt < MAX_OPENROUTER_RETRIES:
+                wait_s = min(5.0 * (attempt + 1), 30.0)
+                print(f"OpenRouter network error; waiting {wait_s:.1f}s before retry {attempt + 1}/{MAX_OPENROUTER_RETRIES}", flush=True)
+                time.sleep(wait_s)
                 continue
             raise RuntimeError(f"OpenRouter network error: {err}") from err
     raise RuntimeError(f"OpenRouter failed after retries: {last_err}")
@@ -461,6 +500,9 @@ def run_agent_review(
         text, finish = extract_review_text(resp)
         return text, finish, total_usage, 1
 
+    turn_delay = float(os.environ.get("TURN_DELAY_SECONDS", str(DEFAULT_TURN_DELAY_SECONDS)).strip() or DEFAULT_TURN_DELAY_SECONDS)
+    last_call_at = 0.0
+
     for turn in range(1, max_turns + 1):
         turns = turn
         allow_tools = turn < max_turns
@@ -472,6 +514,11 @@ def run_agent_review(
                     "using only what you verified in the diff and files you read."
                 ),
             })
+        if last_call_at > 0 and turn_delay > 0:
+            elapsed = time.monotonic() - last_call_at
+            if elapsed < turn_delay:
+                time.sleep(turn_delay - elapsed)
+        last_call_at = time.monotonic()
         resp = call_openrouter(
             api_key,
             model,
