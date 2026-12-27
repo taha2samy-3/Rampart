@@ -72,12 +72,12 @@ type API struct {
 	inFlight interface {
 		CountAnalysesInFlight(context.Context, time.Duration) (int, error)
 	}
-	limits         PlatformLimits  // the platform's limits, shown with the tenant's own (D233)
-	retention      RetentionConfig // D244
-	manualCooldown time.Duration   // minimum cooldown between manual analyses of an application (docs/39 Slice D)
-	feedSyncMu     sync.Mutex
-	lastFeedSyncAt time.Time
-	feedCooldown   time.Duration // minimum cooldown between global feed sync triggers (D125); defaults to 5m when zero
+	limits          PlatformLimits  // the platform's limits, shown with the tenant's own (D233)
+	retention       RetentionConfig // D244
+	manualCooldown  time.Duration   // minimum cooldown between manual analyses of an application (docs/39 Slice D)
+	feedSyncMu      sync.Mutex
+	lastFeedSyncAt  time.Time
+	feedCooldown    time.Duration // minimum cooldown between global feed sync triggers (D125); defaults to 5m when zero
 	feedCooldownSet bool
 }
 

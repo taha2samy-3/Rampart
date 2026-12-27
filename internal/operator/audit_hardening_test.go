@@ -12,7 +12,7 @@ import (
 
 func TestTenantCannotClaimReservedOrInvalidNamespaces(t *testing.T) {
 	ctx := context.Background()
-	op := operator.NewOperator(ingest.NewMemoryStore(), nil)
+	op := operator.NewOperator(ingest.NewMemoryStore(), nil, nil, nil)
 	for _, bad := range []string{"kube-system", "kube-public", "default", "rampart-system", "Bad_Name"} {
 		st, err := op.ReconcileTenant(ctx, &operator.TenantCR{
 			Metadata: operator.Metadata{Name: "acme"},
@@ -30,7 +30,7 @@ func TestTenantCannotClaimReservedOrInvalidNamespaces(t *testing.T) {
 
 func TestTenantIntegrationPackageRejectsLuaParser(t *testing.T) {
 	ctx := context.Background()
-	op := operator.NewOperator(ingest.NewMemoryStore(), nil)
+	op := operator.NewOperator(ingest.NewMemoryStore(), nil, nil, nil)
 	if _, err := op.ReconcileTenant(ctx, &operator.TenantCR{
 		Metadata: operator.Metadata{Name: "acme"},
 		Spec:     operator.TenantSpec{DisplayName: "Acme", Namespaces: []string{"acme-ns"}},

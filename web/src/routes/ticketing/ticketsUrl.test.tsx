@@ -14,6 +14,8 @@ vi.mock('@/api', async (orig) => {
   return {
     ...actual,
     listTickets: vi.fn().mockResolvedValue({
+      configured: true,
+      outbox: [],
       tickets: [
         {
           id: 't-1',

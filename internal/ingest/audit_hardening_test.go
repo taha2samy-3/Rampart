@@ -44,7 +44,7 @@ func TestTenantIntegrationPackageCannotRunLuaOrWasm(t *testing.T) {
 
 func TestHumanDecisionAfterFailsClosedAndClampsFuture(t *testing.T) {
 	tenantID, findingID := domain.NewID(), domain.NewID()
-	p := NewProcessor(&failingEventsStore{MemoryStore: NewMemoryStore(), err: errors.New("db timeout")}, nil)
+	p := NewProcessor(&failingEventsStore{MemoryStore: NewMemoryStore(), err: errors.New("db timeout")}, nil, nil, nil)
 	if !p.humanDecisionAfter(context.Background(), tenantID, findingID, time.Now().UTC().Add(-time.Hour)) {
 		t.Fatal("expected humanDecisionAfter to fail closed when GetFindingEvents errors")
 	}
@@ -56,7 +56,7 @@ func TestHumanDecisionAfterFailsClosedAndClampsFuture(t *testing.T) {
 		Actor:     "user:triager@example.com",
 		At:        time.Now().UTC().Add(-time.Minute),
 	}}
-	p2 := NewProcessor(mem, nil)
+	p2 := NewProcessor(mem, nil, nil, nil)
 	if !p2.humanDecisionAfter(context.Background(), tenantID, findingID, time.Now().UTC().Add(365*24*time.Hour)) {
 		t.Fatal("expected future-dated VEX timestamp to be clamped and blocked by prior human decision")
 	}
