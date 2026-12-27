@@ -99,4 +99,53 @@ func TestPackageLatest_OnPostgreSQL(t *testing.T) {
 	if comps, _, _ = appStore.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Search: "glibc", Limit: 10}); len(comps) != 1 || comps[0].LatestVersion != "" || comps[0].Outdated != "" {
 		t.Fatalf("a package never asked about has no latest version: %+v", comps)
 	}
+
+	// Migration 00115 + namespace-aware purl prefixes: github latest_commit survives a failed retry, and wolfi/chainguard exclude alpine.
+	save(old.Add(90*time.Minute),
+		comp("pkg:github/actions/checkout", "checkout", "a81bbbf"),
+		comp("pkg:apk/wolfi/busybox", "busybox", "1.36.1-r0"),
+		comp("pkg:apk/chainguard/openssl", "openssl", "3.3.0-r0"),
+		comp("pkg:apk/alpine/curl", "curl", "8.5.0-r0"),
+	)
+	if stale, err = sys.StalePackages(ctx, tn.ID, []string{"github", "apk/wolfi", "apk/chainguard"}, now, 10); err != nil {
+		t.Fatal(err)
+	}
+	wantStale := []string{"pkg:apk/chainguard/openssl", "pkg:apk/wolfi/busybox", "pkg:github/actions/checkout"}
+	if len(stale) != len(wantStale) || stale[0] != wantStale[0] || stale[1] != wantStale[1] || stale[2] != wantStale[2] {
+		t.Fatalf("wolfi/chainguard/github stale (alpine excluded): got %v, want %v", stale, wantStale)
+	}
+	if err := sys.SavePackageLatest(ctx, tn.ID, store.PackageLatest{PurlBase: "pkg:github/actions/checkout", Ecosystem: "github",
+		LatestVersion: "v4.2.2", LatestCommit: "11bd71901bb5b14a51823b1670d0081c744f12a0", Registry: "cluster/gh", FetchedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sys.SavePackageLatest(ctx, tn.ID, store.PackageLatest{PurlBase: "pkg:github/actions/checkout", Ecosystem: "github",
+		FetchedAt: now.Add(time.Minute), ExpiresAt: now.Add(2 * time.Hour), Error: "cluster/gh: rate limited"}); err != nil {
+		t.Fatal(err)
+	}
+	gh, err := appStore.GetPackageLatest(ctx, tn.ID, "pkg:github/actions/checkout")
+	if err != nil || gh == nil || gh.LatestVersion != "v4.2.2" || gh.LatestCommit != "11bd71901bb5b14a51823b1670d0081c744f12a0" {
+		t.Fatalf("latest_commit must survive failed retry: %+v err=%v", gh, err)
+	}
+	behind := 12
+	if err := sys.SaveVersionsPublished(ctx, tn.ID, []store.VersionPublished{{
+		PackageVersion:  store.PackageVersion{PurlBase: "pkg:github/actions/checkout", Version: "a81bbbf"},
+		PublishedAt:     &pub,
+		FetchedAt:       now,
+		ExpiresAt:       now.Add(time.Hour),
+		ResolvedTag:     "v4.1.0",
+		CompareStatus:   "behind",
+		BehindBy:        &behind,
+		ComparedAgainst: "v4.2.2",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	comps, _, err = appStore.ListInventoryComponents(ctx, tn.ID, store.ComponentQuery{Search: "checkout", Limit: 10})
+	if err != nil || len(comps) != 1 {
+		t.Fatalf("github inventory: %+v %v", comps, err)
+	}
+	gc := comps[0]
+	if gc.LatestVersion != "v4.2.2" || gc.LatestCommit != "11bd71901bb5b14a51823b1670d0081c744f12a0" ||
+		gc.InstalledTag != "v4.1.0" || gc.CompareStatus != "behind" || gc.BehindBy == nil || *gc.BehindBy != 12 || gc.Outdated != "minor" {
+		t.Fatalf("github inventory metadata: %+v", gc)
+	}
 }

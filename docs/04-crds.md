@@ -662,7 +662,7 @@ apiVersion: rampart.aspm.dev/v1alpha1
 kind: PackageRegistry
 metadata: {name: npm-internal, namespace: acme-shop}
 spec:
-  ecosystem: npm                       # npm | pypi | maven | golang | cargo | nuget | rubygems
+  ecosystem: npm                       # npm | pypi | maven | golang | cargo | nuget | rubygems | github | wolfi | chainguard
   url: https://npm.acme.example        # omitted: the public registry of the ecosystem
   internal: true                       # these packages are asked here only: their names never reach a public registry
   packages: ["@acme/*"]

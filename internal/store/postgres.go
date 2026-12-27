@@ -362,12 +362,12 @@ func (s *PostgresStore) UpsertFindings(ctx context.Context, tenantID uuid.UUID, 
 				content_hash, weak_fingerprint, first_seen, last_seen, reopened_count,
 				occurrence_count, version, created_at, updated_at, resolved_at, resolution, correlation_key,
 				risk_band, kev, epss_bucket, sla_start, sla_due_date, sla_breached_at, sla_paused_at, secret_verified,
-				lineage_key, justification, impact_statement, decision, hierarchy_path
+				lineage_key, justification, impact_statement, decision, purl_base, hierarchy_path
 			) VALUES (
 				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
 				$14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
 				$25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36,
-				$37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48,
+				$37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49,
 				COALESCE((SELECT hierarchy_path FROM application WHERE id = $6), '')
 			)
 			ON CONFLICT (tenant_id, finding_key) DO UPDATE SET
@@ -378,6 +378,7 @@ func (s *PostgresStore) UpsertFindings(ctx context.Context, tenantID uuid.UUID, 
 				-- triage columns: only an insert (a decision carried to a new finding, D57) writes them here.
 				lineage_key = COALESCE(EXCLUDED.lineage_key, finding.lineage_key),
 				location = EXCLUDED.location,
+				purl_base = COALESCE(EXCLUDED.purl_base, finding.purl_base),
 				tool_severity = EXCLUDED.tool_severity,
 				title = EXCLUDED.title,
 				description = EXCLUDED.description,
@@ -469,6 +470,10 @@ func (s *PostgresStore) UpsertFindings(ctx context.Context, tenantID uuid.UUID, 
 				r := string(*f.Resolution)
 				resolution = &r
 			}
+			var purlBase string
+			if f.Location.Package != nil {
+				purlBase = f.Location.Package.PurlBase
+			}
 			batch.Queue(query,
 				f.ID, f.TenantID, f.FindingKey, f.DedupScope, f.AssetID, f.ApplicationID, track,
 				string(f.Category), f.RuleScannerFamily, f.RuleID, f.Title, f.Description, cwes,
@@ -478,6 +483,7 @@ func (s *PostgresStore) UpsertFindings(ctx context.Context, tenantID uuid.UUID, 
 				f.OccurrenceCount, f.Version, createdAt, updatedAt, f.ResolvedAt, resolution, corr,
 				riskBand(f), f.KEV, nonEmpty(f.EPSSBucket), f.SLAStart, f.SLADue, f.SLABreachedAt, f.SLAPausedAt, f.SecretVerified,
 				nonEmpty(f.LineageKey), nonEmpty(f.Justification), nonEmpty(f.ImpactStatement), nonEmpty(f.Decision),
+				nonEmpty(purlBase),
 			)
 
 			// D19: Rule and vulnerability metadata unknown to official global feeds populate tenant-local stubs.

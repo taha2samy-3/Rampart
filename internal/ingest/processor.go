@@ -1126,11 +1126,25 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 
 // stagedRecord is what the merge and the policies read of a reported finding. The evidence is added by who stores it.
 func stagedRecord(raw domain.RawFinding, family string, fp normalize.FingerprintResult, seenAt time.Time) StagedRecord {
+	loc := raw.Location
+	if loc.Package != nil && loc.Package.Purl != "" && loc.Package.PurlBase == "" {
+		pkg := *loc.Package
+		if _, base, err := normalize.CanonicalPURL(pkg.Purl); err == nil && base != "" {
+			pkg.PurlBase = base
+			loc.Package = &pkg
+		}
+	} else if loc.Package != nil && strings.HasPrefix(loc.Package.PurlBase, "pkg:") {
+		if _, base, err := normalize.CanonicalPURL(loc.Package.PurlBase); err == nil && base != "" && base != loc.Package.PurlBase {
+			pkg := *loc.Package
+			pkg.PurlBase = base
+			loc.Package = &pkg
+		}
+	}
 	return StagedRecord{
 		ScannerFamily: family, FindingKey: fp.FindingKey, LineageKey: fp.LineageKey, Category: raw.Category, RuleID: raw.RuleID, Title: raw.Title,
-		Description: raw.Description, ToolSeverity: raw.ToolSeverity, Severity: raw.Severity, Location: raw.Location, CWEs: raw.CWEs,
+		Description: raw.Description, ToolSeverity: raw.ToolSeverity, Severity: raw.Severity, Location: loc, CWEs: raw.CWEs,
 		VulnID: canonicalVulnID(raw), CVSSVector: raw.CVSSVector, SecretVerified: raw.SecretVerified,
-		ContentHash: normalize.ComputeContentHash(raw.Title, raw.Description, raw.ToolSeverity, raw.CVSSVector, "", raw.Location.PrimaryPath()),
+		ContentHash: normalize.ComputeContentHash(raw.Title, raw.Description, raw.ToolSeverity, raw.CVSSVector, "", loc.PrimaryPath()),
 		SeenAt:      seenAt,
 	}
 }

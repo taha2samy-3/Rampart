@@ -104,27 +104,30 @@ func (s *PostgresStore) componentCounts(ctx context.Context, tenantID uuid.UUID,
 				  AND f.category NOT IN `+notVulnerabilities+`
 			)
 			SELECT a.application_id, COALESCE(pl.ecosystem, ''), CASE WHEN pl.latest_version > '' THEN c.version ELSE '' END,
-			       COALESCE(pl.latest_version, ''), COALESCE(c.licenses, '{}'), count(*), count(*) FILTER (WHERE c.direct),
+			       COALESCE(pl.latest_version, ''), COALESCE(pl.latest_commit, ''),
+			       COALESCE(pv.resolved_tag, ''), COALESCE(pv.compare_status, ''),
+			       COALESCE(c.licenses, '{}'), count(*), count(*) FILTER (WHERE c.direct),
 			       count(v.purl_base)
 			FROM latest l
 			JOIN sbom_component c ON c.sbom_id = l.id AND c.tenant_id = $1
 			JOIN asset a ON a.id = l.asset_id AND a.tenant_id = $1
 			LEFT JOIN package_latest pl ON pl.tenant_id = $1 AND pl.purl_base = c.purl_base
+			LEFT JOIN package_version_published pv ON pv.tenant_id = $1 AND pv.purl_base = c.purl_base AND pv.version = c.version
 			LEFT JOIN vulnerable v ON v.asset_id = l.asset_id AND v.track = l.track AND v.purl_base = c.purl_base
-			GROUP BY 1, 2, 3, 4, 5`, tenantID)
+			GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`, tenantID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var app *uuid.UUID
-			var ecosystem, version, latest string
+			var ecosystem, version, latest, latestCommit, resolvedTag, compareStatus string
 			var licenses []string
 			var c componentCount
-			if err := rows.Scan(&app, &ecosystem, &version, &latest, &licenses, &c.total, &c.direct, &c.vulnerable); err != nil {
+			if err := rows.Scan(&app, &ecosystem, &version, &latest, &latestCommit, &resolvedTag, &compareStatus, &licenses, &c.total, &c.direct, &c.vulnerable); err != nil {
 				return err
 			}
-			if d := registry.Outdated(ecosystem, version, latest); d != "" && d != "current" {
+			if d := registry.OutdatedWithRef(ecosystem, version, latest, latestCommit, resolvedTag, compareStatus); d != "" && d != "current" {
 				c.outdated = c.total
 			}
 			key := strings.Join(licenses, "\x00")

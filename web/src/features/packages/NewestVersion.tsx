@@ -5,10 +5,24 @@ import type { PackageVersions } from '@/api/types';
 import { absoluteDate } from '@/lib/format';
 
 const STEPS = ['major', 'minor', 'patch'];
+const GIT_SHA = /^[0-9a-fA-F]{7,40}$/;
+
+/** Shortens a long Git commit hash for compact display while preserving the full value in title attributes. */
+export const formatRefVersion = (version: string, tag?: string) => {
+  const shown = GIT_SHA.test(version) && version.length > 12 ? version.slice(0, 7) : version;
+  return tag && tag !== version ? `${shown} (${tag})` : shown;
+};
 
 /** How far the installed version is behind the newest one, in words. */
-export const behindText = (outdated: string | undefined, t: TFunction) =>
-  t(!outdated ? 'packages.notComparable' : outdated === 'current' ? 'packages.current' : STEPS.includes(outdated) ? `packages.behind_by.${outdated}` : 'packages.behind');
+export const behindText = (outdated: string | undefined, t: TFunction, meta?: { compareStatus?: string; behindBy?: number }) => {
+  if (meta?.compareStatus === 'diverged') return t('packages.diverged');
+  if (outdated === 'current') return t('packages.current');
+  if (outdated && STEPS.includes(outdated)) return t(`packages.behind_by.${outdated}`);
+  if (meta?.compareStatus === 'behind' && typeof meta.behindBy === 'number' && meta.behindBy > 0) {
+    return t('packages.commitsBehind', { count: meta.behindBy });
+  }
+  return t(!outdated ? 'packages.notComparable' : 'packages.behind');
+};
 
 /** Why the newest version is not known: nobody can be asked, nobody was, or who was asked did not say. */
 export function unknownText(p: PackageVersions, t: TFunction): string {
@@ -27,11 +41,16 @@ export function NewestVersion({ p }: { p: PackageVersions }) {
       </span>
     );
   }
+  const detail = [
+    p.latest_registry && t('packages.fromRegistry', { registry: p.latest_registry }),
+    p.latest_commit && t('packages.atCommit', { sha: p.latest_commit.slice(0, 7) }),
+  ].filter(Boolean).join(', ');
+  const behind = behindText(p.outdated, t, { compareStatus: p.compare_status, behindBy: p.behind_by });
   return (
-    <span title={p.latest_registry ? t('packages.fromRegistry', { registry: p.latest_registry }) : undefined}>
+    <span title={detail || undefined}>
       <span className="font-mono text-14 font-semibold">{p.latest_version}</span>
       <span className="text-ink-2">
-        {`, ${behindText(p.outdated, t).toLowerCase()}`}
+        {`, ${behind.toLowerCase()}`}
         {p.latest_published_at ? `, ${t('packages.published', { date: absoluteDate(p.latest_published_at) })}` : ''}
       </span>
     </span>
@@ -43,7 +62,8 @@ export function UpgradeCell({ p, fixed, compact }: { p: PackageVersions; fixed?:
   const { t } = useTranslation();
   const fix = fixed ? t('packages.fixedIn', { version: fixed }) : t('packages.noFix');
   const newest = p.latest_version;
-  const title = [newest ? `${newest}, ${behindText(p.outdated, t).toLowerCase()}` : unknownText(p, t), fix].join('. ');
+  const behind = behindText(p.outdated, t, { compareStatus: p.compare_status, behindBy: p.behind_by });
+  const title = [newest ? `${newest}, ${behind.toLowerCase()}` : unknownText(p, t), fix].join('. ');
   const current = p.outdated === 'current';
   return (
     <span className="block" title={title}>

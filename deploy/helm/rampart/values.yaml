@@ -555,7 +555,7 @@ sbomAnalyzer:
 # The package registries Rampart asks for the newest version of the packages it sees, one ClusterPackageRegistry each. It is what
 # "Newest version" shows on a finding, a vulnerability and a package. Empty: no registry is asked, and the newest version is not known.
 # Rampart sends the names of the packages to the registry, so the list is yours to fill. Without a url it is the public registry of the
-# ecosystem. ecosystem: npm | pypi | maven | golang | cargo | nuget | rubygems.
+# ecosystem. ecosystem: npm | pypi | maven | golang | cargo | nuget | rubygems | github | wolfi | chainguard.
 #   packageRegistries:
 #     - ecosystem: npm
 #     - ecosystem: golang

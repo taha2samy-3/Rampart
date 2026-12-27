@@ -64,7 +64,7 @@ func (s PackageRegistrySpec) IsEnabled() bool { return s.Enabled == nil || *s.En
 
 // PackageRegistryEcosystems are the ecosystems a registry client is built for (internal/registry); one is added here
 // with its client, never before.
-var PackageRegistryEcosystems = []string{"npm", "pypi", "maven", "golang", "cargo", "nuget", "rubygems"}
+var PackageRegistryEcosystems = []string{"npm", "pypi", "maven", "golang", "cargo", "nuget", "rubygems", "github", "wolfi", "chainguard"}
 
 const maxRegistryPackages = 100
 
@@ -85,6 +85,12 @@ func DefaultRegistryURL(ecosystem string) string {
 		return "https://api.nuget.org/v3-flatcontainer"
 	case "rubygems":
 		return "https://rubygems.org"
+	case "github":
+		return "https://api.github.com"
+	case "wolfi":
+		return "https://packages.wolfi.dev/os"
+	case "chainguard":
+		return "https://packages.cgr.dev/os"
 	default:
 		return ""
 	}

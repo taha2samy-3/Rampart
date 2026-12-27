@@ -291,7 +291,7 @@ func TestHelpers(t *testing.T) {
 	if got := redact("https://nexus.acme/a@b"); got != "https://nexus.acme/a@b" {
 		t.Errorf("redact keeps an @ in the path: %s", got)
 	}
-	for in, want := range map[string]string{"gem": "rubygems", "npm": "npm", "golang": "golang", "deb": "", "PyPI": "pypi"} {
+	for in, want := range map[string]string{"gem": "rubygems", "npm": "npm", "golang": "golang", "github": "github", "apk": "", "deb": "", "PyPI": "pypi"} {
 		if got := EcosystemOfPurlType(in); got != want {
 			t.Errorf("EcosystemOfPurlType(%s) = %s", in, got)
 		}
@@ -303,12 +303,16 @@ func TestHelpers(t *testing.T) {
 
 func TestPackageOfPurl(t *testing.T) {
 	cases := map[string]Package{
-		"pkg:npm/%40acme/core":                    {Ecosystem: "npm", Namespace: "@acme", Name: "core"},
-		"pkg:npm/lodash@4.17.21":                  {Ecosystem: "npm", Name: "lodash"},
-		"pkg:maven/junit/junit@4.13.2":            {Ecosystem: "maven", Namespace: "junit", Name: "junit"},
-		"pkg:golang/github.com/pelletier/go-toml": {Ecosystem: "golang", Namespace: "github.com/pelletier", Name: "go-toml"},
-		"pkg:gem/rake@13.4.2":                     {Ecosystem: "rubygems", Name: "rake"},
-		"pkg:pypi/six":                            {Ecosystem: "pypi", Name: "six"},
+		"pkg:npm/%40acme/core":                           {Ecosystem: "npm", Namespace: "@acme", Name: "core"},
+		"pkg:npm/lodash@4.17.21":                         {Ecosystem: "npm", Name: "lodash"},
+		"pkg:maven/junit/junit@4.13.2":                   {Ecosystem: "maven", Namespace: "junit", Name: "junit"},
+		"pkg:golang/github.com/pelletier/go-toml":        {Ecosystem: "golang", Namespace: "github.com/pelletier", Name: "go-toml"},
+		"pkg:gem/rake@13.4.2":                            {Ecosystem: "rubygems", Name: "rake"},
+		"pkg:pypi/six":                                   {Ecosystem: "pypi", Name: "six"},
+		"pkg:github/actions/checkout@v4.1.0":             {Ecosystem: "github", Namespace: "actions", Name: "checkout"},
+		"pkg:github/github/codeql-action/analyze@v3":     {Ecosystem: "github", Namespace: "github", Name: "codeql-action"},
+		"pkg:apk/wolfi/busybox@1.37.0-r2?arch=x86_64":    {Ecosystem: "wolfi", Namespace: "wolfi", Name: "busybox"},
+		"pkg:apk/chainguard/openssl@3.4.1-r1?arch=arm64": {Ecosystem: "chainguard", Namespace: "chainguard", Name: "openssl"},
 	}
 	for in, want := range cases {
 		got, ok := PackageOfPurl(in)
@@ -319,12 +323,12 @@ func TestPackageOfPurl(t *testing.T) {
 	if p, _ := PackageOfPurl("pkg:golang/github.com/pelletier/go-toml"); p.FullName() != "github.com/pelletier/go-toml" {
 		t.Errorf("Go module path %q", p.FullName())
 	}
-	for _, in := range []string{"pkg:deb/debian/glibc", "not a purl", "pkg:npm/"} {
+	for _, in := range []string{"pkg:deb/debian/glibc", "pkg:apk/alpine/curl@8.5.0-r0", "pkg:github/onlyname", "not a purl", "pkg:npm/"} {
 		if _, ok := PackageOfPurl(in); ok {
 			t.Errorf("PackageOfPurl(%q) should be refused", in)
 		}
 	}
-	if got := strings.Join(PurlTypes([]string{"npm", "rubygems"}), ","); got != "npm,gem" {
+	if got := strings.Join(PurlTypes([]string{"npm", "rubygems", "github", "wolfi", "chainguard"}), ","); got != "npm,gem,github,apk/wolfi,apk/chainguard" {
 		t.Errorf("PurlTypes = %s", got)
 	}
 }

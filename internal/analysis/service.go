@@ -29,6 +29,7 @@ import (
 	"rampart/internal/ingest"
 	"rampart/internal/integrations"
 	"rampart/internal/jobs"
+	"rampart/internal/normalize"
 	"rampart/internal/schedule"
 	"rampart/internal/store"
 	"rampart/internal/telemetry"
@@ -716,7 +717,12 @@ func attach(found []domain.RawFinding, comps []domain.SBOMComponent) []domain.Ra
 		if !ok {
 			continue
 		}
-		pkg.Purl, pkg.ComponentName, pkg.InstalledVersion = c.Purl, c.Name, c.Version
+		pkg.Purl, pkg.PurlBase, pkg.ComponentName, pkg.InstalledVersion = c.Purl, c.PurlBase, c.Name, c.Version
+		if pkg.PurlBase == "" && pkg.Purl != "" {
+			if _, base, err := normalize.CanonicalPURL(pkg.Purl); err == nil {
+				pkg.PurlBase = base
+			}
+		}
 	}
 	return found
 }
