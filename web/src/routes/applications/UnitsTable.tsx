@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -6,11 +7,33 @@ import type { HierarchyUnit } from '@/api/types';
 import { BandMixBar, BandShape, BAND_TEXT_CLASS, EmptyState, ProblemMessage, ScoreBar, Skeleton, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { openText, worstBand } from '@/lib/apps';
 import { cn } from '@/lib/cn';
+import { FloatingSummaryCard, UnitSummaryCard } from './SummaryCards';
 
 /** The units of the organisation as a tree, each with the open findings of everything under it (docs/06 section 2, D244). */
 export function UnitsTable() {
   const { t } = useTranslation();
   const q = useQuery({ queryKey: qk.hierarchy(), queryFn: ({ signal }) => listHierarchy(signal) });
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const show = (id: string) => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    setHoveredId(id);
+  };
+  const scheduleHide = () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setHoveredId(null), 120);
+  };
+  const keepOpen = () => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
+
   if (q.isPending) {
     return (
       <div aria-busy="true" aria-label={t('common.loading')}>
@@ -25,36 +48,48 @@ export function UnitsTable() {
   // The server sorts by path, so a unit comes right after its parent. The bars share one scale: that of the largest root.
   const units = q.data;
   const max = Math.max(1, ...units.map((u) => u.open.critical + u.open.high + u.open.medium + u.open.low));
+  const hovered = hoveredId ? units.find((u) => u.id === hoveredId) ?? null : null;
   return (
-    <Table aria-label={t('units.tableLabel')}>
-      <colgroup>
-        <col />
-        <col className="w-[126px] @max-[594px]/list:hidden" />
-        <col className="w-[274px] @max-[800px]/list:hidden" />
-        <col className="w-[194px]" />
-        <col className="w-[126px] @max-[594px]/list:hidden" />
-      </colgroup>
-      <THead className="sticky top-0 z-10">
-        <tr>
-          <Th>{t('units.colUnit')}</Th>
-          <Th align="end" className="@max-[594px]/list:hidden">{t('units.colApps')}</Th>
-          <Th className="@max-[800px]/list:hidden">{t('apps.colOpen')}</Th>
-          <Th>{t('apps.colRisk')}</Th>
-          <Th align="end" className="@max-[594px]/list:hidden">{t('apps.colBreached')}</Th>
-        </tr>
-      </THead>
-      <TBody>{units.map((u) => <UnitRow key={u.id} unit={u} max={max} />)}</TBody>
-    </Table>
+    <>
+      <Table aria-label={t('units.tableLabel')}>
+        <colgroup>
+          <col />
+          <col className="w-[126px] @max-[594px]/list:hidden" />
+          <col className="w-[274px] @max-[800px]/list:hidden" />
+          <col className="w-[194px]" />
+          <col className="w-[126px] @max-[594px]/list:hidden" />
+        </colgroup>
+        <THead className="sticky top-0 z-10">
+          <tr>
+            <Th>{t('units.colUnit')}</Th>
+            <Th align="end" className="@max-[594px]/list:hidden">{t('units.colApps')}</Th>
+            <Th className="@max-[800px]/list:hidden">{t('apps.colOpen')}</Th>
+            <Th>{t('apps.colRisk')}</Th>
+            <Th align="end" className="@max-[594px]/list:hidden">{t('apps.colBreached')}</Th>
+          </tr>
+        </THead>
+        <TBody>
+          {units.map((u) => (
+            <UnitRow key={u.id} unit={u} max={max} onHover={() => show(u.id)} onLeave={scheduleHide} />
+          ))}
+        </TBody>
+      </Table>
+      {hovered && (
+        <FloatingSummaryCard label={t('units.summaryLabel')} onMouseEnter={keepOpen} onMouseLeave={scheduleHide}>
+          <UnitSummaryCard unit={hovered} maxOpen={max} />
+        </FloatingSummaryCard>
+      )}
+    </>
   );
 }
 
-function UnitRow({ unit: u, max }: { unit: HierarchyUnit; max: number }) {
+function UnitRow({ unit: u, max, onHover, onLeave }: { unit: HierarchyUnit; max: number; onHover: () => void; onLeave: () => void }) {
   const { t } = useTranslation();
   const depth = u.path.split('.').length - 1;
   const text = openText(u.open, t);
   const band = worstBand(u.open);
   return (
-    <Tr className="h-[53px] align-middle">
+    <Tr className="h-[53px] align-middle" onMouseEnter={onHover} onMouseLeave={onLeave} onFocus={onHover} onBlur={onLeave}>
       <Td className="py-0">
         <div style={{ paddingInlineStart: `${Math.min(depth, 8) * 20}px` }}>
           <Link

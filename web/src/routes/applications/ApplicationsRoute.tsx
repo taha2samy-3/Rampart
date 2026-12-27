@@ -1,5 +1,5 @@
 import { PageTitle } from '@/app/PageTitle';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -9,10 +9,13 @@ import { BandMixBar, BandShape, BAND_TEXT_CLASS, EmptyState, ProblemMessage, Sco
 import { groupByRepository, openText, whereText, worstBand } from '@/lib/apps';
 import { cn } from '@/lib/cn';
 import { absoluteDate, shortAge } from '@/lib/format';
+import { AppSummaryCard, FloatingSummaryCard } from './SummaryCards';
 import { UnitsTable } from './UnitsTable';
+import { UnitsTree } from './UnitsTree';
 
 export interface ApplicationsSearch {
   group?: 'repository' | 'unit';
+  view?: 'table' | 'tree';
 }
 
 /**
@@ -28,16 +31,36 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
   }, [t]);
   const q = useQuery({ queryKey: qk.applications.list(), queryFn: ({ signal }) => listApplications(signal) });
   const rows = q.data ?? [];
+  const [hoveredAppId, setHoveredAppId] = useState<string | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showApp = (id: string) => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    setHoveredAppId(id);
+  };
+  const scheduleHideApp = () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setHoveredAppId(null), 120);
+  };
+  const keepAppOpen = () => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
   // one scale for every row, so the bars compare across applications (D93)
   const grouped = search.group === 'repository';
   const maxOpen = Math.max(1, ...rows.map((a) => a.open.critical + a.open.high + a.open.medium + a.open.low));
+  const hoveredApp = search.group !== 'unit' && hoveredAppId ? rows.find((a) => a.id === hoveredAppId) ?? null : null;
 
   const open = (id: string) => void navigate({ to: '/applications/$id', params: { id } });
 
   const hasRepos = rows.some((a) => a.repository);
   let body: React.ReactNode;
   if (search.group === 'unit') {
-    body = <UnitsTable />;
+    body = search.view === 'tree' ? <UnitsTree /> : <UnitsTable />;
   } else if (q.isPending) {
     body = (
       <div aria-busy="true" aria-label={t('common.loading')}>
@@ -84,14 +107,14 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
                 </th>
               </tr>
               {g.apps.map((a) => (
-                <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} />
+                <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} onHover={() => showApp(a.id)} onLeave={scheduleHideApp} />
               ))}
             </TBody>
           ))
         ) : (
           <TBody>
             {rows.map((a) => (
-              <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} />
+              <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} onHover={() => showApp(a.id)} onLeave={scheduleHideApp} />
             ))}
           </TBody>
         )}
@@ -102,26 +125,55 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
     <div className="@container/list flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-rule px-4 py-2">
         <PageTitle nav="applications">{t('apps.title')}</PageTitle>
-        <span className="flex items-center gap-2 whitespace-nowrap text-15">
-          <span aria-hidden="true">{t('apps.groupBy')}</span>
-          <Select
-            label={t('apps.groupBy')}
-            value={search.group ?? ''}
-            onValueChange={(v) => void navigate({ to: '/applications', search: { group: (v || undefined) as ApplicationsSearch['group'] }, replace: true })}
-            options={[
-              { value: '', label: t('apps.groupNone') },
-              ...(hasRepos || grouped ? [{ value: 'repository', label: t('apps.groupRepo') }] : []),
-              { value: 'unit', label: t('apps.groupUnit') },
-            ]}
-          />
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          {search.group === 'unit' && (
+            <div role="group" aria-label={t('units.viewLabel')} className="inline-flex overflow-hidden rounded border border-rule">
+              {(['table', 'tree'] as const).map((mode) => {
+                const active = (search.view ?? 'table') === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => void navigate({ to: '/applications', search: { group: 'unit', view: mode === 'tree' ? 'tree' : undefined }, replace: true })}
+                    className={cn(
+                      'cursor-pointer px-2.5 py-1 text-14 focus-visible:outline-offset-[-2px]',
+                      active ? 'bg-chrome font-medium text-ink' : 'bg-surface text-ink-2 hover:bg-chrome hover:text-ink',
+                      mode === 'tree' && 'border-s border-rule',
+                    )}
+                  >
+                    {mode === 'table' ? t('units.viewTable') : t('units.viewTree')}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <span className="flex items-center gap-2 whitespace-nowrap text-15">
+            <span aria-hidden="true">{t('apps.groupBy')}</span>
+            <Select
+              label={t('apps.groupBy')}
+              value={search.group ?? ''}
+              onValueChange={(v) => void navigate({ to: '/applications', search: { group: (v || undefined) as ApplicationsSearch['group'], view: v === 'unit' ? search.view : undefined }, replace: true })}
+              options={[
+                { value: '', label: t('apps.groupNone') },
+                ...(hasRepos || grouped ? [{ value: 'repository', label: t('apps.groupRepo') }] : []),
+                { value: 'unit', label: t('apps.groupUnit') },
+              ]}
+            />
+          </span>
+        </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">{body}</div>
+      {hoveredApp && (
+        <FloatingSummaryCard label={t('apps.summaryLabel')} onMouseEnter={keepAppOpen} onMouseLeave={scheduleHideApp}>
+          <AppSummaryCard app={hoveredApp} maxOpen={maxOpen} />
+        </FloatingSummaryCard>
+      )}
     </div>
   );
 }
 
-function AppRow({ app, maxOpen, onOpen }: { app: AppSummary; maxOpen: number; onOpen: () => void }) {
+function AppRow({ app, maxOpen, onOpen, onHover, onLeave }: { app: AppSummary; maxOpen: number; onOpen: () => void; onHover: () => void; onLeave: () => void }) {
   const { t } = useTranslation();
   const text = openText(app.open, t);
   const where = whereText(app, t);
@@ -129,6 +181,10 @@ function AppRow({ app, maxOpen, onOpen }: { app: AppSummary; maxOpen: number; on
     <Tr
       tabIndex={0}
       onClick={onOpen}
+      onMouseEnter={onHover}
+      onMouseLeave={onLeave}
+      onFocus={onHover}
+      onBlur={onLeave}
       onKeyDown={(e) => {
         if (e.key === 'Enter') onOpen();
       }}
