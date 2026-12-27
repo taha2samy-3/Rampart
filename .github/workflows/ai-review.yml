@@ -32,9 +32,9 @@ concurrency:
 
 jobs:
   review:
-    name: Qwen AI Review
+    name: Qwen Full-Repo AI Review
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     if: >-
       (
         github.event_name == 'issue_comment' &&
@@ -54,10 +54,19 @@ jobs:
       )
 
     steps:
-      # Always check out the trusted default branch (never untrusted PR head code)
-      # so OPENROUTER_API_KEY is never exposed to modified scripts or workflows.
+      # Always run hack/ai-review.py from the trusted default branch (main).
       - name: Checkout trusted review script
         uses: actions/checkout@v4
+
+      # Check out the PR head as static files ONLY (no credentials persisted, no PR code executed).
+      # The reviewer reads full files and searches callers across the entire repository via read-only tools.
+      - name: Checkout PR head (read-only static files)
+        uses: actions/checkout@v4
+        with:
+          path: pr-repo
+          ref: refs/pull/${{ github.event.issue.number || inputs.pr_number }}/head
+          fetch-depth: 1
+          persist-credentials: false
 
       - name: React to /test comment
         if: github.event_name == 'issue_comment'
@@ -73,10 +82,13 @@ jobs:
             "https://api.github.com/repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" \
             -d '{"content":"eyes"}' >/dev/null || true
 
-      - name: Run OpenRouter Qwen PR review
+      - name: Run full-repo OpenRouter Qwen PR review
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_MODEL: ${{ inputs.model || vars.OPENROUTER_MODEL || 'qwen/qwen4-max' }}
+          REASONING_EFFORT: ${{ vars.OPENROUTER_REASONING_EFFORT || 'medium' }}
+          MAX_TOOL_TURNS: ${{ vars.OPENROUTER_MAX_TURNS || '18' }}
+          REPO_ROOT: pr-repo
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
