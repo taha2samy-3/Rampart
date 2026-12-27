@@ -116,8 +116,9 @@ func (a *API) humanDecisionAfter(r *http.Request, tenantID, id uuid.UUID, t time
 		slog.Warn("VEX import skipped finding: could not read finding events", "finding", id, "err", err)
 		return true
 	}
-	if now := time.Now().UTC(); t.After(now) {
-		t = now
+	// Treat a future-dated VEX timestamp (beyond minor clock skew) as untrusted so it can never outrank a human decision.
+	if t.After(time.Now().UTC().Add(5 * time.Minute)) {
+		t = time.Time{}
 	}
 	for _, e := range evs {
 		if strings.HasPrefix(e.Actor, "user:") && e.Type == "state_changed" && (t.IsZero() || e.At.After(t)) {
