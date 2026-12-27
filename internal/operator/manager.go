@@ -389,6 +389,9 @@ func (k *kube) requestsInTenantNamespaces(ctx context.Context, gvk schema.GroupV
 // secret-reader ClusterRole to the operator inside each (D1, doc 04: "created if missing").
 func (k *kube) ensureTenantNamespaces(ctx context.Context, t *TenantCR) error {
 	for _, name := range t.Spec.Namespaces {
+		if err := domain.ValidateTenantNamespace(name, k.cfg.ServiceAccountNamespace); err != nil {
+			return err
+		}
 		ns := &corev1.Namespace{}
 		if err := k.reader.Get(ctx, types.NamespacedName{Name: name}, ns); apierrors.IsNotFound(err) {
 			ns = &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{

@@ -51,10 +51,10 @@ export function DialogContent({
       </D.Close>
       <D.Content
         className={cn(
-          'fixed z-50 flex flex-col border border-rule bg-surface text-ink shadow-xl',
+          'fixed z-50 flex flex-col overflow-hidden border border-rule bg-surface text-ink shadow-xl',
           sheet
             ? 'inset-y-0 start-0 w-[320px] max-w-[90vw] border-y-0 border-s-0'
-            : 'start-1/2 top-1/2 max-h-[90vh] w-[503px] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-ctl rtl:translate-x-1/2',
+            : 'start-1/2 top-1/2 max-h-[min(90vh,calc(100dvh-2rem))] w-[503px] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-ctl rtl:translate-x-1/2',
           className,
         )}
       >
@@ -65,7 +65,7 @@ export function DialogContent({
             <IconButton label={closeLabel}><IconX /></IconButton>
           </D.Close>
         </div>
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {description ? (
             <D.Description className="mb-3 text-15 text-ink-2">{description}</D.Description>
           ) : (

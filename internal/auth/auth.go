@@ -350,27 +350,16 @@ func (a *Authenticator) authenticateSession(r *http.Request) (*ContextUser, erro
 }
 
 // Middleware creates an HTTP middleware that extracts and validates the token.
-// Rejects unauthenticated requests with 401 Unauthorized (eliminating blind tenant trust).
-func (a *Authenticator) Middleware(allowUnauthenticated bool) func(http.Handler) http.Handler {
+// Always rejects unauthenticated requests with 401 Unauthorized.
+func (a *Authenticator) Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			user, err := a.AuthenticateRequest(r)
 			if err != nil {
-				if allowUnauthenticated {
-					// Only for purely local bootstrapping when explicitly permitted
-					tenantID := uuid.MustParse("01931f6a-0000-7000-8000-000000000000")
-					user = &ContextUser{
-						Subject:  "anonymous-local",
-						TenantID: tenantID,
-						Role:     RoleAdmin,
-						Scopes:   []string{"*"},
-					}
-				} else {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusUnauthorized)
-					_, _ = w.Write([]byte(`{"type":"https://rampart.aspm.dev/problems/unauthorized","title":"Authentication required"}`))
-					return
-				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"type":"https://rampart.aspm.dev/problems/unauthorized","title":"Authentication required"}`))
+				return
 			}
 
 			ctx := context.WithValue(r.Context(), authContextKey{}, user)

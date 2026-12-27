@@ -189,7 +189,14 @@ func (s *Service) runPolicy(ctx context.Context, args jobs.AnalyzeSBOMArgs, atte
 	settle := func(state domain.AnalysisState, why string) error {
 		now := s.now()
 		rec.State, rec.Error, rec.FinishedAt = state, why, &now
-		return s.save(ctx, rec)
+		saved, err := s.saveNotRunning(ctx, rec)
+		if err != nil {
+			return err
+		}
+		if !saved {
+			s.log.Warn("analysis: skipping policy settle because another attempt is running", "sbom", args.SBOMID, "policy", ref.Name)
+		}
+		return nil
 	}
 	var policy *componentpolicy.Policy // nil: gone or switched off, so nothing matches
 	for _, p := range policies {
@@ -217,14 +224,19 @@ func (s *Service) runPolicy(ctx context.Context, args jobs.AnalyzeSBOMArgs, atte
 	if moot != "" {
 		return settle(domain.AnalysisCancelled, moot)
 	}
-	started := s.now()
+	started := s.now().Truncate(time.Microsecond)
 	rec.State, rec.StartedAt, rec.Components = domain.AnalysisRunning, &started, len(comps)
 	running := rec
 	if before != nil {
 		running.InputDigest = before.InputDigest // until the merge is done, a retry must still see what was there before
 	}
-	if err := s.save(ctx, running); err != nil {
+	saved, err := s.saveNotRunning(ctx, running)
+	if err != nil {
 		return err
+	}
+	if !saved {
+		s.log.Warn("analysis: skipping policy run because another attempt is already running", "sbom", args.SBOMID, "policy", ref.Name)
+		return nil
 	}
 	fail := func(stage string, cause error) error {
 		if before != nil && attempt < maxAttempts {
@@ -262,6 +274,14 @@ func (s *Service) runPolicy(ctx context.Context, args jobs.AnalyzeSBOMArgs, atte
 		}
 	}
 	rec.Findings = len(found)
+	owned, oerr := s.checkRunningOwner(ctx, args.TenantID, args.SBOMID, ref, started)
+	if oerr != nil {
+		return fail("merge", oerr)
+	}
+	if !owned {
+		s.log.Warn("analysis: skipping policy merge because claim was replaced by a newer attempt", "sbom", args.SBOMID, "policy", ref.Name)
+		return nil
+	}
 	res, run, err := s.merge(ctx, src, sbom, ref, found, rulesChanged)
 	if err != nil {
 		return fail("merge", err)
@@ -269,8 +289,13 @@ func (s *Service) runPolicy(ctx context.Context, args jobs.AnalyzeSBOMArgs, atte
 	rec.Created, rec.Closed = res.Stats.Created, res.Stats.Closed
 	finished := s.now()
 	rec.State, rec.FinishedAt = domain.AnalysisCompleted, &finished
-	if err := s.save(ctx, rec); err != nil {
+	saved, err = s.saveFenced(ctx, rec, started)
+	if err != nil {
 		return err
+	}
+	if !saved {
+		s.log.Warn("analysis: skipping policy completion write because claim was replaced by a newer attempt", "sbom", args.SBOMID, "policy", ref.Name)
+		return nil
 	}
 	msg := fmt.Sprintf("Evaluated %d components: %d %s, %d new, %d no longer matching", rec.Components, rec.Findings, plural(rec.Findings, "match", "matches"), rec.Created, rec.Closed)
 	if policy == nil {

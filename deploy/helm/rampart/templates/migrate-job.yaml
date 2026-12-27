@@ -14,11 +14,16 @@ metadata:
   annotations:
     "helm.sh/hook": pre-upgrade
     "helm.sh/hook-weight": "1"
+    # Keep failed hook Jobs until the next upgrade so migration logs remain inspectable.
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
   {{- end }}
 spec:
-  # The database may still be starting (bundled CNPG): keep retrying.
-  backoffLimit: 30
+  # Bound retries and total runtime so a wedged migration cannot outlive Helm's timeout for hours.
+  # Configurable via .Values.migrate for large tenants running long backfills.
+  backoffLimit: {{ .Values.migrate.backoffLimit | default 6 }}
+  {{- if .Values.migrate.activeDeadlineSeconds }}
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  {{- end }}
   ttlSecondsAfterFinished: 86400
   template:
     metadata:

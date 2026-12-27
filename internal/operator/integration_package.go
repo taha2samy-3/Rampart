@@ -56,6 +56,9 @@ func (r *IntegrationPackageReconciler) Reconcile(ctx context.Context, cr *Policy
 	raw, _ := json.Marshal(cr.Spec)
 	rec := domain.IntegrationPackageRecord{TenantID: tenant.ID, Name: cr.Metadata.Name, Spec: raw, Generation: cr.Metadata.Generation}
 	spec, perr := declarative.Parse(raw)
+	if perr == nil && spec != nil && spec.Kind == "parser" && !declarative.TenantParserRuntimes[spec.Runtime] {
+		perr = fmt.Errorf("%w: runtime %q is for cluster-scoped parsers (ClusterParser), which the platform administrator installs; a tenant's IntegrationPackage parser uses mapping", declarative.ErrInvalid, spec.Runtime)
+	}
 	if spec != nil {
 		rec.Kind, rec.Runtime, rec.Version = spec.Kind, spec.Runtime, spec.Version
 	} else {

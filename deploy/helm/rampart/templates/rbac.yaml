@@ -12,7 +12,7 @@ metadata:
 {{- end }}
 {{- /*
 D1: only the operator and the collector talk to the Kubernetes API. Secrets are never readable cluster-wide:
-the operator creates a Role per tenant namespace and may bind only the reader ClusterRole below.
+the operator creates a RoleBinding per tenant namespace and may bind only the reader ClusterRole below.
 */}}
 {{- if .Values.operator.enabled }}
 ---
@@ -25,7 +25,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: [secrets]
-    verbs: [get, list, watch]
+    verbs: [get] # uncached by-name Get only (apiSecretProvider); never list or watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -50,9 +50,11 @@ rules:
     resources: [leases]
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [rbac.authorization.k8s.io]
-    resources: [roles, rolebindings]
-    verbs: [get, list, watch, create, update, patch, delete]
-  # The operator may grant only the secret-reader role, and only inside tenant namespaces.
+    resources: [rolebindings]
+    verbs: [get, list, watch, create, update, patch]
+  # The operator may bind only the tenant-secret-reader ClusterRole. Note: Kubernetes RBAC cannot
+  # namespace-scope clusterroles/bind in a ClusterRole, so Tenant namespace validation (domain.ValidateTenantNamespace)
+  # enforces that bindings are created only in validated tenant namespaces (never system or Rampart's own namespace).
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterroles]
     verbs: [bind]

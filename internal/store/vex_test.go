@@ -142,7 +142,7 @@ func TestVEX_ImportDecidesFindingsAndExportRoundTrips(t *testing.T) {
 	if _, stale := imp(sara, "", openvex(past, stmt(cveB, "pkg:npm/express", "fixed", ""))); stale.Stale != 1 || stale.Applied != 0 || h.finding(f2.ID).State != domain.StateUnderInvestigation {
 		t.Fatalf("stale: %+v", stale)
 	}
-	later := now.Add(time.Hour).Format(time.RFC3339)
+	later := now.Add(10 * time.Second).Format(time.RFC3339) // newer than the triage event, within the 5m clock-skew guard
 	if _, fresh := imp(sara, "", openvex(later, stmt(cveB, "pkg:npm/express", "fixed", ""))); fresh.Applied != 1 || h.finding(f2.ID).State != domain.StateFixed {
 		t.Fatalf("newer: %+v", fresh)
 	}

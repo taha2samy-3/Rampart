@@ -82,7 +82,7 @@ func TestRequireRoleMiddleware(t *testing.T) {
 		Role:     auth.RoleAdmin,
 	})
 
-	handler := authn.Middleware(false)(auth.RequireRole(auth.RoleAdmin, func(w http.ResponseWriter, r *http.Request) {
+	handler := authn.Middleware()(auth.RequireRole(auth.RoleAdmin, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("admin-access-granted"))
 	}))
@@ -139,7 +139,7 @@ func TestGenerateTokenAndTenantExtraction(t *testing.T) {
 	rec := httptest.NewRecorder()
 
 	var extractedTenant uuid.UUID
-	handler := authn.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := authn.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tid, terr := auth.TenantFromContext(r.Context())
 		if terr != nil {
 			t.Errorf("expected valid tenant from context: %v", terr)

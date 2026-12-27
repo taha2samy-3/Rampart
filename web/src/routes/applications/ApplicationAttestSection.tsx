@@ -6,6 +6,7 @@ import { Button, EmptyState, ProblemMessage, Skeleton, Table, TBody, Td, Th, THe
 import { useAccess } from '@/app/useAccess';
 import { AttestDialog } from '../compliance/ComplianceRoute';
 import { absoluteDate } from '@/lib/format';
+import { externalURL } from '@/lib/nav';
 
 const READING: Record<string, string> = {
   clear: 'Met',
@@ -134,8 +135,10 @@ function TicketCell({ control, mayRetry, busy, onRetry }: { control: ControlStat
   const t = a?.ticket;
   if (!a || a.status !== 'passed') return <span>—</span>;
   if (!t) return <span title="A ticket is opened 14 days before it ends, when the tenant has a tracker">Not yet</span>;
-  if (t.status === 'opened')
-    return t.url ? <a href={t.url} className="text-accent underline" target="_blank" rel="noreferrer">{t.ref || 'Open ticket'}</a> : <span>{t.ref}</span>;
+  if (t.status === 'opened') {
+    const href = externalURL(t.url);
+    return href ? <a href={href} className="text-accent underline" target="_blank" rel="noreferrer">{t.ref || 'Open ticket'}</a> : <span>{t.ref}</span>;
+  }
   if (t.status === 'closed') return <span>Closed (renewed)</span>;
   if (t.status === 'reserved') return <span>Opening…</span>;
   return (

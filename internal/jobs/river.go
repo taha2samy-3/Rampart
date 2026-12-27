@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
@@ -17,8 +16,6 @@ var (
 	// ErrNoHandler fails a job instead of acknowledging work nobody did: River retries it
 	// (25 attempts) until a handler is registered.
 	ErrNoHandler = errors.New("jobs: no handler registered for this job kind")
-
-	ErrConcurrencyLimitExceeded = errors.New("jobs: tenant queue concurrency limit exceeded")
 )
 
 // RiverQueue implements JobQueue on top of River (D2, D4, D25).
@@ -164,66 +161,9 @@ func (q *RiverQueue) RetryJobTx(ctx context.Context, tx pgx.Tx, id int64) error 
 	return err
 }
 
-// AcquireTenantSlot enforces per-tenant queue concurrency using the tenant_queue_limit semaphore (D25 line 434).
-func AcquireTenantSlot(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, queueName string) (func(), error) {
-	if pool == nil || tenantID == uuid.Nil {
-		return func() {}, nil
-	}
-
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("jobs: failed to begin semaphore transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	// Ensure tenant_queue_limit row exists
-	ensureQuery := `
-		INSERT INTO tenant_queue_limit (tenant_id, queue_name, max_concurrency, current_concurrency)
-		VALUES ($1, $2, 5, 0)
-		ON CONFLICT (tenant_id, queue_name) DO NOTHING`
-	if _, err := tx.Exec(ctx, ensureQuery, tenantID, queueName); err != nil {
-		return nil, fmt.Errorf("jobs: failed to ensure semaphore entry: %w", err)
-	}
-
-	var maxConcurrency, currentConcurrency int
-	lockQuery := `
-		SELECT max_concurrency, current_concurrency
-		FROM tenant_queue_limit
-		WHERE tenant_id = $1 AND queue_name = $2
-		FOR UPDATE`
-	if err := tx.QueryRow(ctx, lockQuery, tenantID, queueName).Scan(&maxConcurrency, &currentConcurrency); err != nil {
-		return nil, fmt.Errorf("jobs: failed to lock tenant semaphore: %w", err)
-	}
-
-	if currentConcurrency >= maxConcurrency {
-		return nil, ErrConcurrencyLimitExceeded
-	}
-
-	// Increment
-	incQuery := `
-		UPDATE tenant_queue_limit
-		SET current_concurrency = current_concurrency + 1
-		WHERE tenant_id = $1 AND queue_name = $2`
-	if _, err := tx.Exec(ctx, incQuery, tenantID, queueName); err != nil {
-		return nil, fmt.Errorf("jobs: failed to acquire concurrency slot: %w", err)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("jobs: failed to commit concurrency acquisition: %w", err)
-	}
-
-	release := func() {
-		relCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		decQuery := `
-			UPDATE tenant_queue_limit
-			SET current_concurrency = GREATEST(0, current_concurrency - 1)
-			WHERE tenant_id = $1 AND queue_name = $2`
-		_, _ = pool.Exec(relCtx, decQuery, tenantID, queueName)
-	}
-
-	return release, nil
-}
+// Note (D25): the former AcquireTenantSlot helper was removed because it had no callers, ran without
+// RLS tenant context, and leaked durable semaphore counts on worker crashes. Per-tenant queue fairness
+// must be implemented with leased rows keyed by River job id (with heartbeat/expiry and Housekeeping cleanup).
 
 // ParseMaxAttempts is the River retry budget of a parse job (D17: 25 with exponential backoff).
 const ParseMaxAttempts = 25

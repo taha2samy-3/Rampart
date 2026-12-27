@@ -100,6 +100,10 @@ func (s *parserSet) compileParser(name string, raw []byte, cluster bool) (integr
 	if cluster && (runtime == "wasm" || runtime == "lua") {
 		return integrations.NewInstalledParser(name, raw)
 	}
+	// Defense in depth (docs/34 F14): a tenant-scoped parser is data only; never execute lua, wasm, or native engines for a tenant.
+	if !cluster && runtime != "" && runtime != "mapping" && runtime != "declarative" {
+		return nil, fmt.Errorf("parser runtime %q requires a cluster-scoped parser (ClusterParser)", runtime)
+	}
 	switch runtime {
 	case "native":
 		engine := native
@@ -170,6 +174,9 @@ func (s *parserSet) tenantAndCluster(ctx context.Context, tenantID uuid.UUID) (t
 			for _, p := range list {
 				if p.Kind != "parser" || p.Error != "" {
 					continue
+				}
+				if !tenantRuntimeAllowed(p.Spec) {
+					continue // a tenant's IntegrationPackage parser is data (mapping); code and scripts are for ClusterParser (docs/34 F14)
 				}
 				key := "pkg/" + tenantID.String() + "/" + p.Name
 				if c, ok := s.cache[key]; ok && c.updated.Equal(p.UpdatedAt) {

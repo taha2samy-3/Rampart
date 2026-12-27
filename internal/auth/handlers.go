@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"rampart/internal/domain"
 	"rampart/internal/httpjson"
@@ -314,15 +315,12 @@ func (h *Handlers) login(w http.ResponseWriter, r *http.Request) {
 			problem(w, r, http.StatusBadRequest, "bad-request", "Identity provider OIDC configuration is incomplete", "")
 			return
 		}
-		scheme := "http"
-		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-			scheme = "https"
+		base := h.canonicalBaseURL(r)
+		if base == "" {
+			problem(w, r, http.StatusBadRequest, "validation", "Cannot determine server base URL", "Configure server.publicUrl.")
+			return
 		}
-		host := r.Host
-		if fwd := r.Header.Get("X-Forwarded-Host"); fwd != "" {
-			host = fwd
-		}
-		redirectURL := fmt.Sprintf("%s://%s/auth/oidc/%s/callback", scheme, host, idp)
+		redirectURL := base + "/auth/oidc/" + url.PathEscape(idp) + "/callback"
 		oidcClient = h.getOrInitOIDCClient(idpObj, redirectURL)
 	} else {
 		problem(w, r, http.StatusNotFound, "not-found", "Unknown sign-in method", "")
@@ -412,15 +410,12 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 			loginError(w, r, "no_access")
 			return
 		}
-		scheme := "http"
-		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-			scheme = "https"
+		base := h.canonicalBaseURL(r)
+		if base == "" {
+			loginError(w, r, "invalid_host")
+			return
 		}
-		host := r.Host
-		if fwd := r.Header.Get("X-Forwarded-Host"); fwd != "" {
-			host = fwd
-		}
-		redirectURL := fmt.Sprintf("%s://%s/auth/oidc/%s/callback", scheme, host, idpParam)
+		redirectURL := base + "/auth/oidc/" + url.PathEscape(idpParam) + "/callback"
 		oidcClient = h.getOrInitOIDCClient(idpObj, redirectURL)
 	} else {
 		http.NotFound(w, r)
@@ -537,16 +532,30 @@ func (h *Handlers) switchTenant(w http.ResponseWriter, r *http.Request) {
 	}
 	// The new session keeps the identity provider link, so the provider can still end it and logout still reaches
 	// the provider (D199). It keeps the groups too: only people of a server-wide provider can switch (D212), and that
-	// provider's groups mean the same in every tenant.
+	// provider's groups mean the same in every tenant. Enforce D212 here rather than trusting the comment.
 	p, err := h.Sessions.Principal(r)
 	if err != nil || p.Session.ID != u.SessionID {
 		problem(w, r, http.StatusUnauthorized, "unauthorized", "The session ended", "Sign in again.")
 		return
 	}
+	groups := p.Session.Groups
+	if p.Session.IdP.Name != "" {
+		if h.IdPs == nil {
+			problem(w, r, http.StatusForbidden, "forbidden", "Cannot verify session identity provider scope", "")
+			return
+		}
+		idpObj, ierr := h.IdPs.GetIdentityProvider(r.Context(), nil, p.Session.IdP.Name)
+		if ierr != nil || idpObj == nil || idpObj.TenantID != nil || (p.Session.IdP.ID != uuid.Nil && idpObj.ID != p.Session.IdP.ID) {
+			// A tenant-scoped provider's groups must never carry into another tenant (D212),
+			// even if the tenant named its provider "default".
+			problem(w, r, http.StatusForbidden, "forbidden", "Sessions from a tenant-scoped identity provider cannot switch tenant", "")
+			return
+		}
+	}
 	idToken, _ := h.Sessions.OpenIDToken(p.Session)
 	// The session keeps its end and its idle timeout: changing tenant is not a sign-in, so it gives no more time (D227).
 	limits := SessionLimits{Idle: p.Session.Idle, Absolute: p.Session.ExpiresAt.Sub(h.Sessions.now())}
-	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, u.UserID, p.Session.IdP, idToken, p.Session.Groups, limits)
+	value, rec, err := h.Sessions.CreateFederated(r.Context(), tenant.ID, u.UserID, p.Session.IdP, idToken, groups, limits)
 	if err != nil {
 		problem(w, r, http.StatusInternalServerError, "internal", "Cannot switch tenant", "")
 		return
@@ -721,10 +730,33 @@ func (h *Handlers) localLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
+	if len(s) <= n {
+		return s
 	}
-	return s
+	i := n
+	for i > 0 && !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return s[:i]
+}
+
+func (h *Handlers) canonicalBaseURL(r *http.Request) string {
+	if raw := strings.TrimRight(strings.TrimSpace(h.PublicURL), "/"); raw != "" {
+		if u, err := url.Parse(raw); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+			u.RawQuery, u.Fragment = "", ""
+			return strings.TrimRight(u.String(), "/")
+		}
+	}
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	host := strings.TrimSpace(r.Host)
+	// Never trust X-Forwarded-Host when server.publicUrl is unset, and reject malformed host values.
+	if host == "" || strings.ContainsAny(host, " \t\r\n/@\\") {
+		return ""
+	}
+	return fmt.Sprintf("%s://%s", scheme, host)
 }
 
 func (h *Handlers) deviceCode(w http.ResponseWriter, r *http.Request) {
@@ -732,6 +764,7 @@ func (h *Handlers) deviceCode(w http.ResponseWriter, r *http.Request) {
 		problem(w, r, http.StatusNotImplemented, "unsupported", "Device authorization is not configured", "")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	clientID := r.FormValue("client_id")
 	scope := r.FormValue("scope")
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
@@ -747,17 +780,18 @@ func (h *Handlers) deviceCode(w http.ResponseWriter, r *http.Request) {
 			scope = body.Scope
 		}
 	}
-	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		scheme = "https"
+	baseURL := h.canonicalBaseURL(r)
+	if baseURL == "" {
+		problem(w, r, http.StatusBadRequest, "validation", "Cannot determine server base URL", "Configure server.publicUrl.")
+		return
 	}
-	host := r.Host
-	if fwd := r.Header.Get("X-Forwarded-Host"); fwd != "" {
-		host = fwd
-	}
-	baseURL := fmt.Sprintf("%s://%s", scheme, host)
-	res, err := h.DeviceAuth.CreateDeviceCode(clientID, scope, baseURL)
+	res, err := h.DeviceAuth.CreateDeviceCode(truncate(clientID, 128), truncate(scope, 256), baseURL)
 	if err != nil {
+		if errors.Is(err, ErrTooManyRequests) {
+			w.Header().Set("Retry-After", "60")
+			problem(w, r, http.StatusTooManyRequests, "rate-limited", "Too many pending device authorizations", "Try again shortly.")
+			return
+		}
 		problem(w, r, http.StatusInternalServerError, "internal", "Failed to create device code", err.Error())
 		return
 	}
@@ -818,17 +852,41 @@ func (h *Handlers) devicePage(w http.ResponseWriter, r *http.Request) {
 	// of the value="" attribute and inject script into a signed-in victim's session (reflected XSS, D63). The
 	// code is also pre-filtered to its own alphabet, as defense in depth.
 	userCode := sanitizeUserCodeForDisplay(r.URL.Query().Get("user_code"))
+	data := devicePageData{Email: user.Email, UserCode: userCode, CSRFToken: csrfToken, Role: string(user.Role)}
+	if h.Tenants != nil && user.TenantID != uuid.Nil {
+		tm := h.tenantOf(r.Context(), user.TenantID)
+		if tm["name"] != "" {
+			data.Tenant = tm["name"]
+		} else {
+			data.Tenant = tm["slug"]
+		}
+	}
+	if h.DeviceAuth != nil && userCode != "" {
+		if req, ok := h.DeviceAuth.LookupPending(userCode); ok {
+			data.HasRequest = true
+			data.ClientID = req.ClientID
+			if data.ClientID == "" {
+				data.ClientID = "(unspecified client)"
+			}
+			data.Scopes = strings.Join(requestedScopes(req.Scope), ", ")
+		}
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'")
-	_ = devicePageTmpl.Execute(w, devicePageData{Email: user.Email, UserCode: userCode, CSRFToken: csrfToken})
+	_ = devicePageTmpl.Execute(w, data)
 }
 
-// devicePageData is what devicePageTmpl renders; html/template escapes both fields for their HTML context.
+// devicePageData is what devicePageTmpl renders; html/template escapes all fields for their HTML context.
 type devicePageData struct {
-	Email     string
-	UserCode  string
-	CSRFToken string
+	Email      string
+	UserCode   string
+	CSRFToken  string
+	Tenant     string
+	Role       string
+	HasRequest bool
+	ClientID   string
+	Scopes     string
 }
 
 var devicePageTmpl = template.Must(template.New("device").Parse(`<!DOCTYPE html>
@@ -836,18 +894,32 @@ var devicePageTmpl = template.Must(template.New("device").Parse(`<!DOCTYPE html>
 <head><title>Authorize Rampart CLI</title>
 <style>
 body { font-family: sans-serif; max-width: 480px; margin: 40px auto; padding: 20px; line-height: 1.5; }
+.details { background: #f5f5f5; border: 1px solid #ddd; border-radius: 4px; padding: 12px; margin: 12px 0; font-size: 14px; }
+.warn { color: #8a4b00; font-size: 13px; margin: 8px 0 12px; }
 input[type="text"] { width: 100%; padding: 10px; font-size: 18px; margin: 10px 0; text-transform: uppercase; font-family: monospace; letter-spacing: 2px; box-sizing: border-box; }
-button { background: #0066cc; color: #fff; border: 0; padding: 12px 24px; font-size: 16px; border-radius: 4px; cursor: pointer; width: 100%; }
+.actions { display: flex; gap: 8px; }
+button { background: #0066cc; color: #fff; border: 0; padding: 12px 24px; font-size: 16px; border-radius: 4px; cursor: pointer; flex: 1; }
+button.deny { background: #666; }
 </style>
 </head>
 <body>
-<h2>Authorize Rampart CLI</h2>
-<p>Signed in as <strong>{{.Email}}</strong></p>
+<h2>Authorize Device</h2>
+<p>Signed in as <strong>{{.Email}}</strong>{{if .Tenant}} in tenant <strong>{{.Tenant}}</strong>{{end}} (role: <strong>{{.Role}}</strong>).</p>
+{{if .HasRequest}}
+<div class="details">
+<div><strong>Client:</strong> {{.ClientID}}</div>
+<div><strong>Requested scopes:</strong> {{.Scopes}}</div>
+</div>
+{{end}}
+<p class="warn">Approving grants a 30-day token carrying your full <strong>{{.Role}}</strong> role. Only approve a code you started yourself.</p>
 <form method="POST" action="/auth/device/verify">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}" />
 <label for="user_code">Enter user code:</label>
 <input type="text" id="user_code" name="user_code" value="{{.UserCode}}" required autofocus placeholder="XXXX-XXXX" />
-<button type="submit">Authorize</button>
+<div class="actions">
+<button type="submit" name="action" value="approve">Authorize</button>
+<button type="submit" name="action" value="deny" class="deny">Deny</button>
+</div>
 </form>
 </body>
 </html>`))
@@ -886,17 +958,48 @@ func (h *Handlers) deviceVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userCode := r.FormValue("user_code")
+	action := r.FormValue("action")
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		var body struct {
 			UserCode string `json:"user_code"`
+			Action   string `json:"action"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if body.UserCode != "" {
 			userCode = body.UserCode
 		}
+		if body.Action != "" {
+			action = body.Action
+		}
+	}
+
+	if strings.EqualFold(action, "deny") {
+		if err := h.DeviceAuth.DenyUserCode(userCode); err != nil {
+			if errors.Is(err, ErrInvalidGrant) {
+				problem(w, r, http.StatusBadRequest, "invalid_grant", "Invalid or unknown user code", "")
+				return
+			}
+			if errors.Is(err, ErrExpiredToken) {
+				problem(w, r, http.StatusBadRequest, "expired_token", "User code has expired", "")
+				return
+			}
+			problem(w, r, http.StatusInternalServerError, "internal", "Denial failed", err.Error())
+			return
+		}
+		if strings.Contains(r.Header.Get("Accept"), "text/html") || strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = fmt.Fprint(w, `<!DOCTYPE html><html><head><title>Authorization Denied</title></head><body><h2>Authorization Denied</h2><p>The device request was denied.</p></body></html>`)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
+		return
 	}
 
 	if err := h.DeviceAuth.VerifyUserCode(r.Context(), userCode, user); err != nil {
+		if errors.Is(err, ErrAccessDenied) {
+			problem(w, r, http.StatusBadRequest, "access_denied", "User code has already been denied", "")
+			return
+		}
 		if errors.Is(err, ErrInvalidGrant) {
 			problem(w, r, http.StatusBadRequest, "invalid_grant", "Invalid or unknown user code", "")
 			return
@@ -909,7 +1012,7 @@ func (h *Handlers) deviceVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if strings.Contains(r.Header.Get("Accept"), "text/html") || r.Header.Get("Content-Type") == "application/x-www-form-urlencoded" {
+	if strings.Contains(r.Header.Get("Accept"), "text/html") || strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
 <html>
@@ -935,6 +1038,7 @@ func (h *Handlers) deviceToken(w http.ResponseWriter, r *http.Request) {
 		problem(w, r, http.StatusNotImplemented, "unsupported", "Device authorization is not configured", "")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	grantType := r.FormValue("grant_type")
 	deviceCode := r.FormValue("device_code")
 	clientID := r.FormValue("client_id")

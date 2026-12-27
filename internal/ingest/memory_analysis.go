@@ -116,6 +116,43 @@ func (m *MemoryStore) SaveSBOMAnalysis(_ context.Context, a domain.SBOMAnalysis)
 	return nil
 }
 
+// SaveSBOMAnalysisIfStartedAt writes a claimed analysis only if it is still running with expectedStartedAt.
+func (m *MemoryStore) SaveSBOMAnalysisIfStartedAt(_ context.Context, a domain.SBOMAnalysis, expectedStartedAt time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := analysisKey(a.TenantID, a.SBOMID, a.Analyzer)
+	cur, ok := m.sbomAnalyses[key]
+	if !ok || cur.State != domain.AnalysisRunning || cur.StartedAt == nil || !cur.StartedAt.Equal(expectedStartedAt) {
+		return false, nil
+	}
+	created, manual := cur.CreatedAt, cur.LastManualAt
+	*cur = a
+	cur.CreatedAt, cur.UpdatedAt, cur.LastManualAt = created, time.Now().UTC(), manual
+	return true, nil
+}
+
+// SaveSBOMAnalysisIfNotRunning writes an analysis only if no worker is currently running it (inserting when missing to match SaveSBOMAnalysis).
+func (m *MemoryStore) SaveSBOMAnalysisIfNotRunning(_ context.Context, a domain.SBOMAnalysis) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sbomAnalyses == nil {
+		m.sbomAnalyses = map[string]*domain.SBOMAnalysis{}
+	}
+	key := analysisKey(a.TenantID, a.SBOMID, a.Analyzer)
+	cur, ok := m.sbomAnalyses[key]
+	if ok && cur.State == domain.AnalysisRunning {
+		return false, nil
+	}
+	if !ok {
+		cur = &domain.SBOMAnalysis{TenantID: a.TenantID, SBOMID: a.SBOMID, Analyzer: a.Analyzer, CreatedAt: time.Now().UTC()}
+		m.sbomAnalyses[key] = cur
+	}
+	created, manual := cur.CreatedAt, cur.LastManualAt
+	*cur = a
+	cur.CreatedAt, cur.UpdatedAt, cur.LastManualAt = created, time.Now().UTC(), manual
+	return true, nil
+}
+
 // GetSBOMAnalysis returns the record of an analysis.
 func (m *MemoryStore) GetSBOMAnalysis(_ context.Context, tenantID, sbomID uuid.UUID, ref domain.AnalyzerRef) (*domain.SBOMAnalysis, error) {
 	m.mu.RLock()

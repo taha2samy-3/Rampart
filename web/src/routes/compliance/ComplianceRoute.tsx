@@ -9,6 +9,7 @@ import { BandShape, Button, FrameworkMark, Dialog, DialogContent, EmptyState, Pr
 import { useAccess } from '@/app/useAccess';
 import { openText, worstBand } from '@/lib/apps';
 import { absoluteDate } from '@/lib/format';
+import { externalURL } from '@/lib/nav';
 
 const ACTIVE = 'state:open,under_investigation,affected';
 
@@ -74,11 +75,15 @@ export function ComplianceRoute({ search }: { search?: ComplianceSearch } = {}) 
               <p className="m-0 mt-1">{t('compliance.meaning')}</p>
               <p className="m-0 mt-1">
                 {st.historical ? t('compliance.evaluatedPast', { day: at }) : t('compliance.evaluated', { date: absoluteDate(st.evaluated_at), days: st.window_days })}{' '}
-                {st.source && (
-                  <>
-                    {t('compliance.source')}: <a href={st.source} rel="noreferrer noopener" target="_blank">{st.source}</a>
-                  </>
-                )}
+                {st.source && (() => {
+                  const sourceHref = externalURL(st.source);
+                  return (
+                    <>
+                      {t('compliance.source')}:{' '}
+                      {sourceHref ? <a href={sourceHref} rel="noreferrer noopener" target="_blank">{st.source}</a> : <span>{st.source}</span>}
+                    </>
+                  );
+                })()}
               </p>
             </div>
           )}
@@ -143,9 +148,12 @@ function ControlRow({ c, onAttest }: { c: ControlStatus; onAttest?: () => void }
         <span className={c.status === 'open' ? 'font-semibold' : c.status === 'not_assessed' ? 'text-ink-2' : ''}>{t(`compliance.status.${c.status}`)}</span>
         {c.reason && <span className="block text-14 text-ink-2">{c.reason}</span>}
         {!c.manual && c.evidence && c.evidence.length > 0 && <span className="block text-14 text-ink-2">{t('compliance.evidence', { tools: c.evidence.join(', ') })}</span>}
-        {c.attestation?.evidence_url && (
-          <a className="block text-14" href={c.attestation.evidence_url} rel="noreferrer noopener" target="_blank">{t('compliance.evidenceLink')}</a>
-        )}
+        {(() => {
+          const evHref = externalURL(c.attestation?.evidence_url);
+          return evHref ? (
+            <a className="block text-14" href={evHref} rel="noreferrer noopener" target="_blank">{t('compliance.evidenceLink')}</a>
+          ) : null;
+        })()}
         {onAttest && <Button className="mt-1" onClick={onAttest}>{t('compliance.attest')}</Button>}
       </Td>
       <Td className="!whitespace-normal py-2">
@@ -228,7 +236,7 @@ export function AttestDialog({ framework, control, application, onClose }: { fra
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent title={t('compliance.attestTitle', { id: control.id })} description={t('compliance.attestDescription')}>
         <form
-          className="flex flex-col gap-4 p-4"
+          className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (note.trim()) mutation.mutate();

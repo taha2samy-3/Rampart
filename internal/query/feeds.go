@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -206,12 +207,28 @@ type FeedScheduled interface {
 // SetFeedSyncer wires the on-demand sync. Without it (no database.systemUrl, or feeds off) the sync button answers 501.
 func (a *API) SetFeedSyncer(f FeedSyncer) { a.feedSync = f }
 
+// defaultFeedSyncCooldown bounds how often global feed sync can be triggered across tenants (D125).
+const defaultFeedSyncCooldown = 5 * time.Minute
+
+// SetFeedSyncCooldown overrides the cooldown between global feed sync triggers (0 disables, used by tests).
+func (a *API) SetFeedSyncCooldown(d time.Duration) {
+	a.feedSyncMu.Lock()
+	a.feedCooldown = d
+	a.feedCooldownSet = true
+	a.feedSyncMu.Unlock()
+}
+
+func (a *API) effectiveFeedSyncCooldown() time.Duration {
+	if a.feedCooldownSet {
+		return a.feedCooldown
+	}
+	return defaultFeedSyncCooldown
+}
+
 // handleSyncFeeds handles POST /api/v1/feeds/sync[?feed=name]: starts a sync of one feed or of all that are on. It
 // answers 202 once the feeds are marked "syncing"; GET /api/v1/feeds then shows the state until it ends.
-//
-// KNOWN PROBLEM (D125, left as it is on purpose): the feeds are global, but any administrator of any tenant may start this
-// sync. There is no platform-administrator role and no cooldown, so in a multi-tenant installation one tenant's
-// administrator can start upstream traffic, a re-key and a re-score of every tenant, as often as the lock allows.
+// A 5-minute global cooldown prevents any tenant administrator from repeatedly triggering cluster-wide upstream traffic
+// and re-scoring (D125).
 func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.requireRole(w, r, domain.PermSyncFeeds); !ok { // the feeds are global: one tenant's click syncs for all
 		return
@@ -250,7 +267,28 @@ func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "not-found", "Feed "+requestedFeed+" not found")
 		return
 	}
+	// Reserve the cooldown slot atomically before Start so concurrent POSTs cannot bypass it.
+	// Note: cooldown state is in-memory per API replica (multi-replica deployments enforce per pod).
+	a.feedSyncMu.Lock()
+	cooldown := a.effectiveFeedSyncCooldown()
+	now := time.Now().UTC()
+	if cooldown > 0 && !a.lastFeedSyncAt.IsZero() {
+		if wait := cooldown - now.Sub(a.lastFeedSyncAt); wait > 0 {
+			a.feedSyncMu.Unlock()
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			problem(w, http.StatusTooManyRequests, "rate-limited", "A feed sync was started recently; wait before syncing again")
+			return
+		}
+	}
+	prevSyncAt := a.lastFeedSyncAt
+	a.lastFeedSyncAt = now
+	a.feedSyncMu.Unlock()
 	if err := a.feedSync.Start(r.Context(), requestedFeed, names); err != nil {
+		a.feedSyncMu.Lock()
+		if a.lastFeedSyncAt.Equal(now) {
+			a.lastFeedSyncAt = prevSyncAt
+		}
+		a.feedSyncMu.Unlock()
 		if errors.Is(err, enrich.ErrFeedOff) {
 			problem(w, http.StatusConflict, "feed-off", feedOffMessage(requestedFeed, enrich.FeedOffServerConfig))
 			return
@@ -266,7 +304,7 @@ func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
 	if requestedFeed != "" {
 		target = requestedFeed
 	}
-	writeJSON(w, http.StatusAccepted, FeedSyncResponse{Status: "started", Feed: target, Message: "Sync started", StartedAt: time.Now().UTC()})
+	writeJSON(w, http.StatusAccepted, FeedSyncResponse{Status: "started", Feed: target, Message: "Sync started", StartedAt: now})
 }
 
 func (a *API) getFeedItemsAndMirror(ctx context.Context) (*domain.FeedMirrorSpec, []FeedItemResponse, error) {
