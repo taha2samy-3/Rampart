@@ -44,7 +44,7 @@ jobs:
   review:
     name: Qwen Full-Repo Review / Audit
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     if: >-
       (
         github.event_name == 'issue_comment' &&
@@ -103,8 +103,9 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_MODEL: ${{ inputs.model || vars.OPENROUTER_MODEL || 'qwen/qwen4-max' }}
           REASONING_EFFORT: ${{ vars.OPENROUTER_REASONING_EFFORT || 'medium' }}
-          MAX_TOOL_TURNS: ${{ vars.OPENROUTER_MAX_TURNS || '18' }}
-          AUDIT_MAX_TURNS: ${{ vars.OPENROUTER_AUDIT_MAX_TURNS || '30' }}
+          MAX_TOOL_TURNS: ${{ vars.OPENROUTER_MAX_TURNS || '24' }}
+          AUDIT_MAX_TURNS: ${{ vars.OPENROUTER_AUDIT_MAX_TURNS || '45' }}
+          TURN_DELAY_SECONDS: ${{ vars.OPENROUTER_TURN_DELAY || '3.2' }}
           REVIEW_MODE: ${{ inputs.mode }}
           REPO_ROOT: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'audit') && '.' || 'pr-repo' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
