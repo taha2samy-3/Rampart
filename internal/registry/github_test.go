@@ -295,4 +295,20 @@ func TestGitHub_SecondaryRateLimitPeelErrorAndTagHelpers(t *testing.T) {
 	if !betterGitHubTag("release-2024-01", "v1.0.0-beta.1") {
 		t.Fatal("date tag release-2024-01 must not be treated as a prerelease")
 	}
+	if !isGitHubPrereleaseTag("v1.0.0-rc.1.2") || isGitHubPrereleaseTag("release-2024-01") {
+		t.Fatal("isGitHubPrereleaseTag must handle multi-segment prereleases and date tags")
+	}
+	if got := pickLatestGitHubTag([]ghTagEntry{{Name: "v2.0.0-rc.1.2"}, {Name: "release-2024-01"}}); got != "release-2024-01" {
+		t.Fatalf("pickLatestGitHubTag must agree with betterGitHubTag on date tags vs prereleases: got %q", got)
+	}
+	// Failed /tags fetch must not leak a refcounted entry in ghTagsMu.
+	if _, err := res.Resolve(ctx, regs, Package{Ecosystem: "github", Namespace: "org", Name: "missing-repo"}); err == nil {
+		t.Fatal("expected error for missing repo")
+	}
+	res.mu.Lock()
+	muLen := len(res.ghTagsMu)
+	res.mu.Unlock()
+	if muLen != 0 {
+		t.Fatalf("ghTagsMu must reclaim entries when no calls are in flight, got %d", muLen)
+	}
 }

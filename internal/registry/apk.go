@@ -30,7 +30,7 @@ func normalizeAPKArch(raw string) string {
 		return "aarch64"
 	}
 	for _, r := range a {
-		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_') {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
 			return ""
 		}
 	}
@@ -89,6 +89,10 @@ func apkPublished(ctx context.Context, f *fetcher, p Package, versions []string)
 }
 
 func (f *fetcher) apkIndex(ctx context.Context, ecosystem, arch string) (map[string]apkIndexEntry, error) {
+	arch = normalizeAPKArch(arch)
+	if arch == "" {
+		arch = defaultAPKArch
+	}
 	key := f.reg.Key + "\x00" + arch
 	if f.resolver != nil {
 		now := f.resolver.clock()
@@ -121,7 +125,8 @@ func (f *fetcher) apkIndex(ctx context.Context, ecosystem, arch string) (map[str
 	if err == nil {
 		entries, err = parseAPKIndexTarGz(body, ecosystem)
 	}
-	if f.resolver != nil {
+	// Never cache context cancellations/deadlines as an upstream failure.
+	if f.resolver != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		ttl := f.reg.CacheValidity
 		if ttl <= 0 {
 			ttl = 24 * time.Hour

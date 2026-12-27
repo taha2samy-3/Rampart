@@ -149,6 +149,11 @@ func Eligible(regs []Registry, p Package) []Registry {
 	return out
 }
 
+type ghTagFlight struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // Resolver asks registries, each under its own rate limit.
 type Resolver struct {
 	HTTP     *http.Client
@@ -157,7 +162,7 @@ type Resolver struct {
 	apkCache map[string]*apkIndexCache
 	apkMu    map[string]*sync.Mutex
 	ghTags   map[string]*ghTagCache
-	ghTagsMu map[string]*sync.Mutex
+	ghTagsMu map[string]*ghTagFlight
 	now      func() time.Time
 }
 
@@ -170,7 +175,7 @@ func NewResolver() *Resolver {
 		apkCache: map[string]*apkIndexCache{},
 		apkMu:    map[string]*sync.Mutex{},
 		ghTags:   map[string]*ghTagCache{},
-		ghTagsMu: map[string]*sync.Mutex{},
+		ghTagsMu: map[string]*ghTagFlight{},
 		now:      func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -217,13 +222,14 @@ func (r *Resolver) ResolveWith(ctx context.Context, hc *http.Client, regs []Regi
 	}
 	var errs []error
 	for _, reg := range eligible {
-		if err := r.limiter(reg).Wait(ctx); err != nil {
+		l := r.limiter(reg)
+		if err := l.Wait(ctx); err != nil {
 			return Latest{}, err
 		}
-		l, err := c(ctx, &fetcher{http: hc, reg: reg, resolver: r}, p)
-		if err == nil && strings.TrimSpace(l.Version) != "" {
-			l.Registry = reg.Key
-			return l, nil
+		res, err := c(ctx, &fetcher{http: hc, reg: reg, resolver: r, wait: l.Wait}, p)
+		if err == nil && strings.TrimSpace(res.Version) != "" {
+			res.Registry = reg.Key
+			return res, nil
 		}
 		if err == nil {
 			err = ErrNotFound

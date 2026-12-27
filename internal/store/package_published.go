@@ -28,7 +28,8 @@ type VersionPublished struct {
 
 // UndatedVersions returns the versions in the tenant's current SBOMs whose date is not known and may be asked for now, for the purl
 // types given: the never-asked first, the versions of one package together, at most limit. For pinned GitHub Actions SHAs, a version
-// is also due when its compare metadata is empty or compared against an older latest_version and expires_at has passed.
+// is also due when its compare metadata is empty or compared against a different version@commit key (see registry.CompareKey)
+// and expires_at has passed.
 func (s *PostgresStore) UndatedVersions(ctx context.Context, tenantID uuid.UUID, purlTypes []string, now time.Time, limit int) ([]PackageVersion, error) {
 	patterns := make([]string, 0, len(purlTypes))
 	for _, t := range purlTypes {
@@ -68,8 +69,9 @@ func (s *PostgresStore) UndatedVersions(ctx context.Context, tenantID uuid.UUID,
 	return out, err
 }
 
-// SaveVersionsPublished records the answers. A date that is known is kept, whatever a later try says; GitHub SHA compare
-// metadata is updated when a newer comparison or resolved tag is provided.
+// SaveVersionsPublished records the answers. A known published_at is kept forever via COALESCE, while fetched_at,
+// expires_at, and error always update so rate-limit backoff persists across sweep rounds. GitHub SHA compare metadata
+// is replaced whenever newer non-empty values are provided.
 func (s *PostgresStore) SaveVersionsPublished(ctx context.Context, tenantID uuid.UUID, versions []VersionPublished) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		batch := &pgx.Batch{}

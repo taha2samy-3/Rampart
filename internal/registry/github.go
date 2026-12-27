@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -38,6 +37,7 @@ const maxGHTagsCacheEntries = 2000
 
 // CompareKey identifies the latest release/tag and its peeled commit SHA so moving/floating tags (e.g. v4)
 // are re-compared whenever their target commit changes.
+// Keep in sync with the SQL expression in internal/store/package_published.go (UndatedVersions).
 func CompareKey(latestTag, latestCommit string) string {
 	latestTag = strings.TrimSpace(latestTag)
 	latestCommit = strings.ToLower(strings.TrimSpace(latestCommit))
@@ -50,7 +50,7 @@ func CompareKey(latestTag, latestCommit string) string {
 	return latestTag
 }
 
-var ghPrereleaseToken = regexp.MustCompile(`(?i)-(alpha|beta|rc|pre|dev|canary|nightly)([._-]?[0-9a-z]*)?$`)
+var ghPrereleaseToken = regexp.MustCompile(`(?i)-(alpha|beta|rc|pre|dev|canary|nightly)([._-][0-9a-z]+)*$`)
 
 func isGitHubPrereleaseTag(tag string) bool {
 	return ghPrereleaseToken.MatchString(strings.TrimPrefix(strings.TrimSpace(tag), "v"))
@@ -148,12 +148,22 @@ func githubLatest(ctx context.Context, f *fetcher, p Package) (Latest, error) {
 		return Latest{}, err
 	}
 
+	if f.wait != nil {
+		if werr := f.wait(ctx); werr != nil {
+			return Latest{}, werr
+		}
+	}
 	commitSHA, perr := gf.ghPeelTagToCommit(ctx, repoURL, tag)
 	var rl *RateLimitError
 	if errors.As(perr, &rl) {
 		return Latest{}, perr
 	}
 	if published == nil && tag != "" {
+		if f.wait != nil {
+			if werr := f.wait(ctx); werr != nil {
+				return Latest{}, werr
+			}
+		}
 		if t, cerr := gf.ghCommitDate(ctx, repoURL, tag); cerr == nil && !t.IsZero() {
 			u := t.UTC()
 			published = &u
@@ -172,7 +182,7 @@ func (f *fetcher) jsonAccept(ctx context.Context, u, accept string, into any) er
 
 func (f *fetcher) ghListTags(ctx context.Context, p Package) ([]ghTagEntry, error) {
 	key := f.reg.Key + "\x00" + strings.ToLower(p.FullName())
-	var lk *sync.Mutex
+	var fl *ghTagFlight
 	if f.resolver != nil {
 		now := f.resolver.clock()
 		f.resolver.mu.Lock()
@@ -182,17 +192,27 @@ func (f *fetcher) ghListTags(ctx context.Context, p Package) ([]ghTagEntry, erro
 			return tags, nil
 		}
 		if f.resolver.ghTagsMu == nil {
-			f.resolver.ghTagsMu = map[string]*sync.Mutex{}
+			f.resolver.ghTagsMu = map[string]*ghTagFlight{}
 		}
-		lk = f.resolver.ghTagsMu[key]
-		if lk == nil {
-			lk = &sync.Mutex{}
-			f.resolver.ghTagsMu[key] = lk
+		fl = f.resolver.ghTagsMu[key]
+		if fl == nil {
+			fl = &ghTagFlight{}
+			f.resolver.ghTagsMu[key] = fl
 		}
+		fl.refs++
 		f.resolver.mu.Unlock()
 
-		lk.Lock()
-		defer lk.Unlock()
+		defer func() {
+			f.resolver.mu.Lock()
+			fl.refs--
+			if fl.refs == 0 && f.resolver.ghTagsMu[key] == fl {
+				delete(f.resolver.ghTagsMu, key)
+			}
+			f.resolver.mu.Unlock()
+		}()
+
+		fl.mu.Lock()
+		defer fl.mu.Unlock()
 		now = f.resolver.clock()
 		f.resolver.mu.Lock()
 		if c, ok := f.resolver.ghTags[key]; ok && now.Before(c.expiresAt) {
@@ -231,11 +251,10 @@ func (f *fetcher) ghListTags(ctx context.Context, p Package) ([]ghTagEntry, erro
 		for k, v := range f.resolver.ghTags {
 			if !now.Before(v.expiresAt) {
 				delete(f.resolver.ghTags, k)
-				delete(f.resolver.ghTagsMu, k)
 			}
 		}
 		if len(f.resolver.ghTags) >= maxGHTagsCacheEntries {
-			// Evict oldest-expiring entry to bound long-running server memory.
+			// Evict oldest-expiring entry without touching in-flight mutex entries (refcounted above).
 			oldestKey := ""
 			var oldestExp time.Time
 			for k, v := range f.resolver.ghTags {
@@ -245,7 +264,6 @@ func (f *fetcher) ghListTags(ctx context.Context, p Package) ([]ghTagEntry, erro
 			}
 			if oldestKey != "" {
 				delete(f.resolver.ghTags, oldestKey)
-				delete(f.resolver.ghTagsMu, oldestKey)
 			}
 		}
 		f.resolver.ghTags[key] = &ghTagCache{tags: out, expiresAt: now.Add(ttl)}
@@ -262,7 +280,7 @@ func pickLatestGitHubTag(tags []ghTagEntry) string {
 		if higher("npm", norm, strings.TrimPrefix(best, "v")) {
 			best = t.Name
 		}
-		if !strings.Contains(norm, "-") && higher("npm", norm, strings.TrimPrefix(bestStable, "v")) {
+		if !isGitHubPrereleaseTag(t.Name) && higher("npm", norm, strings.TrimPrefix(bestStable, "v")) {
 			bestStable = t.Name
 		}
 	}
@@ -290,6 +308,11 @@ func (f *fetcher) ghPeelTagToCommit(ctx context.Context, repoURL, tag string) (s
 		return strings.ToLower(ref.Object.SHA), nil
 	}
 	if ref.Object.Type == "tag" && ref.Object.SHA != "" {
+		if f.wait != nil {
+			if werr := f.wait(ctx); werr != nil {
+				return "", werr
+			}
+		}
 		var obj struct {
 			Object struct {
 				SHA  string `json:"sha"`
