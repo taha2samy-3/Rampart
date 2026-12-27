@@ -206,8 +206,8 @@ export function UnitsTree() {
                     {band ? <BandShape band={band} size={11} /> : <span aria-hidden="true" className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-rule" />}
                     <span className="truncate text-14 font-medium text-ink">{u.name}</span>
                   </div>
-                  <div className="truncate font-mono text-12 leading-4 text-ink-2" title={u.path}>{u.path}</div>
-                  <div className="flex items-center justify-between gap-2 text-12 leading-4 text-ink-2 tnum">
+                  <div className="truncate font-mono text-13 text-ink-2" title={u.path}>{u.path}</div>
+                  <div className="flex items-center justify-between gap-2 text-13 text-ink-2 tnum">
                     <span>{u.app_count} {u.app_count === 1 ? 'app' : 'apps'}</span>
                     <span className="flex items-center gap-1.5">
                       {u.sla_breached > 0 && <span className="font-semibold text-ink">{t('units.overdueShort', { count: u.sla_breached })}</span>}
@@ -221,7 +221,7 @@ export function UnitsTree() {
                     aria-expanded={!isCollapsed}
                     aria-label={isCollapsed ? t('units.expand', { name: u.name }) : t('units.collapse', { name: u.name })}
                     onClick={() => toggle(u.id)}
-                    className="ms-1 flex w-5 shrink-0 cursor-pointer items-center justify-center rounded border border-rule bg-surface text-12 font-semibold text-ink-2 hover:bg-chrome hover:text-ink"
+                    className="ms-1 flex w-5 shrink-0 cursor-pointer items-center justify-center rounded border border-rule bg-surface text-13 font-semibold text-ink-2 hover:bg-chrome hover:text-ink"
                   >
                     {isCollapsed ? '+' : '−'}
                   </button>
