@@ -134,14 +134,6 @@ func TestPackageLatest_OnPostgreSQL(t *testing.T) {
 	if gh, err = appStore.GetPackageLatest(ctx, tn.ID, "pkg:github/actions/checkout"); err != nil || gh == nil || gh.LatestCommit != "11bd71901bb5b14a51823b1670d0081c744f12a0" {
 		t.Fatalf("empty peel on same version must keep previous latest_commit: %+v err=%v", gh, err)
 	}
-	// A new latest_version with no commit SHA must clear the stale SHA from the old version.
-	if err := sys.SavePackageLatest(ctx, tn.ID, store.PackageLatest{PurlBase: "pkg:github/actions/checkout", Ecosystem: "github",
-		LatestVersion: "v4.3.0", LatestCommit: "", Registry: "cluster/gh", FetchedAt: now.Add(3 * time.Minute), ExpiresAt: now.Add(4 * time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	if gh, err = appStore.GetPackageLatest(ctx, tn.ID, "pkg:github/actions/checkout"); err != nil || gh == nil || gh.LatestVersion != "v4.3.0" || gh.LatestCommit != "" {
-		t.Fatalf("new version without SHA must clear stale latest_commit: %+v err=%v", gh, err)
-	}
 	behind := 12
 	if err := sys.SaveVersionsPublished(ctx, tn.ID, []store.VersionPublished{{
 		PackageVersion:  store.PackageVersion{PurlBase: "pkg:github/actions/checkout", Version: "a81bbbf"},
@@ -151,7 +143,7 @@ func TestPackageLatest_OnPostgreSQL(t *testing.T) {
 		ResolvedTag:     "v4.1.0",
 		CompareStatus:   "behind",
 		BehindBy:        &behind,
-		ComparedAgainst: "v4.2.2",
+		ComparedAgainst: "v4.2.2@11bd71901bb5b14a51823b1670d0081c744f12a0",
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -163,5 +155,13 @@ func TestPackageLatest_OnPostgreSQL(t *testing.T) {
 	if gc.LatestVersion != "v4.2.2" || gc.LatestCommit != "11bd71901bb5b14a51823b1670d0081c744f12a0" ||
 		gc.InstalledTag != "v4.1.0" || gc.CompareStatus != "behind" || gc.BehindBy == nil || *gc.BehindBy != 12 || gc.Outdated != "minor" {
 		t.Fatalf("github inventory metadata: %+v", gc)
+	}
+	// A new latest_version with no commit SHA must clear the stale SHA from the old version.
+	if err := sys.SavePackageLatest(ctx, tn.ID, store.PackageLatest{PurlBase: "pkg:github/actions/checkout", Ecosystem: "github",
+		LatestVersion: "v4.3.0", LatestCommit: "", Registry: "cluster/gh", FetchedAt: now.Add(3 * time.Minute), ExpiresAt: now.Add(4 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if gh, err = appStore.GetPackageLatest(ctx, tn.ID, "pkg:github/actions/checkout"); err != nil || gh == nil || gh.LatestVersion != "v4.3.0" || gh.LatestCommit != "" {
+		t.Fatalf("new version without SHA must clear stale latest_commit: %+v err=%v", gh, err)
 	}
 }
