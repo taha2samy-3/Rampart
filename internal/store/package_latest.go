@@ -75,7 +75,11 @@ func (s *PostgresStore) SavePackageLatest(ctx context.Context, tenantID uuid.UUI
 				published_at   = CASE WHEN EXCLUDED.error = '' THEN EXCLUDED.published_at   ELSE package_latest.published_at END,
 				registry       = CASE WHEN EXCLUDED.error = '' THEN EXCLUDED.registry       ELSE package_latest.registry END,
 				fetched_at     = CASE WHEN EXCLUDED.error = '' THEN EXCLUDED.fetched_at     ELSE package_latest.fetched_at END,
-				latest_commit  = CASE WHEN EXCLUDED.error = '' THEN EXCLUDED.latest_commit  ELSE package_latest.latest_commit END,
+				latest_commit  = CASE
+					WHEN EXCLUDED.error = '' AND EXCLUDED.latest_commit <> '' THEN EXCLUDED.latest_commit
+					WHEN EXCLUDED.error = '' AND EXCLUDED.latest_version <> package_latest.latest_version THEN ''
+					ELSE package_latest.latest_commit
+				END,
 				expires_at     = EXCLUDED.expires_at,
 				error          = EXCLUDED.error`,
 			tenantID, p.PurlBase, p.Ecosystem, p.LatestVersion, p.PublishedAt, p.Registry, p.FetchedAt, p.ExpiresAt, p.Error, p.LatestCommit)

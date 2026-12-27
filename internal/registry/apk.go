@@ -16,9 +16,26 @@ import (
 
 const (
 	defaultAPKArch          = "x86_64"
+	apkNegativeTTL          = 5 * time.Minute
 	maxAPKIndexCompressed   = 64 << 20  // 64 MiB compressed APKINDEX.tar.gz cap
 	maxAPKIndexUncompressed = 128 << 20 // 128 MiB decompressed APKINDEX cap (zip-bomb guard)
 )
+
+func normalizeAPKArch(raw string) string {
+	a := strings.ToLower(strings.TrimSpace(raw))
+	if a == "" {
+		return ""
+	}
+	if a == "arm64" {
+		return "aarch64"
+	}
+	for _, r := range a {
+		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_') {
+			return ""
+		}
+	}
+	return a
+}
 
 type apkIndexEntry struct {
 	Version   string
@@ -27,12 +44,17 @@ type apkIndexEntry struct {
 
 type apkIndexCache struct {
 	entries   map[string]apkIndexEntry
+	err       error
 	expiresAt time.Time
 }
 
 // apkLatest reads the highest version of p.Name from the cached <base>/<arch>/APKINDEX.tar.gz (Wolfi or Chainguard).
 func apkLatest(ctx context.Context, f *fetcher, p Package) (Latest, error) {
-	entries, err := f.apkIndex(ctx, p.Ecosystem, defaultAPKArch)
+	arch := p.Arch
+	if arch == "" {
+		arch = defaultAPKArch
+	}
+	entries, err := f.apkIndex(ctx, p.Ecosystem, arch)
 	if err != nil {
 		return Latest{}, err
 	}
@@ -45,7 +67,11 @@ func apkLatest(ctx context.Context, f *fetcher, p Package) (Latest, error) {
 
 // apkPublished returns the build timestamp recorded for the latest entry when it matches version (0 extra HTTP calls).
 func apkPublished(ctx context.Context, f *fetcher, p Package, versions []string) (map[string]time.Time, error) {
-	entries, err := f.apkIndex(ctx, p.Ecosystem, defaultAPKArch)
+	arch := p.Arch
+	if arch == "" {
+		arch = defaultAPKArch
+	}
+	entries, err := f.apkIndex(ctx, p.Ecosystem, arch)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +95,7 @@ func (f *fetcher) apkIndex(ctx context.Context, ecosystem, arch string) (map[str
 		f.resolver.mu.Lock()
 		if c, ok := f.resolver.apkCache[key]; ok && now.Before(c.expiresAt) {
 			f.resolver.mu.Unlock()
-			return c.entries, nil
+			return c.entries, c.err
 		}
 		lk := f.resolver.apkMu[key]
 		if lk == nil {
@@ -85,29 +111,29 @@ func (f *fetcher) apkIndex(ctx context.Context, ecosystem, arch string) (map[str
 		f.resolver.mu.Lock()
 		if c, ok := f.resolver.apkCache[key]; ok && now.Before(c.expiresAt) {
 			f.resolver.mu.Unlock()
-			return c.entries, nil
+			return c.entries, c.err
 		}
 		f.resolver.mu.Unlock()
 	}
 
 	body, _, err := f.getLimit(ctx, f.base()+"/"+arch+"/APKINDEX.tar.gz", "application/gzip, application/octet-stream", maxAPKIndexCompressed)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := parseAPKIndexTarGz(body, ecosystem)
-	if err != nil {
-		return nil, err
+	var entries map[string]apkIndexEntry
+	if err == nil {
+		entries, err = parseAPKIndexTarGz(body, ecosystem)
 	}
 	if f.resolver != nil {
 		ttl := f.reg.CacheValidity
 		if ttl <= 0 {
 			ttl = 24 * time.Hour
 		}
+		if err != nil {
+			ttl = apkNegativeTTL
+		}
 		f.resolver.mu.Lock()
-		f.resolver.apkCache[key] = &apkIndexCache{entries: entries, expiresAt: f.resolver.clock().Add(ttl)}
+		f.resolver.apkCache[key] = &apkIndexCache{entries: entries, err: err, expiresAt: f.resolver.clock().Add(ttl)}
 		f.resolver.mu.Unlock()
 	}
-	return entries, nil
+	return entries, err
 }
 
 func parseAPKIndexTarGz(data []byte, ecosystem string) (map[string]apkIndexEntry, error) {
@@ -147,11 +173,11 @@ func parseAPKIndexTarGzWithLimit(data []byte, ecosystem string, maxUncompressed 
 		if err != nil {
 			return nil, err
 		}
-		return parseAPKIndex(bytes.NewReader(raw), ecosystem), nil
+		return parseAPKIndex(bytes.NewReader(raw), ecosystem)
 	}
 }
 
-func parseAPKIndex(r io.Reader, ecosystem string) map[string]apkIndexEntry {
+func parseAPKIndex(r io.Reader, ecosystem string) (map[string]apkIndexEntry, error) {
 	semEco := "Wolfi"
 	if ecosystem == "chainguard" {
 		semEco = "Chainguard"
@@ -193,6 +219,9 @@ func parseAPKIndex(r io.Reader, ecosystem string) map[string]apkIndexEntry {
 			ts, _ = strconv.ParseInt(strings.TrimSpace(line[2:]), 10, 64)
 		}
 	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
 	flush()
-	return out
+	return out, nil
 }

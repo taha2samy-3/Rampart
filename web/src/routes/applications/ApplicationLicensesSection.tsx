@@ -284,6 +284,8 @@ export function ApplicationLicensesSection({ app }: { app: ApplicationPage }) {
                             <span className="font-medium text-critical">
                               {pkg.vulnerabilities} CVE{pkg.vulnerabilities === 1 ? '' : 's'}
                             </span>
+                          ) : pkg.not_compared ? (
+                            <span className="text-ink-2">{t('appSbom.notCompared')}</span>
                           ) : (
                             <span className="text-ink-2">No known CVEs</span>
                           )}

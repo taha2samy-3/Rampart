@@ -51,7 +51,10 @@ func (s *PostgresStore) UndatedVersions(ctx context.Context, tenantID uuid.UUID,
 				   OR (pk.purl_base LIKE 'pkg:github/%'
 				       AND pk.version ~ '^[0-9a-fA-F]{7,40}$'
 				       AND p.expires_at <= $3
-				       AND (p.compare_status = '' OR (COALESCE(pl.latest_version, '') <> '' AND p.compared_against <> pl.latest_version)))
+				       AND (p.compare_status = '' OR (
+				           COALESCE(pl.latest_version, '') <> ''
+				           AND p.compared_against <> (pl.latest_version || CASE WHEN pl.latest_commit <> '' THEN '@' || pl.latest_commit ELSE '' END)
+				       )))
 				ORDER BY p.expires_at NULLS FIRST, pk.purl_base, pk.version
 				LIMIT $4
 			)
@@ -82,11 +85,7 @@ func (s *PostgresStore) SaveVersionsPublished(ctx context.Context, tenantID uuid
 					resolved_tag     = CASE WHEN EXCLUDED.resolved_tag <> '' THEN EXCLUDED.resolved_tag ELSE p.resolved_tag END,
 					compare_status   = CASE WHEN EXCLUDED.compare_status <> '' THEN EXCLUDED.compare_status ELSE p.compare_status END,
 					behind_by        = CASE WHEN EXCLUDED.compare_status <> '' THEN EXCLUDED.behind_by ELSE p.behind_by END,
-					compared_against = CASE WHEN EXCLUDED.compared_against <> '' THEN EXCLUDED.compared_against ELSE p.compared_against END
-				WHERE p.published_at IS NULL
-				   OR (EXCLUDED.compared_against <> '' AND p.compared_against IS DISTINCT FROM EXCLUDED.compared_against)
-				   OR (EXCLUDED.compare_status <> '' AND p.compare_status = '')
-				   OR (EXCLUDED.resolved_tag <> '' AND p.resolved_tag = '')`,
+					compared_against = CASE WHEN EXCLUDED.compared_against <> '' THEN EXCLUDED.compared_against ELSE p.compared_against END`,
 				tenantID, v.PurlBase, v.Version, v.PublishedAt, v.FetchedAt, v.ExpiresAt, v.Error, v.ResolvedTag, v.CompareStatus, v.BehindBy, v.ComparedAgainst)
 		}
 		return tx.SendBatch(ctx, batch).Close()

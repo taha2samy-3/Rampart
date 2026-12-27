@@ -21,16 +21,16 @@ func TestPublished_ReadsTheRealAnswers(t *testing.T) {
 		version string
 		want    string
 	}{
-		{"npm", Package{"npm", "", "lodash"}, map[string]route{"/lodash": {body: fixture(t, "published-npm-lodash.json")}}, false, "4.17.20", "2020-08-13T16:53:54.152Z"},
-		{"pypi takes the first file", Package{"pypi", "", "Requests"}, map[string]route{"/pypi/requests/2.31.0/json": {body: fixture(t, "published-pypi-requests.json")}}, false, "2.31.0", "2023-05-22T15:12:42.31379Z"},
-		{"maven", Package{"maven", "org.apache.logging.log4j", "log4j-core"}, map[string]route{"HEAD /org/apache/logging/log4j/log4j-core/2.14.1/log4j-core-2.14.1.pom": {headers: map[string]string{"Last-Modified": "Sun, 07 Mar 2021 05:12:33 GMT"}}}, false, "2.14.1", "2021-03-07T05:12:33Z"},
-		{"go", Package{"golang", "github.com/pkg", "errors"}, map[string]route{"/github.com/pkg/errors/@v/v0.9.1.info": {body: fixture(t, "published-go-errors.json")}}, false, "v0.9.1", "2020-01-14T19:47:44Z"},
-		{"go escapes capitals", Package{"golang", "github.com/Azure", "sdk"}, map[string]route{"/github.com/!azure/sdk/@v/v1.0.0-!r!c1.info": {body: fixture(t, "published-go-errors.json")}}, false, "v1.0.0-RC1", "2020-01-14T19:47:44Z"},
-		{"cargo", Package{"cargo", "", "serde"}, map[string]route{"/api/v1/crates/serde/1.0.190": {body: fixture(t, "published-cargo-serde.json")}}, false, "1.0.190", "2023-10-26T03:05:46.070043Z"},
-		{"gem", Package{"rubygems", "", "rails"}, map[string]route{"/api/v2/rubygems/rails/versions/7.0.4.json": {body: fixture(t, "published-gem-rails.json")}}, false, "7.0.4", "2022-09-09T18:42:56.698Z"},
-		{"gem built for a platform", Package{"rubygems", "", "rails"}, map[string]route{"/api/v2/rubygems/rails/versions/7.0.4.json": {body: fixture(t, "published-gem-rails.json")}}, false, "7.0.4-x86_64-linux", "2022-09-09T18:42:56.698Z"},
-		{"nuget through its service index", Package{"nuget", "", "Newtonsoft.Json"}, map[string]route{"/reg/newtonsoft.json/12.0.3.json": {body: fixture(t, "published-nuget-newtonsoft.json")}}, true, "12.0.3", "2019-11-09T01:27:30.723Z"},
-		{"nuget with build metadata", Package{"nuget", "", "Newtonsoft.Json"}, map[string]route{"/reg/newtonsoft.json/12.0.3.json": {body: fixture(t, "published-nuget-newtonsoft.json")}}, true, "12.0.3+7c3d7f8", "2019-11-09T01:27:30.723Z"},
+		{"npm", Package{Ecosystem: "npm", Namespace: "", Name: "lodash"}, map[string]route{"/lodash": {body: fixture(t, "published-npm-lodash.json")}}, false, "4.17.20", "2020-08-13T16:53:54.152Z"},
+		{"pypi takes the first file", Package{Ecosystem: "pypi", Namespace: "", Name: "Requests"}, map[string]route{"/pypi/requests/2.31.0/json": {body: fixture(t, "published-pypi-requests.json")}}, false, "2.31.0", "2023-05-22T15:12:42.31379Z"},
+		{"maven", Package{Ecosystem: "maven", Namespace: "org.apache.logging.log4j", Name: "log4j-core"}, map[string]route{"HEAD /org/apache/logging/log4j/log4j-core/2.14.1/log4j-core-2.14.1.pom": {headers: map[string]string{"Last-Modified": "Sun, 07 Mar 2021 05:12:33 GMT"}}}, false, "2.14.1", "2021-03-07T05:12:33Z"},
+		{"go", Package{Ecosystem: "golang", Namespace: "github.com/pkg", Name: "errors"}, map[string]route{"/github.com/pkg/errors/@v/v0.9.1.info": {body: fixture(t, "published-go-errors.json")}}, false, "v0.9.1", "2020-01-14T19:47:44Z"},
+		{"go escapes capitals", Package{Ecosystem: "golang", Namespace: "github.com/Azure", Name: "sdk"}, map[string]route{"/github.com/!azure/sdk/@v/v1.0.0-!r!c1.info": {body: fixture(t, "published-go-errors.json")}}, false, "v1.0.0-RC1", "2020-01-14T19:47:44Z"},
+		{"cargo", Package{Ecosystem: "cargo", Namespace: "", Name: "serde"}, map[string]route{"/api/v1/crates/serde/1.0.190": {body: fixture(t, "published-cargo-serde.json")}}, false, "1.0.190", "2023-10-26T03:05:46.070043Z"},
+		{"gem", Package{Ecosystem: "rubygems", Namespace: "", Name: "rails"}, map[string]route{"/api/v2/rubygems/rails/versions/7.0.4.json": {body: fixture(t, "published-gem-rails.json")}}, false, "7.0.4", "2022-09-09T18:42:56.698Z"},
+		{"gem built for a platform", Package{Ecosystem: "rubygems", Namespace: "", Name: "rails"}, map[string]route{"/api/v2/rubygems/rails/versions/7.0.4.json": {body: fixture(t, "published-gem-rails.json")}}, false, "7.0.4-x86_64-linux", "2022-09-09T18:42:56.698Z"},
+		{"nuget through its service index", Package{Ecosystem: "nuget", Namespace: "", Name: "Newtonsoft.Json"}, map[string]route{"/reg/newtonsoft.json/12.0.3.json": {body: fixture(t, "published-nuget-newtonsoft.json")}}, true, "12.0.3", "2019-11-09T01:27:30.723Z"},
+		{"nuget with build metadata", Package{Ecosystem: "nuget", Namespace: "", Name: "Newtonsoft.Json"}, map[string]route{"/reg/newtonsoft.json/12.0.3.json": {body: fixture(t, "published-nuget-newtonsoft.json")}}, true, "12.0.3+7c3d7f8", "2019-11-09T01:27:30.723Z"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake(t, tc.routes)
@@ -58,7 +58,7 @@ func TestPublished_WhatIsNotKnownIsLeftOut(t *testing.T) {
 		got, err := NewResolver().Published(context.Background(), http.DefaultClient, []Registry{reg}, p, versions)
 		return got, f, err
 	}
-	nuget := Package{"nuget", "", "A"}
+	nuget := Package{Ecosystem: "nuget", Namespace: "", Name: "A"}
 	index := func(f string) string {
 		return `{"resources":[{"@id":"` + f + `","@type":"RegistrationsBaseUrl"}]}`
 	}
@@ -69,13 +69,13 @@ func TestPublished_WhatIsNotKnownIsLeftOut(t *testing.T) {
 		version string
 		asked   int // -1: any
 	}{
-		"a package it does not have":           {Registry{}, Package{"npm", "", "gone"}, nil, "1.0.0", 1},
-		"an unpublished npm package":           {Registry{}, Package{"npm", "", "a"}, map[string]route{"/a": {body: `{"time":{"unpublished":{"time":"2020-01-01T00:00:00Z"},"created":"2019-01-01T00:00:00Z"}}`}}, "unpublished", 1},
-		"a POM without Last-Modified":          {Registry{}, Package{"maven", "g", "a"}, map[string]route{"HEAD /g/a/1/a-1.pom": {}}, "1", 1},
-		"a POM dated at the epoch":             {Registry{}, Package{"maven", "g", "a"}, map[string]route{"HEAD /g/a/1/a-1.pom": {headers: map[string]string{"Last-Modified": "Thu, 01 Jan 1970 00:00:00 GMT"}}}, "1", 1},
-		"the Go standard library is not asked": {Registry{}, Package{"golang", "", "stdlib"}, nil, "1.22.0", 0},
+		"a package it does not have":           {Registry{}, Package{Ecosystem: "npm", Namespace: "", Name: "gone"}, nil, "1.0.0", 1},
+		"an unpublished npm package":           {Registry{}, Package{Ecosystem: "npm", Namespace: "", Name: "a"}, map[string]route{"/a": {body: `{"time":{"unpublished":{"time":"2020-01-01T00:00:00Z"},"created":"2019-01-01T00:00:00Z"}}`}}, "unpublished", 1},
+		"a POM without Last-Modified":          {Registry{}, Package{Ecosystem: "maven", Namespace: "g", Name: "a"}, map[string]route{"HEAD /g/a/1/a-1.pom": {}}, "1", 1},
+		"a POM dated at the epoch":             {Registry{}, Package{Ecosystem: "maven", Namespace: "g", Name: "a"}, map[string]route{"HEAD /g/a/1/a-1.pom": {headers: map[string]string{"Last-Modified": "Thu, 01 Jan 1970 00:00:00 GMT"}}}, "1", 1},
+		"the Go standard library is not asked": {Registry{}, Package{Ecosystem: "golang", Namespace: "", Name: "stdlib"}, nil, "1.22.0", 0},
 		"a flat container has no dates":        {Registry{URL: "/flat"}, nuget, nil, "1.0.0", 0},
-		"a PyPI version without files":         {Registry{}, Package{"pypi", "", "a"}, map[string]route{"/pypi/a/1/json": {body: `{"urls":[]}`}}, "1", 1},
+		"a PyPI version without files":         {Registry{}, Package{Ecosystem: "pypi", Namespace: "", Name: "a"}, map[string]route{"/pypi/a/1/json": {body: `{"urls":[]}`}}, "1", 1},
 	} {
 		got, f, err := ask(tc.reg, tc.pkg, tc.routes, tc.version)
 		if err != nil || len(got) != 0 || len(f.asked()) != tc.asked {
@@ -113,33 +113,33 @@ func TestPublished_AsksTheNextRegistryForWhatIsMissing(t *testing.T) {
 		return strings.Join(out, " ")
 	}
 
-	got, err := r.Published(context.Background(), http.DefaultClient, []Registry{reg(second, "b", 2), reg(first, "a", 1)}, Package{"npm", "", "a"}, []string{"1.0.0", "2.0.0", "3.0.0", "9.0.0"})
+	got, err := r.Published(context.Background(), http.DefaultClient, []Registry{reg(second, "b", 2), reg(first, "a", 1)}, Package{Ecosystem: "npm", Namespace: "", Name: "a"}, []string{"1.0.0", "2.0.0", "3.0.0", "9.0.0"})
 	if err != nil || years(got) != "1.0.0=2020 2.0.0=2021 3.0.0=2022" {
 		t.Errorf("the first answer is kept and the rest asked of the next: %s %v", years(got), err)
 	}
-	got, err = r.Published(context.Background(), http.DefaultClient, []Registry{reg(first, "a", 1), reg(second, "b", 2)}, Package{"npm", "", "a"}, []string{"1.0.0"})
+	got, err = r.Published(context.Background(), http.DefaultClient, []Registry{reg(first, "a", 1), reg(second, "b", 2)}, Package{Ecosystem: "npm", Namespace: "", Name: "a"}, []string{"1.0.0"})
 	if err != nil || years(got) != "1.0.0=2020" || len(second.asked()) != 1 {
 		t.Errorf("nothing is asked of the next when nothing is missing: %s %v, asked %v", years(got), err, second.asked())
 	}
-	got, err = r.Published(context.Background(), http.DefaultClient, []Registry{reg(down, "a", 1), reg(second, "b", 2)}, Package{"npm", "", "a"}, []string{"3.0.0", "9.0.0"})
+	got, err = r.Published(context.Background(), http.DefaultClient, []Registry{reg(down, "a", 1), reg(second, "b", 2)}, Package{Ecosystem: "npm", Namespace: "", Name: "a"}, []string{"3.0.0", "9.0.0"})
 	if err == nil || years(got) != "3.0.0=2022" || !strings.Contains(err.Error(), "HTTP 500") || strings.Contains(err.Error(), "u-a") {
 		t.Errorf("a failure is told with what was found: %s %v", years(got), err)
 	}
-	if got, err = r.Published(context.Background(), http.DefaultClient, []Registry{reg(down, "a", 1), reg(second, "b", 2)}, Package{"npm", "", "a"}, []string{"3.0.0"}); err != nil || len(got) != 1 {
+	if got, err = r.Published(context.Background(), http.DefaultClient, []Registry{reg(down, "a", 1), reg(second, "b", 2)}, Package{Ecosystem: "npm", Namespace: "", Name: "a"}, []string{"3.0.0"}); err != nil || len(got) != 1 {
 		t.Errorf("a failure does not matter once every version is known: %v %v", got, err)
 	}
 
 	own := reg(internal, "own", 1)
 	own.Internal, own.Packages = true, []string{"@acme/*"}
 	before := len(first.asked())
-	got, err = r.Published(context.Background(), http.DefaultClient, []Registry{own, reg(first, "a", 0)}, Package{"npm", "@acme", "core"}, []string{"1.0.0", "2.0.0"})
+	got, err = r.Published(context.Background(), http.DefaultClient, []Registry{own, reg(first, "a", 0)}, Package{Ecosystem: "npm", Namespace: "@acme", Name: "core"}, []string{"1.0.0", "2.0.0"})
 	if err != nil || years(got) != "1.0.0=2023" || len(first.asked()) != before {
 		t.Errorf("an internal package is asked of its own registry only: %s %v", years(got), err)
 	}
 	if a := internal.auth[0]; !strings.HasPrefix(a, "Basic ") {
 		t.Errorf("the registry's credentials are sent: %q", a)
 	}
-	if _, err = r.Published(context.Background(), http.DefaultClient, []Registry{own}, Package{"npm", "", "a"}, []string{"1.0.0"}); err == nil {
+	if _, err = r.Published(context.Background(), http.DefaultClient, []Registry{own}, Package{Ecosystem: "npm", Namespace: "", Name: "a"}, []string{"1.0.0"}); err == nil {
 		t.Error("a package that no registry may be asked about is refused")
 	}
 }

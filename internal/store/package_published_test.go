@@ -102,4 +102,42 @@ func TestVersionsPublished_OnPostgreSQL(t *testing.T) {
 			t.Errorf("%s %s: published %v, want %v", c.Name, c.Version, c.PublishedAt, want)
 		}
 	}
+
+	// GitHub SHA backoff & floating-tag refresh (H2): error/expires_at always persist on conflict, and
+	// moving latest_commit on the same latest_version re-queues once expired.
+	saveGH := func(at time.Time, sha string) {
+		id := uuid.New()
+		pb := "pkg:github/actions/checkout"
+		must(app.SaveSBOM(ctx, &domain.SBOM{ID: id, TenantID: tn.ID, AssetID: asset.ID, IngestRunID: run.ID, Track: "gh", Format: "cyclonedx", SpecVersion: "1.5", ComponentCount: 1, CreatedAt: at},
+			[]domain.SBOMComponent{{TenantID: tn.ID, SBOMID: id, Ref: pb + "@" + sha, Purl: pb + "@" + sha, PurlBase: pb, Name: "checkout", Version: sha}}))
+	}
+	ghVer := store.PackageVersion{PurlBase: "pkg:github/actions/checkout", Version: "a81bbbf"}
+	saveGH(now, ghVer.Version)
+	must(sys.SavePackageLatest(ctx, tn.ID, store.PackageLatest{PurlBase: ghVer.PurlBase, Ecosystem: "github", LatestVersion: "v4", LatestCommit: "1111111", FetchedAt: now, ExpiresAt: now.Add(time.Hour)}))
+	must(sys.SaveVersionsPublished(ctx, tn.ID, []store.VersionPublished{{
+		PackageVersion: ghVer, PublishedAt: &date, FetchedAt: now, ExpiresAt: now.Add(time.Hour),
+		ResolvedTag: "v4.1.0", CompareStatus: "behind", ComparedAgainst: "v4@1111111",
+	}}))
+	// Error backoff over an already-dated row must persist error and extend expires_at while preserving published_at.
+	backoff := now.Add(6 * time.Hour)
+	must(sys.SaveVersionsPublished(ctx, tn.ID, []store.VersionPublished{{
+		PackageVersion: ghVer, FetchedAt: now.Add(time.Minute), ExpiresAt: backoff, Error: "rate limited",
+	}}))
+	gotGH, err := app.VersionsPublished(ctx, tn.ID, []store.PackageVersion{ghVer})
+	must(err)
+	if r := gotGH[ghVer]; r.Error != "rate limited" || !r.ExpiresAt.Equal(backoff) || r.PublishedAt == nil || !r.PublishedAt.Equal(date) {
+		t.Fatalf("error backoff over dated row must persist: %+v", r)
+	}
+	// Moving floating tag commit re-queues once expired.
+	must(sys.SavePackageLatest(ctx, tn.ID, store.PackageLatest{PurlBase: ghVer.PurlBase, Ecosystem: "github", LatestVersion: "v4", LatestCommit: "2222222", FetchedAt: now, ExpiresAt: now.Add(time.Hour)}))
+	due, err := sys.UndatedVersions(ctx, tn.ID, []string{"github"}, now.Add(2*time.Hour), 10)
+	must(err)
+	if len(due) != 0 {
+		t.Fatalf("must respect backoff expires_at before 6h: %v", due)
+	}
+	due, err = sys.UndatedVersions(ctx, tn.ID, []string{"github"}, now.Add(7*time.Hour), 10)
+	must(err)
+	if len(due) != 1 || due[0] != ghVer {
+		t.Fatalf("floating tag with new latest_commit must re-queue after backoff: %v", due)
+	}
 }

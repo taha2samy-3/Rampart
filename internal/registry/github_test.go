@@ -253,3 +253,46 @@ func TestIsGitSHA(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHub_SecondaryRateLimitPeelErrorAndTagHelpers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/org/secondary/releases/latest":
+			// Secondary/abuse limit: 403 with Retry-After while X-RateLimit-Remaining is non-zero.
+			w.Header().Set("X-RateLimit-Remaining", "50")
+			w.Header().Set("Retry-After", "90")
+			w.WriteHeader(http.StatusForbidden)
+		case "/repos/org/peel-rl/releases/latest":
+			_, _ = w.Write([]byte(`{"tag_name":"v4.2.2","published_at":"2024-11-01T12:00:00Z"}`))
+		case "/repos/org/peel-rl/git/ref/tags/v4.2.2":
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	res := NewResolver()
+	regs := []Registry{{Key: "gh-sec", Ecosystem: "github", URL: srv.URL, RateLimitPerMinute: 6000}}
+	ctx := context.Background()
+
+	var rl *RateLimitError
+	if _, err := res.Resolve(ctx, regs, Package{Ecosystem: "github", Namespace: "org", Name: "secondary"}); !errors.As(err, &rl) || rl.Registry != "gh-sec" {
+		t.Fatalf("expected secondary 403 Retry-After as RateLimitError, got %v", err)
+	}
+	rl = nil
+	if _, err := res.Resolve(ctx, regs, Package{Ecosystem: "github", Namespace: "org", Name: "peel-rl"}); !errors.As(err, &rl) {
+		t.Fatalf("peel RateLimitError must propagate instead of returning empty CommitSHA: %v", err)
+	}
+
+	if got := CompareKey("v4", "abc123"); got != "v4@abc123" {
+		t.Fatalf("CompareKey = %q", got)
+	}
+	if !betterGitHubTag("v4.10.0", "v4.9.0") {
+		t.Fatal("v4.10.0 must beat v4.9.0 semantically")
+	}
+	if !betterGitHubTag("release-2024-01", "v1.0.0-beta.1") {
+		t.Fatal("date tag release-2024-01 must not be treated as a prerelease")
+	}
+}

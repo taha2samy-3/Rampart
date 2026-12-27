@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -31,6 +32,28 @@ type GitHubRef struct {
 type ghTagEntry struct {
 	Name   string
 	Commit string
+}
+
+const maxGHTagsCacheEntries = 2000
+
+// CompareKey identifies the latest release/tag and its peeled commit SHA so moving/floating tags (e.g. v4)
+// are re-compared whenever their target commit changes.
+func CompareKey(latestTag, latestCommit string) string {
+	latestTag = strings.TrimSpace(latestTag)
+	latestCommit = strings.ToLower(strings.TrimSpace(latestCommit))
+	if latestTag == "" {
+		return ""
+	}
+	if latestCommit != "" {
+		return latestTag + "@" + latestCommit
+	}
+	return latestTag
+}
+
+var ghPrereleaseToken = regexp.MustCompile(`(?i)-(alpha|beta|rc|pre|dev|canary|nightly)([._-]?[0-9a-z]*)?$`)
+
+func isGitHubPrereleaseTag(tag string) bool {
+	return ghPrereleaseToken.MatchString(strings.TrimPrefix(strings.TrimSpace(tag), "v"))
 }
 
 type ghTagCache struct {
@@ -125,7 +148,11 @@ func githubLatest(ctx context.Context, f *fetcher, p Package) (Latest, error) {
 		return Latest{}, err
 	}
 
-	commitSHA, _ := gf.ghPeelTagToCommit(ctx, repoURL, tag)
+	commitSHA, perr := gf.ghPeelTagToCommit(ctx, repoURL, tag)
+	var rl *RateLimitError
+	if errors.As(perr, &rl) {
+		return Latest{}, perr
+	}
 	if published == nil && tag != "" {
 		if t, cerr := gf.ghCommitDate(ctx, repoURL, tag); cerr == nil && !t.IsZero() {
 			u := t.UTC()
@@ -145,8 +172,28 @@ func (f *fetcher) jsonAccept(ctx context.Context, u, accept string, into any) er
 
 func (f *fetcher) ghListTags(ctx context.Context, p Package) ([]ghTagEntry, error) {
 	key := f.reg.Key + "\x00" + strings.ToLower(p.FullName())
+	var lk *sync.Mutex
 	if f.resolver != nil {
 		now := f.resolver.clock()
+		f.resolver.mu.Lock()
+		if c, ok := f.resolver.ghTags[key]; ok && now.Before(c.expiresAt) {
+			tags := c.tags
+			f.resolver.mu.Unlock()
+			return tags, nil
+		}
+		if f.resolver.ghTagsMu == nil {
+			f.resolver.ghTagsMu = map[string]*sync.Mutex{}
+		}
+		lk = f.resolver.ghTagsMu[key]
+		if lk == nil {
+			lk = &sync.Mutex{}
+			f.resolver.ghTagsMu[key] = lk
+		}
+		f.resolver.mu.Unlock()
+
+		lk.Lock()
+		defer lk.Unlock()
+		now = f.resolver.clock()
 		f.resolver.mu.Lock()
 		if c, ok := f.resolver.ghTags[key]; ok && now.Before(c.expiresAt) {
 			tags := c.tags
@@ -179,8 +226,29 @@ func (f *fetcher) ghListTags(ctx context.Context, p Package) ([]ghTagEntry, erro
 		if ttl <= 0 {
 			ttl = time.Hour
 		}
+		now := f.resolver.clock()
 		f.resolver.mu.Lock()
-		f.resolver.ghTags[key] = &ghTagCache{tags: out, expiresAt: f.resolver.clock().Add(ttl)}
+		for k, v := range f.resolver.ghTags {
+			if !now.Before(v.expiresAt) {
+				delete(f.resolver.ghTags, k)
+				delete(f.resolver.ghTagsMu, k)
+			}
+		}
+		if len(f.resolver.ghTags) >= maxGHTagsCacheEntries {
+			// Evict oldest-expiring entry to bound long-running server memory.
+			oldestKey := ""
+			var oldestExp time.Time
+			for k, v := range f.resolver.ghTags {
+				if oldestKey == "" || v.expiresAt.Before(oldestExp) {
+					oldestKey, oldestExp = k, v.expiresAt
+				}
+			}
+			if oldestKey != "" {
+				delete(f.resolver.ghTags, oldestKey)
+				delete(f.resolver.ghTagsMu, oldestKey)
+			}
+		}
+		f.resolver.ghTags[key] = &ghTagCache{tags: out, expiresAt: now.Add(ttl)}
 		f.resolver.mu.Unlock()
 	}
 	return out, nil
@@ -365,6 +433,9 @@ func (r *Resolver) ResolveGitHubRef(ctx context.Context, hc *http.Client, regs [
 			}
 		}
 		if out.PublishedAt == nil {
+			if err := l.Wait(ctx); err != nil {
+				return out, err
+			}
 			if t, cerr := gf.ghCommitDate(ctx, repoURL, installed); cerr == nil && !t.IsZero() {
 				u := t.UTC()
 				out.PublishedAt = &u
@@ -377,15 +448,24 @@ func (r *Resolver) ResolveGitHubRef(ctx context.Context, hc *http.Client, regs [
 	return GitHubRef{}, errors.Join(errs...)
 }
 
-// betterGitHubTag prefers a stable tag over a prerelease tag, then the more specific (longer) name (e.g., v4.1.0 over v4).
+// betterGitHubTag prefers stable tags over prereleases, then higher SemVer (e.g. v4.10.0 over v4.9.0),
+// and finally the more specific (longer) tag name (e.g. v4.1.0 over floating v4).
 func betterGitHubTag(candidate, current string) bool {
 	if current == "" {
 		return true
 	}
-	candPre := strings.Contains(candidate, "-")
-	curPre := strings.Contains(current, "-")
+	candPre := isGitHubPrereleaseTag(candidate)
+	curPre := isGitHubPrereleaseTag(current)
 	if candPre != curPre {
 		return !candPre
+	}
+	candVer := strings.TrimPrefix(candidate, "v")
+	curVer := strings.TrimPrefix(current, "v")
+	if higher("npm", candVer, curVer) {
+		return true
+	}
+	if higher("npm", curVer, candVer) {
+		return false
 	}
 	return len(candidate) > len(current)
 }
