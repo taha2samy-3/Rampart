@@ -236,7 +236,7 @@ export function AttestDialog({ framework, control, application, onClose }: { fra
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent title={t('compliance.attestTitle', { id: control.id })} description={t('compliance.attestDescription')}>
         <form
-          className="flex flex-col gap-4 p-4"
+          className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (note.trim()) mutation.mutate();
