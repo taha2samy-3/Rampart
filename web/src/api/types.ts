@@ -1400,12 +1400,59 @@ export interface VulnerabilitySummary {
   /** Severity and score are the highest among its open findings. */
   severity: Exclude<Severity, 'unknown'>;
   risk_score: number;
+  /** Best CVSS base score (0–10) from NVD/OSV/CISA ADP. Absent when unscored. */
+  cvss_score?: number;
   /** From 0 to 1. Absent when no feed has said, which is not zero. */
   epss_score?: number;
   kev: boolean;
   applications: number;
   assets: number;
   open_findings: number;
+}
+
+export interface VulnerabilityMatrixPoint {
+  vulnerability_id: string;
+  title: string;
+  severity: Exclude<Severity, 'unknown'>;
+  risk_score: number;
+  cvss_score?: number;
+  cvss_vector?: string;
+  epss_score?: number;
+  epss_percentile?: number;
+  kev: boolean;
+  package?: string;
+  purl_base?: string;
+  installed_version?: string;
+  fixed_version?: string;
+  latest_version?: string;
+  outdated?: string;
+  applications: number;
+  application_id?: string;
+  application_name?: string;
+  open_findings: number;
+}
+
+export interface VulnerabilityMatrixPackage {
+  key: string;
+  name: string;
+  purl_base?: string;
+  latest_version?: string;
+  vulnerabilities: number;
+  open_findings: number;
+  kev: number;
+  max_cvss?: number;
+  max_epss?: number;
+  max_severity: Exclude<Severity, 'unknown'>;
+  versions?: string[];
+}
+
+export interface VulnerabilityMatrix {
+  points: VulnerabilityMatrixPoint[];
+  packages: VulnerabilityMatrixPackage[];
+  total_points: number;
+  without_epss: number;
+  without_cvss: number;
+  truncated?: boolean;
 }
 
 /** Where an application stands against one framework (GET /applications/{id}/compliance). */

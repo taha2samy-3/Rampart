@@ -4,9 +4,10 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { getApplication, getApplicationTrend, getScoring, qk, toProblem } from '@/api';
+import { getApplication, getApplicationTrend, getScoring, getVulnerabilityMatrix, qk, toProblem } from '@/api';
 import type { ApplicationPage } from '@/api/types';
 import { ApplicationScoreCard, BandShape, BAND_LABEL, BAND_TEXT_CLASS, DeadlineBar, EmptyState, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components';
+import { CvssEpssMatrixSection, PackageMatrixTable, type MatrixLayout } from '@/features/cve-matrix';
 import { PostureGauge, PostureOverTime, RiskCharts, TimeToFix } from '@/features/risk/RiskCharts';
 import { openText, whereText, worstBand } from '@/lib/apps';
 import { PackageCheck } from './PackageCheck';
@@ -91,7 +92,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
 
   return (
     <div className="h-full overflow-y-auto">
-      <article className={cn('mx-auto px-6 py-5', tab === 'graph' ? 'max-w-[1600px]' : 'max-w-[1234px]')}>
+      <article className={cn('mx-auto px-6 py-5', tab === 'graph' || tab === 'cves' ? 'max-w-[1600px]' : 'max-w-[1234px]')}>
         <Link to="/applications" className="text-15">{t('apps.back')}</Link>
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-3">
           <div>
@@ -242,6 +243,7 @@ function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string }
             </TabsContent>
 
             <TabsContent value="cves" forceMount className="mt-4 data-[state=inactive]:hidden focus-visible:outline-none">
+              <ApplicationCveMatrix appId={app.id} active={tab === 'cves'} />
               <PackageCheck appId={app.id} />
               <ChangesSection appId={app.id} onSelectFinding={(f) => setSelectedFinding(f)} />
             </TabsContent>
@@ -313,5 +315,104 @@ function RiskOverTime({ app, slug }: { app: ApplicationPage; slug: string }) {
       </RiskCharts>
       <ComponentsOverTime id={id} days={days} />
     </>
+  );
+}
+
+/** Linked CVSS × EPSS scatter plot, top vulnerable package bars, and package-grouped CVE table for one application. */
+function ApplicationCveMatrix({ appId, active }: { appId: string; active: boolean }) {
+  const { t } = useTranslation();
+  const [selectedPkg, setSelectedPkg] = useState<string | null>(null);
+  const [hoveredPkg, setHoveredPkg] = useState<string | null>(null);
+  const [showChart, setShowChart] = useState<boolean>(() => {
+    try {
+      const v = window.localStorage.getItem('rampart.cveMatrix.show');
+      return v === null ? true : v === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [layout, setLayout] = useState<MatrixLayout>(() => {
+    try {
+      const v = window.localStorage.getItem('rampart.cveMatrix.layout');
+      return v === 'left' || v === 'top' || v === 'right' ? v : 'right';
+    } catch {
+      return 'right';
+    }
+  });
+
+  const toggleChart = (next: boolean) => {
+    setShowChart(next);
+    try { window.localStorage.setItem('rampart.cveMatrix.show', next ? '1' : '0'); } catch { /* ignore */ }
+  };
+  const changeLayout = (next: MatrixLayout) => {
+    setLayout(next);
+    try { window.localStorage.setItem('rampart.cveMatrix.layout', next); } catch { /* ignore */ }
+  };
+
+  const matrix = useQuery({
+    queryKey: qk.vulnerabilities.matrix({ applicationId: appId, limit: 500 }),
+    queryFn: ({ signal }) => getVulnerabilityMatrix({ applicationId: appId, limit: 500, signal }),
+    enabled: active,
+    staleTime: 60_000,
+    retry: false,
+  });
+  if (!active) return null;
+  if (matrix.isPending || matrix.isError) {
+    return (
+      <CvssEpssMatrixSection
+        data={matrix.data}
+        isPending={matrix.isPending}
+        error={matrix.isError ? matrix.error : undefined}
+        onRetry={() => void matrix.refetch()}
+        selectedPkg={selectedPkg}
+        onSelectPkg={setSelectedPkg}
+        hoveredPkg={hoveredPkg}
+        onHoverPkg={setHoveredPkg}
+        layout={layout}
+        onLayoutChange={changeLayout}
+      />
+    );
+  }
+  if (!matrix.data || matrix.data.points.length === 0) return null;
+  const sideActive = showChart && (layout === 'left' || layout === 'right');
+  return (
+    <div className="mb-6">
+      <div className="mb-3 flex flex-wrap items-center gap-4">
+        <label className="flex min-h-6 items-center gap-2 text-15">
+          <input type="checkbox" checked={showChart} onChange={(e) => toggleChart(e.target.checked)} />
+          {t('vulnerabilities.matrixShowChart')}
+        </label>
+      </div>
+      <div
+        className={cn(
+          sideActive && 'grid grid-cols-1 items-start gap-5',
+          sideActive && layout === 'left' && 'xl:grid-cols-[368px_minmax(0,1fr)] 2xl:grid-cols-[430px_minmax(0,1fr)]',
+          sideActive && layout === 'right' && 'xl:grid-cols-[minmax(0,1fr)_368px] 2xl:grid-cols-[minmax(0,1fr)_430px]',
+        )}
+      >
+        {showChart && (
+          <div className={cn(sideActive && 'xl:sticky xl:top-4 xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto', sideActive && layout === 'right' && 'xl:order-2')}>
+            <CvssEpssMatrixSection
+              data={matrix.data}
+              selectedPkg={selectedPkg}
+              onSelectPkg={setSelectedPkg}
+              hoveredPkg={hoveredPkg}
+              onHoverPkg={setHoveredPkg}
+              layout={layout}
+              onLayoutChange={changeLayout}
+            />
+          </div>
+        )}
+        <div className={cn('min-w-0 overflow-x-auto', showChart && !sideActive && 'mt-4', sideActive && layout === 'right' && 'xl:order-1')}>
+          <PackageMatrixTable
+            points={matrix.data.points}
+            selectedPkg={selectedPkg}
+            hoveredPkg={hoveredPkg}
+            onHoverPkg={setHoveredPkg}
+            hideApplication
+          />
+        </div>
+      </div>
+    </div>
   );
 }

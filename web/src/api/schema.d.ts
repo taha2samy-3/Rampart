@@ -8646,6 +8646,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vulnerabilities/matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** CVSS × EPSS scatter plot points and per-package vulnerability roll-ups for active CVE findings */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description restrict to one application */
+                    application_id?: string;
+                    /** @description part of the vulnerability id, title, summary, or package name/purl */
+                    q?: string;
+                    /** @description true for those in the CISA KEV catalogue only */
+                    kev?: boolean;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VulnerabilityMatrix"] | null;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dashboards/charts": {
         parameters: {
             query?: never;
@@ -11345,6 +11416,7 @@ export interface components {
             risk_score: number;
             severity: string;
             title: string;
+            cvss_score?: number;
         };
         BandTrendPoint: {
             critical: number;
@@ -11610,6 +11682,48 @@ export interface components {
             everyone: boolean;
             items: components["schemas"]["SignIn"][];
             total: number;
+        };
+        VulnerabilityMatrix: {
+            packages: components["schemas"]["VulnerabilityMatrixPackage"][];
+            points: components["schemas"]["VulnerabilityMatrixPoint"][];
+            total_points: number;
+            truncated?: boolean;
+            without_cvss: number;
+            without_epss: number;
+        };
+        VulnerabilityMatrixPackage: {
+            kev: number;
+            key: string;
+            latest_version?: string;
+            max_cvss?: number;
+            max_epss?: number;
+            max_severity: string;
+            name: string;
+            open_findings: number;
+            purl_base?: string;
+            versions?: string[];
+            vulnerabilities: number;
+        };
+        VulnerabilityMatrixPoint: {
+            application_id?: string;
+            application_name?: string;
+            applications: number;
+            cvss_score?: number;
+            cvss_vector?: string;
+            epss_percentile?: number;
+            epss_score?: number;
+            fixed_version?: string;
+            installed_version?: string;
+            kev: boolean;
+            latest_version?: string;
+            open_findings: number;
+            outdated?: string;
+            package?: string;
+            purl_base?: string;
+            risk_score: number;
+            severity: string;
+            title: string;
+            vulnerability_id: string;
         };
     };
     responses: never;
