@@ -321,6 +321,7 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `POST /views` | Saves a view of the findings: a name and a filter |
 | `DELETE /views/{id}` | Deletes a saved view |
 | `GET /vulnerabilities` | The vulnerabilities of the tenant's open findings, the highest score first. The counts are over all open findings, not over a page |
+| `GET /vulnerabilities/matrix` | CVSS × EPSS scatter plot points and per-package vulnerability roll-ups for active CVE findings |
 | `GET /vulnerabilities/{id}` | What the feeds know of an id, whatever parser reported it: the description, CVSS, EPSS, KEV, CWE, references and aliases |
 | `GET /vulnerabilities/{id}/impact` | Lists the applications and assets of this tenant that have the vulnerability, by the id or any alias of it (a GHSA finding counts for its CVE), most affected first |
 | `POST /vulnerabilities/{id}/refresh` | Fetches a vulnerability live from the upstream advisory sources (OSV, then NVD) and stores it (docs/44, docs/51 step 1.5) |
