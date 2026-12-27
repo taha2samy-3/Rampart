@@ -19,7 +19,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// PackageRegistry is one PackageRegistry or ClusterPackageRegistry in force.
+// Registry is one PackageRegistry or ClusterPackageRegistry in force.
 type Registry struct {
 	Key       string // a stable identity: "cluster/<name>" or "<namespace>/<name>"
 	Ecosystem string // npm, pypi, maven, golang, cargo, nuget, rubygems, github, wolfi, chainguard
@@ -39,6 +39,7 @@ type Package struct {
 	Ecosystem string // the registry ecosystem (purl type gem is rubygems, golang is golang)
 	Namespace string // npm scope (with @), Maven groupId, Go module path prefix
 	Name      string
+	Arch      string // optional APK architecture qualifier (defaults to x86_64)
 }
 
 // FullName is the package's name as its ecosystem writes it, and as Packages patterns are written:
@@ -148,6 +149,11 @@ func Eligible(regs []Registry, p Package) []Registry {
 	return out
 }
 
+type ghTagFlight struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // Resolver asks registries, each under its own rate limit.
 type Resolver struct {
 	HTTP     *http.Client
@@ -156,6 +162,7 @@ type Resolver struct {
 	apkCache map[string]*apkIndexCache
 	apkMu    map[string]*sync.Mutex
 	ghTags   map[string]*ghTagCache
+	ghTagsMu map[string]*ghTagFlight
 	now      func() time.Time
 }
 
@@ -168,6 +175,7 @@ func NewResolver() *Resolver {
 		apkCache: map[string]*apkIndexCache{},
 		apkMu:    map[string]*sync.Mutex{},
 		ghTags:   map[string]*ghTagCache{},
+		ghTagsMu: map[string]*ghTagFlight{},
 		now:      func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -214,13 +222,14 @@ func (r *Resolver) ResolveWith(ctx context.Context, hc *http.Client, regs []Regi
 	}
 	var errs []error
 	for _, reg := range eligible {
-		if err := r.limiter(reg).Wait(ctx); err != nil {
+		l := r.limiter(reg)
+		if err := l.Wait(ctx); err != nil {
 			return Latest{}, err
 		}
-		l, err := c(ctx, &fetcher{http: hc, reg: reg, resolver: r}, p)
-		if err == nil && strings.TrimSpace(l.Version) != "" {
-			l.Registry = reg.Key
-			return l, nil
+		res, err := c(ctx, &fetcher{http: hc, reg: reg, resolver: r, wait: l.Wait}, p)
+		if err == nil && strings.TrimSpace(res.Version) != "" {
+			res.Registry = reg.Key
+			return res, nil
 		}
 		if err == nil {
 			err = ErrNotFound
@@ -292,7 +301,7 @@ func (f *fetcher) request(ctx context.Context, method, url, accept string, limit
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return nil, nil, ErrNotFound
-	case resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") == "0"):
+	case resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || strings.TrimSpace(resp.Header.Get("Retry-After")) != "")):
 		return nil, nil, parseRateLimit(resp.Header, f.reg.Key, method, url, resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		return nil, nil, fmt.Errorf("%s %s: HTTP %d", method, redact(url), resp.StatusCode)
@@ -332,7 +341,8 @@ func PackageOfPurl(purl string) (Package, bool) {
 	case "apk":
 		nsLower := strings.ToLower(ns)
 		if (nsLower == "wolfi" || nsLower == "chainguard") && name != "" {
-			return Package{Ecosystem: nsLower, Namespace: nsLower, Name: name}, true
+			arch := normalizeAPKArch(p.Qualifiers.Map()["arch"])
+			return Package{Ecosystem: nsLower, Namespace: nsLower, Name: name, Arch: arch}, true
 		}
 		return Package{}, false
 	case "github":

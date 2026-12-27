@@ -1497,6 +1497,7 @@ export const en = {
     behind_by: { major: 'A major version behind', minor: 'A minor version behind', patch: 'A patch behind' },
     commitsBehind_one: '{{count}} commit behind',
     commitsBehind_other: '{{count}} commits behind',
+    ahead: 'Ahead of latest tag',
     diverged: 'Diverged',
     atCommit: 'commit {{sha}}',
     fixedIn: 'Fixed in {{version}}',

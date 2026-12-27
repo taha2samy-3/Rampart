@@ -5953,3 +5953,23 @@ Migration 112. Code: `internal/store/job_control.go`, `internal/store/job_alerts
 **Also here.** CI ends the run of a pull request when a newer push arrives. The download of kube-apiserver for the operator tests is tried five times; one answer of 503 failed the job before.
 
 Code: `internal/store/signin.go`, `internal/query/signin.go`, `internal/store/postgres.go` (`LookupTokenByHash`), `internal/store/housekeeping.go`, `cmd/rampart/status.go`, `web/src/routes/administration/SignInsSection.tsx`. Tests: `TestSessions_*`, `TestTokens_*`, `TestCLILogout`, `web/src/routes/administration/signins.test.tsx`.
+
+## D269: analyzer findings populate `purl_base`, and migration 114 backfills earlier rows (2026-12-27)
+
+**Context.** `internal/analyzer/matcher`, `internal/analysis` (`attach`), and `internal/ingest` (`stagedRecord`) omitted `PackageLocation.PurlBase`, and `UpsertFindings` did not write the indexed `finding.purl_base` column. Because `ListInventoryComponents` joins on `o.location->'package'->>'purl_base' = comp.purl_base`, both `SBOM → Packages` and `Licenses` displayed zero open CVEs on every package even when open findings existed.
+
+**Decision.**
+- Populate `PackageLocation.PurlBase` (via `normalize.CanonicalPURL`) in `matcher`, `analysis.attach`, and `ingest.stagedRecord`, and persist `finding.purl_base` in `UpsertFindings` (`COALESCE(EXCLUDED.purl_base, finding.purl_base)`).
+- Migration `114` backfills existing `occurrence.location->'package'->>'purl_base'`, `finding.location->'package'->>'purl_base'`, and `finding.purl_base` while lifting `FORCE ROW LEVEL SECURITY` inside its transaction (matching `00058`/`00113`).
+
+## D270: `github`, `wolfi`, and `chainguard` package registries, commit SHA comparison, and hardening (2026-12-27)
+
+**Context.** Users wanted outdated-version checks for pinned GitHub Actions (commit SHA hashes) and Wolfi/Chainguard APK packages without querying Alpine packages or exhausting GitHub API quotas.
+
+**Decision.**
+- Add `github`, `wolfi`, and `chainguard` to `domain.PackageRegistryEcosystems`, `registry.Ecosystems`, and both CRD trees (`v1alpha1` mirrored to Helm, bundled via `hack/crds-bundle.py`).
+- Map `PurlTypes` to `apk/wolfi` and `apk/chainguard` so `pkg:apk/alpine/%` is never queried. `PackageOfPurl` parses normalized `arch` qualifiers (`arm64` → `aarch64`) when present, and `apkIndex` checks `sc.Err()` so partial indexes are never cached and negative-caches upstream fetch/parse failures (excluding context cancellations/deadlines) for `5m`. Note: because `StalePackages`/`UndatedVersions` currently key on qualifier-stripped `purl_base`, production APK index lookups default to `x86_64` until multi-arch schema keying is added.
+- Store `package_latest.latest_commit` and `package_version_published.{resolved_tag, compare_status, behind_by, compared_against}` (migration `115`). Keep `compared_against` as `latest_version@latest_commit` so floating tags re-compare when their target commit moves. Always update `fetched_at`/`expires_at`/`error` on conflict in `SaveVersionsPublished` (preserving a known `published_at`) so rate-limit backoff persists across sweep rounds.
+- Recognize secondary GitHub rate limits (`403` with `Retry-After`), single-flight and bound `ghTags` (with refcounted flight entries so eviction never breaks in-flight deduplication or leaks mutexes for failing repos), wait on the per-registry limiter between chained GitHub API calls in both `ResolveWith` and `ResolveGitHubRef`, and use consistent SemVer/prerelease tag matching in both `pickLatestGitHubTag` and `betterGitHubTag`.
+- Preserve `latest_commit` on transient peel failure for the same `latest_version`, while clearing it if a new `latest_version` arrives without a SHA.
+- In `ApplicationLicensesSection`, show `Not compared` when `vulnerabilities === 0 && not_compared` (matching `SBOM → Packages`), and label `compare_status === 'ahead'` honestly.

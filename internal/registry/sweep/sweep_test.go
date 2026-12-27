@@ -347,10 +347,10 @@ func TestSweep_GitHubSHAResolutionAndRateLimitShortCircuit(t *testing.T) {
 		if pl.LatestVersion != "v4.2.2" || pl.LatestCommit != "11bd71901bb5b14a51823b1670d0081c744f12a0" {
 			t.Fatalf("package_latest: %+v", pl)
 		}
-		if got := st.dates[cur]; got.ResolvedTag != "v4.2.2" || got.CompareStatus != "identical" || got.BehindBy == nil || *got.BehindBy != 0 || got.ComparedAgainst != "v4.2.2" {
+		if got := st.dates[cur]; got.ResolvedTag != "v4.2.2" || got.CompareStatus != "identical" || got.BehindBy == nil || *got.BehindBy != 0 || got.ComparedAgainst != "v4.2.2@11bd71901bb5b14a51823b1670d0081c744f12a0" {
 			t.Fatalf("current sha row: %+v", got)
 		}
-		if got := st.dates[old]; got.ResolvedTag != "v4.1.0" || got.CompareStatus != "behind" || got.BehindBy == nil || *got.BehindBy != 12 || got.ComparedAgainst != "v4.2.2" || got.PublishedAt == nil {
+		if got := st.dates[old]; got.ResolvedTag != "v4.1.0" || got.CompareStatus != "behind" || got.BehindBy == nil || *got.BehindBy != 12 || got.ComparedAgainst != "v4.2.2@11bd71901bb5b14a51823b1670d0081c744f12a0" || got.PublishedAt == nil {
 			t.Fatalf("old sha row: %+v", got)
 		}
 	})

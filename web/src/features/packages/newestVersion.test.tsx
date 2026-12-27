@@ -169,4 +169,13 @@ describe('pinned GitHub Actions SHA rendering', () => {
     expect(screen.getByText('Diverged')).toBeInTheDocument();
     expect(screen.getByTitle(/commit abcdef0/)).toBeInTheDocument();
   });
+
+  it('shows ahead compare status honestly', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <LatestVersion p={baseRow({ latest_version: 'v4.2.2', compare_status: 'ahead' })} />
+      </I18nextProvider>,
+    );
+    expect(screen.getByText('Ahead of latest tag')).toBeInTheDocument();
+  });
 });

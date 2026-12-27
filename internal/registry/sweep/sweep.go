@@ -310,7 +310,7 @@ func (s *Sweeper) published(ctx context.Context, tenantID uuid.UUID, hc *http.Cl
 		row.BehindBy = ref.BehindBy
 		row.PublishedAt = ref.PublishedAt
 		if err == nil && latest.LatestVersion != "" && ref.CompareStatus != "" {
-			row.ComparedAgainst = latest.LatestVersion
+			row.ComparedAgainst = registry.CompareKey(latest.LatestVersion, latest.LatestCommit)
 		}
 		var rl *registry.RateLimitError
 		if errors.As(err, &rl) {

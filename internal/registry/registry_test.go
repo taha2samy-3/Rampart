@@ -311,8 +311,8 @@ func TestPackageOfPurl(t *testing.T) {
 		"pkg:pypi/six":                                   {Ecosystem: "pypi", Name: "six"},
 		"pkg:github/actions/checkout@v4.1.0":             {Ecosystem: "github", Namespace: "actions", Name: "checkout"},
 		"pkg:github/github/codeql-action/analyze@v3":     {Ecosystem: "github", Namespace: "github", Name: "codeql-action"},
-		"pkg:apk/wolfi/busybox@1.37.0-r2?arch=x86_64":    {Ecosystem: "wolfi", Namespace: "wolfi", Name: "busybox"},
-		"pkg:apk/chainguard/openssl@3.4.1-r1?arch=arm64": {Ecosystem: "chainguard", Namespace: "chainguard", Name: "openssl"},
+		"pkg:apk/wolfi/busybox@1.37.0-r2?arch=x86_64":    {Ecosystem: "wolfi", Namespace: "wolfi", Name: "busybox", Arch: "x86_64"},
+		"pkg:apk/chainguard/openssl@3.4.1-r1?arch=arm64": {Ecosystem: "chainguard", Namespace: "chainguard", Name: "openssl", Arch: "aarch64"},
 	}
 	for in, want := range cases {
 		got, ok := PackageOfPurl(in)

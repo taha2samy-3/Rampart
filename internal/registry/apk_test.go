@@ -155,3 +155,59 @@ func TestAPK_RejectsOversizedAndMalformedIndex(t *testing.T) {
 		t.Fatalf("expected missing APKINDEX error, got %v", err)
 	}
 }
+
+func TestAPK_ArchRoutingNegativeCacheAndScannerError(t *testing.T) {
+	armIndex := buildAPKIndexTarGz(t, "P:openssl\nV:3.5.0-r0\nt:1733000000\n\n")
+	var armHits, brokenHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cgr/aarch64/APKINDEX.tar.gz":
+			armHits.Add(1)
+			_, _ = w.Write(armIndex)
+		case "/broken/x86_64/APKINDEX.tar.gz":
+			brokenHits.Add(1)
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	res := NewResolver()
+	regs := []Registry{
+		{Key: "cgr", Ecosystem: "chainguard", URL: srv.URL + "/cgr", CacheValidity: time.Hour, RateLimitPerMinute: 6000},
+		{Key: "broken", Ecosystem: "wolfi", URL: srv.URL + "/broken", CacheValidity: time.Hour, RateLimitPerMinute: 6000},
+	}
+	ctx := context.Background()
+
+	got, err := res.ResolveWith(ctx, srv.Client(), regs, Package{Ecosystem: "chainguard", Namespace: "chainguard", Name: "openssl", Arch: "aarch64"})
+	if err != nil || got.Version != "3.5.0-r0" || armHits.Load() != 1 {
+		t.Fatalf("aarch64 index: got=%+v err=%v hits=%d", got, err, armHits.Load())
+	}
+
+	// Failed index fetch is negatively cached briefly so a sweep does not re-download it per package.
+	_, _ = res.ResolveWith(ctx, srv.Client(), regs, Package{Ecosystem: "wolfi", Namespace: "wolfi", Name: "a"})
+	_, _ = res.ResolveWith(ctx, srv.Client(), regs, Package{Ecosystem: "wolfi", Namespace: "wolfi", Name: "b"})
+	if brokenHits.Load() != 1 {
+		t.Fatalf("expected failed APKINDEX to be negatively cached (1 hit), got %d", brokenHits.Load())
+	}
+
+	// Context cancellation must not poison the negative cache for subsequent callers.
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := res.ResolveWith(canceledCtx, srv.Client(), regs, Package{Ecosystem: "chainguard", Namespace: "chainguard", Name: "openssl", Arch: "x86_64"}); err == nil {
+		t.Fatal("expected error with canceled context")
+	}
+	res.mu.Lock()
+	_, poisoned := res.apkCache["cgr\x00x86_64"]
+	res.mu.Unlock()
+	if poisoned {
+		t.Fatal("canceled context must not populate apkCache")
+	}
+
+	// Oversized line triggers bufio.Scanner error rather than silently caching a truncated index.
+	oversized := "P:busybox\nV:" + strings.Repeat("1", 4*1024*1024+16) + "\n\n"
+	if _, err := parseAPKIndex(strings.NewReader(oversized), "wolfi"); err == nil {
+		t.Fatal("expected scanner error for oversized APKINDEX line")
+	}
+}

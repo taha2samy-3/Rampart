@@ -16,6 +16,7 @@ export const formatRefVersion = (version: string, tag?: string) => {
 /** How far the installed version is behind the newest one, in words. */
 export const behindText = (outdated: string | undefined, t: TFunction, meta?: { compareStatus?: string; behindBy?: number }) => {
   if (meta?.compareStatus === 'diverged') return t('packages.diverged');
+  if (meta?.compareStatus === 'ahead') return t('packages.ahead');
   if (outdated === 'current') return t('packages.current');
   if (outdated && STEPS.includes(outdated)) return t(`packages.behind_by.${outdated}`);
   if (meta?.compareStatus === 'behind' && typeof meta.behindBy === 'number' && meta.behindBy > 0) {
