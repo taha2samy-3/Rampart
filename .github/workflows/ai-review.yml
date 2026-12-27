@@ -34,7 +34,7 @@ jobs:
   review:
     name: Qwen Full-Repo AI Review
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     if: >-
       (
         github.event_name == 'issue_comment' &&
