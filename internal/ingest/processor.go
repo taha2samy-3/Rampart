@@ -756,10 +756,16 @@ func (p *Processor) humanDecisionAfter(ctx context.Context, tenantID, findingID 
 	}
 	evs, err := eg.GetFindingEvents(ctx, tenantID, findingID)
 	if err != nil {
-		return false
+		// Fail closed: if we cannot verify prior human triage decisions, never let VEX overwrite the finding.
+		p.logger.Warn("VEX statement skipped: could not read finding events", "finding", findingID, "err", err)
+		return true
+	}
+	// Never let a future-dated VEX timestamp outrank a past human decision.
+	if now := time.Now().UTC(); t.After(now) {
+		t = now
 	}
 	for _, e := range evs {
-		if strings.HasPrefix(e.Actor, "user:") && e.At.After(t) && e.Type == "state_changed" {
+		if strings.HasPrefix(e.Actor, "user:") && e.Type == "state_changed" && (t.IsZero() || e.At.After(t)) {
 			return true
 		}
 	}

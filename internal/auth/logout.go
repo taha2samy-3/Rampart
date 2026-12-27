@@ -92,15 +92,7 @@ func (h *Handlers) federatedLogout(w http.ResponseWriter, r *http.Request, p *Se
 
 // oidcRedirectURL is the callback address the sign-in used for this provider, so the cached client is shared.
 func (h *Handlers) oidcRedirectURL(r *http.Request, idp string) string {
-	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	host := r.Host
-	if fwd := r.Header.Get("X-Forwarded-Host"); fwd != "" {
-		host = fwd
-	}
-	return fmt.Sprintf("%s://%s/auth/oidc/%s/callback", scheme, host, idp)
+	return h.canonicalBaseURL(r) + "/auth/oidc/" + url.PathEscape(idp) + "/callback"
 }
 
 // postLogoutRedirect is where the OIDC provider sends the browser back after logout: the root of server.publicUrl.

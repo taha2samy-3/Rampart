@@ -42,6 +42,7 @@ import { ProgressBar } from '@/features/campaigns/ProgressBar';
 import { counted, left, NO_PROGRESS } from '@/features/campaigns/progress';
 import { cn } from '@/lib/cn';
 import { absoluteDate } from '@/lib/format';
+import { externalURL } from '@/lib/nav';
 import type { WorkflowSearch } from './WorkflowRoute';
 import { WorkflowTabs } from './WorkflowTabs';
 
@@ -359,11 +360,14 @@ function GroupDetail({
           Ticket
         </h3>
         <p className="m-0 text-15 text-ink-2">{ticketSentence(ticket)}</p>
-        {ticket?.status === 'done' && ticket.url && (
-          <a href={ticket.url} target="_blank" rel="noreferrer" className="text-15 text-accent hover:underline">
-            Open {ticket.external_ref} in the tracker
-          </a>
-        )}
+        {(() => {
+          const ticketHref = ticket?.status === 'done' ? externalURL(ticket.url) : undefined;
+          return ticketHref && ticket ? (
+            <a href={ticketHref} target="_blank" rel="noreferrer" className="text-15 text-accent hover:underline">
+              Open {ticket.external_ref} in the tracker
+            </a>
+          ) : null;
+        })()}
         {mayManage && (!ticket || ticket.status === 'failed') && findings.length > 0 && (
           <Button className="mt-2" loading={ticketMutation.isPending} onClick={() => ticketMutation.mutate()}>
             {ticket ? 'Try the ticket again' : 'Open one ticket for the group'}

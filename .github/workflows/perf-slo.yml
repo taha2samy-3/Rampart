@@ -58,8 +58,8 @@ jobs:
       RAMPART_PERF_FINDINGS: ${{ github.event_name == 'pull_request' && '200000' || inputs.findings || '5000000' }}
       RAMPART_PERF_P95_MS: ${{ inputs.p95_ms || '250' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - uses: ./.github/actions/parser-modules

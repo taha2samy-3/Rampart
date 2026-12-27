@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -74,6 +75,10 @@ type API struct {
 	limits         PlatformLimits  // the platform's limits, shown with the tenant's own (D233)
 	retention      RetentionConfig // D244
 	manualCooldown time.Duration   // minimum cooldown between manual analyses of an application (docs/39 Slice D)
+	feedSyncMu     sync.Mutex
+	lastFeedSyncAt time.Time
+	feedCooldown   time.Duration // minimum cooldown between global feed sync triggers (D125); defaults to 5m when zero
+	feedCooldownSet bool
 }
 
 // FindingQuerier is implemented by stores that run the filter grammar as SQL (PostgreSQL). Other

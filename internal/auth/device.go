@@ -18,7 +18,12 @@ var (
 	ErrExpiredToken         = errors.New("expired_token")
 	ErrAccessDenied         = errors.New("access_denied")
 	ErrInvalidGrant         = errors.New("invalid_grant")
+	ErrTooManyRequests      = errors.New("too_many_requests")
 )
+
+// maxPendingDeviceCodes caps in-memory pending RFC 8628 requests to prevent memory-exhaustion DoS.
+// Note: DeviceAuthManager is single-replica in-memory state; multi-replica device flow requires shared DB backing.
+const maxPendingDeviceCodes = 1000
 
 // DeviceRequest tracks an RFC 8628 device authorization request.
 type DeviceRequest struct {
@@ -119,8 +124,50 @@ func normalizeUserCode(s string) string {
 	return s
 }
 
+func (m *DeviceAuthManager) pruneLocked(now time.Time) {
+	for code, req := range m.byDevice {
+		if now.After(req.ExpiresAt) {
+			delete(m.byDevice, code)
+			delete(m.byUser, req.UserCode)
+		}
+	}
+}
+
+// LookupPending returns a safe copy (no device_code or token) of a pending device request for display on the consent page.
+func (m *DeviceAuthManager) LookupPending(rawUserCode string) (DeviceRequest, bool) {
+	norm := normalizeUserCode(rawUserCode)
+	now := time.Now().UTC()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pruneLocked(now)
+
+	req, ok := m.byUser[norm]
+	if !ok {
+		return DeviceRequest{}, false
+	}
+	return DeviceRequest{
+		UserCode:  req.UserCode,
+		ClientID:  req.ClientID,
+		Scope:     req.Scope,
+		ExpiresAt: req.ExpiresAt,
+		Interval:  req.Interval,
+		Approved:  req.Approved,
+		Denied:    req.Denied,
+	}, true
+}
+
 // CreateDeviceCode initiates the device flow and generates device_code and user_code.
 func (m *DeviceAuthManager) CreateDeviceCode(clientID, scope, baseURL string) (*DeviceCodeResponse, error) {
+	now := time.Now().UTC()
+	m.mu.Lock()
+	m.pruneLocked(now)
+	if len(m.byDevice) >= maxPendingDeviceCodes {
+		m.mu.Unlock()
+		return nil, ErrTooManyRequests
+	}
+	m.mu.Unlock()
+
 	devBytes := make([]byte, 24)
 	if _, err := rand.Read(devBytes); err != nil {
 		return nil, fmt.Errorf("failed to generate device code: %w", err)
@@ -133,11 +180,16 @@ func (m *DeviceAuthManager) CreateDeviceCode(clientID, scope, baseURL string) (*
 		UserCode:   userCode,
 		ClientID:   clientID,
 		Scope:      scope,
-		ExpiresAt:  time.Now().UTC().Add(15 * time.Minute),
+		ExpiresAt:  now.Add(15 * time.Minute),
 		Interval:   5,
 	}
 
 	m.mu.Lock()
+	m.pruneLocked(time.Now().UTC())
+	if len(m.byDevice) >= maxPendingDeviceCodes {
+		m.mu.Unlock()
+		return nil, ErrTooManyRequests
+	}
 	m.byDevice[deviceCode] = req
 	m.byUser[userCode] = req
 	m.mu.Unlock()
@@ -204,13 +256,20 @@ func (m *DeviceAuthManager) VerifyUserCode(ctx context.Context, rawUserCode stri
 // DenyUserCode marks the request denied.
 func (m *DeviceAuthManager) DenyUserCode(rawUserCode string) error {
 	norm := normalizeUserCode(rawUserCode)
+	now := time.Now().UTC()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.pruneLocked(now)
 
 	req, ok := m.byUser[norm]
 	if !ok {
 		return ErrInvalidGrant
+	}
+	if now.After(req.ExpiresAt) {
+		delete(m.byDevice, req.DeviceCode)
+		delete(m.byUser, norm)
+		return ErrExpiredToken
 	}
 	req.Denied = true
 	return nil

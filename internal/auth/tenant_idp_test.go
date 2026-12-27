@@ -190,3 +190,15 @@ func TestServerProvider_PeopleStillSwitchTenant(t *testing.T) {
 		t.Errorf("a member of both tenants cannot switch: %d", code)
 	}
 }
+
+// A session started through a tenant-scoped provider cannot switch to another tenant even if the same user id holds
+// membership there, preventing tenant A's provider groups from leaking into tenant B (D212).
+func TestTenantProvider_CannotSwitchEvenIfMemberElsewhere(t *testing.T) {
+	e := newTwoTenants(t, false)
+	c := e.signIn(t, "default", "alice", "alice@example.com")
+	id, _ := e.st.UpsertUser(context.Background(), auth.User{Issuer: samlIdPEntity, Subject: "alice", Email: "alice@example.com", Tenant: e.victim})
+	_ = e.st.UpsertMember(context.Background(), e.evil, id, auth.RoleViewer)
+	if code := e.switchTo(t, c, "evil"); code != http.StatusForbidden {
+		t.Errorf("tenant-scoped IdP session should not switch tenant, got %d", code)
+	}
+}

@@ -721,6 +721,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		if err != nil {
 			return "", fmt.Errorf("apply: %w", err)
 		}
+		if spec.Kind == "parser" && !declarative.TenantParserRuntimes[spec.Runtime] {
+			return "", fmt.Errorf("apply: %w: runtime %q is for cluster-scoped parsers (ClusterParser), which the platform administrator installs; a tenant's IntegrationPackage parser uses mapping", declarative.ErrInvalid, spec.Runtime)
+		}
 		pkgs, ok := a.store.(domain.IntegrationPackages)
 		if !ok {
 			return "", fmt.Errorf("apply: the store does not keep integration packages")

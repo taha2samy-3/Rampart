@@ -105,6 +105,10 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, cr *TenantCR) (*Tenant
 
 	// D20: the binding between namespaces and a tenant comes only from spec.namespaces.
 	for _, ns := range cr.Spec.Namespaces {
+		if err := domain.ValidateTenantNamespace(ns, ""); err != nil {
+			status.SetCondition("Ready", "False", "ReservedNamespace", err.Error())
+			return status, nil
+		}
 		if err := r.store.ClaimNamespace(ctx, tenant.ID, ns); err != nil {
 			if errors.Is(err, apply.ErrNamespaceOwned) {
 				status.SetCondition("Ready", "False", "NamespaceOwnedByOtherTenant",

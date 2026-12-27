@@ -268,6 +268,11 @@ func TestFeedsAPI(t *testing.T) {
 	if syncResp.Status != "started" || syncResp.Feed != "cisa_kev" || fs.feed != "cisa_kev" {
 		t.Errorf("unexpected sync response: %+v (asked for %q)", syncResp, fs.feed)
 	}
+	// A second sync within the 5-minute global cooldown is refused with 429 and Retry-After (D125).
+	if w := post("/api/v1/feeds/sync"); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Errorf("expected 429 with Retry-After during feed sync cooldown, got %d Retry-After=%q", w.Code, w.Header().Get("Retry-After"))
+	}
+	api.SetFeedSyncCooldown(0)
 	if w := post("/api/v1/feeds/sync"); w.Code != http.StatusAccepted || fs.feed != "" || len(fs.names) < 3 { // NVD is opt-in, so it is not among them
 		t.Errorf("all feeds: %d feed=%q names=%v", w.Code, fs.feed, fs.names)
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -107,17 +108,19 @@ func purlVersion(p string) string {
 
 // humanDecisionAfter says whether a person decided about the finding after t: such a decision outranks a
 // statement older than it (docs/05 section 7: later overrides earlier, and a person is later than a document
-// written before them).
+// written before them). A statement without a timestamp never overrides a person's decision, and store errors
+// fail closed so a transient DB error cannot let VEX overwrite human triage.
 func (a *API) humanDecisionAfter(r *http.Request, tenantID, id uuid.UUID, t time.Time) bool {
-	if t.IsZero() {
-		return false
-	}
 	evs, err := a.store.GetFindingEvents(r.Context(), tenantID, id)
 	if err != nil {
-		return false
+		slog.Warn("VEX import skipped finding: could not read finding events", "finding", id, "err", err)
+		return true
+	}
+	if now := time.Now().UTC(); t.After(now) {
+		t = now
 	}
 	for _, e := range evs {
-		if strings.HasPrefix(e.Actor, "user:") && e.At.After(t) && (e.Type == "state_changed") {
+		if strings.HasPrefix(e.Actor, "user:") && e.Type == "state_changed" && (t.IsZero() || e.At.After(t)) {
 			return true
 		}
 	}

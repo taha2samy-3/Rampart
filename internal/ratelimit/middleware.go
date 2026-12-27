@@ -79,6 +79,12 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 			if !m.allow(w, "oauth:ip:"+ClientIP(r), m.apiRate, m.apiBurst) {
 				return
 			}
+		} else if strings.HasPrefix(path, "/auth/device/") { // unauthenticated RFC 8628 device endpoints
+			deviceRate := math.Min(m.apiRate, 5)
+			deviceBurst := int(math.Min(float64(m.apiBurst), 10))
+			if !m.allow(w, "device:ip:"+ClientIP(r), deviceRate, deviceBurst) {
+				return
+			}
 		} else if strings.HasPrefix(path, "/ingest/v1") {
 			if !m.handleIngestRateLimitAndQuota(w, r) {
 				return

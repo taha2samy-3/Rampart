@@ -7,6 +7,7 @@ import { useAccess } from '@/app/useAccess';
 import { BAND_LABEL, Button, EmptyState, ProblemMessage, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import type { Band } from '@/lib/band';
 import { absoluteDateTime } from '@/lib/format';
+import { externalURL } from '@/lib/nav';
 
 export function TicketsQueueView() {
   const { t } = useTranslation();
@@ -128,11 +129,13 @@ export function TicketsQueueView() {
               </Tr>
             </THead>
             <TBody>
-              {data.tickets.map((row) => (
+              {data.tickets.map((row) => {
+                const href = externalURL(row.url);
+                return (
                 <Tr key={row.id}>
                   <Td className="font-mono text-14">
-                    {row.url ? (
-                      <a href={row.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                    {href ? (
+                      <a href={href} target="_blank" rel="noreferrer" className="text-accent hover:underline">
                         {row.external_ref}
                       </a>
                     ) : (
@@ -144,7 +147,8 @@ export function TicketsQueueView() {
                   <Td align="end">{row.finding_count}</Td>
                   <Td className="text-14 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
                 </Tr>
-              ))}
+                );
+              })}
             </TBody>
           </Table>
         )}
