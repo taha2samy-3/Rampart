@@ -48,4 +48,65 @@ describe('applications by business unit (D244)', () => {
     renderApp('/applications?group=unit');
     expect(await screen.findByText('The business units could not be loaded', undefined, { timeout: 5000 })).toBeInTheDocument();
   });
+
+  it('switches to the 2D tree view, shows live summary on hover/focus, and collapses sub-units', async () => {
+    mockFetch({ loggedIn: true, apps: [app(1)], hierarchy });
+    const { history, container } = renderApp('/applications?group=unit');
+    const toggle = await screen.findByRole('group', { name: 'Business unit view' });
+    await userEvent.click(within(toggle).getByRole('button', { name: 'Tree' }));
+    await waitFor(() => expect(history.location.search).toContain('view=tree'));
+
+    const tree = await screen.findByRole('region', { name: 'Business units tree' });
+    expect(tree.querySelectorAll('path[data-edge]').length).toBe(1);
+    expect(within(tree).getByText('Data lake')).toBeInTheDocument();
+    expect(within(tree).getByText('2 overdue')).toBeInTheDocument();
+    expect(within(tree).queryByText(/SLA/)).toBeNull();
+
+    const summary = screen.getByRole('complementary', { name: 'Unit summary' });
+    expect(within(summary).getByText(/Hover or focus a unit/)).toBeInTheDocument();
+
+    const finBtn = within(tree).getByRole('button', { name: /^Financial services/ });
+    await userEvent.hover(finBtn);
+    expect(within(summary).getByRole('heading', { name: 'Financial services' })).toBeInTheDocument();
+    expect(within(summary).getByText('acme/fintech')).toBeInTheDocument();
+    expect(within(summary).getByText('pci')).toBeInTheDocument();
+    expect(summary).toHaveTextContent('3 critical');
+    const link = within(summary).getByRole('link', { name: 'View open findings' });
+    const url = new URL(link.getAttribute('href')!, 'http://x');
+    expect(url.searchParams.get('q')).toBe('hierarchy:fintech state:open,under_investigation,affected');
+
+    // Pin on click, collapse hides child & edge, expand restores both.
+    await userEvent.click(finBtn);
+    await userEvent.unhover(finBtn);
+    expect(within(summary).getByRole('heading', { name: 'Financial services' })).toBeInTheDocument();
+
+    const collapseBtn = within(tree).getByRole('button', { name: 'Collapse Financial services' });
+    await userEvent.click(collapseBtn);
+    expect(within(tree).queryByText('Data lake')).toBeNull();
+    expect(tree.querySelectorAll('path[data-edge]').length).toBe(0);
+
+    await userEvent.click(within(tree).getByRole('button', { name: 'Expand Financial services' }));
+    expect(within(tree).getByText('Data lake')).toBeInTheDocument();
+    expect(tree.querySelectorAll('path[data-edge]').length).toBe(1);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows floating summary cards on hover in both Business unit table and Applications table', async () => {
+    mockFetch({ loggedIn: true, apps: [app(1)], hierarchy });
+    const { container } = renderApp('/applications?group=unit');
+    const table = await screen.findByRole('table', { name: 'Business units' });
+    await userEvent.hover(within(table).getByText('Data lake').closest('tr')!);
+    const unitSummary = await screen.findByRole('complementary', { name: 'Unit summary' });
+    expect(within(unitSummary).getByRole('heading', { name: 'Data lake' })).toBeInTheDocument();
+    expect(within(unitSummary).getByRole('link', { name: 'View open findings' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Group by' }), 'Nothing');
+    const grid = await screen.findByRole('grid', { name: 'Applications' });
+    await userEvent.hover(within(grid).getByText('Application 1').closest('tr')!);
+    const appSummary = await screen.findByRole('complementary', { name: 'Application summary' });
+    expect(within(appSummary).getByRole('heading', { name: 'Application 1' })).toBeInTheDocument();
+    expect(within(appSummary).getByRole('link', { name: 'Open application' })).toBeInTheDocument();
+    expect(within(appSummary).getByRole('link', { name: 'View open findings' })).toBeInTheDocument();
+  });
 });

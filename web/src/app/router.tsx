@@ -184,7 +184,10 @@ const overviewRoute = createRoute({ getParentRoute: () => appRoute, path: '/over
 const applicationsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/applications',
-  validateSearch: (s: Record<string, unknown>): ApplicationsSearch => ({ group: s.group === 'repository' || s.group === 'unit' ? s.group : undefined }),
+  validateSearch: (s: Record<string, unknown>): ApplicationsSearch => ({
+    group: s.group === 'repository' || s.group === 'unit' ? s.group : undefined,
+    view: s.view === 'table' || s.view === 'tree' ? s.view : undefined,
+  }),
   component: function Applications() {
     return <ApplicationsRoute search={applicationsRoute.useSearch()} />;
   },
