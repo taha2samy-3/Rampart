@@ -1,19 +1,29 @@
 name: AI PR Review (/test)
 
-# Runs ONLY when taha2samy-3 comments `/test` (optionally followed by extra focus instructions)
-# on a pull request, or triggers it manually via workflow_dispatch.
+# Runs ONLY when taha2samy-3 comments:
+#   - `/test [focus]`  -> full-repo-aware PR review
+#   - `/audit [scope]` -> standalone full-repository audit across the whole codebase
+# Or triggers workflow_dispatch manually with mode=pr or mode=audit.
 # Note: GitHub executes issue_comment workflows only from the default branch (main).
 on:
   issue_comment:
     types: [created]
   workflow_dispatch:
     inputs:
+      mode:
+        description: Review mode (pr or audit)
+        required: false
+        default: pr
+        type: choice
+        options:
+          - pr
+          - audit
       pr_number:
-        description: Pull request number to review
-        required: true
+        description: Pull request number (required when mode=pr)
+        required: false
         type: string
       focus:
-        description: Optional extra instructions or focus areas for the reviewer
+        description: Optional extra instructions, focus areas, or directory scope
         required: false
         type: string
       model:
@@ -27,12 +37,12 @@ permissions:
   issues: write
 
 concurrency:
-  group: ai-review-${{ github.event.issue.number || inputs.pr_number }}
+  group: ai-review-${{ github.event.issue.number || inputs.pr_number || inputs.mode || 'audit' }}
   cancel-in-progress: false
 
 jobs:
   review:
-    name: Qwen Full-Repo AI Review
+    name: Qwen Full-Repo Review / Audit
     runs-on: ubuntu-latest
     timeout-minutes: 25
     if: >-
@@ -45,7 +55,11 @@ jobs:
           github.event.comment.body == '/test' ||
           startsWith(github.event.comment.body, '/test ') ||
           startsWith(github.event.comment.body, format('/test{0}', fromJSON('"\n"'))) ||
-          startsWith(github.event.comment.body, format('/test{0}', fromJSON('"\r\n"')))
+          startsWith(github.event.comment.body, format('/test{0}', fromJSON('"\r\n"'))) ||
+          github.event.comment.body == '/audit' ||
+          startsWith(github.event.comment.body, '/audit ') ||
+          startsWith(github.event.comment.body, format('/audit{0}', fromJSON('"\n"'))) ||
+          startsWith(github.event.comment.body, format('/audit{0}', fromJSON('"\r\n"')))
         )
       ) ||
       (
@@ -58,9 +72,11 @@ jobs:
       - name: Checkout trusted review script
         uses: actions/checkout@v4
 
-      # Check out the PR head as static files ONLY (no credentials persisted, no PR code executed).
-      # The reviewer reads full files and searches callers across the entire repository via read-only tools.
+      # In PR mode, check out the PR head as static files ONLY (no credentials persisted, no PR code executed).
       - name: Checkout PR head (read-only static files)
+        if: >-
+          github.event_name == 'issue_comment' ||
+          (github.event_name == 'workflow_dispatch' && (inputs.mode || 'pr') == 'pr' && inputs.pr_number != '')
         uses: actions/checkout@v4
         with:
           path: pr-repo
@@ -68,7 +84,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: React to /test comment
+      - name: React to command comment
         if: github.event_name == 'issue_comment'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -82,13 +98,15 @@ jobs:
             "https://api.github.com/repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" \
             -d '{"content":"eyes"}' >/dev/null || true
 
-      - name: Run full-repo OpenRouter Qwen PR review
+      - name: Run full-repo OpenRouter Qwen review/audit
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_MODEL: ${{ inputs.model || vars.OPENROUTER_MODEL || 'qwen/qwen4-max' }}
           REASONING_EFFORT: ${{ vars.OPENROUTER_REASONING_EFFORT || 'medium' }}
           MAX_TOOL_TURNS: ${{ vars.OPENROUTER_MAX_TURNS || '18' }}
-          REPO_ROOT: pr-repo
+          AUDIT_MAX_TURNS: ${{ vars.OPENROUTER_AUDIT_MAX_TURNS || '30' }}
+          REVIEW_MODE: ${{ inputs.mode }}
+          REPO_ROOT: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'audit') && '.' || 'pr-repo' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
@@ -101,11 +119,11 @@ jobs:
           REPORT_PATH: ai-review-report.md
         run: python3 hack/ai-review.py
 
-      - name: Upload Markdown review report artifact
+      - name: Upload Markdown report artifact
         if: hashFiles('ai-review-report.md') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: ai-review-pr-${{ github.event.issue.number || inputs.pr_number }}-${{ github.run_id }}
+          name: ai-review-${{ github.event.issue.number || inputs.pr_number || 'audit' }}-${{ github.run_id }}
           path: ai-review-report.md
           retention-days: 30
           if-no-files-found: error

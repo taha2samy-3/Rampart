@@ -23,6 +23,7 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "qwen/qwen4-max"
 DEFAULT_REASONING_EFFORT = "medium"
 DEFAULT_MAX_TOOL_TURNS = 18
+DEFAULT_AUDIT_MAX_TURNS = 30
 MAX_TOKENS = 32768
 MAX_INLINE_DIFF_CHARS = 80_000
 MAX_TOOL_OUTPUT_CHARS = 24_000
@@ -442,9 +443,11 @@ def run_agent_review(
     user_prompt: str,
     repo_tools: RepoTools | None,
     *,
+    tools: list[dict] | None = None,
     reasoning_effort: str = "",
     max_turns: int = DEFAULT_MAX_TOOL_TURNS,
 ) -> tuple[str, str, dict, int]:
+    active_tools = TOOLS if tools is None else tools
     messages: list[dict] = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
@@ -474,7 +477,7 @@ def run_agent_review(
             model,
             repo,
             messages,
-            tools=TOOLS if allow_tools else None,
+            tools=active_tools if allow_tools else None,
             reasoning_effort=reasoning_effort,
         )
         merge_usage(total_usage, resp.get("usage") or {})
@@ -514,14 +517,142 @@ def run_agent_review(
     raise RuntimeError("Review loop exited without producing a report.")
 
 
-def parse_command(event_name: str, body: str, focus_input: str) -> str:
+def parse_command(event_name: str, body: str, focus_input: str, mode_input: str = "") -> tuple[str, str]:
     if event_name == "workflow_dispatch":
-        return focus_input.strip()
+        mode = (mode_input or "pr").strip().lower()
+        if mode not in ("pr", "audit"):
+            raise RuntimeError(f"Unsupported REVIEW_MODE: {mode!r}")
+        return mode, focus_input.strip()
     stripped = body.strip()
-    m = re.match(r"^/test(?:\s+(.*))?$", stripped, flags=re.DOTALL)
+    m = re.match(r"^/(test|audit)(?:\s+(.*))?$", stripped, flags=re.DOTALL)
     if not m:
-        raise SystemExit("Comment does not start with /test; exiting safely.")
-    return (m.group(1) or "").strip()
+        raise SystemExit("Comment does not start with /test or /audit; exiting safely.")
+    mode = "audit" if m.group(1) == "audit" else "pr"
+    return mode, (m.group(2) or "").strip()
+
+
+def build_repo_tree_summary(repo_root: Path) -> str:
+    """Builds a compact top-level directory overview so /audit starts with the full map of the codebase."""
+    lines: list[str] = []
+    for base in (".", "cmd", "internal", "web/src", "deploy", "docs", "hack"):
+        target = repo_root / base
+        if not target.is_dir():
+            continue
+        entries = sorted(
+            (p for p in target.iterdir() if p.name not in SKIP_SEARCH_DIRS and not p.name.startswith(".env")),
+            key=lambda p: (not p.is_dir(), p.name.lower()),
+        )
+        names = [f"{p.name}/" if p.is_dir() else p.name for p in entries[:80]]
+        if len(entries) > 80:
+            names.append(f"... (+{len(entries) - 80} more)")
+        lines.append(f"- `{base}/`: " + ", ".join(names))
+    return "\n".join(lines)
+
+
+def build_audit_prompts(
+    repo: str,
+    repo_root: Path,
+    agents_md: str,
+    extra_focus: str,
+    ref_label: str,
+) -> tuple[str, str]:
+    system_prompt = (
+        "You are a senior principal software & security engineer performing a standalone FULL-REPOSITORY audit "
+        "of the Rampart ASPM codebase (Go backend, PostgreSQL with FORCE ROW LEVEL SECURITY, Kubernetes CRDs/Helm, "
+        "React/TypeScript frontend).\n\n"
+        "You have read-only tools (`read_file`, `list_dir`, `search_text`) covering the ENTIRE repository. "
+        "This is NOT a single-PR diff review — systematically inspect representative and high-risk modules across "
+        "`cmd/`, `internal/` (auth, query, store, migrations, ingest, analysis, registry, operator, connectors), "
+        "`web/src/`, `deploy/` (CRDs & Helm), and `.github/workflows/`.\n"
+        "Batch independent tool calls in parallel turns to cover broad ground cleanly. "
+        "Be strictly grounded in code you actually read; never invent bugs, line numbers, APIs, or metrics. "
+        "Explicitly list areas you did not reach so the report stays 100% honest.\n\n"
+        "Output clean, complete Markdown with these exact sections:\n"
+        "1. **Executive Summary & Risk Rating** (overall health and top 3–5 priorities).\n"
+        "2. **Critical & High Findings** (security flaws, auth/RBAC/RLS bypasses, data loss, race conditions, broken migrations, supply-chain issues).\n"
+        "3. **Medium & Low Findings** (bugs, silent errors, unbounded caches/memory leaks, performance risks, UI/honesty/accessibility issues).\n"
+        "4. **Rampart Guardrails Audit** (zero-mock principle, CRD mirror/bundle/compat, RLS & schema versioning, OpenAPI sync, single-flight/rate limits).\n"
+        "5. **Test Coverage & Reliability Gaps** (missing unit/integration/e2e/migration tests).\n"
+        "6. **Areas Not Inspected** (honest list of subsystems not yet read).\n"
+        "7. **Prioritized Remediation Plan** (concrete follow-up PRs ordered by impact)."
+    )
+    if agents_md:
+        system_prompt += f"\n\n### Project Rules (AGENTS.md)\n{agents_md[:MAX_AGENTS_CHARS]}"
+
+    tree = build_repo_tree_summary(repo_root)
+    user_parts = [
+        f"## Full Repository Audit: `{repo}` (`{ref_label}`)",
+        "",
+        "### Repository Map",
+        tree or "(empty)",
+    ]
+    if extra_focus:
+        user_parts.extend(["", "### Audit Scope / Extra Instructions", extra_focus])
+    user_parts.extend([
+        "",
+        "Start by surveying high-risk entry points across backend, store/migrations, auth/RLS, operator/CRDs, Helm, workflows, and frontend, then produce the complete Markdown audit report.",
+    ])
+    return system_prompt, "\n".join(user_parts)
+
+
+def build_audit_report_markdown(
+    repo: str,
+    ref_label: str,
+    model: str,
+    run_url: str,
+    usage: dict,
+    finish_reason: str,
+    turns: int,
+    inspected_files: list[str],
+    call_log: list[str],
+    extra_focus: str,
+    review_text: str,
+) -> str:
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    prompt_toks = usage.get("prompt_tokens", "n/a")
+    comp_toks = usage.get("completion_tokens", "n/a")
+    reasoning_toks = usage.get("reasoning_tokens", 0)
+    total_toks = usage.get("total_tokens", "n/a")
+    cost = usage.get("cost")
+    cost_str = f"${cost:.5f}" if isinstance(cost, (int, float)) else "n/a"
+
+    lines = [
+        f"# Full Repository AI Audit — `{repo}` (`{ref_label}`)",
+        "",
+        f"- **Model**: `{model}` (via OpenRouter)",
+        f"- **Mode**: Full-repository audit (`{turns}` turn{'s' if turns != 1 else ''}, `{len(call_log)}` tool call{'s' if len(call_log) != 1 else ''}, `{len(inspected_files)}` files read)",
+        f"- **Generated**: {now}",
+        f"- **Tokens**: prompt `{prompt_toks}` / completion `{comp_toks}` (reasoning `{reasoning_toks}`) / total `{total_toks}` (cost: `{cost_str}`)",
+        f"- **Finish reason**: `{finish_reason}`",
+    ]
+    if run_url:
+        lines.append(f"- **Workflow run & downloadable `.md` artifact**: {run_url}")
+    if extra_focus:
+        lines.append(f"- **Scope / focus**: {extra_focus}")
+
+    lines.extend(["", "---", "", review_text, "", "---", "", f"## Files Inspected ({len(inspected_files)})", ""])
+    if inspected_files:
+        lines.extend(f"- `{p}`" for p in sorted(inspected_files))
+    else:
+        lines.append("None recorded.")
+
+    if call_log:
+        lines.extend([
+            "",
+            "<details>",
+            f"<summary>Tool calls executed ({len(call_log)})</summary>",
+            "",
+            *(f"- `{c}`" for c in call_log),
+            "",
+            "</details>",
+        ])
+    if finish_reason == "length":
+        lines.extend([
+            "",
+            "> **Warning**: Model output hit `max_tokens` (`finish_reason=length`) and may be truncated.",
+        ])
+    lines.append("")
+    return "\n".join(lines)
 
 
 def build_prompts(
@@ -704,10 +835,11 @@ def main() -> int:
         print(f"Refusing to run for user {comment_user!r}; allowed user is {allowed_user!r}.", file=sys.stderr)
         return 1
 
-    extra_focus = parse_command(
+    mode, extra_focus = parse_command(
         event_name,
         os.environ.get("COMMENT_BODY", ""),
         os.environ.get("FOCUS", ""),
+        os.environ.get("REVIEW_MODE", ""),
     )
 
     api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
@@ -717,79 +849,121 @@ def main() -> int:
     if not gh_token:
         raise RuntimeError("GH_TOKEN is missing.")
     repo = os.environ["GITHUB_REPOSITORY"].strip()
-    pr_number = str(os.environ["PR_NUMBER"]).strip()
-    if not pr_number.isdigit():
-        raise RuntimeError(f"Invalid PR number: {pr_number!r}")
+    pr_number = str(os.environ.get("PR_NUMBER", "")).strip()
 
     model = os.environ.get("OPENROUTER_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
     reasoning_effort = os.environ.get("REASONING_EFFORT", DEFAULT_REASONING_EFFORT).strip()
-    max_turns = max(2, int(os.environ.get("MAX_TOOL_TURNS", str(DEFAULT_MAX_TOOL_TURNS)).strip() or DEFAULT_MAX_TOOL_TURNS))
+    default_turns = DEFAULT_AUDIT_MAX_TURNS if mode == "audit" else DEFAULT_MAX_TOOL_TURNS
+    turns_env = "AUDIT_MAX_TURNS" if mode == "audit" else "MAX_TOOL_TURNS"
+    max_turns = max(2, int(os.environ.get(turns_env, str(default_turns)).strip() or default_turns))
     run_url = os.environ.get("RUN_URL", "").strip()
     report_path = Path(os.environ.get("REPORT_PATH", "ai-review-report.md"))
     post_comment = os.environ.get("POST_COMMENT", "true").strip().lower() not in ("0", "false", "no")
 
     repo_root_env = os.environ.get("REPO_ROOT", "").strip()
-    repo_root = Path(repo_root_env) if repo_root_env else None
-    full_repo_enabled = bool(repo_root and repo_root.is_dir())
-
-    pr_raw, _ = github_request(f"https://api.github.com/repos/{repo}/pulls/{pr_number}", gh_token)
-    pr = json.loads(pr_raw.decode("utf-8"))
-    files = fetch_pr_files(repo, pr_number, gh_token)
-    diff_raw, _ = github_request(
-        f"https://api.github.com/repos/{repo}/pulls/{pr_number}",
-        gh_token,
-        accept="application/vnd.github.v3.diff",
-    )
-    diff_text, skipped_gen, skipped_size, diff_by_path = filter_diff(
-        diff_raw.decode("utf-8", errors="replace")
-    )
-    if not diff_by_path:
-        raise RuntimeError("PR diff is empty; nothing to review.")
+    repo_root = Path(repo_root_env) if repo_root_env else Path(".")
+    full_repo_enabled = repo_root.is_dir()
 
     agents_md = ""
     agents_file = Path("AGENTS.md")
     if agents_file.is_file():
         agents_md = agents_file.read_text(encoding="utf-8", errors="replace")
 
-    repo_tools = RepoTools(repo_root, diff_by_path) if full_repo_enabled and repo_root is not None else None
-    system_prompt, user_prompt = build_prompts(
-        pr, files, diff_text, skipped_gen, skipped_size, agents_md, extra_focus, full_repo_enabled
-    )
-    mode_label = "Full-repo read-only tools + diff" if full_repo_enabled else "Diff only"
-    print(
-        f"Calling OpenRouter model={model} reasoning={reasoning_effort or 'default'} "
-        f"mode={mode_label!r} max_turns={max_turns} pr=#{pr_number} files={len(files)}",
-        flush=True,
-    )
-    review_text, finish_reason, usage, turns = run_agent_review(
-        api_key,
-        model,
-        repo,
-        system_prompt,
-        user_prompt,
-        repo_tools,
-        reasoning_effort=reasoning_effort,
-        max_turns=max_turns,
-    )
+    if mode == "audit":
+        if not full_repo_enabled:
+            raise RuntimeError(f"Audit mode requires an existing REPO_ROOT directory, got {repo_root}")
+        ref_label = f"PR #{pr_number}" if pr_number.isdigit() else "main"
+        audit_tools = [t for t in TOOLS if t["function"]["name"] != "get_pr_diff"]
+        repo_tools = RepoTools(repo_root, {})
+        system_prompt, user_prompt = build_audit_prompts(repo, repo_root, agents_md, extra_focus, ref_label)
+        print(
+            f"Calling OpenRouter model={model} reasoning={reasoning_effort or 'default'} "
+            f"mode='audit' max_turns={max_turns} ref={ref_label}",
+            flush=True,
+        )
+        review_text, finish_reason, usage, turns = run_agent_review(
+            api_key,
+            model,
+            repo,
+            system_prompt,
+            user_prompt,
+            repo_tools,
+            tools=audit_tools,
+            reasoning_effort=reasoning_effort,
+            max_turns=max_turns,
+        )
+        inspected = sorted(repo_tools.inspected_files)
+        report_md = build_audit_report_markdown(
+            repo=repo,
+            ref_label=ref_label,
+            model=model,
+            run_url=run_url,
+            usage=usage,
+            finish_reason=finish_reason,
+            turns=turns,
+            inspected_files=inspected,
+            call_log=repo_tools.call_log,
+            extra_focus=extra_focus,
+            review_text=review_text,
+        )
+    else:
+        if not pr_number.isdigit():
+            raise RuntimeError(f"Invalid PR number: {pr_number!r}")
 
-    inspected = sorted(repo_tools.inspected_files) if repo_tools else []
-    call_log = repo_tools.call_log if repo_tools else []
-    report_md = build_report_markdown(
-        pr=pr,
-        model=model,
-        run_url=run_url,
-        usage=usage,
-        finish_reason=finish_reason,
-        turns=turns,
-        files=files,
-        skipped_generated=skipped_gen,
-        skipped_size=skipped_size,
-        inspected_files=inspected,
-        call_log=call_log,
-        extra_focus=extra_focus,
-        review_text=review_text,
-        mode_label=mode_label,
-    )
+        pr_raw, _ = github_request(f"https://api.github.com/repos/{repo}/pulls/{pr_number}", gh_token)
+        pr = json.loads(pr_raw.decode("utf-8"))
+        files = fetch_pr_files(repo, pr_number, gh_token)
+        diff_raw, _ = github_request(
+            f"https://api.github.com/repos/{repo}/pulls/{pr_number}",
+            gh_token,
+            accept="application/vnd.github.v3.diff",
+        )
+        diff_text, skipped_gen, skipped_size, diff_by_path = filter_diff(
+            diff_raw.decode("utf-8", errors="replace")
+        )
+        if not diff_by_path:
+            raise RuntimeError("PR diff is empty; nothing to review.")
+
+        repo_tools = RepoTools(repo_root, diff_by_path) if full_repo_enabled else None
+        system_prompt, user_prompt = build_prompts(
+            pr, files, diff_text, skipped_gen, skipped_size, agents_md, extra_focus, full_repo_enabled
+        )
+        mode_label = "Full-repo read-only tools + diff" if full_repo_enabled else "Diff only"
+        print(
+            f"Calling OpenRouter model={model} reasoning={reasoning_effort or 'default'} "
+            f"mode={mode_label!r} max_turns={max_turns} pr=#{pr_number} files={len(files)}",
+            flush=True,
+        )
+        review_text, finish_reason, usage, turns = run_agent_review(
+            api_key,
+            model,
+            repo,
+            system_prompt,
+            user_prompt,
+            repo_tools,
+            reasoning_effort=reasoning_effort,
+            max_turns=max_turns,
+        )
+
+        inspected = sorted(repo_tools.inspected_files) if repo_tools else []
+        call_log = repo_tools.call_log if repo_tools else []
+        report_md = build_report_markdown(
+            pr=pr,
+            model=model,
+            run_url=run_url,
+            usage=usage,
+            finish_reason=finish_reason,
+            turns=turns,
+            files=files,
+            skipped_generated=skipped_gen,
+            skipped_size=skipped_size,
+            inspected_files=inspected,
+            call_log=call_log,
+            extra_focus=extra_focus,
+            review_text=review_text,
+            mode_label=mode_label,
+        )
+
     report_path.write_text(report_md, encoding="utf-8")
     print(f"Saved report to {report_path} ({len(report_md)} chars, finish={finish_reason}, usage={usage})", flush=True)
 
@@ -798,7 +972,7 @@ def main() -> int:
         with open(summary_path, "a", encoding="utf-8") as sf:
             sf.write(report_md + "\n")
 
-    if post_comment:
+    if post_comment and pr_number.isdigit():
         comment_body = report_md
         if len(comment_body) > MAX_COMMENT_CHARS:
             comment_body = (
