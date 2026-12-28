@@ -50,6 +50,12 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
       closeTimer.current = null;
     }
   };
+  useEffect(() => () => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  }, []);
   // one scale for every row, so the bars compare across applications (D93)
   const grouped = search.group === 'repository';
   const maxOpen = Math.max(1, ...rows.map((a) => a.open.critical + a.open.high + a.open.medium + a.open.low));
