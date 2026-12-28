@@ -328,6 +328,7 @@ func (s *PostgresStore) FindCandidatesByPurlBase(ctx context.Context, purlBases 
 		if purl != nil {
 			a.PurlBase = *purl
 		}
+		// Exclude synthetic nvd:<CVE> source_id values: they key NVD-owned rows for replacement, not real aliases like GHSA-*.
 		if sourceID != "" && sourceID != a.ID && !strings.HasPrefix(sourceID, "nvd:") {
 			a.Aliases = []string{sourceID}
 		}
@@ -397,6 +398,7 @@ func (s *PostgresStore) FixedVersions(ctx context.Context, keys []FixedVersionKe
 		}
 		k := vp{a.ID, a.PurlBase}
 		byVP[k] = append(byVP[k], a)
+		// Index real advisory source_ids (e.g. GHSA-*) as lookup keys too, skipping synthetic nvd:<CVE> keys.
 		if sourceID != "" && sourceID != a.ID && !strings.HasPrefix(sourceID, "nvd:") {
 			ks := vp{sourceID, a.PurlBase}
 			byVP[ks] = append(byVP[ks], a)
