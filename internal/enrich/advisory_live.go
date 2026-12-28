@@ -386,6 +386,7 @@ func (l *LiveAdvisory) Fetch(ctx context.Context, id string) (*VulnerabilityReco
 	var upstreamErrs []string
 
 	// 1. OSV.dev (GitHub Security Advisories and the ecosystems' own databases).
+	var osvFallback *VulnerabilityRecord
 	osvRec, err := client.FetchOSVLive(ctx, id)
 	if err != nil {
 		upstreamErrs = append(upstreamErrs, fmt.Sprintf("OSV: %v", err))
@@ -400,18 +401,32 @@ func (l *LiveAdvisory) Fetch(ctx context.Context, id string) (*VulnerabilityReco
 		} else {
 			l.log.Warn("advisory refresh: no system database pool (database.systemUrl), so the live record is shown but not stored", "id", id)
 		}
-		if rec := l.readBack(ctx, id, stored); rec != nil {
+		// Some OSV records (e.g. GIT-only entries without a package) yield no usable affected rows; fall through
+		// to NVD so cve.affected ranges can still supply the package fix version.
+		if !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(id)), "CVE-") || len(affectedRows(osvRec.Affected, nil)) > 0 {
+			if rec := l.readBack(ctx, id, stored); rec != nil {
+				return rec, nil
+			}
+			rec := synthesizeRecordFromOSV(osvRec)
+			rec.SyncStatus = "success"
 			return rec, nil
 		}
-		rec := synthesizeRecordFromOSV(osvRec)
-		rec.SyncStatus = "success"
-		return rec, nil
+		if rec := l.readBack(ctx, id, stored); rec != nil {
+			osvFallback = rec
+		} else {
+			osvFallback = synthesizeRecordFromOSV(osvRec)
+			osvFallback.SyncStatus = "success"
+		}
 	}
 
-	// 2. NIST NVD 2.0 for a CVE that OSV does not have, with the scheduled sync's API key.
+	// 2. NIST NVD 2.0 for a CVE that OSV does not have, or whose OSV record has no package range.
 	if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(id)), "CVE-") {
 		nvd, nvdErr := client.fetchNVDLive(ctx, id, l.nvdAPIKey)
 		if nvdErr != nil {
+			if osvFallback != nil {
+				l.log.Warn("advisory refresh: NVD follow-up failed; returning OSV record", "id", id, "error", nvdErr)
+				return osvFallback, nil
+			}
 			upstreamErrs = append(upstreamErrs, fmt.Sprintf("NIST NVD: %v", nvdErr))
 		} else if nvd != nil {
 			stored := false
@@ -428,10 +443,16 @@ func (l *LiveAdvisory) Fetch(ctx context.Context, id string) (*VulnerabilityReco
 			if rec := l.readBack(ctx, id, stored); rec != nil {
 				return rec, nil
 			}
+			if osvFallback != nil {
+				return osvFallback, nil
+			}
 			rec := synthesizeRecordFromNVD(nvd)
 			rec.SyncStatus = "success"
 			return rec, nil
 		}
+	}
+	if osvFallback != nil {
+		return osvFallback, nil
 	}
 
 	if len(upstreamErrs) > 0 {

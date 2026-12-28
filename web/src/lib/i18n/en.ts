@@ -1514,7 +1514,7 @@ export const en = {
     diverged: 'Diverged',
     atCommit: 'commit {{sha}}',
     fixedIn: 'Fixed in {{version}}',
-    noFix: 'No fix is known',
+    noFix: 'No fix reported',
     newestUnknown: 'Not known',
     newestFailed: 'Not known. The last check failed: {{error}}.',
     newestNotAsked: 'Not known. No package registry is declared for {{ecosystem}}, or none has answered yet.',

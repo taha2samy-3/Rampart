@@ -59,8 +59,103 @@ type nvdPage struct {
 					Value string `json:"value"`
 				} `json:"description"`
 			} `json:"weaknesses"`
+			Affected []nvdAffectedBlock `json:"affected"`
 		} `json:"cve"`
 	} `json:"vulnerabilities"`
+}
+
+type nvdAffectedBlock struct {
+	AffectedData []struct {
+		Vendor   string `json:"vendor"`
+		Product  string `json:"product"`
+		Versions []struct {
+			Version         string `json:"version"`
+			LessThan        string `json:"lessThan"`
+			LessThanOrEqual string `json:"lessThanOrEqual"`
+			VersionType     string `json:"versionType"`
+			Status          string `json:"status"`
+		} `json:"versions"`
+	} `json:"affectedData"`
+}
+
+var nvdVendorEcosystem = map[string]string{
+	"npm":       "npm",
+	"pypi":      "PyPI",
+	"go":        "Go",
+	"golang":    "Go",
+	"maven":     "Maven",
+	"crates.io": "crates.io",
+	"cargo":     "crates.io",
+	"nuget":     "NuGet",
+	"packagist": "Packagist",
+	"composer":  "Packagist",
+	"rubygems":  "RubyGems",
+	"gem":       "RubyGems",
+}
+
+// nvdAffectedRows turns NVD 2.0 cve.affected[].affectedData[] entries into vulnerability_affected rows.
+// Only exact known non-distro ecosystems are stored, so upstream CNA ranges never collide with distro backports.
+func nvdAffectedRows(blocks []nvdAffectedBlock) []affectedRow {
+	var rows []affectedRow
+	seen := map[string]bool{}
+	for _, b := range blocks {
+		for _, ad := range b.AffectedData {
+			eco, ok := nvdVendorEcosystem[strings.ToLower(strings.TrimSpace(ad.Vendor))]
+			name := strings.TrimSpace(ad.Product)
+			if !ok || name == "" {
+				continue
+			}
+			base := PurlBaseOf(eco, name, "")
+			if base == "" {
+				continue
+			}
+			norm := NormalisePackageName(eco, name)
+			for _, ver := range ad.Versions {
+				if !strings.EqualFold(strings.TrimSpace(ver.Status), "affected") {
+					continue
+				}
+				intro := strings.TrimSpace(ver.Version)
+				if intro == "" {
+					intro = "0"
+				}
+				fixed := strings.TrimSpace(ver.LessThan)
+				last := strings.TrimSpace(ver.LessThanOrEqual)
+				if fixed == "*" {
+					fixed = ""
+				}
+				if last == "*" {
+					last = ""
+				}
+				// Skip entries with no actionable upper bound.
+				if fixed == "" && last == "" {
+					continue
+				}
+				if fixed != "" {
+					last = ""
+				}
+				rt := rangeEcosystem
+				if strings.EqualFold(strings.TrimSpace(ver.VersionType), "semver") {
+					rt = rangeSemver
+				}
+				key := strings.Join([]string{eco, name, rt, intro, fixed, last}, "\x01")
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				rows = append(rows, affectedRow{
+					Ecosystem:      eco,
+					Name:           name,
+					NameNormalised: norm,
+					PurlBase:       base,
+					RangeType:      rt,
+					Introduced:     intro,
+					Fixed:          fixed,
+					LastAffected:   last,
+				})
+			}
+		}
+	}
+	return rows
 }
 
 type nvdMetric struct {
@@ -246,10 +341,19 @@ func (s *FeedSyncer) writeNVDPage(ctx context.Context, page *nvdPage) (int, erro
 	scoreRule, scoreOrder := cvssRule("'nvd'", "$10::text[]"), s.order(domain.FieldCVSS)
 	cweRule, cweOrder := cweRule("'nvd'", "$11::text[]"), s.order(domain.FieldCWE)
 	batch := &pgx.Batch{}
+	var nvdSourceIDs []string
+	var ranges [][]any
 	for _, v := range page.Vulnerabilities {
 		id := strings.ToUpper(strings.TrimSpace(v.CVE.ID))
 		if !strings.HasPrefix(id, "CVE-") {
 			continue
+		}
+		srcID := "nvd:" + id
+		nvdSourceIDs = append(nvdSourceIDs, srcID)
+		for _, r := range nvdAffectedRows(v.CVE.Affected) {
+			ranges = append(ranges, []any{id, srcID, r.Ecosystem, r.Name, r.NameNormalised, nullable(r.PurlBase),
+				r.RangeType, nullable(r.Introduced), nullable(r.Fixed), nullable(r.LastAffected), nullable(r.Limit),
+				nonNilStrings(r.Versions), nil, nil})
 		}
 		desc := ""
 		for _, d := range v.CVE.Descriptions {
@@ -321,14 +425,31 @@ func (s *FeedSyncer) writeNVDPage(ctx context.Context, page *nvdPage) (int, erro
 	if batch.Len() == 0 {
 		return 0, nil
 	}
-	br := s.pool.SendBatch(ctx, batch)
-	defer func() { _ = br.Close() }()
-	for i := 0; i < batch.Len(); i++ {
-		if _, err := br.Exec(); err != nil {
-			return i, fmt.Errorf("enrich: writing NVD batch: %w", err)
+	written := batch.Len()
+	// Replace NVD's own affected rows atomically with the CVE upsert so withdrawn/changed ranges never linger.
+	batch.Queue(`DELETE FROM vulnerability_affected WHERE source_id = ANY($1::text[])`, nvdSourceIDs)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		br := tx.SendBatch(ctx, batch)
+		for i := 0; i < batch.Len(); i++ {
+			if _, err := br.Exec(); err != nil {
+				_ = br.Close()
+				return fmt.Errorf("enrich: writing NVD batch: %w", err)
+			}
 		}
+		if err := br.Close(); err != nil {
+			return fmt.Errorf("enrich: closing NVD batch: %w", err)
+		}
+		if len(ranges) > 0 {
+			if _, err := tx.CopyFrom(ctx, pgx.Identifier{"vulnerability_affected"}, affectedColumns, pgx.CopyFromRows(ranges)); err != nil {
+				return fmt.Errorf("enrich: writing NVD affected ranges: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
-	return batch.Len(), nil
+	return written, nil
 }
 
 func appendUniqueInt(xs []int, n int) []int {

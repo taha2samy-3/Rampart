@@ -16,7 +16,7 @@ COPY . .
 COPY --from=web /web/dist ./web/dist
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /bin/rampart ./cmd/rampart
 
-FROM alpine:3.20
+FROM alpine:3.25
 
 RUN addgroup -S rampart && adduser -S rampart -G rampart
 

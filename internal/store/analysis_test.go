@@ -436,3 +436,71 @@ func TestMatcherShadowModeKeepsTheOldDecision_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("ecosystem: %d findings, report %+v, %v", len(eco), r, err)
 	}
 }
+
+func TestFixedVersions_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	appStore, sys := setupStores(t, ctx)
+	pool := sys.Pool()
+	suffix := uuid.NewString()[:8]
+	base := "pkg:npm/fix-test-" + suffix
+	wolfiBase := "pkg:apk/wolfi/fix-test-" + suffix
+	cve := "CVE-2026-9" + suffix
+	ghsa := "GHSA-" + suffix
+	if _, err := pool.Exec(ctx, `INSERT INTO vulnerability (id, summary, description, cvss_best_score, cvss_best_vector) VALUES ($1, 'fix test', 'desc', 7.5, 'CVSS:3.1/AV:N')`, cve); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(source, purl, eco, rt, intro, fixed, last string, withdrawn bool) {
+		t.Helper()
+		var wd *time.Time
+		if withdrawn {
+			n := time.Now().UTC()
+			wd = &n
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO vulnerability_affected
+			(vulnerability_id, source_id, ecosystem, package_name, package_name_normalised, purl_base, range_type, introduced, fixed, last_affected, versions, withdrawn)
+			VALUES ($1, $2, $3, 'pkg', 'pkg', $4, $5, NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), '{}', $9)`,
+			cve, source, eco, purl, rt, intro, fixed, last, wd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("nvd:"+cve, base, "npm", "SEMVER", "0", "5.12.10", "", false)
+	insert(ghsa, base, "npm", "SEMVER", "4.0.0", "4.29.1", "", false)
+	insert("withdrawn-"+suffix, base, "npm", "SEMVER", "0", "4.0.1", "", true)
+	insert("lastonly-"+suffix, base, "npm", "SEMVER", "0", "", "5.12.9", false)
+
+	// Confirm synthetic nvd:<CVE> source_id is not surfaced as an alias by FindCandidatesByPurlBase.
+	cands, err := appStore.FindCandidatesByPurlBase(ctx, []string{base})
+	if err != nil {
+		t.Fatalf("FindCandidatesByPurlBase: %v", err)
+	}
+	for _, c := range cands {
+		for _, a := range c.Aliases {
+			if a == "nvd:"+cve {
+				t.Fatalf("synthetic source_id %q leaked into Aliases: %+v", a, c.Aliases)
+			}
+		}
+	}
+
+	kCVE := store.FixedVersionKey{VulnerabilityID: cve, PurlBase: base, InstalledVersion: "5.12.9"}
+	kGHSA := store.FixedVersionKey{VulnerabilityID: ghsa, PurlBase: base, InstalledVersion: "4.12.0"}
+	kWolfi := store.FixedVersionKey{VulnerabilityID: cve, PurlBase: wolfiBase, InstalledVersion: "5.12.9"}
+	kPatched := store.FixedVersionKey{VulnerabilityID: cve, PurlBase: base, InstalledVersion: "5.12.10"}
+
+	got, err := appStore.FixedVersions(ctx, []store.FixedVersionKey{kCVE, kGHSA, kWolfi, kPatched})
+	if err != nil {
+		t.Fatalf("FixedVersions: %v", err)
+	}
+	if got[kCVE] != "5.12.10" {
+		t.Errorf("kCVE = %q, want 5.12.10", got[kCVE])
+	}
+	if got[kGHSA] != "4.29.1" {
+		t.Errorf("kGHSA = %q, want 4.29.1 (matched via source_id and lowest fix > installed)", got[kGHSA])
+	}
+	if got[kWolfi] != "" {
+		t.Errorf("kWolfi = %q, want empty", got[kWolfi])
+	}
+	if got[kPatched] != "" {
+		t.Errorf("kPatched = %q, want empty", got[kPatched])
+	}
+}

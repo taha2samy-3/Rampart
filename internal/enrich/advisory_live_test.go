@@ -243,3 +243,36 @@ func TestAdvisoryClient_FetchNVDLive_KeyPrimaryAndNoV4InV3(t *testing.T) {
 		t.Errorf("no key configured, yet apiKey = %q", gotKey)
 	}
 }
+
+func TestLiveAdvisory_FallsThroughToNVDWhenOSVHasNoPackageRange(t *testing.T) {
+	var osvHits, nvdHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/vulns/CVE-2026-154395":
+			osvHits.Add(1)
+			_, _ = w.Write([]byte(`{"id":"CVE-2026-154395","summary":"fastify DoS","affected":[{"ranges":[{"type":"GIT","repo":"https://github.com/fastify/fastify","events":[{"introduced":"0"},{"fixed":"b6effe0d948fc048c6e24fb98e9c3be5655e73e8"}]}]}]}`))
+		case "/nvd":
+			nvdHits.Add(1)
+			_, _ = w.Write([]byte(`{"vulnerabilities":[{"cve":{"id":"CVE-2026-154395","descriptions":[{"lang":"en","value":"fastify before 5.12.10"}],"affected":[{"affectedData":[{"vendor":"npm","product":"fastify","versions":[{"version":"0","lessThan":"5.12.10","versionType":"semver","status":"affected"}]}]}]}}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	client := enrich.NewAdvisoryClient()
+	client.OSVURL = srv.URL + "/v1/vulns"
+	client.NVDURL = srv.URL + "/nvd"
+	syncer := enrich.NewFeedSyncer(nil)
+	syncer.SetAdvisoryClient(client)
+	live := enrich.NewLiveAdvisory(syncer, nil, "", nil)
+
+	rec, err := live.Fetch(context.Background(), "CVE-2026-154395")
+	if err != nil || rec == nil {
+		t.Fatalf("Fetch: %+v, err=%v", rec, err)
+	}
+	if osvHits.Load() != 1 || nvdHits.Load() != 1 {
+		t.Fatalf("expected OSV=1 and NVD=1, got OSV=%d NVD=%d", osvHits.Load(), nvdHits.Load())
+	}
+}
