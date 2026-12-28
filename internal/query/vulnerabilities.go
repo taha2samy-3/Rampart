@@ -307,7 +307,7 @@ func (a *API) handleVulnerabilityImpact(w http.ResponseWriter, r *http.Request) 
 	if len(found) > impactLimit {
 		found, out.Truncated = found[:impactLimit], true
 	}
-	out.Packages = a.impactPackages(r.Context(), tenantID, found)
+	out.Packages = a.impactPackages(r.Context(), tenantID, out.ID, found)
 	byApp := map[uuid.UUID]*ImpactApplication{}
 	assets := map[uuid.UUID]map[uuid.UUID]bool{}
 	for _, f := range found {

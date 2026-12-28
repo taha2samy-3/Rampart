@@ -39,7 +39,7 @@ type ImpactPackage struct {
 	Name             string `json:"name"`
 	PurlBase         string `json:"purl_base,omitempty"`
 	InstalledVersion string `json:"installed_version,omitempty"`
-	FixedVersion     string `json:"fixed_version,omitempty"` // as the report says it; a report may name several
+	FixedVersion     string `json:"fixed_version,omitempty"` // scanner-reported fix, or the lowest matching fix from synced OSV/NVD affected ranges
 	Open             int    `json:"open"`
 	PackageVersions
 }
@@ -111,7 +111,7 @@ func (a *API) packageVersions(ctx context.Context, tenantID uuid.UUID, findings 
 }
 
 // impactPackages folds the open findings of one vulnerability by package, installed version and fix.
-func (a *API) impactPackages(ctx context.Context, tenantID uuid.UUID, findings []*domain.Finding) []ImpactPackage {
+func (a *API) impactPackages(ctx context.Context, tenantID uuid.UUID, vulnID string, findings []*domain.Finding) []ImpactPackage {
 	versions := a.packageVersions(ctx, tenantID, findings...)
 	out := []ImpactPackage{}
 	at := map[[4]string]int{}
@@ -136,6 +136,35 @@ func (a *API) impactPackages(ctx context.Context, tenantID uuid.UUID, findings [
 			out = append(out, row)
 		}
 		out[i].Open++
+	}
+	if vulnID != "" {
+		if fr, ok := a.store.(store.FixedVersionReader); ok {
+			var keys []store.FixedVersionKey
+			seen := map[store.FixedVersionKey]bool{}
+			for _, row := range out {
+				if row.FixedVersion == "" && row.PurlBase != "" && row.InstalledVersion != "" {
+					k := store.FixedVersionKey{VulnerabilityID: vulnID, PurlBase: row.PurlBase, InstalledVersion: row.InstalledVersion}
+					if !seen[k] {
+						seen[k] = true
+						keys = append(keys, k)
+					}
+				}
+			}
+			if len(keys) > 0 {
+				if fixes, err := fr.FixedVersions(ctx, keys); err == nil {
+					for i := range out {
+						if out[i].FixedVersion == "" {
+							k := store.FixedVersionKey{VulnerabilityID: vulnID, PurlBase: out[i].PurlBase, InstalledVersion: out[i].InstalledVersion}
+							if fix := fixes[k]; fix != "" {
+								out[i].FixedVersion = fix
+							}
+						}
+					}
+				} else {
+					slog.Default().Warn("vulnerability impact: fallback fixed versions could not be read", "tenant", tenantID, "vuln", vulnID, "error", err)
+				}
+			}
+		}
 	}
 	slices.SortFunc(out, func(x, y ImpactPackage) int {
 		return cmp.Or(cmp.Compare(y.Open, x.Open), cmp.Compare(x.Name, y.Name), cmp.Compare(x.InstalledVersion, y.InstalledVersion), cmp.Compare(x.FixedVersion, y.FixedVersion))

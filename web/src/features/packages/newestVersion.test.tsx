@@ -39,7 +39,7 @@ describe('the newest version, in the table of findings', () => {
     expect(within(one).getByTitle('5.0.1, a major version behind. Fixed in 4.17.21')).toBeInTheDocument();
     const two = await cells('Finding 2');
     expect(within(two).getByText('Up to date')).toBeInTheDocument();
-    expect(within(two).getByText('No fix is known')).toBeInTheDocument();
+    expect(within(two).getByText('No fix reported')).toBeInTheDocument();
     expect(within(await cells('Finding 3')).getByText('Not known')).toBeInTheDocument();
     expect(within(await cells('Finding 4')).queryByText('Not known')).toBeNull(); // a finding in code has no package
   });

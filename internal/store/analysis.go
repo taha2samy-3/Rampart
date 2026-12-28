@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -327,13 +328,108 @@ func (s *PostgresStore) FindCandidatesByPurlBase(ctx context.Context, purlBases 
 		if purl != nil {
 			a.PurlBase = *purl
 		}
-		if sourceID != "" && sourceID != a.ID {
+		if sourceID != "" && sourceID != a.ID && !strings.HasPrefix(sourceID, "nvd:") {
 			a.Aliases = []string{sourceID}
 		}
 		a.LastAffected, a.Versions = lastAffected, versions
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// FixedVersionKey identifies one (vulnerability, package, installed version) pair needing a fix fallback from vulnerability_affected.
+type FixedVersionKey struct {
+	VulnerabilityID  string
+	PurlBase         string
+	InstalledVersion string
+}
+
+// FixedVersionReader resolves missing fix versions directly from synced OSV/NVD affected ranges without mutating scanner findings.
+type FixedVersionReader interface {
+	FixedVersions(ctx context.Context, keys []FixedVersionKey) (map[FixedVersionKey]string, error)
+}
+
+var _ FixedVersionReader = (*PostgresStore)(nil)
+
+// FixedVersions looks up the lowest fixed version strictly above InstalledVersion from vulnerability_affected.
+func (s *PostgresStore) FixedVersions(ctx context.Context, keys []FixedVersionKey) (map[FixedVersionKey]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	vulnSet := map[string]bool{}
+	purlSet := map[string]bool{}
+	var vulns, purls []string
+	for _, k := range keys {
+		if k.VulnerabilityID == "" || k.PurlBase == "" || k.InstalledVersion == "" {
+			continue
+		}
+		if !vulnSet[k.VulnerabilityID] {
+			vulnSet[k.VulnerabilityID] = true
+			vulns = append(vulns, k.VulnerabilityID)
+		}
+		if !purlSet[k.PurlBase] {
+			purlSet[k.PurlBase] = true
+			purls = append(purls, k.PurlBase)
+		}
+	}
+	if len(vulns) == 0 || len(purls) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT va.vulnerability_id, va.source_id, va.purl_base, va.ecosystem, va.range_type, coalesce(va.introduced, ''), coalesce(va.fixed, '')
+		  FROM vulnerability_affected va
+		 WHERE (va.vulnerability_id = ANY($1) OR va.source_id = ANY($1))
+		   AND va.purl_base = ANY($2)
+		   AND va.withdrawn IS NULL
+		   AND va.fixed IS NOT NULL AND va.fixed <> ''
+		   AND va.range_type IN ('SEMVER', 'ECOSYSTEM')`, vulns, purls)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type vp struct{ vid, purl string }
+	byVP := map[vp][]matcher.Advisory{}
+	for rows.Next() {
+		var a matcher.Advisory
+		var sourceID string
+		if err := rows.Scan(&a.ID, &sourceID, &a.PurlBase, &a.Ecosystem, &a.RangeType, &a.Introduced, &a.Fixed); err != nil {
+			return nil, err
+		}
+		k := vp{a.ID, a.PurlBase}
+		byVP[k] = append(byVP[k], a)
+		if sourceID != "" && sourceID != a.ID && !strings.HasPrefix(sourceID, "nvd:") {
+			ks := vp{sourceID, a.PurlBase}
+			byVP[ks] = append(byVP[ks], a)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return pickFixedVersions(keys, func(vid, purl string) []matcher.Advisory {
+		return byVP[vp{vid, purl}]
+	}), nil
+}
+
+func pickFixedVersions(keys []FixedVersionKey, lookup func(vid, purl string) []matcher.Advisory) map[FixedVersionKey]string {
+	out := map[FixedVersionKey]string{}
+	for _, k := range keys {
+		best := ""
+		for _, a := range lookup(k.VulnerabilityID, k.PurlBase) {
+			if a.Fixed == "" || !a.Affects(k.InstalledVersion) {
+				continue
+			}
+			if matcher.CompareVersions(a.Fixed, k.InstalledVersion) <= 0 {
+				continue
+			}
+			if best == "" || matcher.CompareVersions(a.Fixed, best) < 0 {
+				best = a.Fixed
+			}
+		}
+		if best != "" {
+			out[k] = best
+		}
+	}
+	return out
 }
 
 var _ domain.ParserRunStore = (*PostgresStore)(nil)
