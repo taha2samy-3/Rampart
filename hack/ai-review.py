@@ -279,6 +279,8 @@ class RepoTools:
                 dirs[:] = sorted(d for d in dirs if d not in SKIP_SEARCH_DIRS)
                 for fn in sorted(files):
                     fp = Path(root_dir) / fn
+                    if fp.is_symlink():  # a link of the pull request could name any file of the runner
+                        continue
                     if fp.suffix.lower() not in BINARY_SUFFIXES:
                         candidates.append(fp)
 

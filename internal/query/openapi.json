@@ -8788,6 +8788,19 @@
             }
           },
           {
+            "name": "package",
+            "in": "query",
+            "description": "key of a package (its purl without the version, or its name when it has none); repeat it for more, at most 50",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "maxItems": 50
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "schema": {
@@ -18987,12 +19000,20 @@
           },
           "without_epss": {
             "type": "integer"
+          },
+          "total_packages": {
+            "type": "integer"
+          },
+          "unscored": {
+            "type": "integer"
           }
         },
         "required": [
           "packages",
           "points",
+          "total_packages",
           "total_points",
+          "unscored",
           "without_cvss",
           "without_epss"
         ],

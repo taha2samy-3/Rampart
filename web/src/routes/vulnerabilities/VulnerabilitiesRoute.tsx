@@ -7,7 +7,7 @@ import { getVulnerabilityMatrix, listVulnerabilities, qk, toProblem } from '@/ap
 import type { VulnerabilitySummary } from '@/api/types';
 import { BAND_LABEL, BandShape, Button, EmptyState, Input, ProblemMessage, Skeleton, Table, Tabs, TabsContent, TabsList, TabsTrigger, TBody, Td, Th, THead, Tr } from '@/components';
 import { IconPackage, IconVulnerabilities } from '@/components/icons';
-import { CvssEpssMatrixSection, PackageMatrixTable, type MatrixLayout } from '@/features/cve-matrix';
+import { CvssEpssMatrixSection, packageKeyOf, PackageMatrixTable, usePackageMatrix, type MatrixLayout } from '@/features/cve-matrix';
 import { cn } from '@/lib/cn';
 import { formatProbability } from '@/lib/format';
 
@@ -74,11 +74,18 @@ export function VulnerabilitiesRoute() {
     staleTime: 60_000,
     retry: false,
   });
+  const one = usePackageMatrix({ q: search, kev }, matrix.data, selectedPkg);
   const rows = q.data?.pages.flatMap((p) => p.items) ?? [];
   const filtered = search !== '' || kev;
   const hasMatrix = Boolean(matrix.data && matrix.data.points.length > 0);
   const isSide = chartLayout === 'left' || chartLayout === 'right';
   const sideActive = showChart && isSide && (hasMatrix || (matrix.isPending && !q.isError && rows.length > 0));
+
+  const pairs = one
+    ? one.data?.total_points
+    : selectedPkg
+      ? matrix.data?.points.filter((p) => packageKeyOf(p) === selectedPkg).length
+      : matrix.data?.total_points;
 
   const handleSelectPkg = (key: string | null) => {
     setSelectedPkg(key);
@@ -148,7 +155,7 @@ export function VulnerabilitiesRoute() {
               <TabsTrigger value="grouped" icon={IconVulnerabilities}>{t('vulnerabilities.tabGrouped')}</TabsTrigger>
               <TabsTrigger value="package" icon={IconPackage}>
                 {t('vulnerabilities.tabByPackage')}
-                {matrix.data && matrix.data.points.length > 0 ? ` (${selectedPkg ? matrix.data.points.filter((p) => (p.purl_base || p.package || '') === selectedPkg).length : matrix.data.points.length})` : ''}
+                {pairs ? ` (${pairs})` : ''}
               </TabsTrigger>
             </TabsList>
 
@@ -203,7 +210,9 @@ export function VulnerabilitiesRoute() {
               {matrix.isError && <ProblemMessage problem={toProblem(matrix.error)} title={t('vulnerabilities.matrixLoadFailed')} onRetry={() => void matrix.refetch()} />}
               {matrix.data && (
                 <PackageMatrixTable
-                  points={matrix.data.points}
+                  matrix={matrix.data}
+                  one={one}
+                  onClearPkg={showChart && hasMatrix ? undefined : () => setSelectedPkg(null)}
                   selectedPkg={selectedPkg}
                   hoveredPkg={hoveredPkg}
                   onHoverPkg={setHoveredPkg}

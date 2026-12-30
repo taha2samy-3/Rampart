@@ -71,6 +71,8 @@ jobs:
       # Always run hack/ai-review.py from the trusted default branch (main).
       - name: Checkout trusted review script
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       # In PR mode, check out the PR head as static files ONLY (no credentials persisted, no PR code executed).
       - name: Checkout PR head (read-only static files)

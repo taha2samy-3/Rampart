@@ -5,6 +5,7 @@ import type { VulnerabilitySummary } from '@/api/types';
 import { mockFetch, renderApp } from '@/test/helpers';
 
 afterEach(() => {
+  window.localStorage.clear();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -62,5 +63,37 @@ describe('Vulnerabilities', () => {
     renderApp('/vulnerabilities');
     expect(await screen.findByText('Vulnerabilities could not be loaded.', undefined, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.queryByText('No open vulnerabilities')).toBeNull();
+  });
+
+  it('asks for one package when the list was cut, and says which one with the chart off', async () => {
+    const asked: string[][] = [];
+    const point = (id: string, pkg: string) => ({ vulnerability_id: id, title: id, severity: 'high' as const, risk_score: 1, cvss_score: 7, epss_score: 0.1, kev: false, package: pkg, purl_base: `pkg:npm/${pkg}`, applications: 1, open_findings: 1 });
+    const pkg = (name: string, n: number) => ({ key: `pkg:npm/${name}`, name, purl_base: `pkg:npm/${name}`, vulnerabilities: n, open_findings: n, kev: 0, max_severity: 'high' as const });
+    mockFetch({
+      loggedIn: true,
+      vulnerabilityList: () => ({ items: [vuln('CVE-1')], total: 1 }),
+      vulnerabilityMatrix: (p) => {
+        const only = p.getAll('package');
+        asked.push(only);
+        const base = { packages: [pkg('lodash', 3), pkg('qs', 1)], total_packages: 2, without_epss: 0, without_cvss: 0, unscored: 0 };
+        return only.length > 0
+          ? { ...base, points: ['CVE-1', 'CVE-2', 'CVE-3'].map((id) => point(id, 'lodash')), total_points: 3 }
+          : { ...base, points: [point('CVE-1', 'lodash')], total_points: 900, truncated: true };
+      },
+    });
+    const user = userEvent.setup();
+    renderApp('/vulnerabilities');
+    expect(await screen.findByRole('tab', { name: 'By package (900)' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^lodash/ }));
+    expect(await screen.findByRole('tab', { name: 'By package (3)' })).toHaveAttribute('aria-selected', 'true');
+    const table = await screen.findByRole('table', { name: 'By package' });
+    expect(within(table).getByText('CVE-3')).toBeInTheDocument();
+    expect(asked).toEqual([[], ['pkg:npm/lodash']]);
+
+    await user.click(screen.getByRole('checkbox', { name: 'CVSS vs EPSS chart' }));
+    expect(screen.getByText('Package filter: lodash')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show all packages' }));
+    expect(screen.queryByText('Package filter: lodash')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'By package (900)' })).toBeInTheDocument();
   });
 });

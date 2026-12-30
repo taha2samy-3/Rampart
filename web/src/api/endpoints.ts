@@ -221,12 +221,13 @@ export async function listVulnerabilities(args: { q?: string; kev?: boolean; cur
   const raw = await get<{ items: VulnerabilitySummary[]; total: number; next_cursor?: string }>('/api/v1/vulnerabilities', { query: { q: args.q || undefined, kev: args.kev ? 'true' : undefined, cursor: args.cursor }, signal: args.signal });
   return { items: raw.items, total: raw.total, nextCursor: raw.next_cursor ?? '' };
 }
-export async function getVulnerabilityMatrix(args: { applicationId?: string; q?: string; kev?: boolean; limit?: number; signal?: AbortSignal }): Promise<VulnerabilityMatrix> {
+export async function getVulnerabilityMatrix(args: { applicationId?: string; q?: string; kev?: boolean; packages?: string[]; limit?: number; signal?: AbortSignal }): Promise<VulnerabilityMatrix> {
   const raw = await get<VulnerabilityMatrix>('/api/v1/vulnerabilities/matrix', {
     query: {
       application_id: args.applicationId || undefined,
       q: args.q || undefined,
       kev: args.kev ? 'true' : undefined,
+      package: args.packages,
       limit: args.limit,
     },
     signal: args.signal,

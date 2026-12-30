@@ -55,7 +55,7 @@ export function setCsrfToken(token: string): void {
   csrfToken = token;
 }
 
-type Query = Record<string, string | number | boolean | undefined | null>;
+type Query = Record<string, string | number | boolean | string[] | undefined | null>; // a list repeats the parameter
 export interface RequestOptions {
   query?: Query;
   body?: unknown;
@@ -68,7 +68,8 @@ function withQuery(path: string, query?: Query): string {
   if (!query) return path;
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) {
-    if (v !== undefined && v !== null && v !== '') sp.set(k, String(v));
+    if (Array.isArray(v)) v.forEach((one) => sp.append(k, one));
+    else if (v !== undefined && v !== null && v !== '') sp.set(k, String(v));
   }
   const s = sp.toString();
   return s ? `${path}?${s}` : path;

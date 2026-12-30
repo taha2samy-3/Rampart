@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { getApplication, getApplicationTrend, getScoring, getVulnerabilityMatrix, qk, toProblem } from '@/api';
 import type { ApplicationPage } from '@/api/types';
 import { ApplicationScoreCard, BandShape, BAND_LABEL, BAND_TEXT_CLASS, DeadlineBar, EmptyState, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components';
-import { CvssEpssMatrixSection, PackageMatrixTable, type MatrixLayout } from '@/features/cve-matrix';
+import { CvssEpssMatrixSection, PackageMatrixTable, usePackageMatrix, type MatrixLayout } from '@/features/cve-matrix';
 import { PostureGauge, PostureOverTime, RiskCharts, TimeToFix } from '@/features/risk/RiskCharts';
 import { openText, whereText, worstBand } from '@/lib/apps';
 import { PackageCheck } from './PackageCheck';
@@ -356,6 +356,7 @@ function ApplicationCveMatrix({ appId, active }: { appId: string; active: boolea
     staleTime: 60_000,
     retry: false,
   });
+  const one = usePackageMatrix({ applicationId: appId }, active ? matrix.data : undefined, selectedPkg);
   if (!active) return null;
   if (matrix.isPending || matrix.isError) {
     return (
@@ -405,7 +406,9 @@ function ApplicationCveMatrix({ appId, active }: { appId: string; active: boolea
         )}
         <div className={cn('min-w-0 overflow-x-auto', showChart && !sideActive && 'mt-4', sideActive && layout === 'right' && 'xl:order-1')}>
           <PackageMatrixTable
-            points={matrix.data.points}
+            matrix={matrix.data}
+            one={one}
+            onClearPkg={showChart ? undefined : () => setSelectedPkg(null)}
             selectedPkg={selectedPkg}
             hoveredPkg={hoveredPkg}
             onHoverPkg={setHoveredPkg}

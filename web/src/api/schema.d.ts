@@ -8672,6 +8672,8 @@ export interface paths {
                     q?: string;
                     /** @description true for those in the CISA KEV catalogue only */
                     kev?: boolean;
+                    /** @description key of a package (its purl without the version, or its name when it has none); repeat it for more, at most 50 */
+                    package?: string[];
                     limit?: number;
                 };
                 header?: never;
@@ -11711,6 +11713,8 @@ export interface components {
             truncated?: boolean;
             without_cvss: number;
             without_epss: number;
+            total_packages: number;
+            unscored: number;
         };
         VulnerabilityMatrixPackage: {
             kev: number;

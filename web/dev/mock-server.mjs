@@ -1862,7 +1862,9 @@ const server = http.createServer((req, res) => {
       const find = (url.searchParams.get('q') ?? '').toLowerCase();
       const appFilter = url.searchParams.get('application_id') ?? '';
       const kevOnly = url.searchParams.get('kev') === 'true';
+      const only = url.searchParams.getAll('package');
       const points = allPoints.filter((pt) =>
+        (only.length === 0 || only.includes(pt.purl_base || pt.package)) &&
         (!find || `${pt.vulnerability_id} ${pt.title} ${pt.package} ${pt.purl_base}`.toLowerCase().includes(find)) &&
         (!kevOnly || pt.kev) &&
         (!appFilter || !pt.application_id || pt.application_id === appFilter),
@@ -1885,6 +1887,8 @@ const server = http.createServer((req, res) => {
         points,
         packages,
         total_points: points.length,
+        total_packages: packages.length,
+        unscored: points.filter((pt) => pt.epss_score === undefined || pt.cvss_score === undefined).length,
         without_epss: points.filter((pt) => pt.epss_score === undefined).length,
         without_cvss: points.filter((pt) => pt.cvss_score === undefined).length,
       });
@@ -2142,7 +2146,7 @@ const server = http.createServer((req, res) => {
           packages: ALL.filter((r) => r.finding.vulnerability_id === vid && r.package).map((r) => ({
             name: r.finding.location.package.component_name, purl_base: r.finding.location.package.purl_base,
             installed_version: r.finding.location.package.installed_version, fixed_version: r.finding.location.package.fixed_version, open: 1, ...r.package,
-          })),
+          })).concat(vid === 'CVE-2021-44228' ? [{ name: 'log4j-core', purl_base: 'pkg:maven/org.apache.logging.log4j/log4j-core', installed_version: '2.14.1', fixed_version: '2.17.1', open: 1 }] : []),
         });
       }
       return json(res, {

@@ -15,9 +15,11 @@ import (
 
 var gitSHAPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
 
-// IsGitSHA reports whether v looks like an abbreviated or full Git commit hash (7–40 hex characters).
+// IsGitSHA reports whether v looks like an abbreviated or full Git commit hash (7–40 hex characters). Digits alone are a version, such as
+// the date 20240131, unless they are 40.
 func IsGitSHA(v string) bool {
-	return gitSHAPattern.MatchString(strings.TrimSpace(v))
+	v = strings.TrimSpace(v)
+	return gitSHAPattern.MatchString(v) && (len(v) == 40 || strings.ContainsAny(v, "abcdefABCDEF"))
 }
 
 // GitHubRef describes what a GitHub Actions commit SHA (or tag) resolves to relative to the latest release/tag.

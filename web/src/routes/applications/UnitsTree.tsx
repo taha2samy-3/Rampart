@@ -208,7 +208,7 @@ export function UnitsTree() {
                   </div>
                   <div className="truncate font-mono text-13 text-ink-2" title={u.path}>{u.path}</div>
                   <div className="flex items-center justify-between gap-2 text-13 text-ink-2 tnum">
-                    <span>{u.app_count} {u.app_count === 1 ? 'app' : 'apps'}</span>
+                    <span>{t('units.appCount', { count: u.app_count })}</span>
                     <span className="flex items-center gap-1.5">
                       {u.sla_breached > 0 && <span className="font-semibold text-ink">{t('units.overdueShort', { count: u.sla_breached })}</span>}
                       <span className={cn('font-semibold', band ? BAND_TEXT_CLASS[band] : 'text-ink-2')}>{u.risk_score}</span>

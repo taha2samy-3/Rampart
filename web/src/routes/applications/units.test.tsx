@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { app, mockFetch, renderApp } from '@/test/helpers';
+import { cardGoesUp } from './SummaryCards';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -60,6 +61,7 @@ describe('applications by business unit (D244)', () => {
     expect(tree.querySelectorAll('path[data-edge]').length).toBe(1);
     expect(within(tree).getByText('Data lake')).toBeInTheDocument();
     expect(within(tree).getByText('2 overdue')).toBeInTheDocument();
+    expect(within(tree).getByText('1 application')).toBeInTheDocument();
     expect(within(tree).queryByText(/SLA/)).toBeNull();
 
     const summary = screen.getByRole('complementary', { name: 'Unit summary' });
@@ -108,5 +110,37 @@ describe('applications by business unit (D244)', () => {
     expect(within(appSummary).getByRole('heading', { name: 'Application 1' })).toBeInTheDocument();
     expect(within(appSummary).getByRole('link', { name: 'Open application' })).toBeInTheDocument();
     expect(within(appSummary).getByRole('link', { name: 'View open findings' })).toBeInTheDocument();
+  });
+});
+
+describe('the summary of a row', () => {
+  it('closes with Escape, and does not come back by itself', async () => {
+    mockFetch({ loggedIn: true, apps: [app(1)], hierarchy });
+    renderApp('/applications?group=unit');
+    const table = await screen.findByRole('table', { name: 'Business units' });
+    await userEvent.hover(within(table).getByText('Data lake'));
+    expect(screen.getByRole('complementary', { name: 'Unit summary' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary', { name: 'Unit summary' })).toBeNull();
+    await userEvent.hover(within(table).getByText('Ops'));
+    expect(within(screen.getByRole('complementary', { name: 'Unit summary' })).getByRole('heading', { name: 'Ops' })).toBeInTheDocument();
+  });
+
+  it('calls the number of critical and high findings by its name', async () => {
+    mockFetch({ loggedIn: true, apps: [app(1)] });
+    renderApp('/applications');
+    await userEvent.hover((await screen.findAllByRole('row')).at(-1)!);
+    const card = await screen.findByRole('complementary', { name: 'Application summary' });
+    expect(within(card).getByText('Critical and high')).toBeInTheDocument();
+    expect(within(card).queryByText('Exposure')).toBeNull();
+  });
+
+  it('goes to the top of the window when it would cover its own row', () => {
+    const row = (top: number) => ({ top, bottom: top + 53 });
+    expect(cardGoesUp(row(200), 400, 900)).toBe(false); // free: the card starts at 484
+    expect(cardGoesUp(row(431), 400, 900)).toBe(false); // it ends at 484
+    expect(cardGoesUp(row(600), 400, 900)).toBe(true);
+    expect(cardGoesUp(row(850), 400, 900)).toBe(true);
+    expect([cardGoesUp(row(150), 400, 500), cardGoesUp(row(400), 400, 500)]).toEqual([false, true]); // it fits nowhere
   });
 });

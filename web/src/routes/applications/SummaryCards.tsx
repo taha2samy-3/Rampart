@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { AppSummary, HierarchyUnit } from '@/api/types';
@@ -126,7 +126,7 @@ export function AppSummaryCard({ app, maxOpen }: { app: AppSummary; maxOpen: num
           <div className={cn('mt-0.5 text-16 font-semibold tnum', app.sla_breached > 0 ? 'text-ink' : 'text-ink-2')}>{app.sla_breached}</div>
         </div>
         <div>
-          <div className="text-13 text-ink-2">{t('apps.exposure')}</div>
+          <div className="text-13 text-ink-2">{t('apps.criticalHigh')}</div>
           <div className="mt-0.5 text-15 font-medium tnum text-ink">{app.exposure_count}</div>
         </div>
         <div>
@@ -156,24 +156,68 @@ export function AppSummaryCard({ app, maxOpen }: { app: AppSummary; maxOpen: num
   );
 }
 
-/** Zero-shift floating summary card for table hover/focus previews. */
-export function FloatingSummaryCard({
-  label,
-  onMouseEnter,
-  onMouseLeave,
-  children,
-}: {
-  label: string;
-  onMouseEnter: () => void;
-  onMouseLeave: () => void;
-  children: ReactNode;
-}) {
+/** Which row a table shows the summary of. The card stays for a moment after the pointer left the row, so that it can be moved to the card. */
+export function useHoverCard() {
+  const [shown, setShown] = useState<{ id: string; row: HTMLElement } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const keep = () => clearTimeout(timer.current);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return {
+    id: shown?.id ?? null,
+    row: shown?.row ?? null,
+    show: (id: string, row: HTMLElement) => {
+      keep();
+      setShown({ id, row });
+    },
+    keep,
+    hideSoon: () => {
+      keep();
+      timer.current = setTimeout(() => setShown(null), 120);
+    },
+    hide: () => {
+      keep();
+      setShown(null);
+    },
+  };
+}
+type HoverCard = ReturnType<typeof useHoverCard>;
+
+const EDGE = 16;
+const TOP = 80; // under the bar of the application
+
+/** Whether the card has to go to the top of the window, so that it does not cover the row it is about. */
+export function cardGoesUp(row: { top: number; bottom: number }, cardHeight: number, windowHeight: number): boolean {
+  if (row.bottom <= windowHeight - EDGE - cardHeight) return false;
+  if (row.top >= TOP + cardHeight) return true;
+  return (row.top + row.bottom) / 2 > windowHeight / 2; // it fits nowhere: the side that is farther away
+}
+
+/** The summary of the row under the pointer or with the focus. It moves nothing on the page, and Escape closes it. */
+export function FloatingSummaryCard({ label, card, children }: { label: string; card: HoverCard; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const [up, setUp] = useState(false);
+  const { row, hide } = card;
+  useLayoutEffect(() => {
+    if (row && ref.current) setUp(cardGoesUp(row.getBoundingClientRect(), ref.current.offsetHeight, window.innerHeight));
+  }, [row]);
+  const close = useRef(hide);
+  useEffect(() => {
+    close.current = hide;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   return (
     <aside
+      ref={ref}
       aria-label={label}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      className="fixed bottom-4 end-4 z-30 w-[320px] max-w-[calc(100vw-2rem)] rounded-lg border border-rule bg-surface p-4 shadow-lg"
+      onMouseEnter={card.keep}
+      onMouseLeave={card.hideSoon}
+      className={cn('fixed end-4 z-30 w-[320px] max-w-[calc(100vw-2rem)] rounded-lg border border-rule bg-surface p-4 shadow-lg', up ? 'top-20' : 'bottom-4')}
     >
       {children}
     </aside>
