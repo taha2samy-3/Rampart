@@ -551,6 +551,10 @@ func (h *Handlers) switchTenant(w http.ResponseWriter, r *http.Request) {
 			problem(w, r, http.StatusForbidden, "forbidden", "Sessions from a tenant-scoped identity provider cannot switch tenant", "")
 			return
 		}
+		if !idpObj.IsTenantAllowed(tenant.Slug) { // as at the sign-in: allowedTenants says where its sessions may be (D276)
+			problem(w, r, http.StatusForbidden, "forbidden", "Your identity provider is not allowed for that tenant", "")
+			return
+		}
 	}
 	idToken, _ := h.Sessions.OpenIDToken(p.Session)
 	// The session keeps its end and its idle timeout: changing tenant is not a sign-in, so it gives no more time (D227).

@@ -228,6 +228,7 @@ jobs:
         run: |
           python3 -c 'import yaml' 2>/dev/null || pip install --break-system-packages pyyaml==6.0.2
           python3 hack/crds_compat_test.py
+          python3 hack/ai_review_test.py
           git fetch --quiet --depth=1 origin main
           python3 hack/crds-compat.py FETCH_HEAD
       # The chart depends on the rampart-policies chart (an OCI chart, Rampart-Aspm/policies). The package must be public: a private one

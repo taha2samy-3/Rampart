@@ -6050,7 +6050,7 @@ Code: `internal/analysis/service.go`, `internal/store/analysis.go`, `internal/an
 | Only findings with a vulnerability id are in it. | A secret or a code finding has no EPSS. |
 | `GET /api/v1/vulnerabilities/matrix` sends 500 pairs, at most 2000, with the total. Exploited ones come first, then by EPSS and CVSS. | The browser draws every point. |
 
-**Limits.** The bars of packages are counted from the pairs that were sent, not from all of them, and the text calls the order "highest-risk", which it is not exactly. Both are to be corrected.
+**Limits.** The bars of packages were counted from the pairs that were sent, and the text called the order "highest-risk". D276 corrects both.
 
 Code: `internal/store/vulnerability_matrix.go`, `web/src/features/cve-matrix/`.
 
@@ -6074,7 +6074,7 @@ Code: `internal/ingest/processor.go`, `internal/query/vex.go`, `internal/domain/
 
 **Decision.** The view by business unit has a second form, a tree of cards that can be folded. Pointing at a unit or an application, or moving the focus to it, shows a short summary. The table stays the first form, because it sorts and holds more rows. The summary says "overdue" and no longer "SLA", because the number is of findings past their date.
 
-**Limits.** The summary can cover the last rows and does not close with Escape, and the tree has the words "app" and "apps" outside the file of texts. These are to be corrected.
+**Limits.** The summary covered the last rows and did not close with Escape. D276 corrects both.
 
 Code: `web/src/routes/applications/UnitsTree.tsx`, `SummaryCards.tsx`.
 
@@ -6097,3 +6097,33 @@ The matcher reads the same table, so these ranges also find vulnerabilities, not
 **Limits.** A CVE that was stored before gets its ranges when the NVD changes it or somebody refreshes it.
 
 Code: `internal/enrich/nvd_sync.go`, `internal/enrich/advisory_live.go`, `internal/store/fixed_versions.go`.
+
+## D276: the CVSS against EPSS chart counts everything, and can be used without a mouse (2026-12-30)
+
+**Context.** D272 left two limits, and the review of #66 and #75 found more of the same kind. The chart gets 500 pairs of a vulnerability and a package, and everything on the screen was counted from those: a package with 300 vulnerabilities could show 12. The points were sorted again whenever one was pointed at, so the keyboard lost its place, and up to 500 of them were each a stop of the Tab key.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| The server counts the packages, the pairs and the pairs without a score over all findings. Only the lists are cut. | A number on a screen must be of what it names. |
+| `GET /api/v1/vulnerabilities/matrix` takes `package`, up to 50 times. The table of a chosen package, and the page of a vulnerability, ask by package. | The first 500 pairs of everything may hold few or none of that package. |
+| A package is compared by its key: the purl without the version, or the name when there is no purl. | The page of a vulnerability also matched by name alone, so `requests` of PyPI met `requests` of npm. |
+| The text says the order: known exploited, then EPSS, then CVSS. It stands above the table too. | "Highest-risk" was not true, and with the chart off nobody was told that the list was cut. |
+| The plot is one stop of the Tab key. The arrow keys go along the axes, Home and End to the ends. The points keep their order, and what is highlighted is drawn once more on top. | It is the pattern of WAI-ARIA for one widget with many parts. An element that moves in the page loses the focus. |
+| The box that describes a point has one height where the bars are below it. | It grew when a bar was pointed at, moved the bar away, and the click missed. A test in a browser found it. |
+| A finger on the plot scrolls the page. | The plot took the gesture and did nothing with it. |
+| The summary of an application or a unit goes to the top of the window when it would cover its own row, and Escape closes it. | WCAG 2.2, 1.4.13: what appears on pointing can be dismissed. |
+| The summary says "Critical and high" and no longer "Exposure". | That is what the number counts. "Exposure" is the name of a setting: whether an application faces the internet. |
+
+**Also here.**
+- Changing tenant asks for `allowedTenants` of the identity provider, as signing in does. Before, a member of a second tenant could switch into it although the provider was not allowed there.
+- A version of digits only, such as the date 20240131, is not taken for a commit of GitHub, unless it has 40 digits.
+- The search of the review script follows no symbolic link of a pull request, and its own checkout keeps no credentials.
+
+**Limits.**
+- Two points at one place look like one. The arrow keys reach both.
+- In a low window the summary can cover the right side of a row in the middle. It fits neither above nor below.
+- The plot draws the pairs that were sent, 500 at most. The rest is in the table, package by package.
+
+Code: `internal/store/vulnerability_matrix.go`, `internal/query/vulnerabilities.go`, `internal/auth/handlers.go`, `internal/registry/github.go`, `web/src/features/cve-matrix/`, `web/src/routes/applications/SummaryCards.tsx`. Tests: `TestVulnerabilityMatrix`, `TestVulnerabilityMatrix_PackagesCountVulnerabilities`, `TestServerProvider_SwitchNeedsAnAllowedTenant`, `hack/ai_review_test.py`, `CvssEpssMatrix.test.tsx`, `web/e2e/matrix.spec.ts`.

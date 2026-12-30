@@ -114,6 +114,7 @@ describe('the newest version, on the finding', () => {
   });
 });
 
+import { formatRefVersion } from './NewestVersion';
 import { InstalledVersion, LatestVersion } from './VersionCells';
 import type { PackageRow } from './packages';
 
@@ -178,4 +179,10 @@ describe('pinned GitHub Actions SHA rendering', () => {
     );
     expect(screen.getByText('Ahead of latest tag')).toBeInTheDocument();
   });
+});
+
+it('shortens a commit and not a version made of digits', () => {
+  expect(formatRefVersion('11bd71901bb5b14a51823b1670d0081c744f12a0')).toBe('11bd719');
+  expect(formatRefVersion('1'.repeat(40))).toBe('1111111');
+  expect(formatRefVersion('20240131123456')).toBe('20240131123456');
 });

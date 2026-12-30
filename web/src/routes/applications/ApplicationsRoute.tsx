@@ -1,5 +1,5 @@
 import { PageTitle } from '@/app/PageTitle';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -9,7 +9,7 @@ import { BandMixBar, BandShape, BAND_TEXT_CLASS, EmptyState, ProblemMessage, Sco
 import { groupByRepository, openText, whereText, worstBand } from '@/lib/apps';
 import { cn } from '@/lib/cn';
 import { absoluteDate, shortAge } from '@/lib/format';
-import { AppSummaryCard, FloatingSummaryCard } from './SummaryCards';
+import { AppSummaryCard, FloatingSummaryCard, useHoverCard } from './SummaryCards';
 import { UnitsTable } from './UnitsTable';
 import { UnitsTree } from './UnitsTree';
 
@@ -31,35 +31,11 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
   }, [t]);
   const q = useQuery({ queryKey: qk.applications.list(), queryFn: ({ signal }) => listApplications(signal) });
   const rows = q.data ?? [];
-  const [hoveredAppId, setHoveredAppId] = useState<string | null>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showApp = (id: string) => {
-    if (closeTimer.current) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-    setHoveredAppId(id);
-  };
-  const scheduleHideApp = () => {
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => setHoveredAppId(null), 120);
-  };
-  const keepAppOpen = () => {
-    if (closeTimer.current) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-  };
-  useEffect(() => () => {
-    if (closeTimer.current) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-  }, []);
+  const card = useHoverCard();
   // one scale for every row, so the bars compare across applications (D93)
   const grouped = search.group === 'repository';
   const maxOpen = Math.max(1, ...rows.map((a) => a.open.critical + a.open.high + a.open.medium + a.open.low));
-  const hoveredApp = search.group !== 'unit' && hoveredAppId ? rows.find((a) => a.id === hoveredAppId) ?? null : null;
+  const hoveredApp = search.group !== 'unit' && card.id !== null ? rows.find((a) => a.id === card.id) : undefined;
 
   const open = (id: string) => void navigate({ to: '/applications/$id', params: { id } });
 
@@ -113,14 +89,14 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
                 </th>
               </tr>
               {g.apps.map((a) => (
-                <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} onHover={() => showApp(a.id)} onLeave={scheduleHideApp} />
+                <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} onHover={(row) => card.show(a.id, row)} onLeave={card.hideSoon} />
               ))}
             </TBody>
           ))
         ) : (
           <TBody>
             {rows.map((a) => (
-              <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} onHover={() => showApp(a.id)} onLeave={scheduleHideApp} />
+              <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} onHover={(row) => card.show(a.id, row)} onLeave={card.hideSoon} />
             ))}
           </TBody>
         )}
@@ -171,7 +147,7 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
       </div>
       <div className="min-h-0 flex-1 overflow-auto">{body}</div>
       {hoveredApp && (
-        <FloatingSummaryCard label={t('apps.summaryLabel')} onMouseEnter={keepAppOpen} onMouseLeave={scheduleHideApp}>
+        <FloatingSummaryCard label={t('apps.summaryLabel')} card={card}>
           <AppSummaryCard app={hoveredApp} maxOpen={maxOpen} />
         </FloatingSummaryCard>
       )}
@@ -179,7 +155,7 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
   );
 }
 
-function AppRow({ app, maxOpen, onOpen, onHover, onLeave }: { app: AppSummary; maxOpen: number; onOpen: () => void; onHover: () => void; onLeave: () => void }) {
+function AppRow({ app, maxOpen, onOpen, onHover, onLeave }: { app: AppSummary; maxOpen: number; onOpen: () => void; onHover: (row: HTMLElement) => void; onLeave: () => void }) {
   const { t } = useTranslation();
   const text = openText(app.open, t);
   const where = whereText(app, t);
@@ -187,9 +163,9 @@ function AppRow({ app, maxOpen, onOpen, onHover, onLeave }: { app: AppSummary; m
     <Tr
       tabIndex={0}
       onClick={onOpen}
-      onMouseEnter={onHover}
+      onMouseEnter={(e) => onHover(e.currentTarget)}
       onMouseLeave={onLeave}
-      onFocus={onHover}
+      onFocus={(e) => onHover(e.currentTarget)}
       onBlur={onLeave}
       onKeyDown={(e) => {
         if (e.key === 'Enter') onOpen();

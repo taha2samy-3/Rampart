@@ -5,7 +5,8 @@ import type { PackageVersions } from '@/api/types';
 import { absoluteDate } from '@/lib/format';
 
 const STEPS = ['major', 'minor', 'patch'];
-const GIT_SHA = /^[0-9a-fA-F]{7,40}$/;
+// Digits alone are a version, such as a date, unless they are 40 (IsGitSHA of the server).
+const GIT_SHA = /^(?=.*[a-f]|.{40}$)[0-9a-f]{7,40}$/i;
 
 /** Shortens a long Git commit hash for compact display while preserving the full value in title attributes. */
 export const formatRefVersion = (version: string, tag?: string) => {

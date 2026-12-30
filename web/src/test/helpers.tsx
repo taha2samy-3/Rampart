@@ -352,7 +352,7 @@ export function mockFetch(sc: Scenario): Calls {
       const data = typeof sc.vulnerabilityMatrix === 'function'
         ? sc.vulnerabilityMatrix(new URL(url, 'http://x').searchParams)
         : sc.vulnerabilityMatrix;
-      return json(data ?? { points: [], packages: [], total_points: 0, without_epss: 0, without_cvss: 0 });
+      return json(data ?? { points: [], packages: [], total_points: 0, total_packages: 0, without_epss: 0, without_cvss: 0, unscored: 0 });
     }
     if (path.startsWith('/api/v1/vulnerabilities/')) {
       if (sc.vuln?.error) return json({ type: 'u', title: 'boom', status: 500 }, 500);

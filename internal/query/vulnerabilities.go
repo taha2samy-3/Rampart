@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,8 +48,11 @@ type VulnerabilityLister interface {
 
 // VulnerabilityMatrixReader returns CVSS × EPSS points and package roll-ups for active CVE findings.
 type VulnerabilityMatrixReader interface {
-	VulnerabilityMatrix(ctx context.Context, tenantID uuid.UUID, appID *uuid.UUID, search string, kevOnly bool, limit int) (*domain.VulnerabilityMatrix, error)
+	VulnerabilityMatrix(ctx context.Context, tenantID uuid.UUID, q domain.VulnerabilityMatrixFilter) (*domain.VulnerabilityMatrix, error)
 }
+
+// maxMatrixPackages is how many packages one request may name: a vulnerability is rarely in more.
+const maxMatrixPackages = 50
 
 // handleVulnerabilityMatrix handles GET /api/v1/vulnerabilities/matrix.
 func (a *API) handleVulnerabilityMatrix(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +93,14 @@ func (a *API) handleVulnerabilityMatrix(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	res, err := st.VulnerabilityMatrix(r.Context(), tenantID, appID, search, kev == "true", limit)
+	packages := q["package"]
+	if len(packages) > maxMatrixPackages || slices.ContainsFunc(packages, func(p string) bool {
+		return p == "" || len(p) > 500 || strings.ContainsRune(p, 0) || !utf8.ValidString(p)
+	}) {
+		problem(w, http.StatusBadRequest, "validation", fmt.Sprintf("package is the key of a package, given at most %d times", maxMatrixPackages))
+		return
+	}
+	res, err := st.VulnerabilityMatrix(r.Context(), tenantID, domain.VulnerabilityMatrixFilter{ApplicationID: appID, Search: search, KEVOnly: kev == "true", Packages: packages, Limit: limit})
 	if err != nil {
 		slog.ErrorContext(r.Context(), "building vulnerability matrix failed", "err", err)
 		problem(w, http.StatusInternalServerError, "internal", "Failed to build the vulnerability matrix")

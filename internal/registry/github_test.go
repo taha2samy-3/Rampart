@@ -242,12 +242,12 @@ func TestGitHub_RateLimitAndPublished(t *testing.T) {
 }
 
 func TestIsGitSHA(t *testing.T) {
-	for _, s := range []string{"11bd719", "11BD71901BB5B14A51823B1670D0081C744F12A0", "  abcdef0  "} {
+	for _, s := range []string{"11bd719", "11BD71901BB5B14A51823B1670D0081C744F12A0", "  abcdef0  ", strings.Repeat("1", 40)} {
 		if !IsGitSHA(s) {
 			t.Errorf("IsGitSHA(%q) = false, want true", s)
 		}
 	}
-	for _, s := range []string{"", "v4.2.2", "4.2.2", "123456", "xyz1234", strings.Repeat("a", 41)} {
+	for _, s := range []string{"", "v4.2.2", "4.2.2", "123456", "20240131", "20240131123456", "xyz1234", strings.Repeat("a", 41)} {
 		if IsGitSHA(s) {
 			t.Errorf("IsGitSHA(%q) = true, want false", s)
 		}

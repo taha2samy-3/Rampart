@@ -192,6 +192,31 @@ func TestServerProvider_PeopleStillSwitchTenant(t *testing.T) {
 	}
 }
 
+// allowedTenants of the server's provider holds for a switch as it does for the sign-in.
+func TestServerProvider_SwitchNeedsAnAllowedTenant(t *testing.T) {
+	e, ctx := newTwoTenants(t, true), context.Background()
+	c := e.signIn(t, "default", "alice", "alice@example.com")
+	id, _ := e.st.UpsertUser(ctx, auth.User{Issuer: samlIdPEntity, Subject: "alice", Email: "alice@example.com"})
+	_ = e.st.UpsertMember(ctx, e.evil, id, auth.RoleViewer)
+	list, err := e.st.ListIdentityProviders(ctx, nil)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("the server's provider: %v %v", list, err)
+	}
+	idp := list[0]
+	for _, step := range []struct {
+		allowed []string
+		want    int
+	}{{[]string{"default"}, http.StatusForbidden}, {[]string{"default", "evil"}, http.StatusNoContent}} {
+		idp.Spec.AllowedTenants = step.allowed
+		if err := e.st.SaveIdentityProvider(ctx, nil, idp); err != nil {
+			t.Fatal(err)
+		}
+		if code := e.switchTo(t, c, "evil"); code != step.want {
+			t.Errorf("allowed %v: %d, want %d", step.allowed, code, step.want)
+		}
+	}
+}
+
 // A session started through a tenant-scoped provider cannot switch to another tenant even if the same user id holds
 // membership there, preventing tenant A's provider groups from leaking into tenant B (D212).
 func TestTenantProvider_CannotSwitchEvenIfMemberElsewhere(t *testing.T) {

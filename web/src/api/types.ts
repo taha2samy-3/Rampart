@@ -1451,10 +1451,14 @@ export interface VulnerabilityMatrixPackage {
   versions?: string[];
 }
 
+/** The points and the packages are cut at the limit; the numbers are of all of them. */
 export interface VulnerabilityMatrix {
   points: VulnerabilityMatrixPoint[];
   packages: VulnerabilityMatrixPackage[];
   total_points: number;
+  total_packages: number;
+  /** Without an EPSS or a CVSS score, or both: not in the plot. */
+  unscored: number;
   without_epss: number;
   without_cvss: number;
   truncated?: boolean;
