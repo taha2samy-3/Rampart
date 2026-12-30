@@ -1,6 +1,7 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
 import type { AccessTokens, SignIns, GateVerdict, Ownership, TeamCount, RiskHistory, TenantCharts, AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, CatalogInfo, Codeowners, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TriageBody, TriageResult, BulkBody, BulkResult, Person, VulnerabilitySummary, VulnerabilityMatrix, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
-  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, PackageVersions, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList } from './types';
+  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, PackageVersions, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList, VEXImportReport,
+} from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
 /** The same, with the sign-in methods of one tenant: its own identity providers are listed for it only. */
@@ -104,6 +105,10 @@ export function uploadReport(file: File, options?: { source?: string; applicatio
   if (options?.application && options.createApplication !== undefined) fd.append('createApplication', String(options.createApplication));
   return post<{ ingestRunId: string; status: string; application?: string; applicationCreated?: boolean; warnings?: string[] }>('/api/v1/uploads/direct', fd);
 }
+
+/** Decide findings of an application from a VEX document. A dry run says what it would do and changes nothing (docs/16 D277). */
+export const importVEX = (application: string, document: Blob, dryRun: boolean) =>
+  post<VEXImportReport>('/api/v1/vex', document, { query: { application, dryRun: dryRun || undefined } });
 
 /** Change a finding's state. `version` is the one the analyst saw; a stale one is a 409 (docs/16 D38). */
 export const triageFinding = (id: string, body: TriageBody, version: number | undefined) =>

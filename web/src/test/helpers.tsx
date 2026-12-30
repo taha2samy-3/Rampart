@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary } from '@/api/types';
+import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary, VEXImportReport } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -79,6 +79,8 @@ export interface Scenario {
   role?: Role;
   /** What POST /api/v1/findings/bulk answers (default: one changed, one refused). */
   bulk?: { matched: number; updated: number; unchanged: number; failed: { id: string; error: string }[] | null };
+  /** What POST /api/v1/vex answers, as a preview and for real, or the problem of each. */
+  vex?: { preview: Partial<VEXImportReport> | { status: number; detail: string }; applied?: Partial<VEXImportReport> | { status: number; detail: string } };
   /** What PATCH /api/v1/findings/{id} answers: 200 (default), or a problem status. */
   patch?: 200 | 400 | 409;
   /** The members a successful PATCH says its note mentioned and notified (D188). */
@@ -291,7 +293,7 @@ export function run(i: number, over: Record<string, unknown> = {}) {
     context: { repository: 'github.com/acme/shop', branch: 'main', commit: 'abcdef1234567' }, scanners: ['semgrep'], ephemeral: false, ...over,
   };
 }
-export type Calls = { method: string; url: string; headers: Record<string, string>; body?: string; form?: Record<string, string> }[];
+export type Calls = { method: string; url: string; headers: Record<string, string>; body?: string; form?: Record<string, string>; file?: Blob }[];
 
 export function mockFetch(sc: Scenario): Calls {
   const calls: Calls = [];
@@ -302,7 +304,7 @@ export function mockFetch(sc: Scenario): Calls {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const path = url.split('?')[0]!;
-    calls.push({ method: init?.method ?? 'GET', url, headers: (init?.headers ?? {}) as Record<string, string>, body: typeof init?.body === 'string' ? init.body : undefined, form: init?.body instanceof FormData ? Object.fromEntries([...init.body.entries()].filter(([, v]) => typeof v === 'string') as [string, string][]) : undefined });
+    calls.push({ method: init?.method ?? 'GET', url, headers: (init?.headers ?? {}) as Record<string, string>, body: typeof init?.body === 'string' ? init.body : undefined, file: init?.body instanceof Blob ? init.body : undefined, form: init?.body instanceof FormData ? Object.fromEntries([...init.body.entries()].filter(([, v]) => typeof v === 'string') as [string, string][]) : undefined });
     if (path === '/api/v1/ui-config') {
       const own = sc.tenantMethods?.[new URL(url, 'http://x').searchParams.get('tenant') ?? ''];
       return json({ ...CONFIG, login: { methods: own ?? sc.methods ?? CONFIG.login.methods } });
@@ -366,6 +368,12 @@ export function mockFetch(sc: Scenario): Calls {
       return sc.running === 'error' ? json({ type: 'u', title: 'boom', status: 500 }, 500) : json(sc.running ?? { items: [], configured: false });
     }
     if (path.startsWith('/api/v1/findings/') && path.endsWith('/events')) return json({ items: sc.events?.length ? sc.events : null });
+    if (path === '/api/v1/vex' && init?.method === 'POST') {
+      const dry = url.includes('dryRun=true');
+      const answer = (dry ? sc.vex?.preview : sc.vex?.applied) ?? {};
+      if ('status' in answer) return json({ type: 'u', title: 'x', ...answer }, answer.status);
+      return json({ format: 'openvex', dry_run: dry, statements: 1, matched: 0, applied: 0, unchanged: 0, stale: 0, rejected: [], unmatched: [], failed: [], changes: [], ...answer });
+    }
     if (path === '/api/v1/findings/bulk' && init?.method === 'POST') {
       return json(sc.bulk ?? { matched: 2, updated: 1, unchanged: 0, failed: [{ id: 'f-2-0000-0000', error: 'your role does not allow this on its application' }] });
     }

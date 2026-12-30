@@ -14903,7 +14903,7 @@
           },
           "failed": {
             "items": {
-              "$ref": "#/components/schemas/BulkFailure"
+              "$ref": "#/components/schemas/VEXFailure"
             },
             "type": "array"
           },
@@ -14933,10 +14933,17 @@
               "$ref": "#/components/schemas/VEXRejection"
             },
             "type": "array"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/VEXChange"
+            },
+            "type": "array"
           }
         },
         "required": [
           "applied",
+          "changes",
           "dry_run",
           "failed",
           "format",
@@ -19153,6 +19160,67 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/domain.VulnerabilityMatrixPoint"
+      },
+      "VEXChange": {
+        "properties": {
+          "finding_id": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "vulnerability": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "from",
+          "package",
+          "to",
+          "vulnerability"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.VEXChange"
+      },
+      "VEXFailure": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "vulnerability": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "id",
+          "package",
+          "vulnerability"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.VEXFailure"
       }
     }
   }

@@ -37,7 +37,7 @@ The contract is `GET /api/v1/openapi.json`: its routes are held against the serv
 | `GET /runs/{id}` | Status and stats of an ingest run |
 | `GET /runs`, `GET /runs/{id}` (on `/api/v1`, query API) | For the UI: runs newest first with a signed cursor (`limit`, `cursor`; answers `{items, next_cursor}`), and one run. Each is the run plus `scanners` (the tools in its report) and `ephemeral` (from an untracked ref, D10) |
 | `POST /sbom` | Convenience alias of `/reports` that forces SBOM handling and DT forwarding rules |
-| `POST /vex` | Upload OpenVEX or CycloneDX VEX; `?application=`, `?dryRun=true` (built, D47; CSAF not built) |
+| `POST /vex` | Upload OpenVEX or CycloneDX VEX; `?application=`, `?dryRun=true` (built, D47; CSAF not built). The answer lists the findings that change, 500 at most, and the reason for each finding or statement that is not used (D277) |
 
 ## Hooks (`/hooks`)
 

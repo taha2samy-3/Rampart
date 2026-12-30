@@ -654,6 +654,14 @@ func (p *Processor) applyVEXStatements(ctx context.Context, run *domain.IngestRu
 	sorted := append([]sbom.VEXStatement(nil), stmts...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Timestamp.Before(sorted[j].Timestamp) })
 
+	// Only the latest statement about a finding is applied (D277): an older one could put the finding in a state that the
+	// later one cannot change, and so win over it.
+	type decision struct {
+		f  *domain.Finding
+		st sbom.VEXStatement
+	}
+	last := map[uuid.UUID]*decision{}
+	var decisions []*decision
 	for _, st := range sorted {
 		if st.VulnerabilityID == "" || st.Status == "" {
 			out.skipped++
@@ -702,43 +710,53 @@ func (p *Processor) applyVEXStatements(ctx context.Context, run *domain.IngestRu
 					continue
 				}
 			}
-			if f.State == st.Status && (st.Status != domain.StateNotAffected || f.Justification == st.Justification) {
+			if d := last[f.ID]; d != nil {
+				d.st = st
 				continue
 			}
-			if p.humanDecisionAfter(ctx, run.TenantID, f.ID, st.Timestamp) {
-				out.skipped++
-				continue
-			}
-			note := fmt.Sprintf("VEX (%s statement) applied from SBOM run %s", st.Status, run.ID)
-			if st.Action != "" {
-				note += ". Action: " + st.Action
-			}
-			patch := domain.TriageRequest{
-				State:           st.Status,
-				Justification:   st.Justification,
-				ImpactStatement: st.Impact,
-				Note:            note,
-			}
-			version := f.Version
-			evs, terr := domain.ApplyTriage(f, patch, actor, time.Now().UTC())
-			if terr != nil {
-				out.skipped++
-				p.logger.Info("VEX statement not applied to a finding", "run", run.ID, "finding", f.ID, "err", terr)
-				continue
-			}
-			// A decision moves the score and the SLA, as a triage action does (query/triage.go).
-			if sc := p.engine.scorer; sc != nil {
-				if serr := sc.ScoreBatch(ctx, run.TenantID, f.ApplicationID, []*domain.Finding{f}); serr != nil {
-					p.logger.Warn("scoring a finding decided by a VEX statement", "run", run.ID, "finding", f.ID, "err", serr)
-				}
-			}
-			if uerr := p.store.UpdateFindingTriage(ctx, run.TenantID, f, version, evs); uerr != nil {
-				out.skipped++
-				p.logger.Warn("updating finding triage from VEX statement", "run", run.ID, "finding", f.ID, "err", uerr)
-				continue
-			}
-			out.applied++
+			d := &decision{f: f, st: st}
+			last[f.ID] = d
+			decisions = append(decisions, d)
 		}
+	}
+	for _, d := range decisions {
+		f, st := d.f, d.st
+		if f.State == st.Status && (st.Status != domain.StateNotAffected || f.Justification == st.Justification) {
+			continue
+		}
+		if p.humanDecisionAfter(ctx, run.TenantID, f.ID, st.Timestamp) {
+			out.skipped++
+			continue
+		}
+		note := fmt.Sprintf("VEX (%s statement) applied from SBOM run %s", st.Status, run.ID)
+		if st.Action != "" {
+			note += ". Action: " + st.Action
+		}
+		patch := domain.TriageRequest{
+			State:           st.Status,
+			Justification:   st.Justification,
+			ImpactStatement: st.Impact,
+			Note:            note,
+		}
+		version := f.Version
+		evs, terr := domain.ApplyTriage(f, patch, actor, time.Now().UTC())
+		if terr != nil {
+			out.skipped++
+			p.logger.Info("VEX statement not applied to a finding", "run", run.ID, "finding", f.ID, "err", terr)
+			continue
+		}
+		// A decision moves the score and the SLA, as a triage action does (query/triage.go).
+		if sc := p.engine.scorer; sc != nil {
+			if serr := sc.ScoreBatch(ctx, run.TenantID, f.ApplicationID, []*domain.Finding{f}); serr != nil {
+				p.logger.Warn("scoring a finding decided by a VEX statement", "run", run.ID, "finding", f.ID, "err", serr)
+			}
+		}
+		if uerr := p.store.UpdateFindingTriage(ctx, run.TenantID, f, version, evs); uerr != nil {
+			out.skipped++
+			p.logger.Warn("updating finding triage from VEX statement", "run", run.ID, "finding", f.ID, "err", uerr)
+			continue
+		}
+		out.applied++
 	}
 	return out, nil
 }

@@ -1170,6 +1170,36 @@ const server = http.createServer((req, res) => {
       }
       return json(res, { items: PROOFS[ra.id] ?? [] });
     }
+    if (p === '/api/v1/vex' && req.method === 'POST') { // OpenVEX only; the real server reads CycloneDX VEX too
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        let doc;
+        try { doc = JSON.parse(body); } catch { return problem(res, 400, 'Validation failed', 'the document is not valid JSON'); }
+        if (!String(doc['@context']).includes('openvex')) return problem(res, 400, 'Validation failed', 'the document is not OpenVEX or CycloneDX VEX');
+        const dry = url.searchParams.get('dryRun') === 'true';
+        const out = { format: 'openvex', dry_run: dry, statements: doc.statements.length, matched: 0, applied: 0, unchanged: 0, stale: 0, rejected: [], unmatched: [], failed: [], changes: [] };
+        for (const s of doc.statements) {
+          const purls = (s.products ?? []).map((x) => x['@id']);
+          const st = { vulnerability: s.vulnerability?.name ?? '', packages: purls };
+          if (!purls.length) { out.rejected.push({ ...st, reason: 'the statement names no package, and a decision for a whole product is not applied' }); continue; }
+          const about = ALL.filter(({ finding: f }) => f.application_id === url.searchParams.get('application') && f.vulnerability_id === st.vulnerability && purls.some((x) => x === f.location.package?.purl || x === f.location.package?.purl_base));
+          if (!about.length) out.unmatched.push({ ...st, reason: 'no finding matches this vulnerability and package' });
+          for (const row of about) {
+            const f = row.finding, pk = { vulnerability: st.vulnerability, package: f.location.package.component_name, version: f.location.package.installed_version };
+            out.matched++;
+            if (f.state === s.status) { out.unchanged++; continue; }
+            const from = f.state;
+            if (from === 'not_affected' && s.status === 'fixed') { out.failed.push({ id: f.id, ...pk, error: 'cannot transition from not_affected to fixed' }); continue; }
+            if (!dry) applyTriage(row, { state: s.status, justification: s.justification, note: `VEX (openvex) from ${doc.author}` });
+            out.applied++;
+            out.changes.push({ finding_id: f.id, ...pk, from, to: s.status, justification: s.justification });
+          }
+        }
+        json(res, out);
+      });
+      return;
+    }
     if (p === '/api/v1/findings/bulk' && req.method === 'POST') {
       let body = '';
       req.on('data', (c) => (body += c));

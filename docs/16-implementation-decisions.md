@@ -6127,3 +6127,32 @@ Code: `internal/enrich/nvd_sync.go`, `internal/enrich/advisory_live.go`, `intern
 - The plot draws the pairs that were sent, 500 at most. The rest is in the table, package by package.
 
 Code: `internal/store/vulnerability_matrix.go`, `internal/query/vulnerabilities.go`, `internal/auth/handlers.go`, `internal/registry/github.go`, `web/src/features/cve-matrix/`, `web/src/routes/applications/SummaryCards.tsx`. Tests: `TestVulnerabilityMatrix`, `TestVulnerabilityMatrix_PackagesCountVulnerabilities`, `TestServerProvider_SwitchNeedsAnAllowedTenant`, `hack/ai_review_test.py`, `CvssEpssMatrix.test.tsx`, `web/e2e/matrix.spec.ts`.
+
+## D277: decisions from a VEX file, with a preview that says what the import does (2026-12-30)
+
+**Context.** [docs/57](57-plan-visibility-and-control.md) had one gap left: a VEX file could be imported only with the CLI or the API. Before a screen could show a preview, the preview had to be true. It was not:
+
+- The statements of a document were applied one after the other. A finding does not go from `not_affected` to `fixed`, so where an older statement said the first and a newer one the second, the newer one was refused and the older one stayed. The rule is that the later statement wins (docs/05 section 7).
+- A dry run did not carry the result of one statement to the next. With two statements about one finding it said something else than the import, and counted the finding twice.
+- Only the first 5000 findings of a statement were read. The rest was not decided, and nobody was told.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| The statement that counts is chosen for each finding first: the latest one. Then each finding is decided once. The VEX statements inside an SBOM follow the same rule. | An older statement cannot stand in the way of a newer one, and a preview and an import take the same path. |
+| `matched` and `applied` count findings, each once. | A number on a screen must be of what it names. |
+| All findings of a statement are read. | A decision that leaves some out has to say so, and there is no reason to leave any out. |
+| The answer has `changes`: each finding with its package and its state before and after, 500 at most. `applied` is the number of all. A finding that could not be changed is named with its vulnerability and package. | "2 findings would change" does not tell a person whether that is right. |
+| The SBOM tab has an Import VEX button for those who have `findings.triage` on the application. The file is checked as soon as it is chosen. Nothing changes before the second button, which says how many findings it changes. | The preview is not a step that can be skipped. |
+| The browser keeps the bytes of the file that was checked, and sends those. | A file that changes on the disk between the two steps would be applied without a preview. |
+| The import is for the application on the screen only. | It is what the preview shows. The CLI can still import for everything a person may triage. |
+| After an import that stopped, the screen says that some findings may be changed, and that the file can be sent again. | The findings are decided one by one, not in one transaction. What is already as the file says is not changed again. |
+| `rampart vex import --dry-run` lists the changes too. | The same question is asked there. |
+
+**Limits.**
+- Between the preview and the import somebody else can decide a finding. The result shows what was done, not what was said before.
+- The reasons for a refusal come from the server in English.
+- CSAF VEX is still not read.
+
+Code: `internal/query/vex.go`, `internal/ingest/processor.go`, `internal/store/audit.go`, `web/src/features/vex/`. Tests: `internal/query/vex_import_test.go`, `TestProcessSBOM_VEX_OnlyTheLatestStatementCounts`, `TestVEX_ImportDecidesFindingsAndExportRoundTrips`, `VexImportDialog.test.tsx`, `web/e2e/vex.spec.ts`.

@@ -80,6 +80,7 @@ const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 export async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json, application/problem+json', ...opts.headers };
   const form = typeof FormData !== 'undefined' && opts.body instanceof FormData; // a file upload sets its own boundary
+  const raw = typeof Blob !== 'undefined' && opts.body instanceof Blob; // a document that is sent as it is
   if (opts.body !== undefined && !form) headers['Content-Type'] = 'application/json';
   if (!SAFE.has(method) && csrfToken) headers['X-CSRF-Token'] = csrfToken;
 
@@ -89,7 +90,7 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
       method,
       headers,
       credentials: 'same-origin',
-      body: opts.body === undefined ? undefined : form ? (opts.body as FormData) : JSON.stringify(opts.body),
+      body: opts.body === undefined ? undefined : form || raw ? (opts.body as FormData | Blob) : JSON.stringify(opts.body),
       signal: opts.signal,
     });
   } catch (e) {

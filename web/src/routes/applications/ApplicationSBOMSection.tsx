@@ -37,6 +37,7 @@ import {
 import { InstalledVersion, LatestVersion } from '@/features/packages/VersionCells';
 import { NotCompared } from '@/features/packages/NotCompared';
 import { isBehind, useApplicationPackages, type PackageRow } from '@/features/packages/packages';
+import { VexImportDialog } from '@/features/vex/VexImportDialog';
 import { cn } from '@/lib/cn';
 import { relativeDays, absoluteDateTime } from '@/lib/format';
 import { licenceLabel } from '@/lib/license';
@@ -109,13 +110,14 @@ export function ApplicationSBOMSection({ app, onSelectFinding }: { app: Applicat
   );
 }
 
-/** Ask the analyzers again, and download what Rampart holds. */
+/** Ask the analyzers again, take in decisions, and download what Rampart holds. */
 function Actions({ app }: { app: ApplicationPage }) {
   const { t } = useTranslation();
   const { can } = useAccess();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
+  const [importing, setImporting] = useState(false);
   const [failed, setFailed] = useState<Problem | null>(null);
 
   const refetch = () => {
@@ -147,13 +149,14 @@ function Actions({ app }: { app: ApplicationPage }) {
   );
   return (
     <div className="flex max-w-[60ch] flex-col items-end gap-2 max-sm:items-start">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2 max-sm:justify-start">
         {can(app.id, 'analysis.run') && (
           <Button loading={busy} disabled={busy} onClick={() => void check()} title={t('appSbom.checkAgainWhy')}>
             <IconRefresh className="size-4" />
             {t('appSbom.checkAgain')}
           </Button>
         )}
+        {can(app.id, 'findings.triage') && <Button onClick={() => setImporting(true)}>{t('vexImport.open')}</Button>}
         <Menu>
           <MenuTrigger asChild>
             <Button>
@@ -174,6 +177,7 @@ function Actions({ app }: { app: ApplicationPage }) {
       </div>
       {said && <p role="status" className="m-0 text-15 text-ink-2">{said}</p>}
       {failed && <ProblemMessage problem={failed} title={t('appSbom.checkFailed')} />}
+      <VexImportDialog app={app} open={importing} onOpenChange={setImporting} />
     </div>
   );
 }

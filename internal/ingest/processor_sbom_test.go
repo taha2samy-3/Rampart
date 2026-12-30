@@ -597,3 +597,37 @@ func TestProcessSBOM_OpenVEX_FromACITokenDecidesNothing(t *testing.T) {
 		t.Fatalf("a finding of another asset was decided by this asset's VEX: %s", got["finding-grpc-other-asset"].State)
 	}
 }
+
+// Two statements about one finding: the later one decides, also where the older one would put the finding in a state that
+// the later one cannot change (docs/16 D277).
+func TestProcessSBOM_VEX_OnlyTheLatestStatementCounts(t *testing.T) {
+	ctx := context.Background()
+	proc, st, _ := sbomProcessor(t)
+	run := sbomRun()
+	run.Context.VEXDecider = "user:triager@acme.example"
+	vulnID, purl := "CVE-2023-44487", "pkg:golang/google.golang.org/grpc@v1.58.2"
+	f := &domain.Finding{
+		ID: domain.NewID(), TenantID: run.TenantID, ApplicationID: run.ApplicationID, AssetID: run.AssetID, FindingKey: "two", RuleID: vulnID, VulnerabilityID: &vulnID,
+		Location: domain.Location{Package: &domain.PackageLocation{Purl: purl, PurlBase: "pkg:golang/google.golang.org/grpc", InstalledVersion: "v1.58.2"}},
+		Severity: domain.SeverityHigh, State: domain.StateOpen, Version: 1,
+	}
+	if err := st.UpsertFindings(ctx, run.TenantID, []*domain.Finding{f}); err != nil {
+		t.Fatal(err)
+	}
+	parser, err := sbom.NewWasmSBOMParserFromSpec("openvex", []byte("spec:\n  format: openvex\n  options:\n    extractVEX: true\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	product := `"products":[{"@id":"` + purl + `","identifiers":{"purl":"` + purl + `"}}]`
+	doc := `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://acme.example/vex/2","author":"supplier","timestamp":"2026-01-01T00:00:00Z","version":1,"statements":[
+	  {"vulnerability":{"name":"` + vulnID + `"},` + product + `,"status":"fixed","timestamp":"2026-01-03T00:00:00Z"},
+	  {"vulnerability":{"name":"` + vulnID + `"},` + product + `,"status":"not_affected","justification":"component_not_present","timestamp":"2026-01-02T00:00:00Z"}]}`
+	res, err := proc.Process(ctx, ingest.ProcessParams{Run: run, Parser: parser, IsSBOM: true, ScanFinished: time.Now().UTC(), Open: openString(doc)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := st.GetFindingsByKeys(ctx, run.TenantID, []string{"two"})
+	if got["two"].State != domain.StateFixed || res.Stats.VEXApplied != 1 || res.Stats.VEXSkipped != 0 {
+		t.Fatalf("state %s, %+v; want the later statement, applied once", got["two"].State, res.Stats)
+	}
+}

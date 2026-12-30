@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -102,11 +103,25 @@ func TestVEX_ImportDecidesFindingsAndExportRoundTrips(t *testing.T) {
 		t.Fatalf("not a VEX document: %d", code)
 	}
 	code, dry := imp(sara, "?dryRun=true", doc)
-	if code != http.StatusOK || !dry.DryRun || dry.Applied != 2 || h.finding(f1.ID).State != domain.StateOpen {
+	if code != http.StatusOK || !dry.DryRun || dry.Applied != 2 || len(dry.Changes) != 2 || h.finding(f1.ID).State != domain.StateOpen {
 		t.Fatalf("dry run: %d %+v (it must not change anything)", code, dry)
 	}
 
+	want := []query.VEXChange{
+		{FindingID: f1.ID.String(), Vulnerability: cveA, Package: "lodash", Version: "4.17.20", From: domain.StateOpen, To: domain.StateNotAffected, Justification: "vulnerable_code_not_in_execute_path"},
+		{FindingID: f2.ID.String(), Vulnerability: cveB, Package: "express", Version: "4.0.0", From: domain.StateOpen, To: domain.StateFixed},
+	}
+	if !reflect.DeepEqual(dry.Changes, want) {
+		t.Errorf("the preview says\n%+v, want\n%+v", dry.Changes, want)
+	}
+	if _, elsewhere := imp(sara, "?dryRun=true&application="+uuid.NewString(), doc); elsewhere.Matched != 0 || len(elsewhere.Changes) != 0 {
+		t.Errorf("another application: %+v", elsewhere)
+	}
+
 	code, rep := imp(sara, "", doc)
+	if !reflect.DeepEqual(rep.Changes, want) {
+		t.Errorf("the import did\n%+v, not what the preview said", rep.Changes)
+	}
 	if code != http.StatusOK || rep.Format != "openvex" || rep.Statements != 6 || rep.Applied != 2 || rep.Unchanged != 0 || len(rep.Unmatched) != 1 || len(rep.Rejected) != 2 || len(rep.Failed) != 1 {
 		t.Fatalf("import: %d %+v", code, rep)
 	}
@@ -151,7 +166,12 @@ func TestVEX_ImportDecidesFindingsAndExportRoundTrips(t *testing.T) {
 	two := openvex(past,
 		stmt(cveA, "pkg:npm/lodash@4.17.21", "under_investigation", `,"timestamp":"`+later+`"`),
 		stmt(cveA, "pkg:npm/lodash@4.17.21", "affected", `,"timestamp":"`+past+`","action_statement":"upgrade"`))
-	imp(sara, "", two)
+	_, said := imp(sara, "?dryRun=true", two)
+	_, did := imp(sara, "", two)
+	said.DryRun = false
+	if !reflect.DeepEqual(said, did) || did.Applied != 1 || len(did.Changes) != 1 || did.Changes[0].To != domain.StateUnderInvestigation {
+		t.Errorf("two statements about one finding: said %+v, did %+v", said, did)
+	}
 	if got := h.finding(f3.ID).State; got != domain.StateUnderInvestigation {
 		t.Fatalf("the later statement must win: %s", got)
 	}
