@@ -1,6 +1,6 @@
 # 57. Plan: what the server does and the UI does not show or control
 
-Status: planned 2026-12-25. Done: the gate that passed when it could not read a run (D265), and pull requests 1 (D266) and 2 (D267). The rest is not started. Four pull requests, one after the other. Each one updates this page when it is merged.
+Status: planned 2026-12-25, finished 2026-12-30. The gate that passed when it could not read a run is D265. The four pull requests are D266, D267, D268 and D277.
 
 How the list was made: every route of `openapi.json`, every table and every notification kind was compared with the web app, after the Jobs page (D261).
 
@@ -65,11 +65,11 @@ Built as planned, with a sixth reason, `not_allowed`, for an address that Rampar
 
 **Tests**: a member cannot see or end another's; an ended token is refused at the next request; tokens of CI federation; two tenants.
 
-## Pull request 4: VEX import from the application
+## Pull request 4: VEX import from the application (done, D277)
 
-The server is ready: `POST /api/v1/vex` has `application` and `dryRun`.
+Built as planned. The server was not as ready as this page said: a preview could differ from the import, and an older statement could win over a newer one. D277 has the details.
 
-- An Import VEX button beside the VEX downloads, for those who may triage.
+- An Import VEX button beside the downloads, for those who may triage.
 - The first step shows what would change: applied, unmatched and rejected statements, with the reason. The second step applies it.
 - Limits and refusals (16 MiB, not a VEX document) are said in words.
 

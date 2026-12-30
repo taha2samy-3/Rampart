@@ -112,7 +112,8 @@ func runVEXImport(args []string, stdout io.Writer) error {
 		DryRun                                         bool `json:"dry_run"`
 		Statements, Matched, Applied, Unchanged, Stale int
 		Rejected, Unmatched                            []struct{ Vulnerability, Reason string }
-		Failed                                         []struct{ ID, Error string }
+		Failed                                         []struct{ ID, Error, Vulnerability, Package, Version string }
+		Changes                                        []struct{ Vulnerability, Package, Version, From, To string }
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&rep); err != nil {
 		return fmt.Errorf("failed to decode the response: %w", err)
@@ -123,6 +124,14 @@ func runVEXImport(args []string, stdout io.Writer) error {
 	}
 	_, _ = fmt.Fprintf(stdout, "%s: %d statements, %d findings matched: %s %d, unchanged %d, newer decision kept %d\n",
 		rep.Format, rep.Statements, rep.Matched, verb, rep.Applied, rep.Unchanged, rep.Stale)
+	if rep.DryRun {
+		for _, c := range rep.Changes {
+			_, _ = fmt.Fprintf(stdout, "  %s in %s: %s to %s\n", c.Vulnerability, strings.TrimSpace(c.Package+" "+c.Version), c.From, c.To)
+		}
+		if n := rep.Applied - len(rep.Changes); n > 0 {
+			_, _ = fmt.Fprintf(stdout, "  and %d more\n", n)
+		}
+	}
 	for _, r := range rep.Rejected {
 		_, _ = fmt.Fprintf(stdout, "  rejected %s: %s\n", r.Vulnerability, r.Reason)
 	}
@@ -130,7 +139,7 @@ func runVEXImport(args []string, stdout io.Writer) error {
 		_, _ = fmt.Fprintf(stdout, "  no finding for %s\n", r.Vulnerability)
 	}
 	for _, f := range rep.Failed {
-		_, _ = fmt.Fprintf(stdout, "  refused %s: %s\n", f.ID, f.Error)
+		_, _ = fmt.Fprintf(stdout, "  refused %s in %s (finding %s): %s\n", f.Vulnerability, strings.TrimSpace(f.Package+" "+f.Version), f.ID, f.Error)
 	}
 	if len(rep.Failed) > 0 {
 		return fmt.Errorf("%d findings could not be decided", len(rep.Failed))

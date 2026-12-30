@@ -1900,8 +1900,10 @@ func (m *MemoryStore) FindFindingsForVEX(ctx context.Context, tenantID uuid.UUID
 			}
 		}
 
-		out = append(out, f)
+		cp := *f // as the database answers: a copy, in the order of the ids
+		out = append(out, &cp)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID.String() < out[j].ID.String() })
 	return out, nil
 }
 

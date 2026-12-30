@@ -1964,3 +1964,26 @@ export interface ProvenanceList {
   configured: boolean;
   issuers: string[];
 }
+
+/** What a VEX document did, or would do in a dry run (POST /api/v1/vex). */
+export interface VEXImportReport {
+  format: string;
+  dry_run: boolean;
+  statements: number;
+  /** Findings the statements are about: applied, unchanged, stale and failed together. */
+  matched: number;
+  applied: number;
+  unchanged: number;
+  /** Findings that a person decided later than the document. */
+  stale: number;
+  rejected: VEXRejection[];
+  unmatched: VEXRejection[];
+  failed: { id: string; error: string; vulnerability: string; package: string; version?: string }[];
+  /** The findings decided, 500 at most; `applied` is the number of all. */
+  changes: { finding_id: string; vulnerability: string; package: string; version?: string; from: string; to: string; justification?: string }[];
+}
+export interface VEXRejection {
+  vulnerability: string;
+  packages?: string[];
+  reason: string;
+}

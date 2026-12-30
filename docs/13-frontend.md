@@ -93,7 +93,7 @@ Objects managed by a CRD show a "Managed by Kubernetes" badge with the namespace
 ### Application page
 - Summary cards (open by band, risk, SLA adherence, MTTR, last scan per category), trend chart, top findings, owners, business context tags.
 - Scan coverage, on the Overview tab: one side of a drawing and one row of a table for each kind of testing, with the tools that did it and when. It tells apart: something is open, clean, not certain (the tool can check this kind and its report does not say that it did), not tested, and older than 30 days (D258).
-- SBOM tab: the packages with their newest version, age, licence and open vulnerabilities, the licence summary, the dependency tree and the history. A package that nothing could compare says "Not compared" and why, and can be filtered for (D259).
+- SBOM tab: the packages with their newest version, age, licence and open vulnerabilities, the licence summary, the dependency tree and the history. A package that nothing could compare says "Not compared" and why, and can be filtered for (D259). A member who may triage can import a VEX file: it says first what would change, and changes it when asked (D277).
 
 ### Dependency-Track source page
 Removed with Dependency-Track (D129). Matching packages to vulnerabilities is the analyzers' work (D143); the page that shows it is the Analyzers tab on Parsers.

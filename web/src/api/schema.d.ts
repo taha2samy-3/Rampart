@@ -10584,7 +10584,7 @@ export interface components {
         VEXImportReport: {
             applied: number;
             dry_run: boolean;
-            failed: components["schemas"]["BulkFailure"][];
+            failed: components["schemas"]["VEXFailure"][];
             format: string;
             matched: number;
             rejected: components["schemas"]["VEXRejection"][];
@@ -10592,6 +10592,7 @@ export interface components {
             statements: number;
             unchanged: number;
             unmatched: components["schemas"]["VEXRejection"][];
+            changes: components["schemas"]["VEXChange"][];
         };
         VEXRejection: {
             packages?: string[];
@@ -11753,6 +11754,22 @@ export interface components {
             compare_status?: string;
             installed_tag?: string;
             latest_commit?: string;
+        };
+        VEXChange: {
+            finding_id: string;
+            from: string;
+            justification?: string;
+            package: string;
+            to: string;
+            version?: string;
+            vulnerability: string;
+        };
+        VEXFailure: {
+            error: string;
+            id: string;
+            package: string;
+            version?: string;
+            vulnerability: string;
         };
     };
     responses: never;

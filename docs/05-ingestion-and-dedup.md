@@ -134,7 +134,7 @@ Guarantees:
 
 ## 7. VEX import and export
 
-- Import: OpenVEX / CycloneDX VEX / CSAF VEX statements match findings by `(vulnerability alias set) × (product purl/cpe → asset or package)`; `subcomponents` narrow to packages. Statement → state transition with `justification`, `impact_statement`, `action_statement`; author and timestamp recorded in `FindingEvent`. Later statements override earlier (OpenVEX precedence rules).
+- Import: OpenVEX / CycloneDX VEX / CSAF VEX statements match findings by `(vulnerability alias set) × (product purl/cpe → asset or package)`; `subcomponents` narrow to packages. Statement → state transition with `justification`, `impact_statement`, `action_statement`; author and timestamp recorded in `FindingEvent`. Later statements override earlier (OpenVEX precedence rules): only the latest statement about a finding is applied, and a dry run says what the import does (D277).
 - Export: `GET /api/v1/applications/{id}/vex?format=openvex|cyclonedx|csaf` emits current triage states; `not_affected` requires a justification (enforced in UI).
 
 ## 8. Kubernetes report consumption
