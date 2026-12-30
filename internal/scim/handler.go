@@ -17,8 +17,8 @@ import (
 	"github.com/google/uuid"
 
 	"rampart/internal/auth"
+	"rampart/internal/clientip"
 	"rampart/internal/domain"
-	"rampart/internal/ratelimit"
 	"rampart/internal/telemetry"
 )
 
@@ -90,7 +90,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if conn == nil {
-		h.Logger.Warn("scim: a request was refused: no such provider with scim, or not its token", "tenant", r.PathValue("tenant"), "idp", r.PathValue("idp"), "client", ratelimit.ClientIP(r))
+		h.Logger.Warn("scim: a request was refused: no such provider with scim, or not its token", "tenant", r.PathValue("tenant"), "idp", r.PathValue("idp"), "client", clientip.Of(r))
 		w.Header().Set("WWW-Authenticate", `Bearer realm="scim"`)
 		writeFailure(w, &failure{http.StatusUnauthorized, "", "the token is missing or not valid for this address"})
 		return
@@ -257,7 +257,7 @@ func (q *request) audit(action string, id uuid.UUID, detail map[string]any) {
 	}
 	err := q.h.Audit.RecordAudit(q.Context(), auth.AuditEvent{
 		TenantID: q.conn.TenantID, Actor: "scim:" + q.conn.IdPName, Action: action, ResourceType: "scim_" + kind, ResourceID: id.String(),
-		Detail: detail, IP: ratelimit.ClientIP(q.Request), UserAgent: ua, RequestID: telemetry.RequestID(q.Context()),
+		Detail: detail, IP: clientip.Of(q.Request), UserAgent: ua, RequestID: telemetry.RequestID(q.Context()),
 	})
 	if err != nil { // as for every other call: the change stands
 		q.h.Logger.Error("audit write failed", "action", action, "err", err)

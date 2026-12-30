@@ -115,7 +115,7 @@ func (a *API) handleListFeeds(w http.ResponseWriter, r *http.Request) {
 
 	mirror, items, err := a.getFeedItemsAndMirror(r.Context())
 	if err != nil {
-		problem(w, http.StatusInternalServerError, "internal", "Failed to retrieve feeds: "+err.Error())
+		internalProblem(w, r, "The feeds could not be read", err)
 		return
 	}
 
@@ -150,7 +150,7 @@ func (a *API) handleTestFeedsConnection(w http.ResponseWriter, r *http.Request) 
 
 	_, items, err := a.getFeedItemsAndMirror(r.Context())
 	if err != nil {
-		problem(w, http.StatusInternalServerError, "internal", "Failed to retrieve feed configurations: "+err.Error())
+		internalProblem(w, r, "The feeds could not be read", err)
 		return
 	}
 
@@ -249,7 +249,7 @@ func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
 	}
 	_, items, err := a.getFeedItemsAndMirror(r.Context())
 	if err != nil {
-		problem(w, http.StatusInternalServerError, "internal", "Failed to retrieve feeds: "+err.Error())
+		internalProblem(w, r, "The feeds could not be read", err)
 		return
 	}
 	var names []string
@@ -299,7 +299,7 @@ func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusConflict, "sync-running", "A feed sync is already running; its progress is in the table")
 			return
 		}
-		problem(w, http.StatusInternalServerError, "internal", "Could not start the sync: "+err.Error())
+		internalProblem(w, r, "The sync could not be started", err)
 		return
 	}
 	target := "all"

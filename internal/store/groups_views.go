@@ -333,7 +333,10 @@ func (s *PostgresStore) ListSavedViews(ctx context.Context, tenantID uuid.UUID, 
 // DeleteSavedView deletes a saved view.
 func (s *PostgresStore) DeleteSavedView(ctx context.Context, tenantID, id uuid.UUID) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `DELETE FROM saved_view WHERE tenant_id = $1 AND id = $2`, tenantID, id)
+		res, err := tx.Exec(ctx, `DELETE FROM saved_view WHERE tenant_id = $1 AND id = $2`, tenantID, id)
+		if err == nil && res.RowsAffected() == 0 {
+			return ErrNotFound
+		}
 		return err
 	})
 }

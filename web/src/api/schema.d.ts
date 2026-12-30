@@ -10347,7 +10347,7 @@ export interface components {
             band: string;
             base_points: number;
             base_severity: string;
-            epss_score: number;
+            epss_score?: number;
             errors?: string[];
             factors: components["schemas"]["Factor"][];
             has_kev: boolean;

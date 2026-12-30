@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/auth"
+	"rampart/internal/clientip"
 	"rampart/internal/domain"
 	"rampart/internal/ingest"
 )
@@ -186,6 +187,46 @@ func TestLocalLoginIsRateLimitedPerAddress(t *testing.T) {
 	}
 	if last.Code != http.StatusTooManyRequests || last.Header().Get("Retry-After") == "" {
 		t.Fatalf("the address must be throttled: %d", last.Code)
+	}
+}
+
+// Behind an ingress every request has the address of the ingress. The sign-in limit and the audit log go by the client's (D278).
+func TestLocalLoginGoesByTheClientBehindAProxy(t *testing.T) {
+	defer clientip.SetTrusted(nil)
+	clientip.SetTrusted([]string{"10.0.0.0/8"})
+	e := newLocalEnv(t, true, false)
+	authn := auth.NewAuthenticatorWithStore(e.store)
+	authn.SetSessions(e.sm)
+	mux := http.NewServeMux()
+	auth.NewHandlers(auth.HandlerDeps{Sessions: e.sm, Identity: e.store, Tenants: e.store, Authn: authn, Local: e.store, Audit: e.store, LocalLoginEnabled: true,
+		LocalLimiter: auth.NewRateLimiter(3, time.Minute)}).RegisterRoutes(mux)
+	login := func(client, body string) int {
+		req := httptest.NewRequest("POST", "/auth/local/login", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Forwarded-For", client)
+		req.RemoteAddr = "10.0.0.9:5555"
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	last := 0
+	for range 5 {
+		last = login("198.51.100.1", creds("nobody", "x-wrong-password-1"))
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("the client that guesses is stopped: %d", last)
+	}
+	if code := login("198.51.100.2", creds("admin", adminPassword)); code != http.StatusNoContent {
+		t.Fatalf("somebody else signs in: %d", code)
+	}
+	evs := e.store.AuditEvents()
+	if len(evs) == 0 {
+		t.Fatal("nothing is in the audit log")
+	}
+	for _, ev := range evs {
+		if ev.IP != "198.51.100.1" && ev.IP != "198.51.100.2" {
+			t.Errorf("%s has the address %s", ev.Action, ev.IP)
+		}
 	}
 }
 

@@ -23,10 +23,10 @@ func TestBuiltinPolicyKeepsTheNumbers(t *testing.T) {
 	// High (400) + KEV 300 + EPSS >= 0.5 150 + internet 100 + critical app 100 + production 60 = 1110, clamped.
 	b := p.Evaluate(risk.Input{
 		Finding: risk.FindingInput{Severity: "high", Category: "sca", Track: "production"},
-		Vuln:    risk.VulnInput{ID: "CVE-2021-44228", KEV: true, EPSS: 0.95},
+		Vuln:    risk.VulnInput{ID: "CVE-2021-44228", KEV: true, EPSS: 0.95, EPSSKnown: true},
 		App:     risk.AppInput{Criticality: "critical", InternetFacing: true},
 	})
-	if b.TotalScore != 1000 || b.Band != domain.SeverityCritical || !b.HasKEV || b.EPSSScore != 0.95 {
+	if b.TotalScore != 1000 || b.Band != domain.SeverityCritical || !b.HasKEV || b.EPSSScore == nil || *b.EPSSScore != 0.95 {
 		t.Fatalf("%+v", b)
 	}
 	want := map[string]int{"KEV": 300, "EPSS_HIGH": 150, "INTERNET_FACING": 100, "APP_CRITICAL": 100, "PRODUCTION_ENV": 60}

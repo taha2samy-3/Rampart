@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"rampart/internal/clientip"
 	"rampart/internal/domain"
 	"rampart/internal/httpjson"
 	"rampart/internal/ratelimit"
@@ -210,7 +211,7 @@ func (h *InboundWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if h.limiter != nil {
-		key := "webhook:" + ratelimit.ClientIP(r) + ":" + connectorID.String()
+		key := "webhook:" + clientip.Of(r) + ":" + connectorID.String()
 		rate := float64(h.ratePerMin) / 60.0
 		if rate <= 0 {
 			rate = 1.0

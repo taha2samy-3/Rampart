@@ -107,6 +107,20 @@ func TestGroupsAndViews_PostgresRLS(t *testing.T) {
 	if !errorsIsNotFound(err) {
 		t.Errorf("expected not found after delete, got %v", err)
 	}
+	// Deleting what is not there says so, and another tenant deletes nothing.
+	if err := app.DeleteSavedView(ctx, tenantA, viewA.ID); !errorsIsNotFound(err) {
+		t.Errorf("deleting twice: %v, want not found", err)
+	}
+	viewB := &domain.SavedView{TenantID: tenantB, Owner: "bob@example.com", Name: "Open", Query: "state:open", Scope: "user"}
+	if err := app.CreateSavedView(ctx, viewB); err != nil {
+		t.Fatalf("creating saved view: %v", err)
+	}
+	if err := app.DeleteSavedView(ctx, tenantA, viewB.ID); !errorsIsNotFound(err) {
+		t.Errorf("tenant A deleting the view of tenant B: %v, want not found", err)
+	}
+	if _, err := app.GetSavedView(ctx, tenantB, viewB.ID); err != nil {
+		t.Errorf("the view of tenant B is gone: %v", err)
+	}
 }
 
 func errorsIsNotFound(err error) bool {

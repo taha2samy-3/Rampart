@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/auth"
+	"rampart/internal/clientip"
 	"rampart/internal/config"
 	"rampart/internal/domain"
 )
@@ -72,11 +73,11 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 				return
 			}
 		} else if strings.HasPrefix(path, "/scim/v2/") { // an identity provider, whose token is not one of the API's (D235)
-			if !m.allow(w, "scim:ip:"+ClientIP(r), m.apiRate, m.apiBurst) {
+			if !m.allow(w, "scim:ip:"+clientip.Of(r), m.apiRate, m.apiBurst) {
 				return
 			}
 		} else if strings.HasPrefix(path, "/oauth/") { // assistants that ask to be connected (D242)
-			if !m.allow(w, "oauth:ip:"+ClientIP(r), m.apiRate, m.apiBurst) {
+			if !m.allow(w, "oauth:ip:"+clientip.Of(r), m.apiRate, m.apiBurst) {
 				return
 			}
 		} else if path == "/auth/device" || strings.HasPrefix(path, "/auth/device/") { // RFC 8628 device endpoints (per-endpoint bucket)
@@ -98,7 +99,7 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 				// table of auth.DeviceAuthManager than a code lives, so it cannot push out somebody else's (D271).
 				deviceRate = math.Min(deviceRate, 1)
 			}
-			if !m.allow(w, "device:"+bucket+":ip:"+ClientIP(r), deviceRate, deviceBurst) {
+			if !m.allow(w, "device:"+bucket+":ip:"+clientip.Of(r), deviceRate, deviceBurst) {
 				return
 			}
 		} else if strings.HasPrefix(path, "/ingest/v1") {
@@ -122,7 +123,7 @@ func (m *Middleware) handleAPIRateLimit(w http.ResponseWriter, r *http.Request) 
 // AllowUser counts one request of a person or a token, or of an address when user is nil, and answers 429 when it is one too many. The MCP
 // endpoint calls it: what an assistant asks counts as asked by its person (D242).
 func (m *Middleware) AllowUser(w http.ResponseWriter, r *http.Request, user *auth.ContextUser) bool {
-	key := "api:ip:" + ClientIP(r)
+	key := "api:ip:" + clientip.Of(r)
 	rate := m.apiRate
 	burst := m.apiBurst
 
@@ -159,7 +160,7 @@ func (m *Middleware) handleIngestRateLimitAndQuota(w http.ResponseWriter, r *htt
 	}
 
 	// 1. In-memory token bucket rate limit on /ingest/v1
-	key := "ingest:ip:" + ClientIP(r)
+	key := "ingest:ip:" + clientip.Of(r)
 	rate := m.apiRate
 	burst := m.apiBurst
 

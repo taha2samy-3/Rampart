@@ -73,6 +73,14 @@ describe('connector form from the config schema', () => {
     expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/v1/connectors'))).toBe(false);
   });
 
+  it('does not offer the check to a member who may not manage integrations', async () => {
+    mockFetch({ loggedIn: true, role: 'viewer' });
+    renderApp('/notifiers');
+    const dialog = await openType('Email (SMTP)');
+    expect(within(dialog).getByRole('button', { name: 'Copy YAML' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Validate' })).toBeNull();
+  });
+
   it('choosing the default for an optional enum leaves the field out', async () => {
     mockFetch({ loggedIn: true, role: 'admin' });
     renderApp('/notifiers');

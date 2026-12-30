@@ -26,7 +26,7 @@ func TestConnectorFormOutputIsAccepted(t *testing.T) {
 	authn := auth.NewAuthenticatorWithStore(st)
 	tenantID := domain.NewID()
 	tok := auth.FormatToken(tenantID, "viewer_token_for_connector_form")
-	authn.RegisterToken(tok, &auth.TokenRecord{ID: domain.NewID(), TenantID: tenantID, Subject: "reader", Role: auth.RoleViewer, CreatedAt: time.Now().UTC()})
+	authn.RegisterToken(tok, &auth.TokenRecord{ID: domain.NewID(), TenantID: tenantID, Subject: "reader", Role: auth.RoleAdmin, CreatedAt: time.Now().UTC()})
 	mux := http.NewServeMux()
 	query.NewAPIWithAuth(st, enrich.NewFeedStore(), authn).RegisterRoutes(mux)
 	validate := func(body string) map[string]any {

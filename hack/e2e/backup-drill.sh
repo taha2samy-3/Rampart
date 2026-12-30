@@ -10,6 +10,8 @@
 #
 # It refuses to run unless the current kubectl context is a local kind cluster.
 set -euo pipefail
+# shellcheck source=hack/e2e/lib.sh
+. "$(dirname "$0")/lib.sh"
 
 : "${IMAGE_REPO:?}" "${IMAGE_TAG:?}"
 CHART=deploy/helm/rampart
@@ -64,17 +66,20 @@ wait_for() { # wait_for <seconds> <description> <command...>
 }
 
 log "cert-manager, CloudNativePG and the Barman Cloud plugin"
-helm repo add jetstack https://charts.jetstack.io >/dev/null
-helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
-helm repo update jetstack cnpg >/dev/null
-helm upgrade --install cert-manager jetstack/cert-manager --version "${CERT_MANAGER_VERSION:-v1.22.0}" \
+retry helm repo add jetstack https://charts.jetstack.io >/dev/null
+retry helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
+retry helm repo update jetstack cnpg >/dev/null
+chart="$(fetch_chart jetstack/cert-manager "${CERT_MANAGER_VERSION:-v1.22.0}")"
+helm upgrade --install cert-manager "$chart" \
   --namespace cert-manager --create-namespace --set crds.enabled=true --wait --timeout 5m
-helm upgrade --install cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" \
+chart="$(fetch_chart cnpg/cloudnative-pg "${CNPG_CHART_VERSION:-0.30.0}")"
+helm upgrade --install cnpg "$chart" \
   --namespace cnpg-system --create-namespace --wait --timeout 5m
-helm upgrade --install plugin-barman-cloud cnpg/plugin-barman-cloud --version "${BARMAN_PLUGIN_CHART_VERSION:-0.9.0}" \
+chart="$(fetch_chart cnpg/plugin-barman-cloud "${BARMAN_PLUGIN_CHART_VERSION:-0.9.0}")"
+helm upgrade --install plugin-barman-cloud "$chart" \
   --namespace cnpg-system --wait --timeout 5m
 
-helm dependency update "$CHART" >/dev/null
+retry helm dependency update "$CHART" >/dev/null
 common=(--set image.pullPolicy=Never --set "image.repository=$IMAGE_REPO" --set "image.tag=$IMAGE_TAG"
   --set database.cnpg.instances=1 --set database.cnpg.storage.size=1Gi --set seaweedfs.persistence.size=1Gi
   --set database.cnpg.backup.destinationPath=s3://rampart-backups/drill

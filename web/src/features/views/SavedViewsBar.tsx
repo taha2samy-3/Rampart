@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { createSavedView, deleteSavedView, findingsExportUrl, listSavedViews, qk, toProblem } from '@/api';
 import type { SavedView } from '@/api/types';
+import { useSession } from '@/app/session';
+import { useAccess } from '@/app/useAccess';
 import { Button, Dialog, DialogClose, DialogContent, IconChevronDown, IconX, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, ProblemMessage, useToast } from '@/components';
 
 export function SavedViewsBar({
@@ -19,6 +21,8 @@ export function SavedViewsBar({
   const { t } = useTranslation();
   const qc = useQueryClient();
   const toast = useToast();
+  const { session } = useSession();
+  const { can } = useAccess();
   const [saveOpen, setSaveOpen] = useState(false);
   const [viewName, setViewName] = useState('');
   const [scope, setScope] = useState<'tenant' | 'user'>('tenant');
@@ -45,6 +49,9 @@ export function SavedViewsBar({
       toast.info(t('views.deleted', { defaultValue: 'View deleted' }));
     },
   });
+
+  // As the server decides (docs/16 D278): one's own, and those of others with the administrator.
+  const mayDelete = (v: SavedView) => v.owner.toLowerCase() === session.user.email.toLowerCase() || can(undefined, 'administer');
 
   const currentView = views.find((v) => v.query.trim() === q.trim());
 
@@ -77,25 +84,27 @@ export function SavedViewsBar({
                 className="flex items-center justify-between text-14"
               >
                 <span className="truncate">{v.name}</span>
-                <span
-                  role="button"
-                  tabIndex={0}
-                  aria-label="Delete view"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteMutation.mutate(v.id);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
+                {mayDelete(v) && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Delete view"
+                    onClick={(e) => {
                       e.stopPropagation();
                       deleteMutation.mutate(v.id);
-                    }
-                  }}
-                  className="ms-2 opacity-50 hover:opacity-100 focus:outline-none"
-                >
-                  <IconX width={14} height={14} />
-                </span>
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        deleteMutation.mutate(v.id);
+                      }
+                    }}
+                    className="ms-2 opacity-50 hover:opacity-100 focus:outline-none"
+                  >
+                    <IconX width={14} height={14} />
+                  </span>
+                )}
               </MenuItem>
             ))
           )}

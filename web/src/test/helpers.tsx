@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary, VEXImportReport } from '@/api/types';
+import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary, SavedView, VEXImportReport } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -79,6 +79,8 @@ export interface Scenario {
   role?: Role;
   /** What POST /api/v1/findings/bulk answers (default: one changed, one refused). */
   bulk?: { matched: number; updated: number; unchanged: number; failed: { id: string; error: string }[] | null };
+  /** The saved views GET /api/v1/views returns. */
+  views?: SavedView[];
   /** What POST /api/v1/vex answers, as a preview and for real, or the problem of each. */
   vex?: { preview: Partial<VEXImportReport> | { status: number; detail: string }; applied?: Partial<VEXImportReport> | { status: number; detail: string } };
   /** What PATCH /api/v1/findings/{id} answers: 200 (default), or a problem status. */
@@ -521,7 +523,7 @@ export function mockFetch(sc: Scenario): Calls {
       if (sc.overview === 'error') return json({ type: 'https://rampart.aspm.dev/problems/internal', title: 'Failed', status: 500, request_id: 'req_ov' }, 500);
       return json(sc.overview ?? overviewData());
     }
-    if (path === '/api/v1/views') return json({ views: [] });
+    if (path === '/api/v1/views') return json({ views: sc.views ?? [] });
     if (path === '/api/v1/groups') {
       if (sc.groups === 'error') return json({ type: 'u', title: 'boom', status: 500 }, 500);
       if (init?.method === 'POST') {

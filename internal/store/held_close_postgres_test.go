@@ -241,8 +241,11 @@ func TestHeldClose_PostgresScenarios(t *testing.T) {
 	}
 
 	// Cannot apply an already decided held close
-	if _, err := app.ApplyHeldClose(ctx, tenant, hc.ID, "user:lead@corp.com"); err == nil {
-		t.Fatalf("re-applying decided held close must fail")
+	if _, err := app.ApplyHeldClose(ctx, tenant, hc.ID, "user:lead@corp.com"); !errors.Is(err, store.ErrHeldCloseDecided) {
+		t.Fatalf("re-applying a decided held close: %v, want ErrHeldCloseDecided", err)
+	}
+	if err := app.DecideHeldClose(ctx, tenant, hc.ID, domain.HeldCloseDecisionDiscarded, "user:lead@corp.com"); !errors.Is(err, store.ErrHeldCloseDecided) {
+		t.Fatalf("discarding a decided held close: %v, want ErrHeldCloseDecided", err)
 	}
 
 	// Step 6: Test Discard scenario

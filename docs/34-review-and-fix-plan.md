@@ -43,7 +43,7 @@ The owner asked whether some findings are mistakes of the reviewer. Every seriou
 - F17: the old `TestTheSecretIsNeverStored` and the fuzz tests of each parser were not carried over; the new `main_test.go` files assert non-empty fields. Only `parseutil` keeps a fuzz test. (The tests now live in the two repositories.)
 
 **Corrected (the finding was wrong or overstated):**
-- F16, the Lua part: fixed by D271. The base library of gopher-lua 1.1.2 does hold `require` and `module` (an earlier version of this page said it does not), next to `dofile`, `loadfile`, `load` and `loadstring`. A script now keeps only a list of allowed functions.
+- F16, the Lua part: fixed by D271. The base library of gopher-lua 1.1.2 does hold `require` and `module` (an earlier version of this page said it does not), next to `dofile`, `loadfile`, `load` and `loadstring`. A script now keeps only a list of allowed functions. The time and memory limits of a script are there since D278.
 - F6: obsolete, the build moved (section 0). F14: moot, the namespaced `Parser` is not part of the model (section 0b).
 - F21 and F22: my proposed fixes were wrong. I proposed to give the embedded findings an id and a key; under the owner's model an SBOM yields no findings at all (section 0b).
 - F23: classifying a module as direct by a shared group prefix was a deliberate decision (docs/32, decision 3, for multi-module POMs). What is still a bug is the way the prefix is computed from a `bom-ref` that is a purl without a namespace (`pkg:npm/app@1.0.0` gives the prefix `pkg:npm`), and that the result depends on the order of `metadata` and `dependencies`. The "98 and 72" figures are consistent with the rule; they are not "wrong".

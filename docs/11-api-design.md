@@ -91,7 +91,7 @@ The contract is `GET /api/v1/openapi.json`: its routes are held against the serv
 | `GET/POST /groups`, `POST /groups/{id}/ticket` | Finding groups and one ticket per group. With `due_on` a group is a campaign; its findings are named by `finding_ids`, or by `q` for all open ones that match, at most 1000. `GET /groups?finding=` lists the groups of one finding (D240) |
 | `GET/PATCH/DELETE /groups/{id}`, `POST/DELETE /groups/{id}/members` | One group with its progress, by application too; change its name, day, owner or contact link, close it or open it again; add findings (by id, or by `q`) and take them out (D240) |
 | `GET /automation-policies`, `GET /automation-policies/matches?policy=` | The automation policies with how many findings each changed or would change, and those findings (D228) |
-| `GET /connectors/catalogue`, `POST /connectors/validate` | Connector types with schemas and examples; a dry run of a `Connector` resource. Connectors are created only as resources; there is no write route (D82) |
+| `GET /connectors/catalogue`, `POST /connectors/validate` | Connector types with schemas and examples; a dry run of a `Connector` resource, which needs `integrations.manage` (D278). Connectors are created only as resources; there is no write route (D82) |
 
 **Reporting**
 
