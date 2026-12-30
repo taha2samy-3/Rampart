@@ -74,8 +74,8 @@ func (p *policyStore) newest(ctx context.Context, t uuid.UUID, ref domain.Analyz
 		f(b.ID, a)
 	}
 }
-func (p *policyStore) ListDuePolicySBOMs(ctx context.Context, t uuid.UUID, ref domain.AnalyzerRef, digest string, completedBefore, failedBefore time.Time, limit int) ([]uuid.UUID, error) {
-	due, err := p.ListDueSBOMs(ctx, t, ref, completedBefore, failedBefore, 0)
+func (p *policyStore) ListDuePolicySBOMs(ctx context.Context, t uuid.UUID, ref domain.AnalyzerRef, digest string, completedBefore, failedBefore time.Time, staleAfter time.Duration, limit int) ([]uuid.UUID, error) {
+	due, err := p.ListDueSBOMs(ctx, t, ref, completedBefore, failedBefore, staleAfter, 0)
 	if err != nil {
 		return nil, err
 	}

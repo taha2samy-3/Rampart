@@ -20,6 +20,10 @@ type AnalyzeSBOMArgs struct {
 	AnalyzerNamespace string    `json:"analyzer_namespace,omitempty"`
 	AnalyzerName      string    `json:"analyzer_name"`
 	Trigger           string    `json:"trigger"` // upload, manual or scheduled
+	// ClaimedAt is the claim the job was queued for (domain.SBOMAnalysis.CreatedAt). An attempt after a crash knows its own
+	// claim by it, and a job whose claim was given to a newer one knows that it has nothing left to do. Zero in a job queued by
+	// a version that did not write it.
+	ClaimedAt time.Time `json:"claimed_at,omitzero"`
 }
 
 // Kind returns the job kind for River.

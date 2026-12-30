@@ -114,6 +114,7 @@ func (a *API) packageVersions(ctx context.Context, tenantID uuid.UUID, findings 
 func (a *API) impactPackages(ctx context.Context, tenantID uuid.UUID, vulnID string, findings []*domain.Finding) []ImpactPackage {
 	versions := a.packageVersions(ctx, tenantID, findings...)
 	out := []ImpactPackage{}
+	var keysOf [][]store.FixedVersionKey // of every row: the packages it stands for
 	at := map[[4]string]int{}
 	for _, f := range findings {
 		p := packageOf(f)
@@ -133,36 +134,28 @@ func (a *API) impactPackages(ctx context.Context, tenantID uuid.UUID, vulnID str
 			if v := versions(f); v != nil {
 				row.PackageVersions = *v
 			}
-			out = append(out, row)
+			out, keysOf = append(out, row), append(keysOf, nil)
 		}
 		out[i].Open++
+		if k := store.NewFixedVersionKey(vulnID, p.Purl, p.PurlBase, p.InstalledVersion); p.PurlBase != "" && p.InstalledVersion != "" && !slices.Contains(keysOf[i], k) {
+			keysOf[i] = append(keysOf[i], k)
+		}
 	}
-	if vulnID != "" {
-		if fr, ok := a.store.(store.FixedVersionReader); ok {
-			var keys []store.FixedVersionKey
-			seen := map[store.FixedVersionKey]bool{}
-			for _, row := range out {
-				if row.FixedVersion == "" && row.PurlBase != "" && row.InstalledVersion != "" {
-					k := store.FixedVersionKey{VulnerabilityID: vulnID, PurlBase: row.PurlBase, InstalledVersion: row.InstalledVersion}
-					if !seen[k] {
-						seen[k] = true
-						keys = append(keys, k)
-					}
-				}
+	if fr, ok := a.store.(store.FixedVersionReader); ok && vulnID != "" {
+		var missing []store.FixedVersionKey
+		for i := range out {
+			if out[i].FixedVersion != "" {
+				keysOf[i] = nil // the scanner named one
 			}
-			if len(keys) > 0 {
-				if fixes, err := fr.FixedVersions(ctx, keys); err == nil {
-					for i := range out {
-						if out[i].FixedVersion == "" {
-							k := store.FixedVersionKey{VulnerabilityID: vulnID, PurlBase: out[i].PurlBase, InstalledVersion: out[i].InstalledVersion}
-							if fix := fixes[k]; fix != "" {
-								out[i].FixedVersion = fix
-							}
-						}
-					}
-				} else {
-					slog.Default().Warn("vulnerability impact: fallback fixed versions could not be read", "tenant", tenantID, "vuln", vulnID, "error", err)
-				}
+			missing = append(missing, keysOf[i]...)
+		}
+		fixes, err := fr.FixedVersions(ctx, missing)
+		if err != nil {
+			slog.Default().Warn("vulnerability impact: fallback fixed versions could not be read", "tenant", tenantID, "vuln", vulnID, "error", err)
+		}
+		for i := range out {
+			if fix := store.AgreedFix(fixes, keysOf[i]); fix != "" {
+				out[i].FixedVersion = fix
 			}
 		}
 	}

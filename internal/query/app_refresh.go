@@ -45,7 +45,7 @@ func (a *API) handleRefreshVulnerabilities(w http.ResponseWriter, r *http.Reques
 
 	// 1. In-flight quota check (docs/39 Slice D.3): cap manual work across the platform.
 	if a.inFlight != nil && a.maxInFlight > 0 {
-		if inflight, err := a.inFlight.CountAnalysesInFlight(r.Context(), analysisStaleAfter); err == nil && inflight >= a.maxInFlight {
+		if inflight, err := a.inFlight.CountAnalysesInFlight(r.Context(), domain.AnalysisStaleAfter); err == nil && inflight >= a.maxInFlight {
 			w.Header().Set("Retry-After", "30")
 			problem(w, http.StatusTooManyRequests, "analysis-queue-full", fmt.Sprintf("Too many analyses are currently running or queued across the platform (%d in flight, limit %d). Try again in 30 seconds.", inflight, a.maxInFlight))
 			return
@@ -208,7 +208,3 @@ func (a *API) handleRefreshVulnerabilities(w http.ResponseWriter, r *http.Reques
 		Message:        "Analysis is already running or up to date",
 	})
 }
-
-// analysisStaleAfter is how old a pending or running analysis may be before it no longer counts as in flight: the claim frees it
-// after the same time (analysis.Config.StaleAfter's default, D144).
-const analysisStaleAfter = time.Hour

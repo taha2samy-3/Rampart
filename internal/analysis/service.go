@@ -47,7 +47,7 @@ type Config struct {
 	StaleAfter time.Duration
 	// ManualCooldown is the minimum cooldown between manual analyses of the same application.
 	ManualCooldown time.Duration
-	// VersionComparison is how the built-in matcher compares versions (docs/54 W1); empty is shadow.
+	// VersionComparison is how the built-in matcher compares versions (docs/54 W1); empty is matcher.CompareEcosystem (D157).
 	VersionComparison matcher.Comparison
 }
 
@@ -62,7 +62,7 @@ func (c Config) withDefaults() Config {
 		c.MaxInFlight = 50
 	}
 	if c.StaleAfter <= 0 {
-		c.StaleAfter = time.Hour
+		c.StaleAfter = domain.AnalysisStaleAfter
 	}
 	if c.ManualCooldown <= 0 {
 		c.ManualCooldown = 5 * time.Minute
@@ -314,9 +314,13 @@ func (s *Service) enqueueOne(ctx context.Context, tenantID, sbomID uuid.UUID, re
 	if err != nil || !claimed {
 		return false, err
 	}
-	err = s.enqueuer.EnqueueAnalysis(ctx, jobs.AnalyzeSBOMArgs{
-		TenantID: tenantID, SBOMID: sbomID, AnalyzerKind: ref.Kind, AnalyzerScope: ref.Scope, AnalyzerNamespace: ref.Namespace, AnalyzerName: ref.Name, Trigger: string(trigger),
-	})
+	cur, err := s.store.GetSBOMAnalysis(ctx, tenantID, sbomID, ref) // for the time of the claim, by the database's clock
+	if err == nil {
+		err = s.enqueuer.EnqueueAnalysis(ctx, jobs.AnalyzeSBOMArgs{
+			TenantID: tenantID, SBOMID: sbomID, AnalyzerKind: ref.Kind, AnalyzerScope: ref.Scope, AnalyzerNamespace: ref.Namespace, AnalyzerName: ref.Name, Trigger: string(trigger),
+			ClaimedAt: cur.CreatedAt,
+		})
+	}
 	if err != nil {
 		// The claim must not hold the SBOM for an hour for a job that was never queued.
 		rec.State, rec.Error, rec.Trigger = domain.AnalysisFailed, "could not be queued: "+err.Error(), trigger
@@ -363,7 +367,7 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 			if e.sbom != nil && loaded.After(before) {
 				before = loaded
 			}
-			due, err := s.store.ListDueSBOMs(ctx, tenantID, e.ref, before, now.Add(-s.cfg.FailedRetryAfter), budget)
+			due, err := s.store.ListDueSBOMs(ctx, tenantID, e.ref, before, now.Add(-s.cfg.FailedRetryAfter), s.cfg.StaleAfter, budget)
 			if err != nil {
 				s.log.Warn("analysis sweep: finding the SBOMs that are due failed", "tenant", tenantID, "analyzer", e.ref.Name, "error", err)
 				schedule.FailFor(ctx, tenantID, err)
@@ -441,12 +445,12 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 	settle := func(state domain.AnalysisState, why string) error {
 		now := s.now()
 		rec.State, rec.Error, rec.FinishedAt = state, why, &now
-		saved, err := s.saveNotRunning(ctx, rec)
+		saved, err := s.saveOwn(ctx, rec, args)
 		if err != nil {
 			return err
 		}
 		if !saved {
-			s.log.Warn("analysis: skipping settle because another attempt is running", "sbom", args.SBOMID, "analyzer", ref.Name)
+			s.log.Warn("analysis: skipping settle because the analysis belongs to another job", "sbom", args.SBOMID, "analyzer", ref.Name)
 		}
 		return nil
 	}
@@ -480,12 +484,12 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 
 	started := s.now().Truncate(time.Microsecond)
 	rec.State, rec.StartedAt, rec.Components, rec.Error, rec.FinishedAt = domain.AnalysisRunning, &started, len(comps), "", nil
-	saved, err := s.saveNotRunning(ctx, rec)
+	saved, err := s.saveOwn(ctx, rec, args)
 	if err != nil {
 		return err
 	}
 	if !saved {
-		s.log.Warn("analysis: skipping run because another attempt is already running", "sbom", args.SBOMID, "analyzer", ref.Name)
+		s.log.Warn("analysis: skipping run because the analysis belongs to another job", "sbom", args.SBOMID, "analyzer", ref.Name)
 		return nil
 	}
 
@@ -525,6 +529,8 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 	rec.Created, rec.Closed = res.Stats.Created, res.Stats.Closed
 	finished := s.now()
 	rec.State, rec.FinishedAt = domain.AnalysisCompleted, &finished
+	ctx, cancel := detached(ctx) // the findings are merged: a deadline that passes now must not leave the row running
+	defer cancel()
 	saved, err = s.saveFenced(ctx, rec, started)
 	if err != nil {
 		return err
@@ -608,6 +614,9 @@ func (s *Service) sourceRun(ctx context.Context, sbom *domain.SBOM) (*domain.Ing
 
 // failed records a failure and returns it for the job to retry. Nothing is closed. When it is the last attempt the tenant is told.
 func (s *Service) failed(ctx context.Context, rec domain.SBOMAnalysis, args jobs.AnalyzeSBOMArgs, attempt, maxAttempts int, started time.Time, stage string, cause error) error {
+	// The cause may be the end of ctx itself: the job's deadline, or a server that stops. The failure is written all the same.
+	ctx, cancel := detached(ctx)
+	defer cancel()
 	state := domain.AnalysisFailed
 	if errors.Is(cause, context.DeadlineExceeded) || status.Code(cause) == codes.DeadlineExceeded {
 		state = domain.AnalysisTimedOut
@@ -618,7 +627,8 @@ func (s *Service) failed(ctx context.Context, rec domain.SBOMAnalysis, args jobs
 	if !last {
 		// River retries this job after a backoff. Until then the row stays claimed (pending, with the error), so a person or the
 		// sweep cannot claim it again and run a second merge of the same SBOM and analyzer beside the retry (docs/51 step 2.3).
-		// A worker that dies leaves it stale after an hour, which frees it as before.
+		// A worker that dies leaves it as it is: the next attempt of the same job takes it over, and when there is none the sweep
+		// does after StaleAfter.
 		rec.State, rec.FinishedAt = domain.AnalysisPending, nil
 	}
 	saved, err := s.saveFenced(ctx, rec, started)
@@ -646,10 +656,27 @@ func (s *Service) failed(ctx context.Context, rec domain.SBOMAnalysis, args jobs
 	return cause
 }
 
-func (s *Service) saveNotRunning(ctx context.Context, rec domain.SBOMAnalysis) (bool, error) {
-	if fs, ok := s.store.(interface {
+// recordTimeout bounds the writes that record how an attempt ended.
+const recordTimeout = 15 * time.Second
+
+// detached is a context for recording how an attempt ended: it outlives ctx, but not for long.
+func detached(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+}
+
+// saveOwn writes the state of an analysis this job may write: one that still belongs to the claim the job was queued for. It
+// reports false when a newer claim replaced that one, or the SBOM is gone. A job queued before jobs carried their claim is held to
+// the weaker rule it was queued under: its first attempt leaves a running analysis alone, and a later one takes over what the
+// first left.
+func (s *Service) saveOwn(ctx context.Context, rec domain.SBOMAnalysis, args jobs.AnalyzeSBOMArgs) (bool, error) {
+	fs, ok := s.store.(interface {
+		SaveSBOMAnalysisOfClaim(ctx context.Context, a domain.SBOMAnalysis, claimedAt time.Time) (bool, error)
 		SaveSBOMAnalysisIfNotRunning(ctx context.Context, a domain.SBOMAnalysis) (bool, error)
-	}); ok {
+	})
+	switch {
+	case ok && !args.ClaimedAt.IsZero():
+		return fs.SaveSBOMAnalysisOfClaim(ctx, rec, args.ClaimedAt)
+	case ok && rec.Attempts <= 1:
 		return fs.SaveSBOMAnalysisIfNotRunning(ctx, rec)
 	}
 	return true, s.store.SaveSBOMAnalysis(ctx, rec)

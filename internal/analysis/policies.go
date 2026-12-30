@@ -29,7 +29,7 @@ type PolicyStore interface {
 	GetApplication(ctx context.Context, tenantID, id uuid.UUID) (*domain.Application, error)
 	LatestPackages(ctx context.Context, tenantID, sbomID uuid.UUID) (map[string]registry.Known, error)
 	VersionDates(ctx context.Context, tenantID, sbomID uuid.UUID) (map[store.PackageVersion]time.Time, error)
-	ListDuePolicySBOMs(ctx context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, digest string, completedBefore, failedBefore time.Time, limit int) ([]uuid.UUID, error)
+	ListDuePolicySBOMs(ctx context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, digest string, completedBefore, failedBefore time.Time, staleAfter time.Duration, limit int) ([]uuid.UUID, error)
 	EvaluatedPolicies(ctx context.Context, tenantID uuid.UUID) ([]domain.AnalyzerRef, error)
 	ForgetPolicy(ctx context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, digest string) (bool, error)
 }
@@ -134,7 +134,7 @@ func (s *Service) sweepPolicies(ctx context.Context, tenantID uuid.UUID, now tim
 
 	queued := 0
 	enqueue := func(ref domain.AnalyzerRef, digest string, completedBefore time.Time) (due int) {
-		ids, err := s.policies.ListDuePolicySBOMs(ctx, tenantID, ref, digest, completedBefore, now.Add(-s.cfg.FailedRetryAfter), budget-queued)
+		ids, err := s.policies.ListDuePolicySBOMs(ctx, tenantID, ref, digest, completedBefore, now.Add(-s.cfg.FailedRetryAfter), s.cfg.StaleAfter, budget-queued)
 		if err != nil {
 			warn("finding the SBOMs that are due failed", err)
 			return -1
@@ -189,12 +189,12 @@ func (s *Service) runPolicy(ctx context.Context, args jobs.AnalyzeSBOMArgs, atte
 	settle := func(state domain.AnalysisState, why string) error {
 		now := s.now()
 		rec.State, rec.Error, rec.FinishedAt = state, why, &now
-		saved, err := s.saveNotRunning(ctx, rec)
+		saved, err := s.saveOwn(ctx, rec, args)
 		if err != nil {
 			return err
 		}
 		if !saved {
-			s.log.Warn("analysis: skipping policy settle because another attempt is running", "sbom", args.SBOMID, "policy", ref.Name)
+			s.log.Warn("analysis: skipping policy settle because the analysis belongs to another job", "sbom", args.SBOMID, "policy", ref.Name)
 		}
 		return nil
 	}
@@ -230,12 +230,12 @@ func (s *Service) runPolicy(ctx context.Context, args jobs.AnalyzeSBOMArgs, atte
 	if before != nil {
 		running.InputDigest = before.InputDigest // until the merge is done, a retry must still see what was there before
 	}
-	saved, err := s.saveNotRunning(ctx, running)
+	saved, err := s.saveOwn(ctx, running, args)
 	if err != nil {
 		return err
 	}
 	if !saved {
-		s.log.Warn("analysis: skipping policy run because another attempt is already running", "sbom", args.SBOMID, "policy", ref.Name)
+		s.log.Warn("analysis: skipping policy run because the analysis belongs to another job", "sbom", args.SBOMID, "policy", ref.Name)
 		return nil
 	}
 	fail := func(stage string, cause error) error {
@@ -289,6 +289,8 @@ func (s *Service) runPolicy(ctx context.Context, args jobs.AnalyzeSBOMArgs, atte
 	rec.Created, rec.Closed = res.Stats.Created, res.Stats.Closed
 	finished := s.now()
 	rec.State, rec.FinishedAt = domain.AnalysisCompleted, &finished
+	ctx, cancel := detached(ctx) // the findings are merged: a deadline that passes now must not leave the row running
+	defer cancel()
 	saved, err = s.saveFenced(ctx, rec, started)
 	if err != nil {
 		return err

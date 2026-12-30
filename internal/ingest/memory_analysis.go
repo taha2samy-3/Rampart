@@ -153,6 +153,20 @@ func (m *MemoryStore) SaveSBOMAnalysisIfNotRunning(_ context.Context, a domain.S
 	return true, nil
 }
 
+// SaveSBOMAnalysisOfClaim writes an analysis only while it still belongs to the claim made at claimedAt, running or not.
+func (m *MemoryStore) SaveSBOMAnalysisOfClaim(_ context.Context, a domain.SBOMAnalysis, claimedAt time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.sbomAnalyses[analysisKey(a.TenantID, a.SBOMID, a.Analyzer)]
+	if !ok || !cur.CreatedAt.Equal(claimedAt) {
+		return false, nil
+	}
+	created, manual := cur.CreatedAt, cur.LastManualAt
+	*cur = a
+	cur.CreatedAt, cur.UpdatedAt, cur.LastManualAt = created, time.Now().UTC(), manual
+	return true, nil
+}
+
 // GetSBOMAnalysis returns the record of an analysis.
 func (m *MemoryStore) GetSBOMAnalysis(_ context.Context, tenantID, sbomID uuid.UUID, ref domain.AnalyzerRef) (*domain.SBOMAnalysis, error) {
 	m.mu.RLock()
@@ -179,7 +193,7 @@ func (m *MemoryStore) ListSBOMAnalyses(_ context.Context, tenantID, sbomID uuid.
 }
 
 // ListDueSBOMs follows the same rule as PostgreSQL: never analysed first, then the oldest analysis, among the newest SBOMs.
-func (m *MemoryStore) ListDueSBOMs(_ context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, completedBefore, failedBefore time.Time, limit int) ([]uuid.UUID, error) {
+func (m *MemoryStore) ListDueSBOMs(_ context.Context, tenantID uuid.UUID, ref domain.AnalyzerRef, completedBefore, failedBefore time.Time, staleAfter time.Duration, limit int) ([]uuid.UUID, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	type due struct {
@@ -204,6 +218,8 @@ func (m *MemoryStore) ListDueSBOMs(_ context.Context, tenantID uuid.UUID, ref do
 		case (cur.State == domain.AnalysisCompleted || cur.State == domain.AnalysisCancelled || cur.State == domain.AnalysisNotApplicable) && at.Before(completedBefore):
 			list = append(list, due{b.ID, at})
 		case (cur.State == domain.AnalysisFailed || cur.State == domain.AnalysisTimedOut) && at.Before(failedBefore):
+			list = append(list, due{b.ID, at})
+		case !cur.State.Settled() && cur.UpdatedAt.Before(time.Now().Add(-staleAfter)):
 			list = append(list, due{b.ID, at})
 		}
 	}
