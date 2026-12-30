@@ -80,7 +80,13 @@ func (r AnalyzerRef) Key() string {
 	return r.Name
 }
 
-// SBOMAnalysis is the record of one analyzer's work on one SBOM.
+// AnalysisStaleAfter is how long an analysis may stay pending or running before it counts as left behind by a worker that died.
+// It is longer than one attempt may take (jobs.AnalysisJobTimeout) and than the longest wait between two attempts. After it the
+// analysis can be claimed again, is due for the sweep, no longer counts as in flight and no longer keeps its SBOM.
+const AnalysisStaleAfter = time.Hour
+
+// SBOMAnalysis is the record of one analyzer's work on one SBOM. CreatedAt is the time of the claim it belongs to: every claim
+// moves it, so it tells the job of this claim from the job of an earlier one.
 type SBOMAnalysis struct {
 	TenantID   uuid.UUID
 	SBOMID     uuid.UUID
@@ -120,8 +126,9 @@ type AnalysisStore interface {
 	// ListSBOMAnalyses returns the records of all analyses for an SBOM.
 	ListSBOMAnalyses(ctx context.Context, tenantID, sbomID uuid.UUID) ([]SBOMAnalysis, error)
 	// ListDueSBOMs returns the newest SBOMs that this analyzer has not analysed since the cutoff, oldest analysis first: those
-	// never analysed, those completed before completedBefore, and those that failed before failedBefore.
-	ListDueSBOMs(ctx context.Context, tenantID uuid.UUID, ref AnalyzerRef, completedBefore, failedBefore time.Time, limit int) ([]uuid.UUID, error)
+	// never analysed, those completed before completedBefore, those that failed before failedBefore, and those left pending or
+	// running for longer than staleAfter.
+	ListDueSBOMs(ctx context.Context, tenantID uuid.UUID, ref AnalyzerRef, completedBefore, failedBefore time.Time, staleAfter time.Duration, limit int) ([]uuid.UUID, error)
 	// CountAnalysesInFlight counts the analyses pending or running, in every tenant, that are younger than staleAfter.
 	CountAnalysesInFlight(ctx context.Context, staleAfter time.Duration) (int, error)
 }

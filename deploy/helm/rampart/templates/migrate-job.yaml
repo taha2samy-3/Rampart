@@ -18,9 +18,8 @@ metadata:
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
   {{- end }}
 spec:
-  # Bound retries and total runtime so a wedged migration cannot outlive Helm's timeout for hours.
-  # Configurable via .Values.migrate for large tenants running long backfills.
-  backoffLimit: {{ .Values.migrate.backoffLimit | default 6 }}
+  # Retries and total time are bounded, so a migration that hangs ends by itself. A backfill that was cut off goes on where it stopped (D271).
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
   {{- if .Values.migrate.activeDeadlineSeconds }}
   activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
   {{- end }}

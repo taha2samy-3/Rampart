@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"rampart/internal/domain"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +43,8 @@ type FeedConfig struct {
 
 	// Only, when set, limits one SyncAll round to that feed (an on-demand sync of one row of the feeds page).
 	Only string
+	// among, when set, leaves the other feeds out of the round (all were asked for, and some were synced a moment ago).
+	among []string
 
 	// StepTimeout is how long one feed may go without moving: without reading or writing anything (default 45 minutes). Each feed has its
 	// own, so one that is stuck cannot use up the time of the ones after it (docs/34 item 21, F1). One that moves may take maxStep.
@@ -238,7 +241,9 @@ func (l *limitedBody) Read(p []byte) (int, error) {
 func (l *limitedBody) Close() error { return l.c.Close() }
 
 // wants reports whether this round is to run the feed: all of them, or the one named in Only.
-func (c FeedConfig) wants(feed string) bool { return c.Only == "" || c.Only == feed }
+func (c FeedConfig) wants(feed string) bool {
+	return (c.Only == "" || c.Only == feed) && (c.among == nil || slices.Contains(c.among, feed))
+}
 
 // SyncAll downloads and applies every configured feed. One feed failing does not stop the others;
 // the errors are joined.

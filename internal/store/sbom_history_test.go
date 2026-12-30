@@ -207,6 +207,11 @@ func TestSBOMHistory_OnPostgreSQL(t *testing.T) {
 		if ok, err := appStore.ClaimSBOMAnalysis(ctx, domain.SBOMAnalysis{TenantID: tenant, SBOMID: s1, Analyzer: ref, Trigger: domain.AnalysisTrigger("scheduled")}, time.Hour); err != nil || !ok {
 			t.Fatalf("claim: %v %v", ok, err)
 		}
+		// A worker died on devOld's analysis: a row nobody touched for over an hour keeps nothing.
+		if ok, err := appStore.ClaimSBOMAnalysis(ctx, domain.SBOMAnalysis{TenantID: tenant, SBOMID: devOld, Analyzer: ref, Trigger: domain.TriggerScheduled}, time.Hour); err != nil || !ok {
+			t.Fatalf("claim: %v %v", ok, err)
+		}
+		mustExec(t, sys.Pool(), `UPDATE sbom_analysis SET state = 'running', updated_at = now() - interval '61 minutes' WHERE sbom_id = $1`, devOld)
 		policy := domain.DefaultRetentionPolicy()
 		policy.SBOMs = domain.SBOMRetention{KeepPerTrack: 2, MaxAgeDays: 400}
 		sw := retention.New(appStore, sys.ListTenantIDs, nil, nil, policy, slog.New(slog.NewTextHandler(io.Discard, nil)))

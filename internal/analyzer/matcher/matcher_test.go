@@ -49,7 +49,7 @@ func TestMatcher_MatchesVulnerableComponents(t *testing.T) {
 				Severity:    "CRITICAL",
 				CVSSScore:   10.0,
 				PurlBase:    "pkg:maven/org.apache.logging.log4j/log4j-core",
-				Ecosystem:   "maven",
+				Ecosystem:   "Maven",
 				PackageName: "log4j-core",
 				Introduced:  "2.0-beta9",
 				Fixed:       "2.15.0",

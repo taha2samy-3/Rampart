@@ -33,6 +33,10 @@ func TestFeedSyncer_NotesResultsOfARound(t *testing.T) {
 }
 
 func TestFeedConfig_Wants(t *testing.T) {
+	some := FeedConfig{among: []string{"nvd"}}
+	if !some.wants("nvd") || some.wants("osv") || (FeedConfig{among: []string{}}).wants("nvd") {
+		t.Error("a round of some feeds runs those and no other")
+	}
 	if !(FeedConfig{}).wants("nvd") || !(FeedConfig{Only: "nvd"}).wants("nvd") || (FeedConfig{Only: "nvd"}).wants("osv") {
 		t.Fatal("Only limits a round to one feed; empty runs all")
 	}

@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"rampart/internal/domain"
 )
 
 // Component history and SBOM retention (docs/54 W4, docs/16 D159). Every SBOM an application uploads is kept, one
@@ -390,12 +392,13 @@ func (s *PostgresStore) PurgeSBOMs(ctx context.Context, tenantID uuid.UUID, keep
 				     WHERE r.rn > 1
 				       AND (($2 > 0 AND r.rn > $2) OR ($3::timestamptz IS NOT NULL AND r.created_at < $3))
 				       AND NOT EXISTS (SELECT 1 FROM sbom_analysis sa
-				                        WHERE sa.tenant_id = $1 AND sa.sbom_id = r.id AND sa.state IN ('pending', 'running'))
+				                        WHERE sa.tenant_id = $1 AND sa.sbom_id = r.id AND sa.state IN ('pending', 'running')
+				                          AND sa.updated_at >= NOW() - make_interval(secs => $5))
 				     LIMIT $4),
 				gone AS (
 				    DELETE FROM sbom WHERE tenant_id = $1 AND id IN (SELECT id FROM doomed) RETURNING id)
 				SELECT count(*), coalesce(sum(d.components), 0) FROM gone g JOIN doomed d ON d.id = g.id`,
-				tenantID, keepPerTrack, before, sbomRetentionBatch).Scan(&n.SBOMs, &n.Components)
+				tenantID, keepPerTrack, before, sbomRetentionBatch, domain.AnalysisStaleAfter.Seconds()).Scan(&n.SBOMs, &n.Components)
 		})
 		total.SBOMs += n.SBOMs
 		total.Components += n.Components

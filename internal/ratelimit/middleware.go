@@ -93,6 +93,11 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 			}
 			deviceRate := math.Min(m.apiRate, 5)
 			deviceBurst := int(math.Min(float64(m.apiBurst), 10))
+			if bucket == "code" {
+				// Asking for a code is the only one of these that takes memory. At one a second an address needs longer to fill the
+				// table of auth.DeviceAuthManager than a code lives, so it cannot push out somebody else's (D271).
+				deviceRate = math.Min(deviceRate, 1)
+			}
 			if !m.allow(w, "device:"+bucket+":ip:"+ClientIP(r), deviceRate, deviceBurst) {
 				return
 			}

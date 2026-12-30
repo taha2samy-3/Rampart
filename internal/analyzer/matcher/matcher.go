@@ -68,7 +68,7 @@ func New(store AdvisoryStore) *Matcher {
 type Options struct {
 	// DirectOnly leaves out the components that are not direct dependencies (rules.matchDirectOnly of the SBOMAnalyzer).
 	DirectOnly bool
-	// Comparison chooses the version comparator (docs/54 W1); empty is legacy, the behaviour before W1.
+	// Comparison chooses the version comparator (docs/54 W1); empty is CompareEcosystem, as the server runs it (D157).
 	Comparison Comparison
 }
 
@@ -87,7 +87,7 @@ func (m *Matcher) MatchComponentsWith(ctx context.Context, components []domain.S
 func (m *Matcher) MatchComponentsReport(ctx context.Context, components []domain.SBOMComponent, opts Options) ([]domain.RawFinding, Report, error) {
 	mode := opts.Comparison
 	if mode == "" {
-		mode = CompareLegacy
+		mode = CompareEcosystem
 	}
 	report := Report{Mode: mode}
 	if opts.DirectOnly {

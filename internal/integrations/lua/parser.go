@@ -100,13 +100,13 @@ func (p *LuaParser) Detect(head []byte, filename string, contentType string) int
 func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseContext) iter.Seq2[domain.RawFinding, error] {
 	return func(yield func(domain.RawFinding, error) bool) {
 		L := lua.NewState(lua.Options{
-			SkipOpenLibs: true, // Sandboxed: standard os/io/debug libraries disabled
+			SkipOpenLibs: true, // no os, io, debug, package, channel or coroutine library
 		})
 		defer L.Close()
 
 		L.SetContext(ctx)
 
-		// Open only safe base modules: base, table, string, math
+		// The base library also holds functions that open files of the host and load code: closeBase takes them away.
 		for _, lib := range []struct {
 			name string
 			fn   lua.LGFunction
@@ -120,6 +120,7 @@ func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseConte
 			L.Push(lua.LString(lib.name))
 			L.Call(1, 0)
 		}
+		closeBase(L)
 
 		// Register json library (json.decode, json.encode)
 		jsonMod := L.NewTable()
@@ -177,6 +178,32 @@ func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseConte
 			}
 		}
 	}
+}
+
+// baseAllowed is what a script keeps of Lua's base library. It is a list of what is allowed, so a function that a later version of the
+// interpreter adds stays out until somebody adds it here. Left out: dofile, loadfile, require and module read files of the server;
+// load and loadstring run code that is not in the reviewed script; getfenv, setfenv and newproxy; collectgarbage and _printregs act on the
+// whole server.
+var baseAllowed = map[string]bool{
+	"_G": true, "_VERSION": true, "assert": true, "error": true, "getmetatable": true, "ipairs": true, "next": true, "pairs": true, "pcall": true,
+	"rawequal": true, "rawget": true, "rawset": true, "select": true, "setmetatable": true, "tonumber": true, "tostring": true, "type": true,
+	"unpack": true, "xpcall": true,
+	lua.TabLibName: true, lua.StringLibName: true, lua.MathLibName: true,
+}
+
+// closeBase removes every global that is not allowed. print stays callable and does nothing: it would write what the report says to the
+// server's log.
+func closeBase(L *lua.LState) {
+	var drop []lua.LValue
+	L.G.Global.ForEach(func(k, _ lua.LValue) {
+		if !baseAllowed[k.String()] {
+			drop = append(drop, k)
+		}
+	})
+	for _, k := range drop {
+		L.G.Global.RawSet(k, lua.LNil)
+	}
+	L.SetGlobal("print", L.NewFunction(func(*lua.LState) int { return 0 }))
 }
 
 func (p *LuaParser) tableToRawFinding(tbl *lua.LTable) domain.RawFinding {

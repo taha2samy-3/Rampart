@@ -21,7 +21,8 @@ var (
 	ErrTooManyRequests      = errors.New("too_many_requests")
 )
 
-// maxPendingDeviceCodes caps in-memory pending RFC 8628 requests to prevent memory-exhaustion DoS.
+// maxPendingDeviceCodes bounds the memory that sign-in requests take. When it is reached the oldest request nobody approved gives way to
+// the new one: refusing the new one would let whoever asks for a thousand codes stop every rampart login for 15 minutes (D271).
 // Note: DeviceAuthManager is single-replica in-memory state; multi-replica device flow requires shared DB backing.
 const maxPendingDeviceCodes = 1000
 
@@ -135,6 +136,25 @@ func (m *DeviceAuthManager) pruneLocked(now time.Time) {
 	}
 }
 
+// evictLocked removes the oldest request that nobody approved, and reports whether there was one. An approved request waits for its CLI to
+// fetch the token, so it stays.
+func (m *DeviceAuthManager) evictLocked() bool {
+	var oldest *DeviceRequest
+	for _, req := range m.byDevice {
+		if !req.Approved && (oldest == nil || req.ExpiresAt.Before(oldest.ExpiresAt)) {
+			oldest = req
+		}
+	}
+	if oldest == nil {
+		return false
+	}
+	delete(m.byDevice, oldest.DeviceCode)
+	if m.byUser[oldest.UserCode] == oldest {
+		delete(m.byUser, oldest.UserCode)
+	}
+	return true
+}
+
 // LookupPending returns a safe copy (no device_code or token) of a pending device request for display on the consent page.
 func (m *DeviceAuthManager) LookupPending(rawUserCode string) (DeviceRequest, bool) {
 	norm := normalizeUserCode(rawUserCode)
@@ -162,14 +182,6 @@ func (m *DeviceAuthManager) LookupPending(rawUserCode string) (DeviceRequest, bo
 // CreateDeviceCode initiates the device flow and generates device_code and user_code.
 func (m *DeviceAuthManager) CreateDeviceCode(clientID, scope, baseURL string) (*DeviceCodeResponse, error) {
 	now := time.Now().UTC()
-	m.mu.Lock()
-	m.pruneLocked(now)
-	if len(m.byDevice) >= maxPendingDeviceCodes {
-		m.mu.Unlock()
-		return nil, ErrTooManyRequests
-	}
-	m.mu.Unlock()
-
 	devBytes := make([]byte, 24)
 	if _, err := rand.Read(devBytes); err != nil {
 		return nil, fmt.Errorf("failed to generate device code: %w", err)
@@ -188,7 +200,7 @@ func (m *DeviceAuthManager) CreateDeviceCode(clientID, scope, baseURL string) (*
 
 	m.mu.Lock()
 	m.pruneLocked(time.Now().UTC())
-	if len(m.byDevice) >= maxPendingDeviceCodes {
+	if len(m.byDevice) >= maxPendingDeviceCodes && !m.evictLocked() {
 		m.mu.Unlock()
 		return nil, ErrTooManyRequests
 	}

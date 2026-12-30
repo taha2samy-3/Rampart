@@ -10,7 +10,8 @@ import (
 
 // Version comparison per ecosystem (docs/54 W1, D157). The comparator of version.go reads every ecosystem the same way and counts a
 // part it cannot read as a number as 0, so deb epochs, Maven qualifiers, PEP 440 pre-releases and "rc10" against "rc9" came out
-// wrong (docs/53 section 4). The ranges in vulnerability_affected are OSV's, so they are read with OSV's own comparators
+// wrong (docs/53 section 4). The ranges in vulnerability_affected are OSV's, and since D275 the NVD's for
+// packages of known registries, so they are read with OSV's own comparators
 // (github.com/google/osv-scalibr/semantic, Apache-2.0): a range then means what its publisher meant.
 
 // Comparison chooses how the matcher compares versions.

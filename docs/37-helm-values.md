@@ -96,9 +96,11 @@ bootstrap as `rampart_system` (D4).
 | `database.cnpg.backup.s3Credentials.existingSecret`, `accessKeyIdKey`, `secretAccessKeyKey` | `""`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` | The Secret with the bucket's keys. Required with backup or recovery. |
 | `database.cnpg.recovery.enabled`, `sourceClusterName`, `targetTime` | `false`, `""`, `""` | Bootstrap from the archive of `sourceClusterName` (required), up to `targetTime` (RFC 3339) or the latest WAL. Creates the owner's Secret as initdb does. |
 | `database.existingSecret` | `""` | Required when `cnpg.enabled` is `false`. A Secret with the keys `url` (rampart_app, pooled), `directUrl` (rampart_app, direct), `migrateUrl` (rampart_owner) and `systemUrl` (rampart_system). Credentials never go through values. |
-| `database.minSchemaVersion` | `113` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
+| `database.minSchemaVersion` | `115` | An init container waits (up to 300 s) until the database has reached this schema version before the server starts. It has to match the image: a server that needs a newer schema than the database has would otherwise start and fail. The schema refuses less than 15. |
 | `database.maxConns` | `15` | `RAMPART_DATABASE_MAX_CONNS`. How many connections one pod may hold open as `rampart_app`. From 5 to 500. |
 | `database.systemMaxConns` | `15` | `RAMPART_DATABASE_SYSTEM_MAX_CONNS`. The same for `rampart_system`, which the background work uses. From 12 to 500: each background job holds a connection for its lock while it works on another, so with fewer they could all wait for each other. |
+| `migrate.backoffLimit` | `10` | How often the migrate Job tries again. On a first install the bundled PostgreSQL is still starting, and the first tries fail for that reason. |
+| `migrate.activeDeadlineSeconds` | `3600` | The time the whole Job has, its tries included. `0` sets none. A backfill of old rows is committed in parts, so a Job that ran out of time goes on where it stopped at the next upgrade. Helm has its own limit (`--timeout`, 5 minutes unless you set it): give it more when the database is large. |
 
 **How many connections the database must allow.** Every pod may open `maxConns + systemMaxConns`, so with the defaults two server pods and one worker need 90, plus what else uses the database. PostgreSQL's own default
 `max_connections` is 100.
@@ -129,6 +131,7 @@ Raw reports are kept in S3-compatible storage. SeaweedFS is the bundled one.
 | Key | Default | What it does |
 |---|---|---|
 | `server.publicUrl` | `""` | The external base URL. It builds the OIDC redirect address, and `https://` makes the session cookie `Secure`. Set it before using single sign-on. |
+| `server.trustedProxies` | `[]` | `RAMPART_SERVER_TRUSTED_PROXIES`. The addresses of your ingress controller or load balancer, as CIDRs (often the pod network). `X-Forwarded-For` is believed only from them. While it is empty and a proxy is in front, every visitor seems to come from the proxy, so they all share one limit on requests that carry no token, such as the first step of `rampart login`. Do not list a network your users are in: they could then write any address they like. |
 | `auth.bootstrapAdmin.enabled` | `true` | Creates the first administrator, like Argo CD's initial admin (D3), so you can sign in before an identity provider exists. Its password is generated into the Secret `<release>-admin`; the install notes print the command that reads it. |
 | `auth.bootstrapAdmin.username` | `admin` | Its user name. |
 | `auth.bootstrapAdmin.keepEnabled` | `false` | With single sign-on configured the account switches itself off. `true` keeps it as break-glass access. |

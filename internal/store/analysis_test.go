@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	"rampart/internal/analyzer/matcher"
 	"rampart/internal/domain"
+	"rampart/internal/jobs"
 	"rampart/internal/store"
 )
 
@@ -191,7 +193,7 @@ func TestSBOMAnalysis_OnPostgreSQL(t *testing.T) {
 	}
 	due := func(r domain.AnalyzerRef) []uuid.UUID {
 		t.Helper()
-		ids, err := appStore.ListDueSBOMs(ctx, tn.ID, r, now.Add(-24*time.Hour), now.Add(-time.Hour), 10)
+		ids, err := appStore.ListDueSBOMs(ctx, tn.ID, r, now.Add(-24*time.Hour), now.Add(-time.Hour), time.Hour, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -482,7 +484,7 @@ func TestFixedVersions_OnPostgreSQL(t *testing.T) {
 		}
 	}
 
-	kCVE := store.FixedVersionKey{VulnerabilityID: cve, PurlBase: base, InstalledVersion: "5.12.9"}
+	kCVE := store.NewFixedVersionKey(cve, "", base, "5.12.9")
 	kGHSA := store.FixedVersionKey{VulnerabilityID: ghsa, PurlBase: base, InstalledVersion: "4.12.0"}
 	kWolfi := store.FixedVersionKey{VulnerabilityID: cve, PurlBase: wolfiBase, InstalledVersion: "5.12.9"}
 	kPatched := store.FixedVersionKey{VulnerabilityID: cve, PurlBase: base, InstalledVersion: "5.12.10"}
@@ -502,5 +504,155 @@ func TestFixedVersions_OnPostgreSQL(t *testing.T) {
 	}
 	if got[kPatched] != "" {
 		t.Errorf("kPatched = %q, want empty", got[kPatched])
+	}
+
+	// The same package in two releases of Debian, one of them without a fix; an advisory that lists its CVEs; and one of its own CVEs
+	// that a row leaves out (D216).
+	deb := "pkg:deb/debian/fixsrc-" + suffix
+	usn, listed, left := "USN-"+suffix, "CVE-2026-8"+suffix, "CVE-2026-7"+suffix
+	if _, err := pool.Exec(ctx, `INSERT INTO vulnerability (id, summary, aliases) VALUES ($1, 'notice', $2)`, usn, []string{listed, left}); err != nil {
+		t.Fatal(err)
+	}
+	row := func(vuln, eco, purl, fixed string, cves []string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO vulnerability_affected
+			(vulnerability_id, source_id, ecosystem, package_name, package_name_normalised, purl_base, range_type, introduced, fixed, versions, cves)
+			VALUES ($1, $1, $2, 'pkg', 'pkg', $3, 'ECOSYSTEM', '0', NULLIF($4, ''), '{}', $5)`, vuln, eco, purl, fixed, cves); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row(cve, "Debian:12", deb, "", nil)
+	row(cve, "Debian:13", deb, "8.7.1-1", nil)
+	ubuntu := "pkg:deb/ubuntu/fixsrc-" + suffix
+	row(usn, "Ubuntu:22.04:LTS", ubuntu, "2.0-1ubuntu1", []string{listed})
+	bin := func(ns, release string) string {
+		return "pkg:deb/" + ns + "/libfix@1.0-1?distro=" + ns + "-" + release + "&upstream=fixsrc-" + suffix
+	}
+	binBase := "pkg:deb/debian/libfix"
+	k12 := store.NewFixedVersionKey(cve, bin("debian", "12"), binBase, "1.0-1")
+	k13 := store.NewFixedVersionKey(cve, bin("debian", "13"), binBase, "1.0-1")
+	kListed := store.NewFixedVersionKey(listed, bin("ubuntu", "22.04"), "pkg:deb/ubuntu/libfix", "1.0-1")
+	kLeft := store.NewFixedVersionKey(left, bin("ubuntu", "22.04"), "pkg:deb/ubuntu/libfix", "1.0-1")
+	kNotice := store.NewFixedVersionKey(usn, bin("ubuntu", "22.04"), "pkg:deb/ubuntu/libfix", "1.0-1")
+	got, err = appStore.FixedVersions(ctx, []store.FixedVersionKey{k12, k13, kListed, kLeft, kNotice})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[k12] != "" || got[k13] != "8.7.1-1" {
+		t.Errorf("Debian 12 %q, 13 %q: want no fix in 12 and 8.7.1-1 in 13", got[k12], got[k13])
+	}
+	if got[kListed] != "2.0-1ubuntu1" || got[kNotice] != "2.0-1ubuntu1" || got[kLeft] != "" {
+		t.Errorf("listed %q, notice %q, left out %q: want the notice's fix for what it lists only", got[kListed], got[kNotice], got[kLeft])
+	}
+	if none, err := appStore.FixedVersions(ctx, nil); err != nil || len(none) != 0 {
+		t.Errorf("no keys: %v %v", none, err)
+	}
+}
+
+// What a worker that died leaves behind, on PostgreSQL: the same job takes it over, another claim's job does not, and once it is old
+// it is due.
+func TestAnAnalysisLeftBehind_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	appStore, sys := setupStores(t, ctx)
+	tn := &domain.Tenant{ID: uuid.New(), Slug: "left-" + uuid.NewString()[:8], DisplayName: "T", CreatedAt: time.Now().UTC()}
+	if err := sys.CreateTenant(ctx, tn); err != nil {
+		t.Fatal(err)
+	}
+	seedFindings(t, ctx, appStore, tn.ID, 0)
+	app, _ := appStore.LookupApplication(ctx, tn.ID, "shop")
+	asset, _ := appStore.LookupAsset(ctx, tn.ID, domain.AssetRepository, "github.com/acme/shop")
+	ingest := &domain.IngestRun{ID: uuid.New(), TenantID: tn.ID, ApplicationID: app.ID, AssetID: asset.ID, Track: "main", ScannerFamily: "cyclonedx",
+		Format: "cyclonedx", Status: domain.RunCompleted, CreatedAt: time.Now().UTC()}
+	if err := appStore.CreateIngestRun(ctx, ingest); err != nil {
+		t.Fatal(err)
+	}
+	sbom := uuid.New()
+	if err := appStore.SaveSBOM(ctx, &domain.SBOM{ID: sbom, TenantID: tn.ID, AssetID: asset.ID, IngestRunID: ingest.ID, Track: "main", Format: "cyclonedx",
+		SpecVersion: "1.5", CreatedAt: time.Now().UTC()}, nil); err != nil {
+		t.Fatal(err)
+	}
+	ref := domain.AnalyzerRef{Kind: "external", Scope: "cluster", Name: "left"}
+	rec := domain.SBOMAnalysis{TenantID: tn.ID, SBOMID: sbom, Analyzer: ref, Trigger: domain.TriggerManual}
+	claim := func(staleAfter time.Duration) time.Time {
+		t.Helper()
+		if ok, err := appStore.ClaimSBOMAnalysis(ctx, rec, staleAfter); err != nil || !ok {
+			t.Fatalf("claim: %v %v", ok, err)
+		}
+		a, err := appStore.GetSBOMAnalysis(ctx, tn.ID, sbom, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.CreatedAt
+	}
+	run := func(at time.Time, started time.Time) bool {
+		t.Helper()
+		x := rec
+		x.State, x.StartedAt = domain.AnalysisRunning, &started
+		ok, err := appStore.SaveSBOMAnalysisOfClaim(ctx, x, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	first := claim(time.Hour)
+	// The queue keeps the time as JSON: it must still be the same time to PostgreSQL.
+	b, err := json.Marshal(jobs.AnalyzeSBOMArgs{ClaimedAt: first})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var queued jobs.AnalyzeSBOMArgs
+	if err := json.Unmarshal(b, &queued); err != nil {
+		t.Fatal(err)
+	}
+	t1 := time.Now().UTC().Truncate(time.Microsecond)
+	t2 := t1.Add(time.Second)
+	if !run(queued.ClaimedAt, t1) || !run(queued.ClaimedAt, t2) {
+		t.Fatal("the job could not take over the analysis its first attempt left running")
+	}
+	x := rec
+	x.State = domain.AnalysisFailed
+	if ok, err := appStore.SaveSBOMAnalysisIfStartedAt(ctx, x, t1); err != nil || ok {
+		t.Fatalf("the first attempt wrote over the second: %v %v", ok, err)
+	}
+	due := func(staleAfter time.Duration, digest *string) int {
+		t.Helper()
+		var ids []uuid.UUID
+		var err error
+		past := time.Now().Add(-24 * time.Hour)
+		if digest == nil {
+			ids, err = appStore.ListDueSBOMs(ctx, tn.ID, ref, past, past, staleAfter, 10)
+		} else {
+			ids, err = appStore.ListDuePolicySBOMs(ctx, tn.ID, ref, *digest, past, past, staleAfter, 10)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(ids)
+	}
+	other := "another digest"
+	for _, state := range []domain.AnalysisState{domain.AnalysisRunning, domain.AnalysisPending} {
+		x := rec
+		x.State = state
+		if err := appStore.SaveSBOMAnalysis(ctx, x); err != nil {
+			t.Fatal(err)
+		}
+		if n := due(time.Hour, nil) + due(time.Hour, &other); n != 0 {
+			t.Fatalf("a fresh %s analysis is due", state)
+		}
+		mustExec(t, sys.Pool(), `UPDATE sbom_analysis SET updated_at = now() - interval '61 minutes' WHERE sbom_id = $1`, sbom)
+		if due(time.Hour, nil) != 1 || due(time.Hour, &other) != 1 {
+			t.Fatalf("a %s analysis nobody touched for 61 minutes is not due", state)
+		}
+	}
+	second := claim(time.Hour) // the sweep takes it
+	if second.Equal(first) {
+		t.Fatal("two claims share a time")
+	}
+	if run(first, t2) {
+		t.Fatal("the job of the old claim took the analysis from the new one")
+	}
+	if !run(second, t2) {
+		t.Fatal("the job of the new claim could not start")
 	}
 }

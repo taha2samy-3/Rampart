@@ -97,7 +97,7 @@ const (
 )
 
 // Start marks the feeds as syncing, before it returns, so the page sees the state at once, and runs the sync in the
-// background. feed is one feed's name, or empty for all of names (the feeds that are switched on).
+// background. feed is one feed's name, or empty for those of names; a feed that is in neither is not synced.
 func (o *OnDemand) Start(ctx context.Context, feed string, names []string) error {
 	if feed != "" {
 		if !o.runs(ctx, feed) {
@@ -105,7 +105,7 @@ func (o *OnDemand) Start(ctx context.Context, feed string, names []string) error
 		}
 		names = []string{feed}
 	} else {
-		var run []string
+		run := []string{} // not nil: when none runs, none is synced
 		for _, n := range names {
 			if o.runs(ctx, n) {
 				run = append(run, n)
@@ -133,6 +133,9 @@ func (o *OnDemand) Start(ctx context.Context, feed string, names []string) error
 	}
 	cfg := o.cfg
 	cfg.Only = feed
+	if feed == "" {
+		cfg.among = names
+	}
 	go func() {
 		bg, cancel := context.WithTimeout(o.base, onDemandRoundTimeout)
 		defer cancel()

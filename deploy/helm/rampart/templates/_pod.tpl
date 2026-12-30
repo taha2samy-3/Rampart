@@ -217,6 +217,10 @@ template:
           # Browser sign-in (doc 14). The session key is generated once into a Secret and mounted as a file.
           - name: RAMPART_SERVER_PUBLIC_URL
             value: {{ .Values.server.publicUrl | quote }}
+          {{- with .Values.server.trustedProxies }}
+          - name: RAMPART_SERVER_TRUSTED_PROXIES
+            value: {{ join "," . | quote }}
+          {{- end }}
           - name: RAMPART_AUTH_SESSION_KEY_FILE
             value: /etc/rampart/secrets/session.key
           {{- if and .Values.auth.bootstrapAdmin.enabled (not .worker) }}

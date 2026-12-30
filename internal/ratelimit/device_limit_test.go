@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"rampart/internal/config"
 	"rampart/internal/ratelimit"
@@ -58,5 +59,34 @@ func TestDeviceEndpointsAreRateLimited(t *testing.T) {
 	handler.ServeHTTP(vrec, vreq)
 	if vrec.Code != http.StatusOK {
 		t.Fatalf("expected /auth/device/verify to have a separate bucket from /token, got %d", vrec.Code)
+	}
+}
+
+// An address that asks for codes as fast as it may needs longer to fill the table of requests (1000) than a code lives (15 minutes), so it
+// cannot push out the code of somebody else.
+func TestDeviceCodesAreAskedForSlowly(t *testing.T) {
+	mw := ratelimit.NewMiddleware(config.LimitsConfig{APIPerSecond: 1000}, nil, nil)
+	handler := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	passed := func(path, addr string) (n int) {
+		for range 100 {
+			req := httptest.NewRequest("POST", path, nil)
+			req.RemoteAddr = addr
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code == http.StatusOK {
+				n++
+			}
+		}
+		return n
+	}
+	start := time.Now()
+	n := passed("/auth/device/code", "203.0.113.20:1")
+	time.Sleep(600 * time.Millisecond) // at five a second, three more would pass now
+	n += passed("/auth/device/code", "203.0.113.20:1")
+	if most := 10 + int(time.Since(start).Seconds()) + 1; n < 10 || n > most {
+		t.Errorf("%d codes at once, want the burst of 10 and one a second (at most %d)", n, most)
+	}
+	if n := passed("/auth/device/code", "203.0.113.21:1"); n < 10 {
+		t.Errorf("another address got %d", n)
 	}
 }
