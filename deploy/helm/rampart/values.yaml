@@ -147,11 +147,11 @@ database:
   maxConns: 15
   systemMaxConns: 15
 
-# Pre-upgrade / install migration Job bounds. Raise activeDeadlineSeconds for large installations
-# running long expand-safe backfills (e.g. migration 00114).
+# The Job that brings the database schema up to date, at install and before an upgrade. On a first install it also waits for the
+# bundled PostgreSQL to start, by failing and trying again. activeDeadlineSeconds is for the whole Job; 0 sets none.
 migrate:
-  backoffLimit: 6
-  activeDeadlineSeconds: 600
+  backoffLimit: 10
+  activeDeadlineSeconds: 3600
 
 objectStorage:
   endpoint: ""   # used only when seaweedfs.enabled=false (any S3 API)
@@ -310,6 +310,9 @@ seaweedfs:
 server:
   # External base URL: builds the OIDC redirect URI and decides Secure cookies (https).
   publicUrl: ""
+  # The addresses (CIDRs) of the ingress controller or load balancer in front of the server. X-Forwarded-For is believed only from them.
+  # While this is empty and something is in front, every visitor has its address, and they share one limit for sign-in requests.
+  trustedProxies: []
 
 auth:
   # The first administrator, like Argo CD's initial admin (docs/16 D3, docs/14 section 1). It lets you sign

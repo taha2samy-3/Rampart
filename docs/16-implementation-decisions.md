@@ -5960,7 +5960,7 @@ Code: `internal/store/signin.go`, `internal/query/signin.go`, `internal/store/po
 
 **Decision.**
 - Populate `PackageLocation.PurlBase` (via `normalize.CanonicalPURL`) in `matcher`, `analysis.attach`, and `ingest.stagedRecord`, and persist `finding.purl_base` in `UpsertFindings` (`COALESCE(EXCLUDED.purl_base, finding.purl_base)`).
-- Migration `114` backfills existing `occurrence.location->'package'->>'purl_base'`, `finding.location->'package'->>'purl_base'`, and `finding.purl_base` while lifting `FORCE ROW LEVEL SECURITY` inside its transaction (matching `00058`/`00113`).
+- Migration `114` backfills existing `occurrence.location->'package'->>'purl_base'`, `finding.location->'package'->>'purl_base'`, and `finding.purl_base`. It first lifted `FORCE ROW LEVEL SECURITY` inside its transaction, which stopped every reader; since D271 it works tenant by tenant and locks no table.
 
 ## D270: `github`, `wolfi`, and `chainguard` package registries, commit SHA comparison, and hardening (2026-12-27)
 
@@ -5973,3 +5973,127 @@ Code: `internal/store/signin.go`, `internal/query/signin.go`, `internal/store/po
 - Recognize secondary GitHub rate limits (`403` with `Retry-After`), single-flight and bound `ghTags` (with refcounted flight entries so eviction never breaks in-flight deduplication or leaks mutexes for failing repos), wait on the per-registry limiter between chained GitHub API calls in both `ResolveWith` and `ResolveGitHubRef`, and use consistent SemVer/prerelease tag matching in both `pickLatestGitHubTag` and `betterGitHubTag`.
 - Preserve `latest_commit` on transient peel failure for the same `latest_version`, while clearing it if a new `latest_version` arrives without a SHA.
 - In `ApplicationLicensesSection`, show `Not compared` when `vulnerabilities === 0 && not_compared` (matching `SBOM → Packages`), and label `compare_status === 'ahead'` honestly.
+
+## D271: an analysis that was left behind recovers, and six faults of 0.4.4 to 0.4.8 are removed (2026-12-30)
+
+**Context.** A review of #66 to #77 read the changes again, with the code around them. It found six faults that a user would meet.
+
+**1. An analysis could stay "running" for ever.** #74 made the write of a result depend on the claim it was started with (D273). The first attempt of a job then could not write over a row that its own attempt before it had left as running, and a result written while the server was stopping used the cancelled context and was lost. The SBOM showed "running" and was never due again.
+
+| Decision | Why |
+|---|---|
+| The claim's own time (`sbom_analysis.created_at`) goes with the job as `claimed_at`, and a write says which claim it belongs to. | A job that is tried again takes its own row over. A job whose claim somebody else replaced writes nothing. A status alone cannot tell the two apart. |
+| A row that has been pending or running for an hour (`domain.AnalysisStaleAfter`) is due again. | A server that was killed writes nothing at all, so something else has to notice. The request for a new analysis and the removal of old SBOMs use the same hour. |
+| The last write of an analysis, and its event, have 15 seconds of their own and are not cancelled with the job. | The server stops by cancelling its jobs. The result was already there. |
+| A job from an older version has no `claimed_at`. Its later attempts take the row over. | An upgrade finds such jobs in the queue. |
+
+**2. "Fixed in" could name a version of another release.** The fallback of #76 took the lowest fixed version of any range of the package. Debian 12 was shown the fix of Debian 11, and a branch that has no fix was shown the fix of another branch.
+
+| Decision | Why |
+|---|---|
+| The fix comes from the ranges of the component's own release and source package, compared with the comparator of its ecosystem. It is the same rule as for a match. | A finding and its fix must not disagree about which range applies. |
+| A range that the component is in and that has no end means no fix is shown. | The publisher says that this branch is not fixed. A number from elsewhere would send somebody to a version that does not help. |
+| Findings in one row that do not agree on a fix show none. | One row stands for all of them. |
+
+**3. A Lua parser could read files of the server.** The base library of the interpreter holds `dofile`, `loadfile`, `require` and `module`, which open files, and `load` and `loadstring`, which run code nobody reviewed.
+
+| Decision | Why |
+|---|---|
+| A script gets a list of allowed functions. Everything else in the base library is removed. | With a list of forbidden ones, a function that a later version of the interpreter adds would be open. |
+| `print` can be called and does nothing. | It wrote parts of the report to the server's log. |
+
+**4. Migration 114 stopped the application while it ran.** It lifted row-level security with `ALTER TABLE`, which locks the table against every reader until the transaction ends, and the previous version still serves during an upgrade (D4). The Job had ten minutes, and a run that was cut off started from the beginning.
+
+| Decision | Why |
+|---|---|
+| It works as each tenant in turn, 2000 rows at a time, with a commit after each. It locks no table. | Readers wait for nothing. |
+| It looks only for rows that still need the value. | A run that was cut off goes on where it stopped. A database that has it already is not touched, because goose does not run it again. |
+| The Job has an hour and ten tries. | Ten minutes is not enough for a large installation, and the first install waits for PostgreSQL by failing. |
+
+**5. Anybody could stop `rampart login`.** #74 refused a new sign-in code once 1000 were waiting. A thousand requests without a sign-in stopped everybody for 15 minutes.
+
+| Decision | Why |
+|---|---|
+| At 1000 the oldest code that nobody approved gives way to the new one. | The memory stays bounded, and nobody is refused. |
+| One address may ask for one code a second, after a burst of 10. | It then needs longer to fill the table than a code lives (15 minutes), so it cannot push out somebody else's. |
+| The chart has `server.trustedProxies`. | Without it every visitor behind an ingress has the ingress's address and shares its limit. The setting existed, and the chart did not offer it. |
+
+**6. One feed made the others wait.** The five minutes between two syncs were counted for all feeds together, in the memory of one replica. After a sync of KEV nobody could sync OSV, and a failed sync had to be waited out too.
+
+| Decision | Why |
+|---|---|
+| The wait belongs to the feed and is read from its newest sync in the database. | Every replica gives the same answer, and a scheduled sync counts. |
+| A feed that failed may be asked for again after 30 seconds. | Whoever mended the cause should see it work. |
+| A request for all leaves out the fresh feeds and names them. It answers 429 only when all are fresh. | The rest is still worth syncing. |
+
+**Also here.** A matcher that is built without a comparison uses the ecosystem comparator, as D157 decided. The old default was left from before.
+
+**Limits.**
+- Codes for `rampart login` are in the memory of one replica. With several replicas the sign-in needs the same one to answer.
+- Many addresses together can still push out codes. That needs a thousand new codes in the time that one person takes to sign in.
+- A Lua script has no limit of memory or of steps. It comes from the owner of the cluster, never from a tenant (D273).
+- A database that ran the old migration 114 keeps its result. Both write the same values.
+
+Code: `internal/analysis/service.go`, `internal/store/analysis.go`, `internal/analyzer/matcher/fixed.go`, `internal/store/fixed_versions.go`, `internal/integrations/lua/parser.go`, `internal/store/migrations/00114_backfill_finding_purl_base.sql`, `internal/auth/device.go`, `internal/ratelimit/middleware.go`, `internal/query/feeds.go`. Tests: `internal/analysis/recovery_test.go`, `TestAnAnalysisLeftBehind_OnPostgreSQL`, `internal/analyzer/matcher/fixed_test.go`, `TestFixedVersions_OnPostgreSQL`, `TestVulnerabilityMatrix_FixOfTheOwnRelease`, `TestLuaScriptCannotReachTheHost`, `TestMigration114BackfillsWithoutStoppingReaders`, `TestDeviceCodes_AFloodDoesNotStopALogin`, `TestDeviceCodesAreAskedForSlowly`, `TestFeedSyncCooldownIsPerFeed`, `hack/helm-tests/migrate-and-proxies.sh`.
+
+## D272: a chart of CVSS against EPSS on the vulnerabilities page (#66; written down 2026-12-30)
+
+**Context.** The list showed a severity and a score. It did not show which of many "critical" vulnerabilities is likely to be exploited, or that one package brings most of them. This record and the three after it were written after the change; the reasons are those the change and its code give.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| One point is a vulnerability in a package with its installed and its fixed version. | The same CVE in two packages is two pieces of work. |
+| Both scores are drawn, CVSS for the damage and EPSS for the likelihood. | They answer different questions, and a single number hides which one is high. |
+| A pair without a score is counted and listed. It is not drawn at zero. | Zero would say "will not be exploited", and nobody said that. |
+| Only findings with a vulnerability id are in it. | A secret or a code finding has no EPSS. |
+| `GET /api/v1/vulnerabilities/matrix` sends 500 pairs, at most 2000, with the total. Exploited ones come first, then by EPSS and CVSS. | The browser draws every point. |
+
+**Limits.** The bars of packages are counted from the pairs that were sent, not from all of them, and the text calls the order "highest-risk", which it is not exactly. Both are to be corrected.
+
+Code: `internal/store/vulnerability_matrix.go`, `web/src/features/cve-matrix/`.
+
+## D273: limits on what a tenant, a VEX file and an old job may do (#74; written down 2026-12-30)
+
+| Decision | Why |
+|---|---|
+| A VEX statement without a date, or with one more than five minutes ahead, never overrides what a person decided. If the history of a finding cannot be read, the statement is left out. | "Newer wins" is only safe when the date can be believed. |
+| A Tenant resource cannot claim a namespace of the system (`kube-system`, `cert-manager` and others) or the one Rampart runs in. `default` is allowed. | A tenant's namespace gets a role that reads its secrets. Small installations use `default`. |
+| A parser of a tenant is a mapping only. Lua, WASM and native ones need a `ClusterParser`. The runtime `declarative` is gone; nothing read it. | A tenant brings data, not code (docs/34 F14). |
+| The result of an analysis is written only by the job whose claim it is. | Two jobs for one SBOM could overwrite each other. D271 corrects how this was done. |
+| Sign-in codes that wait are limited to 1000, and each of the device endpoints has its own limit per address. | They take memory before anybody has signed in. D271 changes what happens at the limit. |
+| A code that was denied cannot be approved afterwards, and the other way round. | The first answer counts. |
+| A sync of the feeds cannot be asked for again at once. | It is traffic to a public source and work on the findings of every tenant. D271 makes it a rule for each feed. |
+| The limits of the migration Job are values of the chart. | One size does not fit every database. |
+| Actions in the workflows are pinned to a commit. The SLSA generator keeps its tag. | A tag can be moved. The verification of the image asks for that tag by name. |
+
+Code: `internal/ingest/processor.go`, `internal/query/vex.go`, `internal/domain/tenant_namespace.go`, `internal/ingest/package_parsers.go`, `internal/auth/device.go`, `internal/ratelimit/middleware.go`.
+
+## D274: business units as a tree, and a summary on pointing (#75; written down 2026-12-30)
+
+**Decision.** The view by business unit has a second form, a tree of cards that can be folded. Pointing at a unit or an application, or moving the focus to it, shows a short summary. The table stays the first form, because it sorts and holds more rows. The summary says "overdue" and no longer "SLA", because the number is of findings past their date.
+
+**Limits.** The summary can cover the last rows and does not close with Escape, and the tree has the words "app" and "apps" outside the file of texts. These are to be corrected.
+
+Code: `web/src/routes/applications/UnitsTree.tsx`, `SummaryCards.tsx`.
+
+## D275: the ranges of the NVD are kept, for packages of known registries (#76; written down 2026-12-30)
+
+**Context.** The NVD sends the affected versions of a CVE (`cve.affected`) while its own analysis is still waiting. Rampart threw them away, so a CVE that OSV has only as commits of a repository had no fixed version.
+
+**Decision.**
+
+| Decision | Why |
+|---|---|
+| These ranges are stored in `vulnerability_affected` with the source `nvd:<CVE>`, next to OSV's, and replaced each time the NVD sends the CVE again. | One place to look, and a range that was withdrawn does not stay. |
+| Only when the vendor is the name of a known registry, such as `npm` or `maven`, and never for a distribution. | A product name of the NVD is not a package name. A distribution fixes a fault under its own version number. |
+| A range without an end is left out. | It would match every version. |
+| A finding whose scanner gave no fix shows one from these ranges when it is read. The finding is not changed. | Its content decides whether a report has something new. |
+| The text is "No fix reported" and no longer "No fix is known". | Rampart knows only what was reported to it. |
+
+The matcher reads the same table, so these ranges also find vulnerabilities, not only fixes.
+
+**Limits.** A CVE that was stored before gets its ranges when the NVD changes it or somebody refreshes it.
+
+Code: `internal/enrich/nvd_sync.go`, `internal/enrich/advisory_live.go`, `internal/store/fixed_versions.go`.

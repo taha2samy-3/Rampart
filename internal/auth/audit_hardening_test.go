@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"rampart/internal/domain"
+
+	"github.com/google/uuid"
 )
 
 func TestCanonicalBaseURLIgnoresSpoofedHostHeaders(t *testing.T) {
@@ -113,15 +115,59 @@ func TestDeviceAuthPruningCapAndDeny(t *testing.T) {
 	if err := mgr.DenyUserCode(resp3.UserCode); !errors.Is(err, ErrInvalidGrant) {
 		t.Fatalf("expected ErrInvalidGrant when denying approved code, got %v", err)
 	}
+}
 
-	// Capacity limit returns ErrTooManyRequests (HTTP 429 on handler).
-	for i := 0; i < maxPendingDeviceCodes; i++ {
-		code := string(rune('a'+(i%26))) + "-" + strings.Repeat("x", 4)
-		key := url.QueryEscape(code) + "-" + time.Now().UTC().Format("150405.000000000") + "-" + string(rune(i))
-		mgr.byDevice[key] = &DeviceRequest{DeviceCode: key, UserCode: key, ExpiresAt: time.Now().UTC().Add(10 * time.Minute)}
+// Somebody asks for code after code. A person who starts rampart login meanwhile gets a code, and it works.
+func TestDeviceCodes_AFloodDoesNotStopALogin(t *testing.T) {
+	mgr := NewDeviceAuthManager(NewMemoryTokenStore())
+	const site = "https://rampart.example.com"
+	create := func(who string) *DeviceCodeResponse {
+		t.Helper()
+		c, err := mgr.CreateDeviceCode(who, "read", site)
+		if err != nil {
+			t.Fatalf("%s: %v", who, err)
+		}
+		return c
 	}
-	if _, err := mgr.CreateDeviceCode("cli", "read", "https://rampart.example.com"); !errors.Is(err, ErrTooManyRequests) {
-		t.Fatalf("expected ErrTooManyRequests at capacity, got %v", err)
+	user := &ContextUser{TenantID: uuid.New(), Role: RoleViewer, Email: "dev@acme.example"}
+	first := create("flood")
+	approved := create("waits for its token")
+	if err := mgr.VerifyUserCode(context.Background(), approved.UserCode, user); err != nil {
+		t.Fatal(err)
+	}
+	for range maxPendingDeviceCodes {
+		create("flood")
+	}
+	if n := len(mgr.byDevice); n != maxPendingDeviceCodes || len(mgr.byUser) != n {
+		t.Fatalf("%d requests held (%d by user code), want %d", n, len(mgr.byUser), maxPendingDeviceCodes)
+	}
+	if _, err := mgr.PollToken(first.DeviceCode, "flood"); !errors.Is(err, ErrInvalidGrant) {
+		t.Errorf("the oldest request is still there: %v", err)
+	}
+	if tok, err := mgr.PollToken(approved.DeviceCode, "waits for its token"); err != nil || tok.AccessToken == "" {
+		t.Errorf("an approved request was pushed out: %v", err)
+	}
+	mine := create("rampart-cli")
+	for range maxPendingDeviceCodes / 2 {
+		create("flood")
+	}
+	if err := mgr.VerifyUserCode(context.Background(), mine.UserCode, user); err != nil {
+		t.Fatalf("the person's own code: %v", err)
+	}
+	if tok, err := mgr.PollToken(mine.DeviceCode, "rampart-cli"); err != nil || tok.AccessToken == "" {
+		t.Fatalf("the person's token: %v", err)
+	}
+
+	// Only when every request is approved and waits for its CLI is there no room.
+	for _, r := range mgr.byDevice {
+		r.Approved = true
+	}
+	for len(mgr.byDevice) < maxPendingDeviceCodes {
+		k := uuid.NewString()
+		mgr.byDevice[k] = &DeviceRequest{DeviceCode: k, UserCode: k, Approved: true, ExpiresAt: time.Now().Add(time.Minute)}
+	}
+	if _, err := mgr.CreateDeviceCode("cli", "read", site); !errors.Is(err, ErrTooManyRequests) {
+		t.Errorf("no request may be pushed out: %v", err)
 	}
 }
 

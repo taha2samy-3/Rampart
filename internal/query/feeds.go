@@ -207,10 +207,11 @@ type FeedScheduled interface {
 // SetFeedSyncer wires the on-demand sync. Without it (no database.systemUrl, or feeds off) the sync button answers 501.
 func (a *API) SetFeedSyncer(f FeedSyncer) { a.feedSync = f }
 
-// defaultFeedSyncCooldown bounds how often global feed sync can be triggered across tenants (D125).
+// defaultFeedSyncCooldown is how soon a feed that was synced may be asked for again: the feeds are global, and each sync is traffic to a public
+// source and work on every tenant's findings (D125).
 const defaultFeedSyncCooldown = 5 * time.Minute
 
-// SetFeedSyncCooldown overrides the cooldown between global feed sync triggers (0 disables, used by tests).
+// SetFeedSyncCooldown overrides the cooldown of a feed (0 disables, used by tests).
 func (a *API) SetFeedSyncCooldown(d time.Duration) {
 	a.feedSyncMu.Lock()
 	a.feedCooldown = d
@@ -227,8 +228,7 @@ func (a *API) effectiveFeedSyncCooldown() time.Duration {
 
 // handleSyncFeeds handles POST /api/v1/feeds/sync[?feed=name]: starts a sync of one feed or of all that are on. It
 // answers 202 once the feeds are marked "syncing"; GET /api/v1/feeds then shows the state until it ends.
-// A 5-minute global cooldown prevents any tenant administrator from repeatedly triggering cluster-wide upstream traffic
-// and re-scoring (D125).
+// A feed that was synced in the last 5 minutes is not synced again (feedSyncWait); of a request for all, it is left out.
 func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.requireRole(w, r, domain.PermSyncFeeds); !ok { // the feeds are global: one tenant's click syncs for all
 		return
@@ -267,28 +267,30 @@ func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "not-found", "Feed "+requestedFeed+" not found")
 		return
 	}
-	// Reserve the cooldown slot atomically before Start so concurrent POSTs cannot bypass it.
-	// Note: cooldown state is in-memory per API replica (multi-replica deployments enforce per pod).
-	a.feedSyncMu.Lock()
-	cooldown := a.effectiveFeedSyncCooldown()
+	// Two requests at once are the syncer's to tell apart: it holds a lock in the database, so the second one is answered "running".
 	now := time.Now().UTC()
-	if cooldown > 0 && !a.lastFeedSyncAt.IsZero() {
-		if wait := cooldown - now.Sub(a.lastFeedSyncAt); wait > 0 {
-			a.feedSyncMu.Unlock()
-			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			problem(w, http.StatusTooManyRequests, "rate-limited", "A feed sync was started recently; wait before syncing again")
-			return
+	cooldown := a.effectiveFeedSyncCooldown()
+	var due, fresh []string
+	var wait time.Duration // until the first of the fresh ones may be synced again
+	for _, it := range items {
+		if !containsStr(names, it.Name) || (requestedFeed != "" && it.Name != requestedFeed) {
+			continue
 		}
+		if w := feedSyncWait(it, now, cooldown); w > 0 {
+			fresh = append(fresh, it.DisplayName)
+			if wait == 0 || w < wait {
+				wait = w
+			}
+			continue
+		}
+		due = append(due, it.Name)
 	}
-	prevSyncAt := a.lastFeedSyncAt
-	a.lastFeedSyncAt = now
-	a.feedSyncMu.Unlock()
-	if err := a.feedSync.Start(r.Context(), requestedFeed, names); err != nil {
-		a.feedSyncMu.Lock()
-		if a.lastFeedSyncAt.Equal(now) {
-			a.lastFeedSyncAt = prevSyncAt
-		}
-		a.feedSyncMu.Unlock()
+	if len(due) == 0 && len(fresh) > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		problem(w, http.StatusTooManyRequests, "rate-limited", fmt.Sprintf("Synced a moment ago: %s. Try again in %s", strings.Join(fresh, ", "), wait.Round(time.Second)))
+		return
+	}
+	if err := a.feedSync.Start(r.Context(), requestedFeed, due); err != nil {
 		if errors.Is(err, enrich.ErrFeedOff) {
 			problem(w, http.StatusConflict, "feed-off", feedOffMessage(requestedFeed, enrich.FeedOffServerConfig))
 			return
@@ -304,7 +306,28 @@ func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
 	if requestedFeed != "" {
 		target = requestedFeed
 	}
-	writeJSON(w, http.StatusAccepted, FeedSyncResponse{Status: "started", Feed: target, Message: "Sync started", StartedAt: now})
+	msg := "Sync started"
+	if len(fresh) > 0 {
+		msg += ". Left out, because they were synced a moment ago: " + strings.Join(fresh, ", ")
+	}
+	writeJSON(w, http.StatusAccepted, FeedSyncResponse{Status: "started", Feed: target, Message: msg, StartedAt: now})
+}
+
+// failedFeedSyncCooldown is how soon a feed whose sync failed may be asked for again: a person who mended the cause need not wait for
+// the time that a good sync asks for.
+const failedFeedSyncCooldown = 30 * time.Second
+
+// feedSyncWait is how long the feed may not be synced again; zero or less when it may. It reads what the database says of the newest
+// sync, so every replica gives the same answer, a scheduled sync counts, and one feed says nothing about another (D271).
+func feedSyncWait(it FeedItemResponse, now time.Time, cooldown time.Duration) time.Duration {
+	at := it.LastSync
+	if it.Status == "error" {
+		at, cooldown = it.LastAttempt, min(cooldown, failedFeedSyncCooldown)
+	}
+	if at == nil || cooldown <= 0 {
+		return 0
+	}
+	return cooldown - now.Sub(*at)
 }
 
 func (a *API) getFeedItemsAndMirror(ctx context.Context) (*domain.FeedMirrorSpec, []FeedItemResponse, error) {

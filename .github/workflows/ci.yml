@@ -259,6 +259,8 @@ jobs:
         run: hack/helm-tests/workers.sh
       - name: package registries (D263)
         run: hack/helm-tests/registries.sh
+      - name: The migrate Job's limits and trusted proxies (D271)
+        run: hack/helm-tests/migrate-and-proxies.sh
       - name: A parser that is off needs no module (D266)
         run: hack/helm-tests/parser-switch.sh
       - uses: sigstore/cosign-installer@dc72c7d5c4d10cd6bcb8cf6e3fd625a9e5e537da # v3.7.0

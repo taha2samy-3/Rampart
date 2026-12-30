@@ -3,11 +3,11 @@ package query_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -259,6 +259,10 @@ func TestFeedsAPI(t *testing.T) {
 	}
 	fs := &fakeSyncer{}
 	api.SetFeedSyncer(fs)
+	if w := post("/api/v1/feeds/sync?feed=cisa_kev"); w.Code != http.StatusTooManyRequests || fs.feed != "" { // it was synced a moment ago
+		t.Errorf("a feed that is fresh: %d, handed over %q", w.Code, fs.feed)
+	}
+	api.SetFeedSyncCooldown(0) // TestFeedSyncCooldownIsPerFeed has the rest
 	syncRec := post("/api/v1/feeds/sync?feed=cisa_kev")
 	if syncRec.Code != http.StatusAccepted {
 		t.Fatalf("expected 202 Accepted for feed sync, got %d: %s", syncRec.Code, syncRec.Body.String())
@@ -270,11 +274,6 @@ func TestFeedsAPI(t *testing.T) {
 	if syncResp.Status != "started" || syncResp.Feed != "cisa_kev" || fs.feed != "cisa_kev" {
 		t.Errorf("unexpected sync response: %+v (asked for %q)", syncResp, fs.feed)
 	}
-	// A second sync within the 5-minute global cooldown is refused with 429 and Retry-After (D125).
-	if w := post("/api/v1/feeds/sync"); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
-		t.Errorf("expected 429 with Retry-After during feed sync cooldown, got %d Retry-After=%q", w.Code, w.Header().Get("Retry-After"))
-	}
-	api.SetFeedSyncCooldown(0)
 	if w := post("/api/v1/feeds/sync"); w.Code != http.StatusAccepted || fs.feed != "" || len(fs.names) < 3 { // NVD is opt-in, so it is not among them
 		t.Errorf("all feeds: %d feed=%q names=%v", w.Code, fs.feed, fs.names)
 	}
@@ -459,89 +458,87 @@ func TestSyncRefusalNamesTheRealReason(t *testing.T) {
 	}
 }
 
-type blockingSyncer struct {
-	mu      sync.Mutex
-	calls   int
-	err     error
-	started chan struct{}
-	release chan struct{}
-}
-
-func (b *blockingSyncer) Start(_ context.Context, _ string, _ []string) error {
-	b.mu.Lock()
-	b.calls++
-	err := b.err
-	b.mu.Unlock()
-	if b.started != nil {
-		select {
-		case b.started <- struct{}{}:
-		default:
-		}
-	}
-	if b.release != nil {
-		<-b.release
-	}
-	return err
-}
-
-func TestFeedSyncCooldownAtomicAndRollbackOnFailure(t *testing.T) {
+// Every feed has its own cooldown, read from what the database says of its newest sync.
+func TestFeedSyncCooldownIsPerFeed(t *testing.T) {
 	st := ingest.NewMemoryStore()
 	tenantID := uuid.MustParse("01931f6a-0000-7000-8000-000000000000")
 	authn := auth.NewAuthenticatorWithStore(st)
 	token := authn.DefaultAdminToken(tenantID)
-	api := query.NewAPIWithAuth(st, enrich.NewFeedStore(), authn)
-	bs := &blockingSyncer{started: make(chan struct{}, 1), release: make(chan struct{})}
-	api.SetFeedSyncer(bs)
-	mux := http.NewServeMux()
-	api.RegisterRoutes(mux)
+	ago := func(d time.Duration) *time.Time { at := time.Now().UTC().Add(-d); return &at }
+	good := func(d time.Duration) domain.FeedState {
+		return domain.FeedState{Status: "success", LastSync: ago(d), FinishedAt: ago(d)}
+	}
+	// failed: it ended well an hour ago, and its newest sync failed.
+	failed := func(d time.Duration) domain.FeedState {
+		why := "status 403"
+		return domain.FeedState{Status: "error", LastSync: ago(time.Hour), FinishedAt: ago(d), Error: &why}
+	}
+	// a sync that failed a moment after one that ended well
+	failedAfterGood := failed(time.Minute)
+	failedAfterGood.LastSync = ago(2 * time.Minute)
+	const kev, epss = "cisa_kev", "first_epss"
+	for name, tc := range map[string]struct {
+		states   map[string]domain.FeedState
+		ask      string
+		cooldown time.Duration
+		code     int
+		with, no []string // feeds handed to the syncer, and not
+	}{
+		"never synced":                     {nil, kev, 5 * time.Minute, 202, []string{kev}, []string{epss}},
+		"synced a minute ago":              {map[string]domain.FeedState{kev: good(time.Minute)}, kev, 5 * time.Minute, 429, nil, nil},
+		"synced six minutes ago":           {map[string]domain.FeedState{kev: good(6 * time.Minute)}, kev, 5 * time.Minute, 202, []string{kev}, nil},
+		"another feed was synced":          {map[string]domain.FeedState{kev: good(time.Minute)}, epss, 5 * time.Minute, 202, []string{epss}, []string{kev}},
+		"failed a minute ago":              {map[string]domain.FeedState{kev: failed(time.Minute)}, kev, 5 * time.Minute, 202, []string{kev}, nil},
+		"failed a minute ago, good before": {map[string]domain.FeedState{kev: failedAfterGood}, kev, 5 * time.Minute, 202, []string{kev}, nil},
+		"failed five seconds ago":          {map[string]domain.FeedState{kev: failed(5 * time.Second)}, kev, 5 * time.Minute, 429, nil, nil},
+		"all, one of them fresh":           {map[string]domain.FeedState{kev: good(time.Minute)}, "", 5 * time.Minute, 202, []string{epss}, []string{kev}},
+		"no cooldown":                      {map[string]domain.FeedState{kev: good(time.Second)}, kev, 0, 202, []string{kev}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &feedStateStore{MemoryStore: st}
+			for f, s := range tc.states {
+				s.Feed = f
+				store.states = append(store.states, s)
+			}
+			api := query.NewAPIWithAuth(store, enrich.NewFeedStore(), authn)
+			fs := &fakeSyncer{}
+			api.SetFeedSyncer(fs)
+			api.SetFeedSyncCooldown(tc.cooldown)
+			mux := http.NewServeMux()
+			api.RegisterRoutes(mux)
+			req := httptest.NewRequest("POST", "/api/v1/feeds/sync?feed="+tc.ask, nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != tc.code {
+				t.Fatalf("%d %s, want %d", rec.Code, rec.Body, tc.code)
+			}
+			if after, _ := strconv.Atoi(rec.Header().Get("Retry-After")); (tc.code == 429) != (after > 0) || after > 301 {
+				t.Errorf("Retry-After %q", rec.Header().Get("Retry-After"))
+			}
+			for _, f := range tc.with {
+				if !slices.Contains(fs.names, f) {
+					t.Errorf("%s was not handed to the syncer: %v", f, fs.names)
+				}
+			}
+			for _, f := range tc.no {
+				if slices.Contains(fs.names, f) {
+					t.Errorf("%s was handed to the syncer: %v", f, fs.names)
+				}
+			}
+			if tc.ask == "" && !strings.Contains(rec.Body.String(), "Left out") {
+				t.Errorf("the answer does not say what was left out: %s", rec.Body)
+			}
+		})
+	}
+}
 
-	send := func() int {
-		req := httptest.NewRequest("POST", "/api/v1/feeds/sync?feed=cisa_kev", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		return rec.Code
-	}
+// feedStateStore is the memory store with the feed states of a test.
+type feedStateStore struct {
+	*ingest.MemoryStore
+	states []domain.FeedState
+}
 
-	codes := make(chan int, 2)
-	go func() { codes <- send() }()
-	<-bs.started
-	// Second concurrent POST while Start is still running must immediately get 429.
-	codes <- send()
-	close(bs.release)
-
-	c1, c2 := <-codes, <-codes
-	accepted, limited := 0, 0
-	for _, c := range []int{c1, c2} {
-		switch c {
-		case http.StatusAccepted:
-			accepted++
-		case http.StatusTooManyRequests:
-			limited++
-		}
-	}
-	if accepted != 1 || limited != 1 {
-		t.Fatalf("expected one 202 and one 429 for concurrent sync triggers, got %d and %d", c1, c2)
-	}
-
-	// Failed Start must roll back the reserved cooldown timestamp so the next call succeeds.
-	api2 := query.NewAPIWithAuth(st, enrich.NewFeedStore(), authn)
-	fs2 := &blockingSyncer{err: errors.New("boom")}
-	api2.SetFeedSyncer(fs2)
-	mux2 := http.NewServeMux()
-	api2.RegisterRoutes(mux2)
-	post2 := func() int {
-		req := httptest.NewRequest("POST", "/api/v1/feeds/sync?feed=cisa_kev", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		rec := httptest.NewRecorder()
-		mux2.ServeHTTP(rec, req)
-		return rec.Code
-	}
-	if code := post2(); code != http.StatusInternalServerError {
-		t.Fatalf("expected 500 on failed start, got %d", code)
-	}
-	fs2.err = nil
-	if code := post2(); code != http.StatusAccepted {
-		t.Fatalf("expected cooldown rolled back after failed start (202), got %d", code)
-	}
+func (s *feedStateStore) ListFeedStates(context.Context) ([]domain.FeedState, error) {
+	return s.states, nil
 }

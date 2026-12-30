@@ -2,6 +2,9 @@ package lua_test
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -130,5 +133,59 @@ spec:
 	}
 	if len(f1.CWEs) != 2 || f1.CWEs[0] != 89 || f1.CWEs[1] != 79 {
 		t.Errorf("unexpected CWEs: %v", f1.CWEs)
+	}
+}
+
+// runScript runs the body of parse() and returns the title of the finding it emits.
+func runScript(t *testing.T, body string) (string, error) {
+	t.Helper()
+	p, err := lua.NewLuaParserFromSpec("sandbox", []byte("spec:\n  family: x\n  category: sast\n  script: |\n    function parse(input, emit)\n      "+
+		strings.ReplaceAll(body, "\n", "\n      ")+"\n    end\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var title string
+	for f, err := range p.Parse(context.Background(), strings.NewReader("the report"), domain.ParseContext{}) {
+		if err != nil {
+			return title, err
+		}
+		title = f.Title
+	}
+	return title, nil
+}
+
+// A script reads the report it was given and nothing else of the server.
+func TestLuaScriptCannotReachTheHost(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "secret.lua")
+	if err := os.WriteFile(secret, []byte(`return "the secret"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []string{
+		fmt.Sprintf("dofile(%q)", secret), fmt.Sprintf("loadfile(%q)()", secret), fmt.Sprintf("_G.dofile(%q)", secret), fmt.Sprintf("_G['load' .. 'file'](%q)()", secret),
+		"loadstring('return 1')()", "load(function() return nil end)", "require('os').getenv('HOME')", "module('x')", "getfenv(0).dofile('x')",
+		"os.getenv('HOME')", "io.open('/etc/passwd')", "debug.getinfo(1)", "package.loaded.os", "collectgarbage()", "newproxy()", "setfenv(1, {})", "_printregs()",
+	} {
+		if title, err := runScript(t, "emit({title = tostring("+call+")})"); err == nil {
+			t.Errorf("%s ran and gave %q", call, title)
+		}
+	}
+	// The whole list, so that a new version of the interpreter cannot add one unseen.
+	got, err := runScript(t, "local names = {}\nfor k in pairs(_G) do names[#names + 1] = k end\ntable.sort(names)\nemit({title = table.concat(names, ' ')})")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "_G _VERSION assert error getmetatable ipairs json math next pairs parse pcall print rawequal rawget rawset select setmetatable string table tonumber tostring type unpack xpcall"
+	if got != want {
+		t.Errorf("globals of a script:\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestLuaScriptKeepsWhatParsersUse(t *testing.T) {
+	got, err := runScript(t, `print("not in the server's log")
+local ok, why = pcall(error, "e")
+local t = setmetatable({}, {__index = function(_, k) return k end})
+emit({title = table.concat({tostring(ok), t.x, string.upper("a"), tostring(math.max(1, 2)), tostring(tonumber("3")), select(2, "p", "q"), type(json.decode("[]"))}, ",")})`)
+	if err != nil || got != "false,x,A,2,3,q,table" {
+		t.Errorf("%q %v", got, err)
 	}
 }

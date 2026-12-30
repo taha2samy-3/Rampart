@@ -4289,6 +4289,15 @@ export interface paths {
                     };
                 };
                 /** @description Problem (RFC 9457) */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
                 500: {
                     headers: {
                         [name: string]: unknown;
