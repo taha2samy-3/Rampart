@@ -524,6 +524,9 @@ func (s *FeedSyncer) syncOptionalAll(ctx context.Context, cfg FeedConfig, srcs [
 		if !next(src.name) {
 			continue
 		}
+		if src.push && s.nothingPushed(ctx, src.name) {
+			continue
+		}
 		s.begin(src.name)
 		s.markRunning(ctx, src.name)
 		sctx, cancel := s.step(ctx, cfg, src.name)
@@ -544,15 +547,24 @@ func (s *FeedSyncer) syncOptionalAll(ctx context.Context, cfg FeedConfig, srcs [
 	return errs
 }
 
+// nothingPushed says whether a feed waits for its first file, and leaves it at "not synced yet". To say that it synced, with no records,
+// would hide that the plugin never called. The last file is kept, so a feed without one never had one.
+func (s *FeedSyncer) nothingPushed(ctx context.Context, feed string) bool {
+	var has bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM feed_push WHERE feed = $1)`, feed).Scan(&has); err != nil || has {
+		return false // the sync itself reports the error
+	}
+	ctx, cancel := stateCtx(ctx)
+	defer cancel()
+	_, _ = s.pool.Exec(ctx, `UPDATE feed_state SET status = 'idle', last_sync = NULL, first_sync = NULL, error = NULL, queue_position = NULL WHERE feed = $1`, feed)
+	return true
+}
+
 // syncPushed loads the file a feed plugin last pushed (D94). The API checked the token and the whole file before
-// staging it; it is parsed again here, because this is the writer. Nothing staged yet is not an error: the feed's
-// earlier rows stay (the source is in keep).
+// staging it; it is parsed again here, because this is the writer.
 func (s *FeedSyncer) syncPushed(ctx context.Context, src optionalSource) (int, error) {
 	var body []byte
 	err := s.pool.QueryRow(ctx, `SELECT body FROM feed_push WHERE feed = $1`, src.name).Scan(&body)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil
-	}
 	if err != nil {
 		return 0, err
 	}

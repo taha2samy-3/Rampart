@@ -142,6 +142,19 @@ describe('ingest runs', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('lets the keyboard reach the file, and says which one was chosen', async () => {
+    mockFetch({ loggedIn: true, runs: [] });
+    renderApp('/ingestion');
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Upload report' }))[0]!);
+    const file = screen.getByLabelText('Report file');
+    expect(file).not.toHaveClass('hidden'); // display: none takes it out of the Tab order, and jsdom does not know that
+    for (let i = 0; i < 12 && document.activeElement !== file; i++) await userEvent.tab();
+    expect(file).toHaveFocus();
+    await userEvent.upload(file, new File(['{}'], 'semgrep.sarif'));
+    expect(await screen.findByText('semgrep.sarif')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+  });
+
   it('does not offer, in the upload dialog, a parser that cannot run', async () => {
     const parsers = [
       { id: 'cluster:sarif', name: 'sarif Parser', kind: 'parser', version: '1', support_level: 'cluster' as const, description: 'SARIF', unavailable: 'its WASM module is not installed on this server (parsers.delivery in the chart)' },

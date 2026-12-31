@@ -222,7 +222,7 @@ Every parser in Rampart is represented as a CRD resource. `ClusterParser` is clu
 Supported runtimes:
 - `native`: Wraps compiled streaming Go parsers for zero key regression and high throughput.
 - `lua`: Sandboxed in-process Lua scripts via `gopher-lua` (JSON decode/encode, `emit` callback, safe sandboxed environment). `limits.timeoutSeconds` stops a script that works longer (five minutes when not set; saving findings does not count), and `limits.maxMemoryMB` one that makes the memory of the server grow by more (D278).
-- `wasm`: Sandboxed WebAssembly execution via `wazero` for compiled binary filters (WASI stdin -> stdout JSONL). Runs safely in air-gapped / offline enterprise environments with zero network syscalls.
+- `wasm`: Sandboxed WebAssembly execution via `wazero` for compiled binary filters (WASI stdin -> stdout JSONL). Runs safely in air-gapped / offline enterprise environments with zero network syscalls. `limits.maxMemoryMB` (1024 when not set, at most 4095) and `limits.timeoutSeconds` (the 30 minutes of the job when not set) stop one that takes more. One that hangs in a loop is stopped when its report is read for the second time (D285).
 - `mapping`: Declarative CEL mapping expressions.
 
 ```yaml
@@ -284,6 +284,7 @@ spec:
     oci: "registry.internal.local/parsers/proprietary-scanner:1.2.0"
   limits:
     maxMemoryMB: 128
+    timeoutSeconds: 300
   detect:
     filenames: ["proprietary-report.json"]
     probes:
