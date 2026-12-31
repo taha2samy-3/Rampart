@@ -6343,7 +6343,7 @@ Code: `pkg/api/tracker/v1/tracker.proto`, `internal/connectors/tracker_screen.go
 - **What an asset should be tested for is ours**: code for its own faults, its packages and secrets; an image for its packages; an address by a test from outside; a cloud resource for its settings; an SBOM for its packages. Any other asset needs some scan. No standard gives such a list.
 - Of a framework the first 15 broken controls are listed, of an application the first 20 assets. The others are counted.
 - The page of an application still shows every framework that reads it. Only the report leaves out the ones that the application did not ask for.
-- **The version of a tool was never stored**, although the table of runs had a column for it. It is stored now, from `scanner_version` of the findings. Of [the parsers](https://github.com/Rampart-Aspm/parsers) only SARIF, Semgrep, GitLab and Trivy Operator give it, and only in a finding: a report without findings has no version, nor has one that names its version after the results.
+- **The version of a tool was never stored**, although the table of runs had a column for it. It is stored now, from `scanner_version` of the findings. Of [the parsers](https://github.com/Rampart-Aspm/parsers) only SARIF, Semgrep, GitLab and Trivy Operator give it, and only in a finding: a report without findings has no version, nor has one that names its version after the results. (D286 changed this.)
 - No standard that was read gives a layout for such a report. The order, the charts and the review lines are ours.
 - A day in the chart is counted with the band that a finding has now, as on the overview.
 - The report is in English. Names in other languages are written as they are.
@@ -6388,3 +6388,38 @@ Code: `internal/report/{pages,charts,table,method,points,tools,frameworks,pdf}.g
 Code: `internal/integrations/wasm/{limits,parser}.go`, `internal/integrations/careful.go`, `internal/ingest/processor.go`. Tests: `internal/integrations/wasm/{limits,clock}_test.go`, with modules that are made byte by byte, `internal/ingest/interrupted_test.go`, `internal/store/feed_push_test.go` and `ingestion.test.tsx`.
 
 **Source.** The source of wazero v1.12.0: `RuntimeConfig.WithCloseOnContextDone`, and `internal/engine/wazevo/frontend/lower.go`, where each loop calls the check.
+
+## D286: a report says which version of the tool made it, and a Lua parser can say all that a WASM parser can (2026-12-31)
+
+**Context.** The report of D284 has a column for the version of each tool, and it was mostly empty: a parser could give the version only in a finding, so a report without findings had none, nor had one that writes the version after the results. While the parsers were changed for that (parsers #8), four of them turned out to lose the place of every finding. That was found in November (docs/34 F9) and never fixed.
+
+| Fault | What it did |
+|---|---|
+| The host of the Lua parsers read `file` and `url`, but not `location`, in which Bandit, Nuclei, ZAP and Generic JSON gave the place. It also dropped the version, the name of the rule, the CVSS vector and what the tool calls the severity, without a word. | The place is a part of what tells findings apart. **One rule in ten files was one finding**, and it was closed only when the last of the ten was gone. |
+| A severity that Rampart does not know became "medium". | A guess that looked like the word of the tool. |
+| A table that holds itself, given to `emit` or `json.encode`, was followed without end. | Go cannot catch a stack that is full: **one mistake in a script stopped the server.** |
+
+| Decision | Why |
+|---|---|
+| `ParseContext.Scanner` gets the version next to the name of the tool, and a module writes `{"__scanner": "grype", "version": "0.80.0"}`. | The line is written at the end, when the parser has seen all, and also when there are no findings. An older server ignores the field, and an older module does not write it, so either can be upgraded first. |
+| A run has a version only when one tool, with one version, is named by the findings and by that line together. | A run has room for one. As in D284. |
+| The host of the Lua parsers reads the table as a WASM parser's line is read: the same fields, by the same names, from the same type. | Two lists of fields drifted apart once. A test fails when the contract gains a field that a script cannot give. |
+| The flat names stay. What `location` says comes first. | Scripts that exist use them. |
+| A field of the wrong kind is an error of that record, and the finding is not taken. The error names the field and never the value. | A finding with a wrong place is another finding. With an error the report closes nothing (D13). A report can hold secrets. |
+| A number is taken as text where text is asked for, and `"CWE-89"` as 89. | Reports write ids of rules as numbers, and that is no mistake of a script. |
+| An unknown severity is "unknown". Only when nothing is said it is "medium", as for a WASM parser. | See above. |
+| A script can name the tool: `scanner(family, version)`. | A Lua parser whose report was clean could not say whose findings are gone. |
+| **The four parsers are WASM modules now**, from the Go parsers that Rampart had before them. No default parser is a script. | They keep what the scripts lost, they run in a memory of their own, and there is one kind of parser to test. Lua stays for parsers that somebody writes for themselves. |
+
+**On upgrade.**
+- **Findings of Bandit, Nuclei, ZAP and Generic JSON are new**, one for each place, and the old ones close with the next report. Decisions on the old ones do not pass over: one of them stood for many places, and nobody can say for which it was meant. The same is true for a Lua parser of your own that gives `location`.
+- The four need their module images. `values-parsers-v1.yaml` and `values-parsers-v1-init.yaml` have them. With a table of your own, add them or switch the four parsers off.
+- A script that gave a field the wrong kind lost that field silently. Now the run shows an error.
+
+**Limits.**
+- actionlint, Bandit, ESLint, Gitleaks, kube-bench, Nuclei, policy reports, Snyk, SonarQube and TruffleHog do not write their version in the report, so it is not known.
+- No report that was made for this by a running tool was read. The parsers were tested with published examples and with the formats in the source of the tools.
+
+No migration.
+
+Code: `internal/domain/contract.go`, `internal/integrations/wasm/parser.go`, `internal/integrations/lua/{finding,parser}.go`, `internal/ingest/processor.go`, `deploy/helm/rampart/values*.yaml`, `.github/parser-modules.env`. Tests: `internal/integrations/lua/finding_test.go`, `internal/integrations/wasm/parser_test.go`, `internal/ingest/named_scanner_test.go`. The four old scripts were run on the reports of the parsers repository before and after: no finding had a place before, and all that the reports give have one now.

@@ -24,18 +24,20 @@ Following the **"All Come In Front Door"** architectural principle (docs/29, D12
 | 12 | **`checkov`** | `wasm` | IaC | Bridgecrew Checkov JSON (v2.x, v3.x) | `*checkov*.json` \| `check_type`, `results` |
 | 13 | **`snyk`** | `wasm` | SCA | Snyk CLI Test JSON (Snyk 1.x+) | `*snyk*.json` \| `vulnerabilities`, `packageManager` |
 | 14 | **`kubebench`** | `wasm` | Compliance | kube-bench CIS JSON (CIS 1.5 - 1.8+) | `*kube-bench*.json` \| `Controls`, `tests` |
-| 15 | **`prowler`** | `wasm` | CSPM | Prowler v3 / v4 JSON & OCSF | `*prowler*.json` \| `CheckID`, `ServiceName` |
+| 15 | **`prowler`** | `wasm` | CSPM | Prowler v3 JSON, v4 and later `json-ocsf` | `*prowler*.json` \| `CheckID`, `ServiceName` |
 | 16 | **`gitlab`** | `wasm` | SAST / DAST | GitLab Security Report Schemas 14.x, 15.x | `gl-*-report*.json` \| `scan`, `vulnerabilities` |
 | 17 | **`dependencycheck`** | `wasm` | SCA | OWASP Dependency-Check JSON Schema 1.1 | `*dependency-check*.json` \| `reportSchema: 1.1` |
-| 18 | **`bandit`** | `lua` | SAST | PyCQA Bandit JSON (Bandit 1.6+) | `*bandit*.json` \| `results`, `metrics` |
-| 19 | **`zap`** | `lua` | DAST | OWASP ZAP 2.x JSON Report | `*zap*.json` \| `site`, `@programName: ZAP` |
-| 20 | **`nuclei`** | `lua` | DAST | ProjectDiscovery Nuclei JSONL (v2, v3) | `*nuclei*.json*` \| `template-id`, `info` |
-| 21 | **`genericjson`**| `lua` | Generic | Rampart Generic v1 / DefectDojo Generic | `*generic*.json` \| `findings`, `rampart-generic` |
+| 18 | **`bandit`** | `wasm` | SAST | PyCQA Bandit JSON (Bandit 1.6+) | `*bandit*.json` \| `results`, `metrics` |
+| 19 | **`zap`** | `wasm` | DAST | OWASP ZAP 2.x JSON Report | `*zap*.json` \| `site`, `@programName: ZAP` |
+| 20 | **`nuclei`** | `wasm` | DAST | ProjectDiscovery Nuclei JSONL (v2, v3) | `*nuclei*.json*` \| `template-id`, `info` |
+| 21 | **`genericjson`**| `wasm` | Generic | Rampart Generic v1 / DefectDojo Generic | `*generic*.json` \| `findings`, `rampart-generic` |
 | 22 | **`trivyoperator`** | `wasm` | SCA / IaC / Secret | Trivy Operator resources of `aquasecurity.github.io/v1alpha1` | read in the cluster (D236) \| `aquasecurity.github.io/` |
 | 23 | **`policyreport`** | `wasm` | Compliance | `PolicyReport` of `wgpolicyk8s.io`, `Report` of `openreports.io` | read in the cluster (D236) \| `wgpolicyk8s.io/`, `openreports.io/` |
 | 24 | **`sonarqube`** | `wasm` | SAST | SonarQube Server and Cloud, pages of the Web API (issues and hotspots); the commands are in the README of the parsers | `*sonar*` \| `paging`, `issues` or `hotspots` |
 | 25 | **`actionlint`** | `wasm` | SAST / Secret | actionlint JSON, one array or one object a line (tested with 1.7.12) | `*actionlint*` \| `filepath`, `kind` |
 | 26 | **`eslint`** | `wasm` | SAST / Secret | ESLint `json` and `json-with-metadata` (tested with ESLint 10) | `*eslint*` |
+
+The version of the tool is shown where the report has it (D286): SARIF, Semgrep, GitLab, Grype, Trivy since 0.69, Checkov, Dependency-Check, Prowler since 4, Trivy Operator, ZAP and Generic JSON.
 
 ---
 
@@ -170,8 +172,8 @@ Following the **"All Come In Front Door"** architectural principle (docs/29, D12
 
 ### 15. Prowler (`parsers/wasm/prowler`)
 - **Documentation**: [Prowler Cloud Security](https://github.com/prowler-cloud/prowler)
-- **Supported Versions**: Prowler v3.x and v4.x JSON / OCSF formats.
-- **Generation Command**: `prowler aws --json -M prowler.json`
+- **Supported Versions**: JSON of Prowler v3, and `json-ocsf` of v4 and later. The ASFF format is not read.
+- **Generation Command**: `prowler aws -M json-ocsf` (v4 and later), `prowler aws -M json` (v3)
 - **Extracted Fields**:
   - `CheckID`, `CheckTitle`, `Status == "FAIL"`, `Severity`, `ServiceName`, `Region`, `ResourceId`, `ResourceArn`, `Remediation`
 
@@ -189,28 +191,28 @@ Following the **"All Come In Front Door"** architectural principle (docs/29, D12
 - **Extracted Fields**:
   - `dependencies[].fileName`, `filePath`, `packages[].id` (purl), `vulnerabilities[].name`, `severity`, `cvssv3`, `cwes`
 
-### 18. Bandit (`parsers/lua/bandit`)
+### 18. Bandit (`parsers/wasm/bandit`)
 - **Documentation**: [PyCQA Bandit Documentation](https://bandit.readthedocs.io/)
 - **Supported Versions**: Bandit 1.6.x through latest 1.8.x.
 - **Generation Command**: `bandit -r . -f json -o bandit.json`
 - **Extracted Fields**:
   - `results[].test_id` -> `rule_id`, `issue_text` -> `title`, `filename`, `line_number`, `issue_severity`, `issue_cwe.id`
 
-### 19. OWASP ZAP (`parsers/lua/zap`)
+### 19. OWASP ZAP (`parsers/wasm/zap`)
 - **Documentation**: [ZAP Report Generation](https://www.zaproxy.org/docs/desktop/addons/report-generation/)
 - **Supported Versions**: OWASP ZAP 2.11.x through latest 2.16.x JSON reports.
 - **Generation Command**: `zap-cli report -f json -o zap.json` or ZAP Automation Framework JSON report.
 - **Extracted Fields**:
   - `site[].alerts[]`: `pluginId`, `alert` (title), `riskdesc`, `cweid`, `instances[].uri`, `instances[].param`, `instances[].method`
 
-### 20. ProjectDiscovery Nuclei (`parsers/lua/nuclei`)
+### 20. ProjectDiscovery Nuclei (`parsers/wasm/nuclei`)
 - **Documentation**: [Nuclei Documentation](https://docs.projectdiscovery.io/tools/nuclei/)
 - **Supported Versions**: Nuclei v2.x and v3.x JSONL output.
 - **Generation Command**: `nuclei -u https://example.com -jsonl -o nuclei.jsonl`
 - **Extracted Fields**:
   - `template-id`, `info.name`, `info.severity`, `info.classification.cwe-id`, `matched-at` -> `location.web.normalized_url`
 
-### 21. Rampart / DefectDojo Generic (`parsers/lua/genericjson`)
+### 21. Rampart / DefectDojo Generic (`parsers/wasm/genericjson`)
 - **Documentation**: [Rampart Generic Findings Import (docs/25 §4) & DefectDojo Generic Format](docs/25-integration-contracts.md)
 - **Supported Formats**: `rampart-generic/v1` and DefectDojo Generic Findings JSON.
 - **Extracted Fields**:

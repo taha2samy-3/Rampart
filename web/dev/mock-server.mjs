@@ -280,22 +280,22 @@ const PARSERS = (() => {
     };
   };
   return [
-    p('cluster:bandit', 'bandit Parser', 'report', 'lua', { category: 'sast', last_run: { id: RUNS[3].id, status: 'completed_with_errors', at: ago(26) }, last_success: ago(26) }),
+    p('cluster:bandit', 'bandit Parser', 'report', 'wasm', { category: 'sast', last_run: { id: RUNS[3].id, status: 'completed_with_errors', at: ago(26) }, last_success: ago(26) }),
     p('cluster:checkov', 'checkov Parser', 'report', 'wasm', { category: 'iac' }),
     p('cluster:dependencycheck', 'dependencycheck Parser', 'report', 'wasm', { category: 'sca' }),
-    p('cluster:genericjson', 'genericjson Parser', 'report', 'lua', { category: 'sast' }),
+    p('cluster:genericjson', 'genericjson Parser', 'report', 'wasm', { category: 'sast' }),
     p('cluster:gitlab', 'gitlab Parser', 'report', 'wasm', { category: 'sast' }),
     p('cluster:gitleaks', 'gitleaks Parser', 'report', 'wasm', { category: 'secrets' }),
     p('cluster:grype', 'grype Parser', 'report', 'wasm', { category: 'sca' }),
     p('cluster:kubebench', 'kubebench Parser', 'report', 'wasm', { category: 'compliance' }),
-    p('cluster:nuclei', 'nuclei Parser', 'report', 'lua', { category: 'dast' }),
+    p('cluster:nuclei', 'nuclei Parser', 'report', 'wasm', { category: 'dast' }),
     p('cluster:prowler', 'prowler Parser', 'report', 'wasm', { category: 'compliance' }),
     p('cluster:sarif', 'sarif Parser', 'report', 'wasm', { category: 'sast', version: '2.1.0', last_run: { id: RUNS[1].id, status: 'completed', at: ago(1) }, last_success: ago(1) }),
     p('cluster:semgrep', 'semgrep Parser', 'report', 'wasm', { category: 'sast', last_run: { id: RUNS[0].id, status: 'completed', at: ago(1) }, last_success: ago(1) }),
     p('cluster:snyk', 'snyk Parser', 'report', 'wasm', { category: 'sca' }),
     p('cluster:trivy', 'trivy Parser', 'report', 'wasm', { category: 'sca' }),
     p('cluster:trufflehog', 'trufflehog Parser', 'report', 'wasm', { category: 'secrets' }),
-    p('cluster:zap', 'zap Parser', 'report', 'lua', { category: 'dast' }),
+    p('cluster:zap', 'zap Parser', 'report', 'wasm', { category: 'dast' }),
     p('mapping:pip-audit', 'pip-audit (Declarative)', 'report', 'mapping', { support_level: 'community', origin: 'tenant', category: 'sca', description: 'Declarative mapping parser for pip-audit.' }),
     // Like Go (internal/query/parsers.go): a parser package that failed to compile is listed as refused, with its error.
     p('mapping:acme-dast', 'acme-dast', 'report', 'mapping', { support_level: 'community', origin: 'tenant', category: 'dast', status: 'refused',

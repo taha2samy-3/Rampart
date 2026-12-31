@@ -21,7 +21,7 @@ modules=$(OUT="$work/wasm" "$root/hack/test-modules.sh" "$parsers" "$sbom")
 
 # keep .gitkeep, replace the rest
 find "$here/parsers" "$here/wasm" -mindepth 1 ! -name .gitkeep -delete
-for f in "$parsers"/wasm/*/parser.yaml "$parsers"/lua/*/parser.yaml "$sbom"/wasm/*/parser.yaml; do
+for f in "$parsers"/wasm/*/parser.yaml "$sbom"/wasm/*/parser.yaml; do
   [[ -f "$f" ]] || continue
   cp "$f" "$here/parsers/$(basename "$(dirname "$f")").yaml"
 done

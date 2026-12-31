@@ -169,7 +169,8 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 		TenantID: run.TenantID, ScanSourceID: run.ScanSourceID, ScannerFamily: parserID, Track: run.Track, UploadContext: run.Context,
 		RecordError: recs.add,
 	}
-	named := namedScanners(&parseCtx)
+	var version toolVersion
+	named := namedScanners(&parseCtx, &version)
 	fams := map[string]*famState{}
 	var order []string
 	var stats domain.IngestStats
@@ -223,14 +224,13 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	}
 	reader := bufio.NewReaderSize(scrubNUL(io.LimitReader(rc, p.maxReport+1)), 256<<10)
 	var parseErr error
-	var version toolVersion
 	for raw, perr := range pp.Parser.Parse(ctx, reader, parseCtx) {
 		if perr != nil {
 			parseErr = perr
 			break
 		}
 		stats.Parsed++
-		version.saw(raw)
+		version.saw(firstNonEmpty(raw.ScannerFamily, parserFamily(parserID)), raw.ScannerVersion)
 		if raw.Category == domain.CategorySecret {
 			run.HoldsSecrets = true // its raw report names the secret, so it is kept for less time (D53)
 		}
@@ -1020,7 +1020,8 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 	parserID := pp.Parser.Descriptor().ID
 	recs := &recordErrors{}
 	parseCtx := domain.ParseContext{TenantID: run.TenantID, ScanSourceID: run.ScanSourceID, ScannerFamily: parserID, Track: run.Track, UploadContext: run.Context, RecordError: recs.add}
-	named := namedScanners(&parseCtx)
+	var version toolVersion
+	named := namedScanners(&parseCtx, &version)
 
 	var stats domain.IngestStats
 	var results []*domain.IngestRunResult
@@ -1085,14 +1086,13 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 	}
 	reader := bufio.NewReaderSize(io.LimitReader(rc, p.maxReport+1), 256<<10)
 	var parseErr error
-	var version toolVersion
 	for raw, perr := range pp.Parser.Parse(ctx, reader, parseCtx) {
 		if perr != nil {
 			parseErr = perr
 			break
 		}
 		stats.Parsed++
-		version.saw(raw)
+		version.saw(firstNonEmpty(raw.ScannerFamily, parserFamily(parserID)), raw.ScannerVersion)
 		if raw.Category == domain.CategorySecret {
 			run.HoldsSecrets = true
 		}
@@ -1202,11 +1202,16 @@ func stagedRecord(raw domain.RawFinding, family string, fp normalize.Fingerprint
 	}
 }
 
-// namedScanners asks the parser for the family of each tool whose results the report holds, and gives the list it fills (D226).
-func namedScanners(pc *domain.ParseContext) *[]string {
+// namedScanners asks the parser for the family of each tool whose results the report holds, and gives the list it fills (D226). What is
+// said there about the version of the tool goes to version (D286).
+func namedScanners(pc *domain.ParseContext, version *toolVersion) *[]string {
 	named := &[]string{}
-	pc.Scanner = func(family string) {
-		if family = strings.TrimSpace(family); family != "" && !slices.Contains(*named, family) {
+	pc.Scanner = func(family, says string) {
+		if family = strings.TrimSpace(family); family == "" {
+			return
+		}
+		version.saw(family, strings.TrimSpace(says))
+		if !slices.Contains(*named, family) {
 			*named = append(*named, family)
 		}
 	}
@@ -1222,18 +1227,18 @@ func parserFamily(parserID string) string {
 	return parserID
 }
 
-// toolVersion is the version of the tool that made a report, from what its parser says about each finding.
+// toolVersion is the version of the tool that made a report, from what its parser says about each tool and each finding.
 type toolVersion struct {
 	seen, several bool
 	value, family string
 }
 
-func (v *toolVersion) saw(f domain.RawFinding) {
+func (v *toolVersion) saw(family, version string) {
 	if !v.seen {
-		v.seen, v.value, v.family = true, f.ScannerVersion, f.ScannerFamily
+		v.seen, v.value, v.family = true, version, family
 	}
-	v.several = v.several || f.ScannerFamily != v.family || f.ScannerVersion != "" && v.value != "" && f.ScannerVersion != v.value
-	v.value = firstNonEmpty(v.value, f.ScannerVersion)
+	v.several = v.several || family != v.family || version != "" && v.value != "" && version != v.value
+	v.value = firstNonEmpty(v.value, version)
 }
 
 // one is empty when the report holds the results of several tools: a run has room for one version, and it would be told of all of them.

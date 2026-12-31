@@ -70,7 +70,7 @@ func TestBlindServerDetectsAndReadsRealReportsFromWhatTheStoreHolds(t *testing.T
 		{"gitleaks/repo-8.18.json", "cluster:gitleaks", true},
 		{"sarif/semgrep.sarif", "cluster:sarif", true},
 		{"gitlab/gl-sast-report-15.json", "cluster:gitlab", true},
-		{"genericjson/rampart-generic-v1.json", "cluster:genericjson", true}, // lua
+		{"genericjson/rampart-generic-v1.json", "cluster:genericjson", true},
 		{"actionlint/workflows-1.7.12.json", "cluster:actionlint", true},
 		{"eslint/with-metadata-10.json", "cluster:eslint", true},
 		{"sonarqube/two-searches-cloud.json", "cluster:sonarqube", true},

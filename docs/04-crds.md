@@ -222,6 +222,10 @@ Every parser in Rampart is represented as a CRD resource. `ClusterParser` is clu
 Supported runtimes:
 - `native`: Wraps compiled streaming Go parsers for zero key regression and high throughput.
 - `lua`: Sandboxed in-process Lua scripts via `gopher-lua` (JSON decode/encode, `emit` callback, safe sandboxed environment). `limits.timeoutSeconds` stops a script that works longer (five minutes when not set; saving findings does not count), and `limits.maxMemoryMB` one that makes the memory of the server grow by more (D278).
+  - A script defines `parse(input, emit, scanner)`. `emit(finding)` takes a table with the fields of a finding under the names that a WASM parser writes: `rule_id`, `rule_name`, `rule_description`, `title`, `description`, `severity`, `tool_severity`, `category`, `scanner_family`, `scanner_name`, `scanner_version`, `tool_record_id`, `cwes`, `vuln_ids`, `cvss_vector`, `secret_value`, `secret_verified`, `vex`, `attributes`, `raw_payload` and `location` with `code`, `package`, `web`, `resource` and `image` (D286). The names are those of `internal/domain/contract.go` and `location.go`.
+  - A place can be written flat too: `file` (or `path`), `line`, `end_line`, `snippet`; `purl`, `package`, `installed_version`, `fixed_version`; `url`, `method`, `param`; and `cve`.
+  - A field of the wrong kind, such as a text for a line number, makes that finding an error of the run. The other findings are read, and the report closes nothing.
+  - `scanner(family, version)` names a tool whose results were read to the end, also when it found nothing. Without it a report without findings closes only what has the parser's own name.
 - `wasm`: Sandboxed WebAssembly execution via `wazero` for compiled binary filters (WASI stdin -> stdout JSONL). Runs safely in air-gapped / offline enterprise environments with zero network syscalls. `limits.maxMemoryMB` (1024 when not set, at most 4095) and `limits.timeoutSeconds` (the 30 minutes of the job when not set) stop one that takes more. One that hangs in a loop is stopped when its report is read for the second time (D285).
 - `mapping`: Declarative CEL mapping expressions.
 
@@ -243,12 +247,11 @@ spec:
     probes:
       - jsonHasKeys: ["runs"]
 ---
-# Example 2: Namespaced custom Lua parser
-apiVersion: rampart.aspm.dev/v1beta1
-kind: Parser
+# Example 2: a Lua parser of your own, for every tenant
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterParser
 metadata:
   name: custom-linter
-  namespace: team-payments
 spec:
   version: "1.0.0"
   family: custom-linter
@@ -257,17 +260,17 @@ spec:
   detect:
     filenames: ["*linter*.json"]
   script: |
-    function parse(input, emit)
+    function parse(input, emit, scanner)
       local report = json.decode(input)
       for _, item in ipairs(report.results or {}) do
         emit({
           rule_id = item.check_id,
           title = item.message,
-          severity = item.level or "HIGH",
-          file = item.path,
-          line = item.start_line
+          severity = item.level,
+          location = {code = {file_path = item.path, start_line = item.start_line}}
         })
       end
+      scanner("custom-linter", report.version)
     end
 ---
 # Example 3: Air-Gapped Sandboxed WASM parser (OCI artifact)
