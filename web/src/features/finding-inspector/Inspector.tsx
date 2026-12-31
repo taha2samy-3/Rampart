@@ -42,7 +42,7 @@ export function Inspector({ row, loading, onTriage, onAccept, onEdit }: { row: F
 
       <FindingFacts row={row} />
 
-      <TicketsOfFinding findingId={f.id} version={f.version} canAsk={!!onTriage && isOpen(f.state)} />
+      <TicketsOfFinding findingId={f.id} version={f.version} owner={f.owner} canAsk={!!onTriage && isOpen(f.state)} canWork={!!onTriage} />
       <CampaignsOfFinding findingId={f.id} />
       <RunsIn findingId={f.id} />
 

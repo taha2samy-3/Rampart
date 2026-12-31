@@ -3092,7 +3092,7 @@ func (s *PostgresStore) ReserveAction(ctx context.Context, tenantID, policyID, f
 			VALUES ($1, $2, $3, $4, NOW(), 'reserved', NOW(), NOW())
 			ON CONFLICT (tenant_id, policy_id, finding_id, action) DO UPDATE
 			SET status = 'reserved', attempts = 0, last_error = NULL, called_at = NULL, created_at = NOW(), next_attempt_at = NOW(), updated_at = NOW()
-			WHERE action_ledger.status = 'skipped' AND action_ledger.last_error = $5
+			WHERE action_ledger.status = 'skipped' AND (action_ledger.last_error = $5 OR `+wasClosed+`)
 		`, tenantID, policyID, findingID, action, domain.TicketSkipNotOpen)
 		if err != nil {
 			return err

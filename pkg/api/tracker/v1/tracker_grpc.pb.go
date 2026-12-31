@@ -27,6 +27,8 @@ const (
 	TrackerService_Comment_FullMethodName          = "/rampart.tracker.v1.TrackerService/Comment"
 	TrackerService_Close_FullMethodName            = "/rampart.tracker.v1.TrackerService/Close"
 	TrackerService_Reopen_FullMethodName           = "/rampart.tracker.v1.TrackerService/Reopen"
+	TrackerService_FindTicket_FullMethodName       = "/rampart.tracker.v1.TrackerService/FindTicket"
+	TrackerService_Assign_FullMethodName           = "/rampart.tracker.v1.TrackerService/Assign"
 	TrackerService_ParseWebhook_FullMethodName     = "/rampart.tracker.v1.TrackerService/ParseWebhook"
 	TrackerService_PollStates_FullMethodName       = "/rampart.tracker.v1.TrackerService/PollStates"
 	TrackerService_Describe_FullMethodName         = "/rampart.tracker.v1.TrackerService/Describe"
@@ -63,6 +65,11 @@ type TrackerServiceClient interface {
 	Close(ctx context.Context, in *CloseRequest, opts ...grpc.CallOption) (*CloseResponse, error)
 	// Reopen opens a closed ticket again. A container that answers UNIMPLEMENTED gets a new ticket instead (D281).
 	Reopen(ctx context.Context, in *ReopenRequest, opts ...grpc.CallOption) (*ReopenResponse, error)
+	// FindTicket finds a ticket that is on the platform already, from what a person typed or pasted: its key, its number or its address. It finds
+	// only what this connection works with: its own project and the places of the request (D292).
+	FindTicket(ctx context.Context, in *FindTicketRequest, opts ...grpc.CallOption) (*FindTicketResponse, error)
+	// Assign gives a ticket to a person, or to nobody. It assigns only an account it is certain of (D292).
+	Assign(ctx context.Context, in *AssignRequest, opts ...grpc.CallOption) (*AssignResponse, error)
 	// ParseWebhook proves that a message came from the platform and says which ticket it is about. Rampart does not act on the rest of the
 	// answer: it reads that ticket again with PollStates (D287).
 	ParseWebhook(ctx context.Context, in *ParseWebhookRequest, opts ...grpc.CallOption) (*ParseWebhookResponse, error)
@@ -172,6 +179,26 @@ func (c *trackerServiceClient) Reopen(ctx context.Context, in *ReopenRequest, op
 	return out, nil
 }
 
+func (c *trackerServiceClient) FindTicket(ctx context.Context, in *FindTicketRequest, opts ...grpc.CallOption) (*FindTicketResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FindTicketResponse)
+	err := c.cc.Invoke(ctx, TrackerService_FindTicket_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *trackerServiceClient) Assign(ctx context.Context, in *AssignRequest, opts ...grpc.CallOption) (*AssignResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AssignResponse)
+	err := c.cc.Invoke(ctx, TrackerService_Assign_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *trackerServiceClient) ParseWebhook(ctx context.Context, in *ParseWebhookRequest, opts ...grpc.CallOption) (*ParseWebhookResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ParseWebhookResponse)
@@ -269,6 +296,11 @@ type TrackerServiceServer interface {
 	Close(context.Context, *CloseRequest) (*CloseResponse, error)
 	// Reopen opens a closed ticket again. A container that answers UNIMPLEMENTED gets a new ticket instead (D281).
 	Reopen(context.Context, *ReopenRequest) (*ReopenResponse, error)
+	// FindTicket finds a ticket that is on the platform already, from what a person typed or pasted: its key, its number or its address. It finds
+	// only what this connection works with: its own project and the places of the request (D292).
+	FindTicket(context.Context, *FindTicketRequest) (*FindTicketResponse, error)
+	// Assign gives a ticket to a person, or to nobody. It assigns only an account it is certain of (D292).
+	Assign(context.Context, *AssignRequest) (*AssignResponse, error)
 	// ParseWebhook proves that a message came from the platform and says which ticket it is about. Rampart does not act on the rest of the
 	// answer: it reads that ticket again with PollStates (D287).
 	ParseWebhook(context.Context, *ParseWebhookRequest) (*ParseWebhookResponse, error)
@@ -321,6 +353,12 @@ func (UnimplementedTrackerServiceServer) Close(context.Context, *CloseRequest) (
 }
 func (UnimplementedTrackerServiceServer) Reopen(context.Context, *ReopenRequest) (*ReopenResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Reopen not implemented")
+}
+func (UnimplementedTrackerServiceServer) FindTicket(context.Context, *FindTicketRequest) (*FindTicketResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method FindTicket not implemented")
+}
+func (UnimplementedTrackerServiceServer) Assign(context.Context, *AssignRequest) (*AssignResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Assign not implemented")
 }
 func (UnimplementedTrackerServiceServer) ParseWebhook(context.Context, *ParseWebhookRequest) (*ParseWebhookResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ParseWebhook not implemented")
@@ -508,6 +546,42 @@ func _TrackerService_Reopen_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TrackerService_FindTicket_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FindTicketRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TrackerServiceServer).FindTicket(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TrackerService_FindTicket_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TrackerServiceServer).FindTicket(ctx, req.(*FindTicketRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TrackerService_Assign_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AssignRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TrackerServiceServer).Assign(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TrackerService_Assign_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TrackerServiceServer).Assign(ctx, req.(*AssignRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _TrackerService_ParseWebhook_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ParseWebhookRequest)
 	if err := dec(in); err != nil {
@@ -672,6 +746,14 @@ var TrackerService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Reopen",
 			Handler:    _TrackerService_Reopen_Handler,
+		},
+		{
+			MethodName: "FindTicket",
+			Handler:    _TrackerService_FindTicket_Handler,
+		},
+		{
+			MethodName: "Assign",
+			Handler:    _TrackerService_Assign_Handler,
 		},
 		{
 			MethodName: "ParseWebhook",

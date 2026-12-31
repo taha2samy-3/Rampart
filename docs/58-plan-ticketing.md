@@ -76,7 +76,7 @@ Both give the same operations. A container says in `GetMetadata` which ones it h
 | assign by e-mail | no | A ticket without a person |
 | webhook | no | Read every ten minutes |
 
-Changes to the contract only add: `assignee_email`, `team`, `destination` and `due_date` on the issue; `Reopen` and `Assign`; `category`, `reason` and `assignee_email` in the state; `max_title` and the operations in the metadata; the answer of create says whether the person was found. A container of today keeps working. The secrets of the tenant are sent with a webhook too, because a container has to read the ticket.
+Changes to the contract only add: `assignee_email`, `team`, `destination` and `due_date` on the issue; `Reopen`, `FindTicket` and `Assign`; `category`, `reason` and `assignee_email` in the state; `max_title` and the operations in the metadata; the answer of create says whether the person was found. A container of today keeps working. The secrets of the tenant are sent with a webhook too, because a container has to read the ticket.
 
 **The person.** Rampart sends an e-mail and the container finds the account (agreed 2026-12-25). It assigns only when it is certain.
 
@@ -345,7 +345,7 @@ The owner asked for the screen first, so 3 and 4 are built before 2. What of the
 | 2. The way back (built, D287) | Readings, webhook, the rules for people, Jira Cloud and Data Center, GitHub | A ticket closed on the platform reaches the finding, by webhook and without one |
 | 3. The contract of the screen | `Describe`, `Lookup`, `Preview`, `Act`, `tracker_mapping`, owner and team | Every case of the person and every mapping has a test |
 | 4. The screens | Section 8, after the pictures are agreed | Jira is set up without a key typed. Browser tests, dark, phone, keyboard |
-| 5. Tickets where people work (open: built, D291) | Finding, list, group, application: open, link, comment, assign, for many too | The same operations work from the finding, the list and the API |
+| 5. Tickets where people work (built, D291 and D292) | Finding, list, group, application: open, link, comment, assign, for many too | The same operations work from the finding, the list and the API |
 | 6. Any platform | The YAML package gets the same operations, a test any container can run, a GitLab container | GitLab gets its screen without a line changed in the web app |
 | 7. Real accounts | A free Jira Cloud site, and Rampart itself with a GitHub repository | What differs from the documentation is corrected |
 

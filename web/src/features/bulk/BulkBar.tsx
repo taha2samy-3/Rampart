@@ -6,6 +6,7 @@ import type { BulkResult, FindingState, TriageBody } from '@/api/types';
 import { Button, Dialog, DialogClose, DialogContent, Input, ProblemMessage, Select } from '@/components';
 import { CampaignForm } from '@/features/campaigns/CampaignForm';
 import { AskForTickets } from '@/features/tickets/AskForTickets';
+import { LinkTicketForm } from '@/features/tickets/TicketHands';
 import { TeamInput } from '@/features/triage/TeamInput';
 import { splitTags } from '@/features/triage/EditDialog';
 import { JUSTIFICATIONS } from '@/lib/triage';
@@ -46,8 +47,10 @@ export function BulkBar({
   const [open, setOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [linking, setLinking] = useState(false);
   const trackers = useQuery({ queryKey: qk.tickets.trackers(), queryFn: ({ signal }) => listTicketTrackers(signal), enabled: canTriage, retry: false });
-  const connection = trackers.data?.states.find((s) => s.active)?.connector;
+  const tracker = trackers.data?.states.find((s) => s.active);
+  const connection = tracker?.connector;
   const count = all ? (total ?? ids.length) : ids.length;
   return (
     <div role="region" aria-label={t('bulk.action')} className="flex flex-wrap items-center gap-2 border-t border-rule bg-chrome px-3 py-2 text-15">
@@ -60,6 +63,7 @@ export function BulkBar({
       <span className="flex-1" />
       {canCampaign && <Button onClick={() => setStarting(true)}>{t('campaign.startOne')}</Button>}
       {canTriage && connection && <Button onClick={() => setAsking(true)}>{t('ticketing.ask.action')}</Button>}
+      {canTriage && connection && tracker?.can_find && <Button onClick={() => setLinking(true)}>{t('ticketing.link.action')}</Button>}
       {canTriage && <Button variant="primary" onClick={() => setOpen(true)}>{t('bulk.action')}</Button>}
       <Button onClick={onClear}>{t('bulk.clear')}</Button>
       <Dialog open={starting} onOpenChange={setStarting}>
@@ -77,6 +81,17 @@ export function BulkBar({
             closeLabel={t('common.close')}
           >
             <AskForTickets target={all ? { q } : { ids }} count={count} onDone={() => { setAsking(false); onClear(); }} />
+          </DialogContent>
+        )}
+      </Dialog>
+      <Dialog open={linking} onOpenChange={setLinking}>
+        {linking && connection && (
+          <DialogContent
+            title={all ? t('ticketing.link.titleAll') : t('ticketing.link.title', { count })}
+            description={t('ticketing.link.description', { connection })}
+            closeLabel={t('common.close')}
+          >
+            <LinkTicketForm target={all ? { q } : { ids }} onDone={() => { setLinking(false); onClear(); }} />
           </DialogContent>
         )}
       </Dialog>
@@ -206,7 +221,7 @@ function BulkForm({ target, onDone }: { target: { ids: string[] } | { q: string 
       </div>
       {problem && (
         <ProblemMessage
-          problem={{ ...problem, detail: problem.detail ?? (problem.status === 400 || problem.status === 422 ? problem.title : undefined) }}
+          problem={problem}
           title={problem.status === 422 ? t('bulk.tooMany') : t('edit.failedTitle')}
         />
       )}

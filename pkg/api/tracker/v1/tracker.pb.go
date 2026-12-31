@@ -1488,6 +1488,287 @@ func (x *ReopenResponse) GetError() *TrackerCallError {
 	return nil
 }
 
+type FindTicketRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	Places        []string               `protobuf:"bytes,3,rep,name=places,proto3" json:"places,omitempty"` // as in FindIssueByLabelRequest
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FindTicketRequest) Reset() {
+	*x = FindTicketRequest{}
+	mi := &file_tracker_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FindTicketRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FindTicketRequest) ProtoMessage() {}
+
+func (x *FindTicketRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FindTicketRequest.ProtoReflect.Descriptor instead.
+func (*FindTicketRequest) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *FindTicketRequest) GetTarget() *TargetContext {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *FindTicketRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *FindTicketRequest) GetPlaces() []string {
+	if x != nil {
+		return x.Places
+	}
+	return nil
+}
+
+type FindTicketResponse struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Found     bool                   `protobuf:"varint,1,opt,name=found,proto3" json:"found,omitempty"`
+	TicketId  string                 `protobuf:"bytes,2,opt,name=ticket_id,json=ticketId,proto3" json:"ticket_id,omitempty"` // as CreateIssue gives it
+	TicketUrl string                 `protobuf:"bytes,3,opt,name=ticket_url,json=ticketUrl,proto3" json:"ticket_url,omitempty"`
+	Title     string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	// Why it is not found, when that is more than that nothing is there: a project that this connection does not use, an address of another site.
+	Reason        string            `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	Error         *TrackerCallError `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FindTicketResponse) Reset() {
+	*x = FindTicketResponse{}
+	mi := &file_tracker_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FindTicketResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FindTicketResponse) ProtoMessage() {}
+
+func (x *FindTicketResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FindTicketResponse.ProtoReflect.Descriptor instead.
+func (*FindTicketResponse) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *FindTicketResponse) GetFound() bool {
+	if x != nil {
+		return x.Found
+	}
+	return false
+}
+
+func (x *FindTicketResponse) GetTicketId() string {
+	if x != nil {
+		return x.TicketId
+	}
+	return ""
+}
+
+func (x *FindTicketResponse) GetTicketUrl() string {
+	if x != nil {
+		return x.TicketUrl
+	}
+	return ""
+}
+
+func (x *FindTicketResponse) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *FindTicketResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *FindTicketResponse) GetError() *TrackerCallError {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
+type AssignRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	TicketRef     string                 `protobuf:"bytes,2,opt,name=ticket_ref,json=ticketRef,proto3" json:"ticket_ref,omitempty"`
+	Email         string                 `protobuf:"bytes,3,opt,name=email,proto3" json:"email,omitempty"`     // a member of Rampart. Empty: nobody
+	Account       string                 `protobuf:"bytes,4,opt,name=account,proto3" json:"account,omitempty"` // what was chosen for this person on the screen, as Lookup gave it. It counts before the email
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AssignRequest) Reset() {
+	*x = AssignRequest{}
+	mi := &file_tracker_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AssignRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AssignRequest) ProtoMessage() {}
+
+func (x *AssignRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AssignRequest.ProtoReflect.Descriptor instead.
+func (*AssignRequest) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *AssignRequest) GetTarget() *TargetContext {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *AssignRequest) GetTicketRef() string {
+	if x != nil {
+		return x.TicketRef
+	}
+	return ""
+}
+
+func (x *AssignRequest) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+func (x *AssignRequest) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+type AssignResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Assigned      bool                   `protobuf:"varint,1,opt,name=assigned,proto3" json:"assigned,omitempty"` // the ticket has the person now, or nobody when nobody was asked for
+	AssigneeName  string                 `protobuf:"bytes,2,opt,name=assignee_name,json=assigneeName,proto3" json:"assignee_name,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"` // why it was not assigned: no account is certain, or this one may not have tickets here
+	Error         *TrackerCallError      `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AssignResponse) Reset() {
+	*x = AssignResponse{}
+	mi := &file_tracker_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AssignResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AssignResponse) ProtoMessage() {}
+
+func (x *AssignResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AssignResponse.ProtoReflect.Descriptor instead.
+func (*AssignResponse) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *AssignResponse) GetAssigned() bool {
+	if x != nil {
+		return x.Assigned
+	}
+	return false
+}
+
+func (x *AssignResponse) GetAssigneeName() string {
+	if x != nil {
+		return x.AssigneeName
+	}
+	return ""
+}
+
+func (x *AssignResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *AssignResponse) GetError() *TrackerCallError {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
 type ParseWebhookRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
@@ -1500,7 +1781,7 @@ type ParseWebhookRequest struct {
 
 func (x *ParseWebhookRequest) Reset() {
 	*x = ParseWebhookRequest{}
-	mi := &file_tracker_proto_msgTypes[21]
+	mi := &file_tracker_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1512,7 +1793,7 @@ func (x *ParseWebhookRequest) String() string {
 func (*ParseWebhookRequest) ProtoMessage() {}
 
 func (x *ParseWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[21]
+	mi := &file_tracker_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1525,7 +1806,7 @@ func (x *ParseWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParseWebhookRequest.ProtoReflect.Descriptor instead.
 func (*ParseWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{21}
+	return file_tracker_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ParseWebhookRequest) GetTarget() *TargetContext {
@@ -1574,7 +1855,7 @@ type ParseWebhookResponse struct {
 
 func (x *ParseWebhookResponse) Reset() {
 	*x = ParseWebhookResponse{}
-	mi := &file_tracker_proto_msgTypes[22]
+	mi := &file_tracker_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1586,7 +1867,7 @@ func (x *ParseWebhookResponse) String() string {
 func (*ParseWebhookResponse) ProtoMessage() {}
 
 func (x *ParseWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[22]
+	mi := &file_tracker_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1599,7 +1880,7 @@ func (x *ParseWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParseWebhookResponse.ProtoReflect.Descriptor instead.
 func (*ParseWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{22}
+	return file_tracker_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ParseWebhookResponse) GetVerified() bool {
@@ -1684,7 +1965,7 @@ type PollStatesRequest struct {
 
 func (x *PollStatesRequest) Reset() {
 	*x = PollStatesRequest{}
-	mi := &file_tracker_proto_msgTypes[23]
+	mi := &file_tracker_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1696,7 +1977,7 @@ func (x *PollStatesRequest) String() string {
 func (*PollStatesRequest) ProtoMessage() {}
 
 func (x *PollStatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[23]
+	mi := &file_tracker_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1709,7 +1990,7 @@ func (x *PollStatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollStatesRequest.ProtoReflect.Descriptor instead.
 func (*PollStatesRequest) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{23}
+	return file_tracker_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *PollStatesRequest) GetTarget() *TargetContext {
@@ -1757,7 +2038,7 @@ type PolledTicketState struct {
 
 func (x *PolledTicketState) Reset() {
 	*x = PolledTicketState{}
-	mi := &file_tracker_proto_msgTypes[24]
+	mi := &file_tracker_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1769,7 +2050,7 @@ func (x *PolledTicketState) String() string {
 func (*PolledTicketState) ProtoMessage() {}
 
 func (x *PolledTicketState) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[24]
+	mi := &file_tracker_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1782,7 +2063,7 @@ func (x *PolledTicketState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PolledTicketState.ProtoReflect.Descriptor instead.
 func (*PolledTicketState) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{24}
+	return file_tracker_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PolledTicketState) GetTicketRef() string {
@@ -1886,7 +2167,7 @@ type PollStatesResponse struct {
 
 func (x *PollStatesResponse) Reset() {
 	*x = PollStatesResponse{}
-	mi := &file_tracker_proto_msgTypes[25]
+	mi := &file_tracker_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1898,7 +2179,7 @@ func (x *PollStatesResponse) String() string {
 func (*PollStatesResponse) ProtoMessage() {}
 
 func (x *PollStatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[25]
+	mi := &file_tracker_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1911,7 +2192,7 @@ func (x *PollStatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollStatesResponse.ProtoReflect.Descriptor instead.
 func (*PollStatesResponse) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{25}
+	return file_tracker_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *PollStatesResponse) GetStates() []*PolledTicketState {
@@ -1937,7 +2218,7 @@ type DescribeRequest struct {
 
 func (x *DescribeRequest) Reset() {
 	*x = DescribeRequest{}
-	mi := &file_tracker_proto_msgTypes[26]
+	mi := &file_tracker_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1949,7 +2230,7 @@ func (x *DescribeRequest) String() string {
 func (*DescribeRequest) ProtoMessage() {}
 
 func (x *DescribeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[26]
+	mi := &file_tracker_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1962,7 +2243,7 @@ func (x *DescribeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DescribeRequest.ProtoReflect.Descriptor instead.
 func (*DescribeRequest) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{26}
+	return file_tracker_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *DescribeRequest) GetTarget() *TargetContext {
@@ -1986,7 +2267,7 @@ type MappingKind struct {
 
 func (x *MappingKind) Reset() {
 	*x = MappingKind{}
-	mi := &file_tracker_proto_msgTypes[27]
+	mi := &file_tracker_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1998,7 +2279,7 @@ func (x *MappingKind) String() string {
 func (*MappingKind) ProtoMessage() {}
 
 func (x *MappingKind) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[27]
+	mi := &file_tracker_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2011,7 +2292,7 @@ func (x *MappingKind) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MappingKind.ProtoReflect.Descriptor instead.
 func (*MappingKind) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{27}
+	return file_tracker_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *MappingKind) GetKind() string {
@@ -2062,7 +2343,7 @@ type DescribeResponse struct {
 
 func (x *DescribeResponse) Reset() {
 	*x = DescribeResponse{}
-	mi := &file_tracker_proto_msgTypes[28]
+	mi := &file_tracker_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2074,7 +2355,7 @@ func (x *DescribeResponse) String() string {
 func (*DescribeResponse) ProtoMessage() {}
 
 func (x *DescribeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[28]
+	mi := &file_tracker_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2087,7 +2368,7 @@ func (x *DescribeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DescribeResponse.ProtoReflect.Descriptor instead.
 func (*DescribeResponse) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{28}
+	return file_tracker_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *DescribeResponse) GetMappings() []*MappingKind {
@@ -2138,7 +2419,7 @@ type LookupRequest struct {
 
 func (x *LookupRequest) Reset() {
 	*x = LookupRequest{}
-	mi := &file_tracker_proto_msgTypes[29]
+	mi := &file_tracker_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2150,7 +2431,7 @@ func (x *LookupRequest) String() string {
 func (*LookupRequest) ProtoMessage() {}
 
 func (x *LookupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[29]
+	mi := &file_tracker_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2163,7 +2444,7 @@ func (x *LookupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupRequest.ProtoReflect.Descriptor instead.
 func (*LookupRequest) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{29}
+	return file_tracker_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *LookupRequest) GetTarget() *TargetContext {
@@ -2213,7 +2494,7 @@ type LookupItem struct {
 
 func (x *LookupItem) Reset() {
 	*x = LookupItem{}
-	mi := &file_tracker_proto_msgTypes[30]
+	mi := &file_tracker_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2225,7 +2506,7 @@ func (x *LookupItem) String() string {
 func (*LookupItem) ProtoMessage() {}
 
 func (x *LookupItem) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[30]
+	mi := &file_tracker_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2238,7 +2519,7 @@ func (x *LookupItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupItem.ProtoReflect.Descriptor instead.
 func (*LookupItem) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{30}
+	return file_tracker_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *LookupItem) GetId() string {
@@ -2280,7 +2561,7 @@ type LookupResponse struct {
 
 func (x *LookupResponse) Reset() {
 	*x = LookupResponse{}
-	mi := &file_tracker_proto_msgTypes[31]
+	mi := &file_tracker_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2292,7 +2573,7 @@ func (x *LookupResponse) String() string {
 func (*LookupResponse) ProtoMessage() {}
 
 func (x *LookupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[31]
+	mi := &file_tracker_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2305,7 +2586,7 @@ func (x *LookupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupResponse.ProtoReflect.Descriptor instead.
 func (*LookupResponse) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{31}
+	return file_tracker_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *LookupResponse) GetItems() []*LookupItem {
@@ -2339,7 +2620,7 @@ type PreviewRequest struct {
 
 func (x *PreviewRequest) Reset() {
 	*x = PreviewRequest{}
-	mi := &file_tracker_proto_msgTypes[32]
+	mi := &file_tracker_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2351,7 +2632,7 @@ func (x *PreviewRequest) String() string {
 func (*PreviewRequest) ProtoMessage() {}
 
 func (x *PreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[32]
+	mi := &file_tracker_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2364,7 +2645,7 @@ func (x *PreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewRequest.ProtoReflect.Descriptor instead.
 func (*PreviewRequest) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{32}
+	return file_tracker_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *PreviewRequest) GetTarget() *TargetContext {
@@ -2392,7 +2673,7 @@ type PreviewField struct {
 
 func (x *PreviewField) Reset() {
 	*x = PreviewField{}
-	mi := &file_tracker_proto_msgTypes[33]
+	mi := &file_tracker_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2404,7 +2685,7 @@ func (x *PreviewField) String() string {
 func (*PreviewField) ProtoMessage() {}
 
 func (x *PreviewField) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[33]
+	mi := &file_tracker_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2417,7 +2698,7 @@ func (x *PreviewField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewField.ProtoReflect.Descriptor instead.
 func (*PreviewField) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{33}
+	return file_tracker_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *PreviewField) GetName() string {
@@ -2454,7 +2735,7 @@ type PreviewResponse struct {
 
 func (x *PreviewResponse) Reset() {
 	*x = PreviewResponse{}
-	mi := &file_tracker_proto_msgTypes[34]
+	mi := &file_tracker_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2466,7 +2747,7 @@ func (x *PreviewResponse) String() string {
 func (*PreviewResponse) ProtoMessage() {}
 
 func (x *PreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[34]
+	mi := &file_tracker_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2479,7 +2760,7 @@ func (x *PreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewResponse.ProtoReflect.Descriptor instead.
 func (*PreviewResponse) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{34}
+	return file_tracker_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *PreviewResponse) GetTitle() string {
@@ -2529,7 +2810,7 @@ type ScreenPage struct {
 
 func (x *ScreenPage) Reset() {
 	*x = ScreenPage{}
-	mi := &file_tracker_proto_msgTypes[35]
+	mi := &file_tracker_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2541,7 +2822,7 @@ func (x *ScreenPage) String() string {
 func (*ScreenPage) ProtoMessage() {}
 
 func (x *ScreenPage) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[35]
+	mi := &file_tracker_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2554,7 +2835,7 @@ func (x *ScreenPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScreenPage.ProtoReflect.Descriptor instead.
 func (*ScreenPage) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{35}
+	return file_tracker_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ScreenPage) GetId() string {
@@ -2589,7 +2870,7 @@ type ShowRequest struct {
 
 func (x *ShowRequest) Reset() {
 	*x = ShowRequest{}
-	mi := &file_tracker_proto_msgTypes[36]
+	mi := &file_tracker_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2601,7 +2882,7 @@ func (x *ShowRequest) String() string {
 func (*ShowRequest) ProtoMessage() {}
 
 func (x *ShowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[36]
+	mi := &file_tracker_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2614,7 +2895,7 @@ func (x *ShowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShowRequest.ProtoReflect.Descriptor instead.
 func (*ShowRequest) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{36}
+	return file_tracker_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ShowRequest) GetTarget() *TargetContext {
@@ -2649,7 +2930,7 @@ type ShowResponse struct {
 
 func (x *ShowResponse) Reset() {
 	*x = ShowResponse{}
-	mi := &file_tracker_proto_msgTypes[37]
+	mi := &file_tracker_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2661,7 +2942,7 @@ func (x *ShowResponse) String() string {
 func (*ShowResponse) ProtoMessage() {}
 
 func (x *ShowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[37]
+	mi := &file_tracker_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2674,7 +2955,7 @@ func (x *ShowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShowResponse.ProtoReflect.Descriptor instead.
 func (*ShowResponse) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{37}
+	return file_tracker_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ShowResponse) GetBlocks() []*PageBlock {
@@ -2711,7 +2992,7 @@ type PageBlock struct {
 
 func (x *PageBlock) Reset() {
 	*x = PageBlock{}
-	mi := &file_tracker_proto_msgTypes[38]
+	mi := &file_tracker_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2723,7 +3004,7 @@ func (x *PageBlock) String() string {
 func (*PageBlock) ProtoMessage() {}
 
 func (x *PageBlock) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[38]
+	mi := &file_tracker_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2736,7 +3017,7 @@ func (x *PageBlock) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PageBlock.ProtoReflect.Descriptor instead.
 func (*PageBlock) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{38}
+	return file_tracker_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *PageBlock) GetTitle() string {
@@ -2778,7 +3059,7 @@ type PageTable struct {
 
 func (x *PageTable) Reset() {
 	*x = PageTable{}
-	mi := &file_tracker_proto_msgTypes[39]
+	mi := &file_tracker_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2790,7 +3071,7 @@ func (x *PageTable) String() string {
 func (*PageTable) ProtoMessage() {}
 
 func (x *PageTable) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[39]
+	mi := &file_tracker_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2803,7 +3084,7 @@ func (x *PageTable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PageTable.ProtoReflect.Descriptor instead.
 func (*PageTable) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{39}
+	return file_tracker_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *PageTable) GetColumns() []string {
@@ -2838,7 +3119,7 @@ type PageRow struct {
 
 func (x *PageRow) Reset() {
 	*x = PageRow{}
-	mi := &file_tracker_proto_msgTypes[40]
+	mi := &file_tracker_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2850,7 +3131,7 @@ func (x *PageRow) String() string {
 func (*PageRow) ProtoMessage() {}
 
 func (x *PageRow) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[40]
+	mi := &file_tracker_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2863,7 +3144,7 @@ func (x *PageRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PageRow.ProtoReflect.Descriptor instead.
 func (*PageRow) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{40}
+	return file_tracker_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *PageRow) GetId() string {
@@ -2898,7 +3179,7 @@ type PageCell struct {
 
 func (x *PageCell) Reset() {
 	*x = PageCell{}
-	mi := &file_tracker_proto_msgTypes[41]
+	mi := &file_tracker_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2910,7 +3191,7 @@ func (x *PageCell) String() string {
 func (*PageCell) ProtoMessage() {}
 
 func (x *PageCell) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[41]
+	mi := &file_tracker_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2923,7 +3204,7 @@ func (x *PageCell) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PageCell.ProtoReflect.Descriptor instead.
 func (*PageCell) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{41}
+	return file_tracker_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *PageCell) GetText() string {
@@ -2962,7 +3243,7 @@ type PageAction struct {
 
 func (x *PageAction) Reset() {
 	*x = PageAction{}
-	mi := &file_tracker_proto_msgTypes[42]
+	mi := &file_tracker_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2974,7 +3255,7 @@ func (x *PageAction) String() string {
 func (*PageAction) ProtoMessage() {}
 
 func (x *PageAction) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[42]
+	mi := &file_tracker_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2987,7 +3268,7 @@ func (x *PageAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PageAction.ProtoReflect.Descriptor instead.
 func (*PageAction) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{42}
+	return file_tracker_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *PageAction) GetId() string {
@@ -3048,7 +3329,7 @@ type ActionField struct {
 
 func (x *ActionField) Reset() {
 	*x = ActionField{}
-	mi := &file_tracker_proto_msgTypes[43]
+	mi := &file_tracker_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3060,7 +3341,7 @@ func (x *ActionField) String() string {
 func (*ActionField) ProtoMessage() {}
 
 func (x *ActionField) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[43]
+	mi := &file_tracker_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3073,7 +3354,7 @@ func (x *ActionField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionField.ProtoReflect.Descriptor instead.
 func (*ActionField) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{43}
+	return file_tracker_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ActionField) GetName() string {
@@ -3146,7 +3427,7 @@ type ActRequest struct {
 
 func (x *ActRequest) Reset() {
 	*x = ActRequest{}
-	mi := &file_tracker_proto_msgTypes[44]
+	mi := &file_tracker_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3158,7 +3439,7 @@ func (x *ActRequest) String() string {
 func (*ActRequest) ProtoMessage() {}
 
 func (x *ActRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[44]
+	mi := &file_tracker_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3171,7 +3452,7 @@ func (x *ActRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActRequest.ProtoReflect.Descriptor instead.
 func (*ActRequest) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{44}
+	return file_tracker_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ActRequest) GetTarget() *TargetContext {
@@ -3227,7 +3508,7 @@ type ActResponse struct {
 
 func (x *ActResponse) Reset() {
 	*x = ActResponse{}
-	mi := &file_tracker_proto_msgTypes[45]
+	mi := &file_tracker_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3239,7 +3520,7 @@ func (x *ActResponse) String() string {
 func (*ActResponse) ProtoMessage() {}
 
 func (x *ActResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[45]
+	mi := &file_tracker_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3252,7 +3533,7 @@ func (x *ActResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActResponse.ProtoReflect.Descriptor instead.
 func (*ActResponse) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{45}
+	return file_tracker_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ActResponse) GetMessage() string {
@@ -3409,7 +3690,30 @@ const file_tracker_proto_rawDesc = "" +
 	"\n" +
 	"ticket_ref\x18\x02 \x01(\tR\tticketRef\"L\n" +
 	"\x0eReopenResponse\x12:\n" +
-	"\x05error\x18\x01 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"\x97\x02\n" +
+	"\x05error\x18\x01 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"z\n" +
+	"\x11FindTicketRequest\x129\n" +
+	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
+	"\x06places\x18\x03 \x03(\tR\x06places\"\xd0\x01\n" +
+	"\x12FindTicketResponse\x12\x14\n" +
+	"\x05found\x18\x01 \x01(\bR\x05found\x12\x1b\n" +
+	"\tticket_id\x18\x02 \x01(\tR\bticketId\x12\x1d\n" +
+	"\n" +
+	"ticket_url\x18\x03 \x01(\tR\tticketUrl\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12\x16\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x12:\n" +
+	"\x05error\x18\x06 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"\x99\x01\n" +
+	"\rAssignRequest\x129\n" +
+	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x12\x1d\n" +
+	"\n" +
+	"ticket_ref\x18\x02 \x01(\tR\tticketRef\x12\x14\n" +
+	"\x05email\x18\x03 \x01(\tR\x05email\x12\x18\n" +
+	"\aaccount\x18\x04 \x01(\tR\aaccount\"\xa5\x01\n" +
+	"\x0eAssignResponse\x12\x1a\n" +
+	"\bassigned\x18\x01 \x01(\bR\bassigned\x12#\n" +
+	"\rassignee_name\x18\x02 \x01(\tR\fassigneeName\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12:\n" +
+	"\x05error\x18\x04 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"\x97\x02\n" +
 	"\x13ParseWebhookRequest\x129\n" +
 	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x12N\n" +
 	"\aheaders\x18\x02 \x03(\v24.rampart.tracker.v1.ParseWebhookRequest.HeadersEntryR\aheaders\x12\x12\n" +
@@ -3571,8 +3875,7 @@ const file_tracker_proto_rawDesc = "" +
 	"\vActResponse\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12\x12\n" +
 	"\x04link\x18\x02 \x01(\tR\x04link\x12:\n" +
-	"\x05error\x18\x03 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error2\xaf\n" +
-	"\n" +
+	"\x05error\x18\x03 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error2\xdd\v\n" +
 	"\x0eTrackerService\x12^\n" +
 	"\vHealthCheck\x12&.rampart.tracker.v1.HealthCheckRequest\x1a'.rampart.tracker.v1.HealthCheckResponse\x12^\n" +
 	"\vGetMetadata\x12&.rampart.tracker.v1.GetMetadataRequest\x1a'.rampart.tracker.v1.GetMetadataResponse\x12L\n" +
@@ -3581,7 +3884,10 @@ const file_tracker_proto_rawDesc = "" +
 	"\x10FindIssueByLabel\x12+.rampart.tracker.v1.FindIssueByLabelRequest\x1a,.rampart.tracker.v1.FindIssueByLabelResponse\x12R\n" +
 	"\aComment\x12\".rampart.tracker.v1.CommentRequest\x1a#.rampart.tracker.v1.CommentResponse\x12L\n" +
 	"\x05Close\x12 .rampart.tracker.v1.CloseRequest\x1a!.rampart.tracker.v1.CloseResponse\x12O\n" +
-	"\x06Reopen\x12!.rampart.tracker.v1.ReopenRequest\x1a\".rampart.tracker.v1.ReopenResponse\x12a\n" +
+	"\x06Reopen\x12!.rampart.tracker.v1.ReopenRequest\x1a\".rampart.tracker.v1.ReopenResponse\x12[\n" +
+	"\n" +
+	"FindTicket\x12%.rampart.tracker.v1.FindTicketRequest\x1a&.rampart.tracker.v1.FindTicketResponse\x12O\n" +
+	"\x06Assign\x12!.rampart.tracker.v1.AssignRequest\x1a\".rampart.tracker.v1.AssignResponse\x12a\n" +
 	"\fParseWebhook\x12'.rampart.tracker.v1.ParseWebhookRequest\x1a(.rampart.tracker.v1.ParseWebhookResponse\x12[\n" +
 	"\n" +
 	"PollStates\x12%.rampart.tracker.v1.PollStatesRequest\x1a&.rampart.tracker.v1.PollStatesResponse\x12U\n" +
@@ -3604,7 +3910,7 @@ func file_tracker_proto_rawDescGZIP() []byte {
 }
 
 var file_tracker_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_tracker_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
+var file_tracker_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
 var file_tracker_proto_goTypes = []any{
 	(HealthCheckResponse_ServingStatus)(0), // 0: rampart.tracker.v1.HealthCheckResponse.ServingStatus
 	(*HealthCheckRequest)(nil),             // 1: rampart.tracker.v1.HealthCheckRequest
@@ -3628,45 +3934,49 @@ var file_tracker_proto_goTypes = []any{
 	(*CloseResponse)(nil),                  // 19: rampart.tracker.v1.CloseResponse
 	(*ReopenRequest)(nil),                  // 20: rampart.tracker.v1.ReopenRequest
 	(*ReopenResponse)(nil),                 // 21: rampart.tracker.v1.ReopenResponse
-	(*ParseWebhookRequest)(nil),            // 22: rampart.tracker.v1.ParseWebhookRequest
-	(*ParseWebhookResponse)(nil),           // 23: rampart.tracker.v1.ParseWebhookResponse
-	(*PollStatesRequest)(nil),              // 24: rampart.tracker.v1.PollStatesRequest
-	(*PolledTicketState)(nil),              // 25: rampart.tracker.v1.PolledTicketState
-	(*PollStatesResponse)(nil),             // 26: rampart.tracker.v1.PollStatesResponse
-	(*DescribeRequest)(nil),                // 27: rampart.tracker.v1.DescribeRequest
-	(*MappingKind)(nil),                    // 28: rampart.tracker.v1.MappingKind
-	(*DescribeResponse)(nil),               // 29: rampart.tracker.v1.DescribeResponse
-	(*LookupRequest)(nil),                  // 30: rampart.tracker.v1.LookupRequest
-	(*LookupItem)(nil),                     // 31: rampart.tracker.v1.LookupItem
-	(*LookupResponse)(nil),                 // 32: rampart.tracker.v1.LookupResponse
-	(*PreviewRequest)(nil),                 // 33: rampart.tracker.v1.PreviewRequest
-	(*PreviewField)(nil),                   // 34: rampart.tracker.v1.PreviewField
-	(*PreviewResponse)(nil),                // 35: rampart.tracker.v1.PreviewResponse
-	(*ScreenPage)(nil),                     // 36: rampart.tracker.v1.ScreenPage
-	(*ShowRequest)(nil),                    // 37: rampart.tracker.v1.ShowRequest
-	(*ShowResponse)(nil),                   // 38: rampart.tracker.v1.ShowResponse
-	(*PageBlock)(nil),                      // 39: rampart.tracker.v1.PageBlock
-	(*PageTable)(nil),                      // 40: rampart.tracker.v1.PageTable
-	(*PageRow)(nil),                        // 41: rampart.tracker.v1.PageRow
-	(*PageCell)(nil),                       // 42: rampart.tracker.v1.PageCell
-	(*PageAction)(nil),                     // 43: rampart.tracker.v1.PageAction
-	(*ActionField)(nil),                    // 44: rampart.tracker.v1.ActionField
-	(*ActRequest)(nil),                     // 45: rampart.tracker.v1.ActRequest
-	(*ActResponse)(nil),                    // 46: rampart.tracker.v1.ActResponse
-	nil,                                    // 47: rampart.tracker.v1.TargetContext.SecretsEntry
-	nil,                                    // 48: rampart.tracker.v1.IssuePayload.MappedEntry
-	nil,                                    // 49: rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
-	nil,                                    // 50: rampart.tracker.v1.PollStatesRequest.PlatformIdsEntry
-	nil,                                    // 51: rampart.tracker.v1.ActRequest.ValuesEntry
+	(*FindTicketRequest)(nil),              // 22: rampart.tracker.v1.FindTicketRequest
+	(*FindTicketResponse)(nil),             // 23: rampart.tracker.v1.FindTicketResponse
+	(*AssignRequest)(nil),                  // 24: rampart.tracker.v1.AssignRequest
+	(*AssignResponse)(nil),                 // 25: rampart.tracker.v1.AssignResponse
+	(*ParseWebhookRequest)(nil),            // 26: rampart.tracker.v1.ParseWebhookRequest
+	(*ParseWebhookResponse)(nil),           // 27: rampart.tracker.v1.ParseWebhookResponse
+	(*PollStatesRequest)(nil),              // 28: rampart.tracker.v1.PollStatesRequest
+	(*PolledTicketState)(nil),              // 29: rampart.tracker.v1.PolledTicketState
+	(*PollStatesResponse)(nil),             // 30: rampart.tracker.v1.PollStatesResponse
+	(*DescribeRequest)(nil),                // 31: rampart.tracker.v1.DescribeRequest
+	(*MappingKind)(nil),                    // 32: rampart.tracker.v1.MappingKind
+	(*DescribeResponse)(nil),               // 33: rampart.tracker.v1.DescribeResponse
+	(*LookupRequest)(nil),                  // 34: rampart.tracker.v1.LookupRequest
+	(*LookupItem)(nil),                     // 35: rampart.tracker.v1.LookupItem
+	(*LookupResponse)(nil),                 // 36: rampart.tracker.v1.LookupResponse
+	(*PreviewRequest)(nil),                 // 37: rampart.tracker.v1.PreviewRequest
+	(*PreviewField)(nil),                   // 38: rampart.tracker.v1.PreviewField
+	(*PreviewResponse)(nil),                // 39: rampart.tracker.v1.PreviewResponse
+	(*ScreenPage)(nil),                     // 40: rampart.tracker.v1.ScreenPage
+	(*ShowRequest)(nil),                    // 41: rampart.tracker.v1.ShowRequest
+	(*ShowResponse)(nil),                   // 42: rampart.tracker.v1.ShowResponse
+	(*PageBlock)(nil),                      // 43: rampart.tracker.v1.PageBlock
+	(*PageTable)(nil),                      // 44: rampart.tracker.v1.PageTable
+	(*PageRow)(nil),                        // 45: rampart.tracker.v1.PageRow
+	(*PageCell)(nil),                       // 46: rampart.tracker.v1.PageCell
+	(*PageAction)(nil),                     // 47: rampart.tracker.v1.PageAction
+	(*ActionField)(nil),                    // 48: rampart.tracker.v1.ActionField
+	(*ActRequest)(nil),                     // 49: rampart.tracker.v1.ActRequest
+	(*ActResponse)(nil),                    // 50: rampart.tracker.v1.ActResponse
+	nil,                                    // 51: rampart.tracker.v1.TargetContext.SecretsEntry
+	nil,                                    // 52: rampart.tracker.v1.IssuePayload.MappedEntry
+	nil,                                    // 53: rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
+	nil,                                    // 54: rampart.tracker.v1.PollStatesRequest.PlatformIdsEntry
+	nil,                                    // 55: rampart.tracker.v1.ActRequest.ValuesEntry
 }
 var file_tracker_proto_depIdxs = []int32{
 	0,  // 0: rampart.tracker.v1.HealthCheckResponse.status:type_name -> rampart.tracker.v1.HealthCheckResponse.ServingStatus
 	3,  // 1: rampart.tracker.v1.GetMetadataResponse.declared_secrets:type_name -> rampart.tracker.v1.SecretDeclaration
-	47, // 2: rampart.tracker.v1.TargetContext.secrets:type_name -> rampart.tracker.v1.TargetContext.SecretsEntry
+	51, // 2: rampart.tracker.v1.TargetContext.secrets:type_name -> rampart.tracker.v1.TargetContext.SecretsEntry
 	6,  // 3: rampart.tracker.v1.CheckRequest.target:type_name -> rampart.tracker.v1.TargetContext
 	7,  // 4: rampart.tracker.v1.CheckResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
 	10, // 5: rampart.tracker.v1.IssuePayload.custom_fields:type_name -> rampart.tracker.v1.CustomFieldValue
-	48, // 6: rampart.tracker.v1.IssuePayload.mapped:type_name -> rampart.tracker.v1.IssuePayload.MappedEntry
+	52, // 6: rampart.tracker.v1.IssuePayload.mapped:type_name -> rampart.tracker.v1.IssuePayload.MappedEntry
 	6,  // 7: rampart.tracker.v1.CreateIssueRequest.target:type_name -> rampart.tracker.v1.TargetContext
 	11, // 8: rampart.tracker.v1.CreateIssueRequest.issue:type_name -> rampart.tracker.v1.IssuePayload
 	7,  // 9: rampart.tracker.v1.CreateIssueResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
@@ -3678,71 +3988,79 @@ var file_tracker_proto_depIdxs = []int32{
 	7,  // 15: rampart.tracker.v1.CloseResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
 	6,  // 16: rampart.tracker.v1.ReopenRequest.target:type_name -> rampart.tracker.v1.TargetContext
 	7,  // 17: rampart.tracker.v1.ReopenResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 18: rampart.tracker.v1.ParseWebhookRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	49, // 19: rampart.tracker.v1.ParseWebhookRequest.headers:type_name -> rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
-	6,  // 20: rampart.tracker.v1.PollStatesRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	50, // 21: rampart.tracker.v1.PollStatesRequest.platform_ids:type_name -> rampart.tracker.v1.PollStatesRequest.PlatformIdsEntry
-	25, // 22: rampart.tracker.v1.PollStatesResponse.states:type_name -> rampart.tracker.v1.PolledTicketState
-	7,  // 23: rampart.tracker.v1.PollStatesResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 24: rampart.tracker.v1.DescribeRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	28, // 25: rampart.tracker.v1.DescribeResponse.mappings:type_name -> rampart.tracker.v1.MappingKind
-	7,  // 26: rampart.tracker.v1.DescribeResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	36, // 27: rampart.tracker.v1.DescribeResponse.pages:type_name -> rampart.tracker.v1.ScreenPage
-	6,  // 28: rampart.tracker.v1.LookupRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	31, // 29: rampart.tracker.v1.LookupResponse.items:type_name -> rampart.tracker.v1.LookupItem
-	7,  // 30: rampart.tracker.v1.LookupResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 31: rampart.tracker.v1.PreviewRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	11, // 32: rampart.tracker.v1.PreviewRequest.issue:type_name -> rampart.tracker.v1.IssuePayload
-	34, // 33: rampart.tracker.v1.PreviewResponse.fields:type_name -> rampart.tracker.v1.PreviewField
-	7,  // 34: rampart.tracker.v1.PreviewResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 35: rampart.tracker.v1.ShowRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	39, // 36: rampart.tracker.v1.ShowResponse.blocks:type_name -> rampart.tracker.v1.PageBlock
-	43, // 37: rampart.tracker.v1.ShowResponse.actions:type_name -> rampart.tracker.v1.PageAction
-	7,  // 38: rampart.tracker.v1.ShowResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	34, // 39: rampart.tracker.v1.PageBlock.facts:type_name -> rampart.tracker.v1.PreviewField
-	40, // 40: rampart.tracker.v1.PageBlock.table:type_name -> rampart.tracker.v1.PageTable
-	41, // 41: rampart.tracker.v1.PageTable.rows:type_name -> rampart.tracker.v1.PageRow
-	42, // 42: rampart.tracker.v1.PageRow.cells:type_name -> rampart.tracker.v1.PageCell
-	44, // 43: rampart.tracker.v1.PageAction.fields:type_name -> rampart.tracker.v1.ActionField
-	31, // 44: rampart.tracker.v1.ActionField.choices:type_name -> rampart.tracker.v1.LookupItem
-	6,  // 45: rampart.tracker.v1.ActRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	51, // 46: rampart.tracker.v1.ActRequest.values:type_name -> rampart.tracker.v1.ActRequest.ValuesEntry
-	7,  // 47: rampart.tracker.v1.ActResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	1,  // 48: rampart.tracker.v1.TrackerService.HealthCheck:input_type -> rampart.tracker.v1.HealthCheckRequest
-	4,  // 49: rampart.tracker.v1.TrackerService.GetMetadata:input_type -> rampart.tracker.v1.GetMetadataRequest
-	8,  // 50: rampart.tracker.v1.TrackerService.Check:input_type -> rampart.tracker.v1.CheckRequest
-	12, // 51: rampart.tracker.v1.TrackerService.CreateIssue:input_type -> rampart.tracker.v1.CreateIssueRequest
-	14, // 52: rampart.tracker.v1.TrackerService.FindIssueByLabel:input_type -> rampart.tracker.v1.FindIssueByLabelRequest
-	16, // 53: rampart.tracker.v1.TrackerService.Comment:input_type -> rampart.tracker.v1.CommentRequest
-	18, // 54: rampart.tracker.v1.TrackerService.Close:input_type -> rampart.tracker.v1.CloseRequest
-	20, // 55: rampart.tracker.v1.TrackerService.Reopen:input_type -> rampart.tracker.v1.ReopenRequest
-	22, // 56: rampart.tracker.v1.TrackerService.ParseWebhook:input_type -> rampart.tracker.v1.ParseWebhookRequest
-	24, // 57: rampart.tracker.v1.TrackerService.PollStates:input_type -> rampart.tracker.v1.PollStatesRequest
-	27, // 58: rampart.tracker.v1.TrackerService.Describe:input_type -> rampart.tracker.v1.DescribeRequest
-	30, // 59: rampart.tracker.v1.TrackerService.Lookup:input_type -> rampart.tracker.v1.LookupRequest
-	33, // 60: rampart.tracker.v1.TrackerService.Preview:input_type -> rampart.tracker.v1.PreviewRequest
-	37, // 61: rampart.tracker.v1.TrackerService.Show:input_type -> rampart.tracker.v1.ShowRequest
-	45, // 62: rampart.tracker.v1.TrackerService.Act:input_type -> rampart.tracker.v1.ActRequest
-	2,  // 63: rampart.tracker.v1.TrackerService.HealthCheck:output_type -> rampart.tracker.v1.HealthCheckResponse
-	5,  // 64: rampart.tracker.v1.TrackerService.GetMetadata:output_type -> rampart.tracker.v1.GetMetadataResponse
-	9,  // 65: rampart.tracker.v1.TrackerService.Check:output_type -> rampart.tracker.v1.CheckResponse
-	13, // 66: rampart.tracker.v1.TrackerService.CreateIssue:output_type -> rampart.tracker.v1.CreateIssueResponse
-	15, // 67: rampart.tracker.v1.TrackerService.FindIssueByLabel:output_type -> rampart.tracker.v1.FindIssueByLabelResponse
-	17, // 68: rampart.tracker.v1.TrackerService.Comment:output_type -> rampart.tracker.v1.CommentResponse
-	19, // 69: rampart.tracker.v1.TrackerService.Close:output_type -> rampart.tracker.v1.CloseResponse
-	21, // 70: rampart.tracker.v1.TrackerService.Reopen:output_type -> rampart.tracker.v1.ReopenResponse
-	23, // 71: rampart.tracker.v1.TrackerService.ParseWebhook:output_type -> rampart.tracker.v1.ParseWebhookResponse
-	26, // 72: rampart.tracker.v1.TrackerService.PollStates:output_type -> rampart.tracker.v1.PollStatesResponse
-	29, // 73: rampart.tracker.v1.TrackerService.Describe:output_type -> rampart.tracker.v1.DescribeResponse
-	32, // 74: rampart.tracker.v1.TrackerService.Lookup:output_type -> rampart.tracker.v1.LookupResponse
-	35, // 75: rampart.tracker.v1.TrackerService.Preview:output_type -> rampart.tracker.v1.PreviewResponse
-	38, // 76: rampart.tracker.v1.TrackerService.Show:output_type -> rampart.tracker.v1.ShowResponse
-	46, // 77: rampart.tracker.v1.TrackerService.Act:output_type -> rampart.tracker.v1.ActResponse
-	63, // [63:78] is the sub-list for method output_type
-	48, // [48:63] is the sub-list for method input_type
-	48, // [48:48] is the sub-list for extension type_name
-	48, // [48:48] is the sub-list for extension extendee
-	0,  // [0:48] is the sub-list for field type_name
+	6,  // 18: rampart.tracker.v1.FindTicketRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	7,  // 19: rampart.tracker.v1.FindTicketResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 20: rampart.tracker.v1.AssignRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	7,  // 21: rampart.tracker.v1.AssignResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 22: rampart.tracker.v1.ParseWebhookRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	53, // 23: rampart.tracker.v1.ParseWebhookRequest.headers:type_name -> rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
+	6,  // 24: rampart.tracker.v1.PollStatesRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	54, // 25: rampart.tracker.v1.PollStatesRequest.platform_ids:type_name -> rampart.tracker.v1.PollStatesRequest.PlatformIdsEntry
+	29, // 26: rampart.tracker.v1.PollStatesResponse.states:type_name -> rampart.tracker.v1.PolledTicketState
+	7,  // 27: rampart.tracker.v1.PollStatesResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 28: rampart.tracker.v1.DescribeRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	32, // 29: rampart.tracker.v1.DescribeResponse.mappings:type_name -> rampart.tracker.v1.MappingKind
+	7,  // 30: rampart.tracker.v1.DescribeResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	40, // 31: rampart.tracker.v1.DescribeResponse.pages:type_name -> rampart.tracker.v1.ScreenPage
+	6,  // 32: rampart.tracker.v1.LookupRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	35, // 33: rampart.tracker.v1.LookupResponse.items:type_name -> rampart.tracker.v1.LookupItem
+	7,  // 34: rampart.tracker.v1.LookupResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 35: rampart.tracker.v1.PreviewRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	11, // 36: rampart.tracker.v1.PreviewRequest.issue:type_name -> rampart.tracker.v1.IssuePayload
+	38, // 37: rampart.tracker.v1.PreviewResponse.fields:type_name -> rampart.tracker.v1.PreviewField
+	7,  // 38: rampart.tracker.v1.PreviewResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 39: rampart.tracker.v1.ShowRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	43, // 40: rampart.tracker.v1.ShowResponse.blocks:type_name -> rampart.tracker.v1.PageBlock
+	47, // 41: rampart.tracker.v1.ShowResponse.actions:type_name -> rampart.tracker.v1.PageAction
+	7,  // 42: rampart.tracker.v1.ShowResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	38, // 43: rampart.tracker.v1.PageBlock.facts:type_name -> rampart.tracker.v1.PreviewField
+	44, // 44: rampart.tracker.v1.PageBlock.table:type_name -> rampart.tracker.v1.PageTable
+	45, // 45: rampart.tracker.v1.PageTable.rows:type_name -> rampart.tracker.v1.PageRow
+	46, // 46: rampart.tracker.v1.PageRow.cells:type_name -> rampart.tracker.v1.PageCell
+	48, // 47: rampart.tracker.v1.PageAction.fields:type_name -> rampart.tracker.v1.ActionField
+	35, // 48: rampart.tracker.v1.ActionField.choices:type_name -> rampart.tracker.v1.LookupItem
+	6,  // 49: rampart.tracker.v1.ActRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	55, // 50: rampart.tracker.v1.ActRequest.values:type_name -> rampart.tracker.v1.ActRequest.ValuesEntry
+	7,  // 51: rampart.tracker.v1.ActResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	1,  // 52: rampart.tracker.v1.TrackerService.HealthCheck:input_type -> rampart.tracker.v1.HealthCheckRequest
+	4,  // 53: rampart.tracker.v1.TrackerService.GetMetadata:input_type -> rampart.tracker.v1.GetMetadataRequest
+	8,  // 54: rampart.tracker.v1.TrackerService.Check:input_type -> rampart.tracker.v1.CheckRequest
+	12, // 55: rampart.tracker.v1.TrackerService.CreateIssue:input_type -> rampart.tracker.v1.CreateIssueRequest
+	14, // 56: rampart.tracker.v1.TrackerService.FindIssueByLabel:input_type -> rampart.tracker.v1.FindIssueByLabelRequest
+	16, // 57: rampart.tracker.v1.TrackerService.Comment:input_type -> rampart.tracker.v1.CommentRequest
+	18, // 58: rampart.tracker.v1.TrackerService.Close:input_type -> rampart.tracker.v1.CloseRequest
+	20, // 59: rampart.tracker.v1.TrackerService.Reopen:input_type -> rampart.tracker.v1.ReopenRequest
+	22, // 60: rampart.tracker.v1.TrackerService.FindTicket:input_type -> rampart.tracker.v1.FindTicketRequest
+	24, // 61: rampart.tracker.v1.TrackerService.Assign:input_type -> rampart.tracker.v1.AssignRequest
+	26, // 62: rampart.tracker.v1.TrackerService.ParseWebhook:input_type -> rampart.tracker.v1.ParseWebhookRequest
+	28, // 63: rampart.tracker.v1.TrackerService.PollStates:input_type -> rampart.tracker.v1.PollStatesRequest
+	31, // 64: rampart.tracker.v1.TrackerService.Describe:input_type -> rampart.tracker.v1.DescribeRequest
+	34, // 65: rampart.tracker.v1.TrackerService.Lookup:input_type -> rampart.tracker.v1.LookupRequest
+	37, // 66: rampart.tracker.v1.TrackerService.Preview:input_type -> rampart.tracker.v1.PreviewRequest
+	41, // 67: rampart.tracker.v1.TrackerService.Show:input_type -> rampart.tracker.v1.ShowRequest
+	49, // 68: rampart.tracker.v1.TrackerService.Act:input_type -> rampart.tracker.v1.ActRequest
+	2,  // 69: rampart.tracker.v1.TrackerService.HealthCheck:output_type -> rampart.tracker.v1.HealthCheckResponse
+	5,  // 70: rampart.tracker.v1.TrackerService.GetMetadata:output_type -> rampart.tracker.v1.GetMetadataResponse
+	9,  // 71: rampart.tracker.v1.TrackerService.Check:output_type -> rampart.tracker.v1.CheckResponse
+	13, // 72: rampart.tracker.v1.TrackerService.CreateIssue:output_type -> rampart.tracker.v1.CreateIssueResponse
+	15, // 73: rampart.tracker.v1.TrackerService.FindIssueByLabel:output_type -> rampart.tracker.v1.FindIssueByLabelResponse
+	17, // 74: rampart.tracker.v1.TrackerService.Comment:output_type -> rampart.tracker.v1.CommentResponse
+	19, // 75: rampart.tracker.v1.TrackerService.Close:output_type -> rampart.tracker.v1.CloseResponse
+	21, // 76: rampart.tracker.v1.TrackerService.Reopen:output_type -> rampart.tracker.v1.ReopenResponse
+	23, // 77: rampart.tracker.v1.TrackerService.FindTicket:output_type -> rampart.tracker.v1.FindTicketResponse
+	25, // 78: rampart.tracker.v1.TrackerService.Assign:output_type -> rampart.tracker.v1.AssignResponse
+	27, // 79: rampart.tracker.v1.TrackerService.ParseWebhook:output_type -> rampart.tracker.v1.ParseWebhookResponse
+	30, // 80: rampart.tracker.v1.TrackerService.PollStates:output_type -> rampart.tracker.v1.PollStatesResponse
+	33, // 81: rampart.tracker.v1.TrackerService.Describe:output_type -> rampart.tracker.v1.DescribeResponse
+	36, // 82: rampart.tracker.v1.TrackerService.Lookup:output_type -> rampart.tracker.v1.LookupResponse
+	39, // 83: rampart.tracker.v1.TrackerService.Preview:output_type -> rampart.tracker.v1.PreviewResponse
+	42, // 84: rampart.tracker.v1.TrackerService.Show:output_type -> rampart.tracker.v1.ShowResponse
+	50, // 85: rampart.tracker.v1.TrackerService.Act:output_type -> rampart.tracker.v1.ActResponse
+	69, // [69:86] is the sub-list for method output_type
+	52, // [52:69] is the sub-list for method input_type
+	52, // [52:52] is the sub-list for extension type_name
+	52, // [52:52] is the sub-list for extension extendee
+	0,  // [0:52] is the sub-list for field type_name
 }
 
 func init() { file_tracker_proto_init() }
@@ -3756,7 +4074,7 @@ func file_tracker_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tracker_proto_rawDesc), len(file_tracker_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   51,
+			NumMessages:   55,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

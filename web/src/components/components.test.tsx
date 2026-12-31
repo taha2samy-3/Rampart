@@ -58,4 +58,15 @@ describe('base components pass axe', () => {
     expect(await axe(container)).toHaveNoViolations();
     expect(screen.getByText('req_1')).toBeInTheDocument();
   });
+
+  it('keeps the reason of the server when the caller says itself what failed', () => {
+    const problem = { type: 't', title: 'Nobody with this address is a member here', status: 422 };
+    const { rerender } = render(<ProblemMessage problem={problem} title="It was not assigned" />);
+    expect(screen.getByRole('alert')).toHaveTextContent(/It was not assigned.*Nobody with this address/);
+    rerender(<ProblemMessage problem={{ ...problem, detail: 'The long story' }} title="It was not assigned" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('The long story');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Nobody');
+    rerender(<ProblemMessage problem={problem} title={problem.title} />);
+    expect(screen.getAllByText(problem.title)).toHaveLength(1);
+  });
 });

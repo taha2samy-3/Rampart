@@ -622,3 +622,342 @@ func TestAskingForTickets_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("another tenant: %q", s)
 	}
 }
+
+// A person links a ticket that is there to findings, and takes one off again (D292).
+func TestLinkingTickets_OnPostgreSQL(t *testing.T) {
+	l := readingTenant(t)
+	sev := domain.SeverityCritical
+	a, b, has, waits, fixed := l.finding("a", sev), l.finding("b", sev), l.finding("has", sev), l.finding("waits", sev), l.finding("fixed", sev)
+	fixed.State = domain.StateFixed
+	l.put(a, b, has, waits, fixed)
+	l.ticket("SEC-1", has)
+	l.ask(waits)
+	link := func(ref string, fs ...*domain.Finding) (*domain.TicketSummary, []string) {
+		t.Helper()
+		ids := make([]uuid.UUID, len(fs))
+		for i, f := range fs {
+			ids[i] = f.ID
+		}
+		tk, got, err := l.app.LinkTicket(l.ctx, l.id, "sim", domain.FoundTicket{Ref: ref, URL: "https://sim.example/" + ref, PlatformID: "id-" + ref}, ids)
+		l.must(err)
+		var titles []string
+		for _, f := range fs {
+			if slices.Contains(got, f.ID) {
+				titles = append(titles, f.Title)
+			}
+		}
+		return tk, titles
+	}
+	status := func(when string, f *domain.Finding, want, why string) {
+		t.Helper()
+		if s, w := l.ledger(f); s != want || w != why {
+			t.Fatalf("%s: %s is %q (%s), expected %q (%s)", when, f.Title, s, w, want, why)
+		}
+	}
+	unlink := func(tk *domain.TicketSummary, f *domain.Finding, want bool) {
+		t.Helper()
+		was, err := l.app.UnlinkTicket(l.ctx, l.id, tk.ID, f.ID)
+		l.must(err)
+		if was != want {
+			t.Fatalf("%s off %s: %v", f.Title, tk.ExternalRef, was)
+		}
+	}
+
+	tk, got := link("OPS-7", a, b, has, waits, fixed)
+	if !slices.Equal(got, []string{"a", "b"}) || tk == nil || tk.ExternalRef != "OPS-7" || tk.FindingCount != 2 || tk.State != domain.TicketOpen || tk.URL == "" {
+		t.Fatalf("linked %q to %+v", got, tk)
+	}
+	status("linked", a, "done", "")
+	status("it keeps waiting", waits, "reserved", "")
+	if again := l.ask(a, b); len(again) != 0 {
+		t.Fatalf("the policy opens a second one: %q", again)
+	}
+	if r, ok := l.due()["OPS-7"]; !ok || r.PlatformID != "id-OPS-7" {
+		t.Fatalf("it is read at once: %+v", r)
+	}
+	if none, got := link("OPS-8", a, has); none != nil || got != nil {
+		t.Fatalf("they have theirs: %+v %q", none, got)
+	}
+	if ts, err := l.app.ListTickets(l.ctx, l.id, 50); err != nil || slices.ContainsFunc(ts, func(x domain.TicketSummary) bool { return x.ExternalRef == "OPS-8" }) {
+		t.Fatalf("a ticket nobody linked was stored: %+v %v", ts, err)
+	}
+	l.wantWork("both are open")
+
+	// It is followed like one that Rampart opened: closed when everything is fixed.
+	l.set(a, domain.StateFixed)
+	l.wantWork("one is left")
+	l.set(b, domain.StateFixed)
+	l.wantWork("all is fixed", "OPS-7 closed")
+	l.set(a, domain.StateOpen)
+	l.set(b, domain.StateOpen)
+
+	// Off the ticket. The policy asks for no other one, and the page does not count it with those that were there before.
+	unlink(tk, a, true)
+	unlink(tk, a, false)
+	status("off", a, "skipped", domain.TicketSkipUnlinked)
+	if again := l.ask(a); len(again) != 0 || l.tracker("sim").Before != 0 {
+		t.Fatalf("asked %q, before %d", again, l.tracker("sim").Before)
+	}
+	l.set(b, domain.StateFixed)
+	l.wantWork("b was the last one on it", "OPS-7 closed")
+	l.set(b, domain.StateOpen)
+	unlink(tk, b, true)
+	l.wantWork("nobody is left on it")
+	l.wantDue("it is left alone", "SEC-1")
+	if s, ids, err := l.app.TicketWithFindings(l.ctx, l.id, tk.ID); err != nil || s == nil || s.State != domain.TicketKept || len(ids) != 0 {
+		t.Fatalf("%+v %v %v", s, ids, err)
+	}
+
+	// A person asks for a new one after that, or links it again. The ticket is followed again.
+	back, got := link("OPS-7", a)
+	if back == nil || back.ID != tk.ID || back.State != domain.TicketOpen || !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("again: %+v %q", back, got)
+	}
+	if asked, err := l.app.AskForTickets(l.ctx, l.id, []uuid.UUID{a.ID, b.ID}, "user:ada"); err != nil || !slices.Equal(asked, []uuid.UUID{b.ID}) {
+		t.Fatalf("asked for %v %v", asked, err)
+	}
+	unlink(back, a, true)
+
+	// A finding that has its ticket without a reservation of its own, as through a group.
+	c := l.finding("c", sev)
+	l.put(c)
+	unlink(&domain.TicketSummary{ID: l.ticket("SEC-2", c).ID}, c, true)
+	status("of a group", c, "skipped", domain.TicketSkipUnlinked)
+
+	// Its ticket is gone on the platform: another one may be linked.
+	l.state(l.ticket("SEC-3", c), domain.TicketMissing)
+	if _, got := link("OPS-9", c); !slices.Equal(got, []string{"c"}) {
+		t.Fatalf("after a missing one: %q", got)
+	}
+
+	// Two people link one finding to two tickets at the same moment.
+	d := l.finding("d", sev)
+	l.put(d)
+	var wg sync.WaitGroup
+	won := make([]int, 6)
+	for i := range won {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, got, err := l.app.LinkTicket(l.ctx, l.id, "sim", domain.FoundTicket{Ref: fmt.Sprintf("RACE-%d", i)}, []uuid.UUID{d.ID})
+			if err != nil {
+				t.Error(err)
+			}
+			won[i] = len(got)
+		}()
+	}
+	wg.Wait()
+	if ts, err := l.app.TicketsOfFinding(l.ctx, l.id, d.ID); err != nil || len(ts) != 1 {
+		t.Fatalf("%d tickets, won %v, %v", len(ts), won, err)
+	}
+
+	// Who has it, until it is read again.
+	x := l.shown(d)
+	l.must(l.app.TicketGivenTo(l.ctx, l.id, x.ID, "Robin A."))
+	if s, ids, err := l.app.TicketWithFindings(l.ctx, l.id, x.ID); err != nil || s.Assignee != "Robin A." || !slices.Equal(ids, []uuid.UUID{d.ID}) {
+		t.Fatalf("%+v %v %v", s, ids, err)
+	}
+	if _, ok := l.due()[x.ExternalRef]; !ok {
+		t.Fatal("it is to be read")
+	}
+
+	// Another tenant sees and changes nothing of this.
+	other := newLoopTenant(t, l.ctx, l.app, l.sys)
+	if s, _, err := l.app.TicketWithFindings(l.ctx, other.id, x.ID); err != nil || s != nil {
+		t.Fatalf("another tenant reads it: %+v %v", s, err)
+	}
+	if was, err := l.app.UnlinkTicket(l.ctx, other.id, x.ID, d.ID); err != nil || was {
+		t.Fatalf("another tenant takes it off: %v %v", was, err)
+	}
+	if n, got, err := l.app.LinkTicket(l.ctx, other.id, "sim", domain.FoundTicket{Ref: "X-1"}, []uuid.UUID{b.ID}); err != nil || n != nil || len(got) != 0 {
+		t.Fatalf("another tenant links it: %+v %v %v", n, got, err)
+	}
+}
+
+// What people do to the links of a ticket while other things go on.
+func TestLinksThatChangeMeanwhile_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	app, sys := setupStores(t, ctx)
+	l := newLoopTenant(t, ctx, app, sys)
+	l.start("sim", domain.SeverityCritical)
+	fresh := func(title string) *domain.Finding {
+		f := l.finding(title, domain.SeverityCritical)
+		l.put(f)
+		return f
+	}
+	stateOf := func(id uuid.UUID) string {
+		t.Helper()
+		s, _, err := app.TicketWithFindings(ctx, l.id, id)
+		l.must(err)
+		return s.State
+	}
+	stands := func(id uuid.UUID, want string) bool {
+		t.Helper()
+		ok, err := app.TicketWorkStands(ctx, l.id, id, want)
+		l.must(err)
+		return ok
+	}
+	off := func(tk uuid.UUID, f *domain.Finding) {
+		t.Helper()
+		was, err := app.UnlinkTicket(ctx, l.id, tk, f.ID)
+		l.must(err)
+		if !was {
+			t.Fatalf("%s was not on it", f.Title)
+		}
+	}
+
+	// The last two findings are taken off at the same moment: the ticket is empty, and somebody has to see it.
+	for i := range 8 {
+		a, b := fresh("a"), fresh("b")
+		tk := l.ticket(fmt.Sprintf("TWO-%d", i), a, b)
+		var wg sync.WaitGroup
+		for _, f := range []*domain.Finding{a, b} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if was, err := app.UnlinkTicket(ctx, l.id, tk.ID, f.ID); err != nil || !was {
+					t.Errorf("%v %v", was, err)
+				}
+			}()
+		}
+		wg.Wait()
+		if s := stateOf(tk.ID); s != domain.TicketKept {
+			t.Fatalf("round %d: an empty ticket is %q", i, s)
+		}
+	}
+	l.wantWork("nobody closes them")
+
+	// A pass took the ticket up, and then its finding was taken off. What the pass learns later changes nothing.
+	c := fresh("c")
+	tk := l.ticket("SEC-1", c)
+	l.state(tk, domain.TicketClosed)
+	l.wantWork("it came back", "SEC-1 open")
+	if !stands(tk.ID, domain.TicketOpen) || stands(tk.ID, domain.TicketClosed) {
+		t.Fatal("it is to be opened again, and not to be closed")
+	}
+	off(tk.ID, c)
+	if stands(tk.ID, domain.TicketOpen) {
+		t.Fatal("nobody needs it any more")
+	}
+	l.must(app.SetTicketState(ctx, l.id, tk.ID, domain.TicketOpen))
+	l.must(app.SaveTicketSync(ctx, l.id, tk.ID, domain.TicketSync{For: domain.TicketOpen, Attempts: 1, Error: "late"}))
+	l.must(app.ReplaceTicket(ctx, l.id, tk.ID, "sim", "SEC-2", "", []uuid.UUID{c.ID}))
+	if s, _, _ := app.TicketWithFindings(ctx, l.id, tk.ID); s.State != domain.TicketKept || s.Wanted != "" || s.Error != "" {
+		t.Fatalf("%+v", s)
+	}
+	if ts, err := app.TicketsOfFinding(ctx, l.id, c.ID); err != nil || len(ts) != 0 {
+		t.Fatalf("it is on a ticket again: %+v %v", ts, err)
+	}
+	l.wantWork("the one that nobody needs", "SEC-2 closed")
+	other := newLoopTenant(t, ctx, app, sys)
+	if ok, err := app.TicketWorkStands(ctx, other.id, l.ticket("SEC-2").ID, domain.TicketClosed); err != nil || ok {
+		t.Fatalf("another tenant sees it: %v %v", ok, err)
+	}
+
+	// Fixed and back before the loop looked: it is a new occurrence, and the policy asks. One that only stayed open does not ask.
+	back, stays := fresh("back"), fresh("stays")
+	for i, f := range []*domain.Finding{back, stays} {
+		off(l.ticket(fmt.Sprintf("BACK-%d", i), f).ID, f)
+	}
+	event := func(f *domain.Finding, at time.Time, kind, to string) {
+		l.must(app.RecordFindingEvents(ctx, l.id, []*domain.FindingEvent{{ID: domain.NewID(), FindingID: f.ID, At: at, Actor: "system", Type: kind, To: []byte(to)}}))
+	}
+	now := time.Now()
+	event(back, now.Add(-time.Hour), "closed_by_rescan", `null`) // before it was taken off
+	event(back, now.Add(time.Second), "state_changed", `"affected"`)
+	if got := l.ask(back, stays); len(got) != 0 {
+		t.Fatalf("they were open all the time: %q", got)
+	}
+	event(back, now.Add(2*time.Second), "closed_by_rescan", `null`)
+	event(back, now.Add(3*time.Second), "reactivated", `null`)
+	if got := l.ask(back, stays); !slices.Equal(got, []string{"back"}) {
+		t.Fatalf("what came back asks: %q", got)
+	}
+	decided := fresh("decided")
+	off(l.ticket("BACK-2", decided).ID, decided)
+	event(decided, time.Now().Add(time.Minute), "state_changed", `"not_affected"`)
+	if ok, err := app.ReserveAction(ctx, l.id, domain.PolicyTicketOnCriticalID, decided.ID, domain.ActionCreateTicket); err != nil || !ok {
+		t.Fatalf("decided and open again: %v %v", ok, err)
+	}
+
+	// Taken off while it is fixed: it asks when it comes back.
+	d := fresh("d")
+	onIt := l.ticket("SEC-3", d)
+	l.set(d, domain.StateFixed)
+	off(onIt.ID, d)
+	if s, why := l.ledger(d); s != "skipped" || why != domain.TicketSkipNotOpen {
+		t.Fatalf("%q %q", s, why)
+	}
+
+	// Its first ticket is gone on the platform, and it is taken off the second one.
+	e := fresh("e")
+	l.state(l.ticket("GONE-1", e), domain.TicketMissing)
+	second, got, err := app.LinkTicket(ctx, l.id, "sim", domain.FoundTicket{Ref: "SEC-4"}, []uuid.UUID{e.ID})
+	l.must(err)
+	if len(got) != 1 {
+		t.Fatalf("linked %v", got)
+	}
+	off(second.ID, e)
+	if s, why := l.ledger(e); s != "skipped" || why != domain.TicketSkipUnlinked {
+		t.Fatalf("%q %q", s, why)
+	}
+
+	// A finding that waits for the ticket of its group has a ticket.
+	f := fresh("f")
+	grp := &domain.FindingGroup{TenantID: l.id, Name: "Sprint", ApplicationID: &l.shop}
+	l.must(app.CreateFindingGroup(ctx, grp))
+	l.must(app.AddGroupMembers(ctx, l.id, grp.ID, []uuid.UUID{f.ID}))
+	if ok, err := app.RequestGroupTicket(ctx, l.id, grp.ID, "user:ada"); err != nil || !ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+	if n, got, err := app.LinkTicket(ctx, l.id, "sim", domain.FoundTicket{Ref: "SEC-5"}, []uuid.UUID{f.ID}); err != nil || n != nil || len(got) != 0 {
+		t.Fatalf("a second ticket: %+v %v %v", n, got, err)
+	}
+	l.must(app.RetryGroupTicket(ctx, l.id, grp.ID, "refused", l.now, true))
+	if _, got, err := app.LinkTicket(ctx, l.id, "sim", domain.FoundTicket{Ref: "SEC-5"}, []uuid.UUID{f.ID}); err != nil || len(got) != 1 {
+		t.Fatalf("that one was given up: %v %v", got, err)
+	}
+}
+
+// The web app offers what the tracker of a ticket can do.
+func TestWhatAPersonCanDoWithTickets_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	app, sys := setupStores(t, ctx)
+	l, other := newLoopTenant(t, ctx, app, sys), newLoopTenant(t, ctx, app, sys)
+	l.start("sim", domain.SeverityCritical)
+	other.start("sim", domain.SeverityCritical)
+	a := l.finding("a", domain.SeverityCritical)
+	l.put(a)
+	l.ticket("SEC-1", a)
+	is := func(when string, tn *loopTenant, find, assign bool) {
+		t.Helper()
+		if s := tn.tracker("sim"); s.CanFind != find || s.CanAssign != assign {
+			t.Fatalf("%s: the tracker: %+v", when, s)
+		}
+		if tn != l {
+			return
+		}
+		q, err := app.FindingTicketQueue(ctx, l.id, a.ID)
+		l.must(err)
+		if len(q.Tickets) != 1 || q.CanLink != find || q.Tickets[0].CanAssign != assign {
+			t.Fatalf("%s: the finding: %+v", when, q)
+		}
+	}
+	is("nobody asked it yet", l, false, false)
+	l.must(app.SaveTrackerHands(ctx, l.id, "sim", domain.TrackerHands{Find: true, Assign: true}))
+	is("both", l, true, true)
+	is("another tenant", other, false, false)
+	l.must(app.SaveTrackerHands(ctx, l.id, "sim", domain.TrackerHands{Assign: true}))
+	is("one", l, false, true)
+
+	// Another tracker is used now. The old ticket is still assigned through its own.
+	l.start("new", domain.SeverityCritical)
+	l.must(app.SaveTrackerHands(ctx, l.id, "new", domain.TrackerHands{Find: true}))
+	q, err := app.FindingTicketQueue(ctx, l.id, a.ID)
+	l.must(err)
+	if q.Connection != "new" || !q.CanLink || !q.Tickets[0].CanAssign {
+		t.Fatalf("%+v", q)
+	}
+}

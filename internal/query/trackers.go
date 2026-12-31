@@ -462,11 +462,8 @@ type AskForTicketsRequest struct {
 
 // AskForTicketsResponse says what became of each finding that was named.
 type AskForTicketsResponse struct {
-	Matched   int           `json:"matched"`
-	Asked     int           `json:"asked"`      // a ticket is opened for them within minutes
-	HasTicket int           `json:"has_ticket"` // they have one, or wait for one
-	NotOpen   int           `json:"not_open"`   // fixed or decided: nobody needs a ticket for them
-	Failed    []BulkFailure `json:"failed"`
+	NamedForTickets
+	Asked int `json:"asked"` // a ticket is opened for them within minutes
 }
 
 // handleAskForTickets handles POST /api/v1/tickets: a person wants tickets for findings the policy of the tracker leaves out, for example those
@@ -481,12 +478,8 @@ func (a *API) handleAskForTickets(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "validation", "Invalid JSON payload")
 		return
 	}
-	ids, ok := a.namedFindings(w, r, tenantID, user, req.IDs, req.Q)
+	found, named, ok := a.findingsForTickets(w, r, tenantID, user, scope, req.IDs, req.Q)
 	if !ok {
-		return
-	}
-	if len(ids) > maxTicketsAsked {
-		problem(w, http.StatusUnprocessableEntity, "validation", fmt.Sprintf("%d findings match, and at most %d tickets are asked for at once. Narrow the filter.", len(ids), maxTicketsAsked))
 		return
 	}
 	qr, ok := a.store.(domain.TicketQueueReader)
@@ -494,20 +487,9 @@ func (a *API) handleAskForTickets(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotImplemented, "unsupported", "Tickets need PostgreSQL")
 		return
 	}
-	res := AskForTicketsResponse{Matched: len(ids), Failed: []BulkFailure{}}
-	allow, open := allowFor(scope, domain.PermTriage), []uuid.UUID{}
-	for _, id := range ids {
-		f, _, err := a.store.GetFinding(r.Context(), tenantID, id)
-		switch {
-		case err != nil || f == nil:
-			res.Failed = append(res.Failed, BulkFailure{ID: id.String(), Error: failureText(store.ErrNotFound)})
-		case !allow(f.ApplicationID):
-			res.Failed = append(res.Failed, BulkFailure{ID: id.String(), Error: failureText(errForbiddenApp)})
-		case !f.State.IsActive():
-			res.NotOpen++
-		default:
-			open = append(open, id)
-		}
+	res, open := AskForTicketsResponse{NamedForTickets: named}, make([]uuid.UUID, 0, len(found))
+	for _, f := range found {
+		open = append(open, f.ID)
 	}
 	actor := actorOf(user)
 	asked, err := qr.AskForTickets(r.Context(), tenantID, open, actor)

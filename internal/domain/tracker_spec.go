@@ -240,6 +240,8 @@ type TicketSummary struct {
 	// Answer is what Rampart answered to a person who closed or reopened it: waiting, requested, asked, back, stopped or left.
 	Answer     string `json:"answer,omitempty"`
 	AnswerNote string `json:"answer_note,omitempty"`
+	// CanAssign: its tracker can give it to somebody from here (D292).
+	CanAssign bool `json:"can_assign,omitempty"`
 }
 
 // TicketOutboxItem represents a reserved or failed ticket creation entry in action_ledger.
@@ -272,6 +274,8 @@ type FindingTickets struct {
 	Connection string `json:"connection,omitempty"`
 	// Before: it has no ticket because it was open before tickets were asked for.
 	Before bool `json:"before,omitempty"`
+	// CanLink: the tracker can find a ticket that is on its platform already, so one can be linked (D292).
+	CanLink bool `json:"can_link,omitempty"`
 }
 
 // TicketRetrier puts a failed finding-ticket outbox entry back to reserved so the next sweep retries it.

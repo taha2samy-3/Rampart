@@ -41,6 +41,8 @@ A container is called with everything it needs in each call: the settings, the s
 | **Add pages of its own to Rampart**, with texts, facts and tables | `Show` | |
 | **Add buttons of its own**, with a question or a form | `Act` | |
 | Say how tickets are now, why one is closed, and who has it | `PollStates` | **Nothing comes back.** What people do on the platform is not seen, and the page says so |
+| Find a ticket that somebody opened there, from what a person typed or pasted | `FindTicket` | Rampart offers no "Link a ticket". It needs `PollStates` too: Rampart links only a ticket that it knows to be open |
+| Give a ticket to a person after it was opened | `Assign` | Rampart offers no "Assign" |
 | Say that a ticket has changed, at once | `ParseWebhook` | It is seen at the next reading, after up to 15 minutes |
 
 A container that does not have a call answers `UNIMPLEMENTED`. In Go, embed `UnimplementedTrackerServiceServer` and that is done for you. A container that was written before the screen keeps
@@ -70,6 +72,9 @@ Never log a secret, and never put one in an error: Rampart shows errors to peopl
 
 `GetMetadata` gives `provider`, `display_name`, `version`, `description`, `capabilities`, `config_schema_json` (a JSON Schema of `spec.config`), `declared_secrets` and `example_yaml`. They are
 shown on the Ticketing page.
+
+Rampart also reads `capabilities` once a minute, to offer only what your container can do. **Name `find_ticket` and `poll` for "Link a ticket", and `assign` for "Assign".** Without its name an operation that you have is not offered. The
+other names are shown and change nothing: `create_issue`, `find_by_label`, `comment`, `close`, `reopen`, `two_way_webhook`, `screen`, `pages`.
 
 ### `Check`
 
@@ -109,6 +114,36 @@ A ticket without its assignee is better than no ticket. When the platform refuse
 ### `Comment`, `Close`, `Reopen`
 
 They get `ticket_ref`. `Close` has a `reason` in words. Closing a ticket that is closed already must be a success.
+
+A comment is not only what Rampart says: a member can write one (D292), of up to 5,000 characters, and their name stands under it. When Rampart begins to follow a ticket, the comment names the
+findings, and a scanner wrote their titles. Treat the whole text as text of a stranger.
+
+### `FindTicket`
+
+A person links a ticket that is there to a finding (D292). `text` is what they typed or pasted, `places` the projects that findings can go to, as in `FindIssueByLabel`.
+
+| Answer | When |
+|---|---|
+| `found`, `ticket_id`, `ticket_url`, `title` | One ticket is certain. `ticket_id` is written exactly as `CreateIssue` writes it |
+| `found: false` | There is none, or this token may not see it. Do not say which of the two |
+| `found: false` with a `reason` | The person can do something about it: an address of another site, a project that this connection does not use |
+| `error` | The platform did not answer, or the token ended. This is never `found: false` |
+
+**Find only what this connection works with.** Without that check anybody who may decide on one finding can make Rampart close and comment on every ticket that the token reaches. Read the address yourself
+and take the key out of it; never call the address that was pasted.
+
+`places` holds every project that Rampart sends tickets to: those chosen on the screen, those of the ticketing policy and `defaultProject`. When `PollStates` says that the ticket was moved, Rampart asks again
+with its new key, and links it only when you find that one too.
+
+### `Assign`
+
+| Field | |
+|---|---|
+| `email` | A member of Rampart. Empty: take the ticket from whoever has it |
+| `account` | What was chosen for this person on the screen. It counts before the address |
+
+The rule is that of `CreateIssue`: only an account that is certain. Answer `assigned: false` with a `reason` for anything else, and leave the ticket as it is. Some platforms answer with success and assign
+nobody: look at who has it afterwards. `assignee_name` is who has it now.
 
 ### `Describe`
 
@@ -358,6 +393,8 @@ Test it against a stand-in for the platform that keeps tickets, and look at what
 - [ ] `PollStates` with a token that ended: an error, and no ticket is `missing`.
 - [ ] A ticket that was moved to another project, one that was deleted, and one that this token may not see.
 - [ ] Each way in which people close a ticket there: the right `reason`, and `other` for a word that you do not know.
+- [ ] `FindTicket` with a key, a number, an address, an address of another site, and a ticket of a project that is not yours.
+- [ ] `Assign` to somebody who may not have tickets there, and to nobody.
 - [ ] A webhook without a signature, with a wrong one, and without a secret in Rampart: refused.
 - [ ] A `TicketTracker` that the CRD accepts: a key it does not know is dropped without a word.
 - [ ] Once with a real account.

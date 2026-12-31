@@ -194,6 +194,20 @@ func (c *Client) Reopen(ctx context.Context, target *trackerv1.TargetContext, ti
 	return c.client.Reopen(cctx, &trackerv1.ReopenRequest{Target: target, TicketRef: ticketRef})
 }
 
+// FindTicket asks for a ticket that is on the platform already, by what a person typed.
+func (c *Client) FindTicket(ctx context.Context, target *trackerv1.TargetContext, text string, places []string) (*trackerv1.FindTicketResponse, error) {
+	cctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	return c.client.FindTicket(cctx, &trackerv1.FindTicketRequest{Target: target, Text: text, Places: places})
+}
+
+// Assign gives a ticket to a person, or to nobody.
+func (c *Client) Assign(ctx context.Context, target *trackerv1.TargetContext, ticketRef, email, account string) (*trackerv1.AssignResponse, error) {
+	cctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	return c.client.Assign(cctx, &trackerv1.AssignRequest{Target: target, TicketRef: ticketRef, Email: email, Account: account})
+}
+
 // ParseWebhook asks the tracker container to verify an inbound webhook signature and normalize its event.
 func (c *Client) ParseWebhook(ctx context.Context, target *trackerv1.TargetContext, headers map[string]string, body []byte, secret string) (*trackerv1.ParseWebhookResponse, error) {
 	cctx, cancel := c.callCtx(ctx)

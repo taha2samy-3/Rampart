@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -21,7 +22,7 @@ const (
 	maxPageText    = 4000
 )
 
-// places are the projects that were chosen for teams and applications, each once.
+// places are the projects that a finding can go to: those chosen for teams and applications, and those of the policy. Each is there once.
 func (g *GrpcTracker) places() []string {
 	var out []string
 	for _, kind := range []string{domain.MapApplication, domain.MapTeam} {
@@ -29,6 +30,12 @@ func (g *GrpcTracker) places() []string {
 			if target != "" {
 				out = append(out, target)
 			}
+		}
+	}
+	// Where issuePayload sends what has no mapping. A container knows its own first project, and not these.
+	for _, p := range append(slices.Collect(maps.Values(g.policy.Projects)), g.policy.Project, g.cfg.DefaultProject) {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
 		}
 	}
 	slices.Sort(out)

@@ -279,10 +279,7 @@ func (g *GrpcTracker) FindIssueByLabel(ctx context.Context, label string) (strin
 // Comment posts a comment on an upstream ticket.
 func (g *GrpcTracker) Comment(ctx context.Context, ticketRef, comment string) error {
 	resp, err := g.client.Comment(ctx, g.targetContext(), ticketRef, comment)
-	if err != nil {
-		return SanitizeError(err)
-	}
-	return trackerclient.MapError(resp.GetError())
+	return screenErr(err, resp.GetError())
 }
 
 // Close closes an upstream ticket.

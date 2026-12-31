@@ -4714,6 +4714,7 @@ D28 asks for 500 ms. The run fails at 250 ms.
 **Decision.**
 - `values-ha.yaml` says that the operator needs `replicaCount: 2` and a pod anti-affinity. It is installed apart from this chart, so the chart cannot set it.
 - `server.drainDelay` (`RAMPART_SERVER_DRAIN_DELAY`): after the stop signal the server reports not ready and goes on answering for that time, and then finishes the open requests for up to 10 s. The chart sets 5 s, inside the default grace period of 30 s. The default of the binary is 0, so that stopping it by hand is immediate. More than 15 s is refused.
+- The port of the API is open before the process says that it is ready (corrected 2026-12-31). It said so a moment earlier, so the first request to a new pod could be refused. A process that cannot open the port stops with the reason and is never ready.
 
 **What to expect** (two runs, the last 51314853617).
 
@@ -6546,3 +6547,52 @@ No migration.
 - Findings of a filter are counted when the request comes. One that appears later is not in it.
 
 No migration.
+
+## D292: work on a ticket from Rampart (2026-12-31)
+
+**Context.** The second half of part 5 of [58](58-plan-ticketing.md). A team often has a ticket for a fault before Rampart knows it, and Rampart opened a second one. To comment on a ticket or to give it to somebody one had to leave Rampart.
+
+| Decision | Why |
+|---|---|
+| A ticket that is on the platform is linked with its key, its number or its address, to one finding or to many. The container reads the text (`FindTicket`). | Only the container knows what an address of its platform looks like. An address is what people have in their hands. |
+| The container finds only tickets of the projects that the connection uses. | The token often reaches more. Whoever may decide on one finding must not be able to close any ticket of the company through Rampart. |
+| A linked ticket is followed like one that Rampart opened: closed when all of its findings are fixed, opened again when one comes back. A comment on it says so and names the findings. | Two kinds of tickets would need two sets of rules. The people on the platform must know why it closes one day. |
+| The link is kept when that comment cannot be written, and the answer says why it could not. | The link is what was asked for. |
+| A ticket that is closed there is not linked to an open finding. | Rampart would open it again at once, and nobody asked for that. |
+| A finding that has a ticket, waits for one, or is not open is left out and counted, as in D291. When none is left, nothing is stored. | The same question has the same answer. |
+| Two people who link one finding at the same moment come one after the other, for one tenant. | The rule "one ticket for a finding" is about two tables, so no unique index can hold it. |
+| Unlinking takes the finding off. No other ticket is opened by itself while it stays open. A ticket without findings is left as it is on the platform, and is not followed any more. | Somebody decided that the ticket is not about this. Closing it would say that something was fixed. |
+| A comment is written under the name of the member, or the part of the address before the `@`. The address is not sent. | The token belongs to one account, so the platform shows the same author for everybody. A GitHub issue can be public. |
+| Assigning takes the e-mail of a member, and the container finds the account by the rule of D282: only when it is certain. It does not change the owner of the finding. | The owner says who decides here, the assignee who works there. They are often two people. |
+| "Nobody" is a button of its own, and a request without an `email` is refused. | An empty field is more often a mistake than a decision. |
+| All four need the right to decide on the finding. For a comment or an assignment one finding of the ticket is enough. | A ticket of several applications belongs to each of them. |
+| Each is on the timeline of the findings, with who did it. | It is where people look for what happened. |
+| A container without `FindTicket` or `Assign` keeps working, and Rampart does not offer what it cannot do. `PollStates` is not used in place of `FindTicket`. | `PollStates` reads every ticket that the token reaches, so it would find those of other projects. |
+
+**Found on the way.** The server puts its reason in the `title` of a problem, and the web app showed it only where nobody gave the message a title of its own. So "nobody with this address is a member" was lost in several forms, and general words stood there instead. The message shows the reason everywhere now.
+
+**Limits.**
+- A tracker that is a YAML package can comment. It cannot find a ticket or assign one, as its requests have no such operation.
+- A comment is sent once and waits in no queue. When the platform does not answer in time, the text says to look before it is sent again.
+- Comments that people write on the platform are not copied to Rampart, as section 12 of 58 says.
+- When a finding that was unlinked is fixed and comes back later, the policy asks for a ticket again.
+- What a tracker can do is read once a minute, so a new version of a container is offered up to a minute late.
+- A change that was already sent to the platform when somebody takes the last finding off is not taken back there. In Rampart the ticket stays "kept".
+
+**Corrected in review (2027-01-01).**
+
+| What | Why |
+|---|---|
+| A ticket that was moved is looked for again under its new key, in the projects of the connection. | `PollStates` follows a ticket anywhere, so a moved one could be linked in a project that the connection does not use. |
+| The container is told the projects of the ticketing policy and `defaultProject` too. | Rampart opens tickets there, and a ticket from there was refused. |
+| A container that cannot say whether a ticket is open links none. | A closed one was stored as open. |
+| The loop reads a ticket again right before it changes it, and never writes over "kept". | A pass takes up many at once. A person could take the last finding off meanwhile. |
+| Linking and unlinking in one tenant wait for each other. | The last two findings taken off at the same moment left an empty ticket that the loop closed. |
+| A finding that was closed after it was unlinked may ask again, by its timeline and not only by what the loop saw. | One that was fixed and came back within a minute got no ticket. |
+| A finding that waits for the ticket of its group cannot be linked to another one. | It got both. |
+| The right to work on a ticket is read after the body of the request. | It was read from findings that could have been taken off by then. |
+| A comment without an answer in time says so for each way in which a container tells it, and a container without comments is named as such. | Both looked like a broken tracker, and a second try could write the comment twice. |
+| "Link a ticket" and "Assign" are shown only for a tracker that can do it. The loop reads that from the `capabilities` of the container (migration 119). The server still refuses what it cannot do. | People filled in a form that could not succeed. The containers of Jira and GitHub name both already. |
+| "Nobody" is always offered, and a ticket that is gone can be unlinked. | Rampart may not know yet who has a ticket. Unlinking needs no platform. |
+
+Migration 119 adds two columns to `tracker_state`.

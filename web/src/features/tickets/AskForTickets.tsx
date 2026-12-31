@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { askForTickets, qk, toProblem } from '@/api';
 import { Button, DialogClose, ProblemMessage } from '@/components';
+import { NotTaken, NotTakenList } from './NotTaken';
 
 /** How many tickets the server takes in one request. */
 const MOST = 200;
@@ -13,25 +14,13 @@ export function AskForTickets({ target, count, onDone }: { target: { ids: string
   const ask = useMutation({ mutationFn: () => askForTickets(target), onSuccess: () => qc.invalidateQueries({ queryKey: qk.tickets.all() }) });
 
   if (ask.data) {
-    const { asked, has_ticket: has, not_open: closed } = ask.data;
-    const failed = ask.data.failed ?? [];
     return (
       <div className="flex flex-col gap-3 text-15">
         <div role="status">
-          <p className="m-0 font-medium">{t('ticketing.ask.result', { count: asked })}</p>
-          {has > 0 && <p className="m-0">{t('ticketing.ask.hasTicket', { count: has })}</p>}
-          {closed > 0 && <p className="m-0">{t('ticketing.ask.notOpen', { count: closed })}</p>}
+          <p className="m-0 font-medium">{t('ticketing.ask.result', { count: ask.data.asked })}</p>
+          <NotTaken of={ask.data} />
         </div>
-        {failed.length > 0 && (
-          <section aria-label={t('ticketing.ask.failedList')}>
-            <h3 className="m-0 mb-1 text-15 font-semibold">{t('ticketing.ask.failedList')}</h3>
-            <ul className="m-0 list-none p-0">
-              {failed.map((x) => (
-                <li key={x.id} className="border-b border-rule py-1"><span className="font-mono text-14">{x.id.slice(0, 8)}</span> {x.error}</li>
-              ))}
-            </ul>
-          </section>
-        )}
+        <NotTakenList of={ask.data} title={t('ticketing.ask.failedList')} />
         <div className="flex justify-end"><Button variant="primary" onClick={onDone}>{t('bulk.close')}</Button></div>
       </div>
     );

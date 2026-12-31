@@ -470,9 +470,29 @@ func (s *ticketSession) start(ctx context.Context) {
 		s.notify(ctx, "tickets_held", fmt.Sprintf("%d older tickets wait for your decision", held),
 			"Rampart now closes a ticket when its finding is closed. These were left behind before. Decide on the Ticketing page whether Rampart closes them.", "/ticketing?tab=bindings")
 	}
+	s.learnHands(ctx)
 	if err := s.p.loop.TidyTickets(ctx, s.tenant, s.name, s.p.now); err != nil {
 		s.p.log.Warn("tickets: tidying up failed", "tenant", s.tenant, "error", err)
 		schedule.FailFor(ctx, s.tenant, err)
+	}
+}
+
+// learnHands keeps what a person can do with the tickets of this tracker, so that the web app offers nothing else. A container that does not
+// answer keeps what it said before: whether it works is another question.
+func (s *ticketSession) learnHands(ctx context.Context) {
+	if s.stopped {
+		return
+	}
+	var can domain.TrackerHands
+	if h, ok := s.tracker.(domain.HandyTracker); ok {
+		var err error
+		if can, err = h.Hands(ctx); err != nil {
+			s.p.log.Warn("tickets: the container did not say what it can do", "tenant", s.tenant, "tracker", s.name, "error", err)
+			return
+		}
+	}
+	if err := s.p.loop.SaveTrackerHands(ctx, s.tenant, s.name, can); err != nil {
+		s.p.log.Warn("tickets: recording what the tracker can do failed", "tenant", s.tenant, "tracker", s.name, "error", err)
 	}
 }
 
@@ -490,6 +510,9 @@ func (s *ticketSession) follow(ctx context.Context) (closed, reopened, failed in
 	for _, w := range work {
 		if ctx.Err() != nil || s.stopped {
 			return
+		}
+		if !w.Lost && !s.stands(ctx, w) {
+			continue
 		}
 		w.Sync.For = w.Want
 		var done bool
@@ -511,9 +534,19 @@ func (s *ticketSession) follow(ctx context.Context) (closed, reopened, failed in
 	return
 }
 
+// stands says whether the ticket is still to be changed. A pass takes many tickets up at once, and a person may link or unlink a finding before
+// the turn of one comes.
+func (s *ticketSession) stands(ctx context.Context, w domain.TicketWork) bool {
+	ok, err := s.p.loop.TicketWorkStands(ctx, s.tenant, w.ID, w.Want)
+	if err != nil {
+		s.p.log.Warn("tickets: reading a ticket again failed; it waits", "tenant", s.tenant, "ticket", w.Ref, "error", err)
+	}
+	return ok && err == nil
+}
+
 func (s *ticketSession) closeTicket(ctx context.Context, w domain.TicketWork) bool {
 	why := closedBecause(w.Findings)
-	if gone, stop := s.tell(ctx, &w, why); gone || stop {
+	if gone, stop := s.tell(ctx, &w, why); gone || stop || !s.stands(ctx, w) {
 		return false
 	}
 	if err := s.tracker.Close(ctx, w.Ref); err != nil {
@@ -538,7 +571,7 @@ func (s *ticketSession) reopenTicket(ctx context.Context, w domain.TicketWork) b
 		return s.replaceTicket(ctx, w)
 	}
 	why := reopenBecause(w)
-	if gone, stop := s.tell(ctx, &w, why); gone || stop {
+	if gone, stop := s.tell(ctx, &w, why); gone || stop || !s.stands(ctx, w) {
 		return false
 	}
 	if err := r.Reopen(ctx, w.Ref); err != nil {

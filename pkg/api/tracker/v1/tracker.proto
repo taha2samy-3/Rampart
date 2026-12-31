@@ -35,6 +35,13 @@ service TrackerService {
   // Reopen opens a closed ticket again. A container that answers UNIMPLEMENTED gets a new ticket instead (D281).
   rpc Reopen(ReopenRequest) returns (ReopenResponse);
 
+  // FindTicket finds a ticket that is on the platform already, from what a person typed or pasted: its key, its number or its address. It finds
+  // only what this connection works with: its own project and the places of the request (D292).
+  rpc FindTicket(FindTicketRequest) returns (FindTicketResponse);
+
+  // Assign gives a ticket to a person, or to nobody. It assigns only an account it is certain of (D292).
+  rpc Assign(AssignRequest) returns (AssignResponse);
+
   // ParseWebhook proves that a message came from the platform and says which ticket it is about. Rampart does not act on the rest of the
   // answer: it reads that ticket again with PollStates (D287).
   rpc ParseWebhook(ParseWebhookRequest) returns (ParseWebhookResponse);
@@ -214,6 +221,36 @@ message ReopenRequest {
 
 message ReopenResponse {
   TrackerCallError error = 1;
+}
+
+message FindTicketRequest {
+  TargetContext target = 1;
+  string text = 2;
+  repeated string places = 3; // as in FindIssueByLabelRequest
+}
+
+message FindTicketResponse {
+  bool found = 1;
+  string ticket_id = 2; // as CreateIssue gives it
+  string ticket_url = 3;
+  string title = 4;
+  // Why it is not found, when that is more than that nothing is there: a project that this connection does not use, an address of another site.
+  string reason = 5;
+  TrackerCallError error = 6;
+}
+
+message AssignRequest {
+  TargetContext target = 1;
+  string ticket_ref = 2;
+  string email = 3;   // a member of Rampart. Empty: nobody
+  string account = 4; // what was chosen for this person on the screen, as Lookup gave it. It counts before the email
+}
+
+message AssignResponse {
+  bool assigned = 1; // the ticket has the person now, or nobody when nobody was asked for
+  string assignee_name = 2;
+  string reason = 3; // why it was not assigned: no account is certain, or this one may not have tickets here
+  TrackerCallError error = 4;
 }
 
 message ParseWebhookRequest {

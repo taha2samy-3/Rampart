@@ -185,7 +185,7 @@ func (s *PostgresStore) SetTicketState(ctx context.Context, tenantID, ticketID u
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE ticket SET state = $3, held = FALSE, updated_at = NOW(), `+clearSync+`, `+clearSeen+`,
 			sent_back = CASE WHEN $3 = 'open' THEN sent_back ELSE 0 END
-			WHERE tenant_id = $1 AND id = $2`, tenantID, ticketID, state)
+			WHERE tenant_id = $1 AND id = $2 AND state <> 'kept'`, tenantID, ticketID, state)
 		return err
 	})
 }
@@ -277,7 +277,8 @@ func ticketSummaries(ctx context.Context, tx pgx.Tx, where, order string, args .
 	rows, err := tx.Query(ctx, `
 		SELECT t.id, t.connector, t.external_ref, COALESCE(t.url, ''), t.state,
 		       COUNT(tf.finding_id)::int AS finding_count, t.created_at, t.updated_at, t.sync_for, t.sync_error, t.sync_given_up, t.held,
-		       t.seen, t.seen_status, t.seen_reason, t.seen_by, t.assignee, t.seen_at, t.answer, t.answer_note
+		       t.seen, t.seen_status, t.seen_reason, t.seen_by, t.assignee, t.seen_at, t.answer, t.answer_note,
+		       EXISTS (SELECT 1 FROM tracker_state s WHERE s.tenant_id = t.tenant_id AND s.connector = t.connector AND s.can_assign)
 		  FROM ticket t
 		  LEFT JOIN ticket_finding tf ON tf.tenant_id = t.tenant_id AND tf.ticket_id = t.id
 		 WHERE t.tenant_id = $1 AND `+where+`
@@ -292,7 +293,7 @@ func ticketSummaries(ctx context.Context, tx pgx.Tx, where, order string, args .
 	for rows.Next() {
 		var it domain.TicketSummary
 		if err := rows.Scan(&it.ID, &it.Connector, &it.ExternalRef, &it.URL, &it.State, &it.FindingCount, &it.CreatedAt, &it.UpdatedAt, &it.Wanted, &it.Error, &it.GivenUp, &it.Held,
-			&it.Seen, &it.SeenStatus, &it.SeenReason, &it.SeenBy, &it.Assignee, &it.SeenAt, &it.Answer, &it.AnswerNote); err != nil {
+			&it.Seen, &it.SeenStatus, &it.SeenReason, &it.SeenBy, &it.Assignee, &it.SeenAt, &it.Answer, &it.AnswerNote, &it.CanAssign); err != nil {
 			return nil, err
 		}
 		out = append(out, it)
@@ -318,8 +319,9 @@ func (s *PostgresStore) FindingTicketQueue(ctx context.Context, tenantID, findin
 			out.Waiting = &items[0]
 		}
 		return tx.QueryRow(ctx, `SELECT COALESCE((SELECT connector FROM tracker_state WHERE tenant_id = $1 AND active), ''),
-			EXISTS (SELECT 1 FROM action_ledger WHERE tenant_id = $1 AND finding_id = $2 AND action = $3 AND status = 'skipped' AND last_error = $4)`,
-			tenantID, findingID, ticketAction, domain.TicketSkipBefore).Scan(&out.Connection, &out.Before)
+			EXISTS (SELECT 1 FROM action_ledger WHERE tenant_id = $1 AND finding_id = $2 AND action = $3 AND status = 'skipped' AND last_error = $4),
+			EXISTS (SELECT 1 FROM tracker_state WHERE tenant_id = $1 AND active AND can_find)`,
+			tenantID, findingID, ticketAction, domain.TicketSkipBefore).Scan(&out.Connection, &out.Before, &out.CanLink)
 	})
 	return out, err
 }

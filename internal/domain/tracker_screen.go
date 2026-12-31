@@ -170,4 +170,6 @@ var ErrNoSuchTracker = fmt.Errorf("no tracker of this tenant has this name")
 // TrackerOpener gives a tracker of a tenant by its name, also one that opens no tickets by itself yet.
 type TrackerOpener interface {
 	OpenTracker(ctx context.Context, tenantID uuid.UUID, name string) (ScreenTracker, error)
+	// OpenForTickets gives it for work on its tickets: also one without a screen, such as a package of requests.
+	OpenForTickets(ctx context.Context, tenantID uuid.UUID, name string) (Tracker, error)
 }

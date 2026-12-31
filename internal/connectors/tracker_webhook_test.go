@@ -79,6 +79,10 @@ func (b *hookBench) OpenTracker(_ context.Context, tenant uuid.UUID, name string
 	return b, nil
 }
 
+func (b *hookBench) OpenForTickets(ctx context.Context, tenant uuid.UUID, name string) (domain.Tracker, error) {
+	return b.OpenTracker(ctx, tenant, name)
+}
+
 func (b *hookBench) WebhookSecret() string { return b.secret }
 
 func (b *hookBench) ParseWebhook(_ context.Context, h map[string]string, _ []byte, secret string) (*trackerv1.ParseWebhookResponse, error) {
@@ -200,6 +204,10 @@ type plainTracker struct{ domain.ScreenTracker }
 type plainOpener struct{}
 
 func (plainOpener) OpenTracker(context.Context, uuid.UUID, string) (domain.ScreenTracker, error) {
+	return plainTracker{}, nil
+}
+
+func (plainOpener) OpenForTickets(context.Context, uuid.UUID, string) (domain.Tracker, error) {
 	return plainTracker{}, nil
 }
 

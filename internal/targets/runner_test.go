@@ -137,3 +137,36 @@ func TestWorkerSaysWhatItNeeds(t *testing.T) {
 		}
 	}
 }
+
+// The Service sends requests to a pod from the moment it says that it is ready. So the port is open before, and a process that
+// cannot open it never says it.
+func TestRunnerIsReadyOnlyWithItsPortOpen(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = taken.Close() }()
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.DefaultConfig()
+	cfg.Server.HTTPAddr, cfg.Server.OpsAddr = taken.Addr().String(), free.Addr().String()
+	_ = free.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	err = targets.NewRunner(cfg, slog.New(slog.NewTextHandler(io.Discard, nil))).Run(ctx)
+	if err == nil || !strings.Contains(err.Error(), "address already in use") {
+		t.Fatalf("got %v", err)
+	}
+	client := &http.Client{Timeout: time.Second}
+	res, err := client.Get("http://" + cfg.Server.OpsAddr + "/readyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("/readyz answers %d without the port of the API", res.StatusCode)
+	}
+}

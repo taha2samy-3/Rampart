@@ -24,6 +24,8 @@ const (
 	TicketSkipNotOpen = "the finding is no longer open"
 	// TicketSkipBefore: the finding was there before tickets were asked for in its band. Only a person asks for one.
 	TicketSkipBefore = "it was open before tickets were asked for"
+	// TicketSkipUnlinked: a person took the finding off its ticket. Only a person has another one opened.
+	TicketSkipUnlinked = "it was taken off its ticket"
 )
 
 // ErrTrackerCannot is what a tracker answers for an operation that it does not have.
@@ -76,8 +78,11 @@ type TrackerState struct {
 	Before int `json:"before"`
 	// The way back (D287): when the platform was last asked how the tickets are, and when it last sent a webhook. CannotRead: its container has no
 	// such operation, so what people do there is not seen.
-	LastReadAt  *time.Time `json:"last_read_at,omitempty"`
-	CannotRead  bool       `json:"cannot_read,omitempty"`
+	LastReadAt *time.Time `json:"last_read_at,omitempty"`
+	CannotRead bool       `json:"cannot_read,omitempty"`
+	// What a person can do with its tickets from Rampart (D292).
+	CanFind     bool       `json:"can_find,omitempty"`
+	CanAssign   bool       `json:"can_assign,omitempty"`
 	LastHookAt  *time.Time `json:"last_hook_at,omitempty"`
 	HookError   string     `json:"hook_error,omitempty"`
 	HookErrorAt *time.Time `json:"hook_error_at,omitempty"`

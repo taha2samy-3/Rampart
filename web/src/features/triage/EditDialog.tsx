@@ -104,7 +104,7 @@ function EditForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
       </div>
 
       {problem && (
-        <ProblemMessage problem={{ ...problem, detail: problem.detail ?? (problem.status === 400 ? problem.title : undefined) }} title={t('edit.failedTitle')} />
+        <ProblemMessage problem={problem} title={t('edit.failedTitle')} />
       )}
 
       <div className="flex justify-end gap-2 pt-1">

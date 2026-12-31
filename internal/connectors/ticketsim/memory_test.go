@@ -18,6 +18,7 @@ import (
 // memory keeps findings and tickets as the PostgreSQL store does (internal/store/ticket_loop.go). Each method says in Go what the query says in
 // SQL. The same runs go over the real queries in internal/store, so the two cannot drift apart unseen.
 type memory struct {
+	hands    domain.TrackerHands
 	tenant   uuid.UUID
 	now      time.Time
 	findings map[uuid.UUID]*domain.Finding
@@ -383,6 +384,16 @@ func (m *memory) byID(id uuid.UUID) *memTicket {
 		}
 	}
 	return nil
+}
+
+func (m *memory) SaveTrackerHands(_ context.Context, _ uuid.UUID, _ string, can domain.TrackerHands) error {
+	m.hands = can
+	return nil
+}
+
+func (m *memory) TicketWorkStands(_ context.Context, _, id uuid.UUID, want string) (bool, error) {
+	t := m.byID(id)
+	return t != nil && t.State != want && !t.held && !m.seenRight(t) && m.off(t), nil
 }
 
 func (m *memory) SaveTicketSync(_ context.Context, _, id uuid.UUID, y domain.TicketSync) error {
