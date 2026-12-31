@@ -1797,6 +1797,12 @@ export interface TicketOutboxItem {
   updated_at: string;
 }
 
+/** The tickets of one finding, and the one that is still to be opened (D290). */
+export interface FindingTickets {
+  tickets: TicketSummary[];
+  waiting?: TicketOutboxItem;
+}
+
 export interface TicketQueueResponse {
   tickets: TicketSummary[];
   outbox: TicketOutboxItem[];

@@ -111,6 +111,10 @@ type ManagerConfig struct {
 	// RetryInterval is how soon a resource that is not Ready is looked at again (default 30 s).
 	RetryInterval time.Duration
 
+	// SecretInterval is how soon a Secret that a resource names is read again. A new token changes only the Secret, and the operator may not
+	// watch those (D1). Zero: every minute for a TicketTracker, and every 15 minutes for the others, some of which call somebody each time (D289).
+	SecretInterval time.Duration
+
 	// SecretReaderClusterRole is bound in every tenant namespace so the operator can read the
 	// Secrets that CRs reference, and nowhere else (D1). Empty skips the binding.
 	SecretReaderClusterRole string
@@ -193,7 +197,8 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	}, status: func(c *ApplicationCR) *ApplicationStatus { return &c.Status }, finalize: op.FinalizeApplication}
 	sources := &cr[ScanSourceCR, ScanSourceStatus]{k: k, gvk: gvkScanSource, reconcile: func(ctx context.Context, c *ScanSourceCR) (*ScanSourceStatus, error) {
 		return op.ReconcileScanSource(ctx, c)
-	}, status: func(c *ScanSourceCR) *ScanSourceStatus { return &c.Status }, finalize: op.FinalizeScanSource}
+	}, status: func(c *ScanSourceCR) *ScanSourceStatus { return &c.Status }, finalize: op.FinalizeScanSource,
+		periodicRequeue: k.secretInterval(15 * time.Minute)}
 
 	slaPolicies := &cr[SLAPolicyCR, SLAPolicyStatus]{k: k, gvk: gvkSLAPolicy, reconcile: func(ctx context.Context, c *SLAPolicyCR) (*SLAPolicyStatus, error) {
 		return op.ReconcileSLAPolicy(ctx, c)
@@ -202,15 +207,15 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	connectors := &cr[ConnectorCR, ConnectorStatus]{k: k, gvk: gvkConnector, reconcile: func(ctx context.Context, c *ConnectorCR) (*ConnectorStatus, error) {
 		return op.ReconcileConnector(ctx, c)
 	}, status: func(c *ConnectorCR) *ConnectorStatus { return &c.Status }, finalize: op.FinalizeConnector,
-		periodicRequeue: 15 * time.Minute}
+		periodicRequeue: k.secretInterval(15 * time.Minute)}
 
 	// Identity providers were reconciled by nothing until D198: the CRDs were installed and the resources ignored.
 	idps := &cr[IdentityProviderCR, IdentityProviderStatus]{k: k, gvk: gvkIdentityProvider, reconcile: op.ReconcileIdentityProvider,
 		status: func(c *IdentityProviderCR) *IdentityProviderStatus { return &c.Status }, finalize: op.FinalizeIdentityProvider,
-		periodicRequeue: 15 * time.Minute} // a rotated Secret is read again, as connectors do
+		periodicRequeue: k.secretInterval(15 * time.Minute)}
 	clusterIdps := &cr[ClusterIdentityProviderCR, IdentityProviderStatus]{k: k, gvk: gvkClusterIdentityProvider, reconcile: op.ReconcileClusterIdentityProvider,
 		status: func(c *ClusterIdentityProviderCR) *IdentityProviderStatus { return &c.Status }, finalize: op.FinalizeClusterIdentityProvider,
-		periodicRequeue: 15 * time.Minute}
+		periodicRequeue: k.secretInterval(15 * time.Minute)}
 
 	policyCR := func(gvk schema.GroupVersionKind, r *PolicyReconciler) *cr[PolicyCR, PolicyStatus] {
 		return &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvk, reconcile: r.Reconcile, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: r.Finalize}
@@ -229,13 +234,15 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	clusterSBOMAnalyzers := policyCR(gvkClusterSBOMAnalyzer, NewClusterSBOMAnalyzerReconciler(cfg.Store))
 	externalTrackers := policyCR(gvkExternalTracker, NewExternalTrackerReconciler(cfg.Store))
 	clusterExternalTrackers := policyCR(gvkClusterExternalTracker, NewClusterExternalTrackerReconciler(cfg.Store))
-	ticketTrackers := &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvkTicketTracker, reconcile: op.ReconcileTicketTracker, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: op.FinalizeTicketTracker}
+	ticketTrackers := &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvkTicketTracker, reconcile: op.ReconcileTicketTracker, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: op.FinalizeTicketTracker,
+		periodicRequeue: k.secretInterval(time.Minute)} // its tickets wait while the token is an old one
 	licenseGroups := policyCR(gvkLicenseGroup, NewLicenseGroupReconciler(cfg.Store))
 	clusterLicenseGroups := policyCR(gvkClusterLicenseGroup, NewClusterLicenseGroupReconciler(cfg.Store))
 	accessBindings := policyCR(gvkAccessBinding, NewAccessBindingReconciler(cfg.Store))
 	accessBindings.periodicRequeue = 5 * time.Minute // a CustomRole it names may come, or go, after it (D234)
 	clusterAccessBindings := policyCR(gvkClusterAccessBinding, NewClusterAccessBindingReconciler(cfg.Store))
 	packageRegistries := policyCR(gvkPackageRegistry, NewPackageRegistryReconciler(cfg.Store, secrets, cfg.SecretStore))
+	packageRegistries.periodicRequeue = k.secretInterval(15 * time.Minute)
 	clusterPackageRegistries := policyCR(gvkClusterPackageRegistry, NewClusterPackageRegistryReconciler(cfg.Store))
 	customRoles := policyCR(gvkCustomRole, NewCustomRoleReconciler(cfg.Store))
 	exceptions := policyCR(gvkException, NewExceptionReconciler(cfg.Store))
@@ -361,6 +368,13 @@ func (k *kube) retryInterval() time.Duration {
 		return k.cfg.RetryInterval
 	}
 	return 30 * time.Second
+}
+
+func (k *kube) secretInterval(usual time.Duration) time.Duration {
+	if k.cfg.SecretInterval > 0 {
+		return k.cfg.SecretInterval
+	}
+	return usual
 }
 
 // requestsInTenantNamespaces maps a Tenant event to the resources of kind gvk in its namespaces.

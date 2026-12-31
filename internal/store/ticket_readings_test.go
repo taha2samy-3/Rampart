@@ -441,3 +441,50 @@ func TestHookTicket_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("another tenant: %+v", s)
 	}
 }
+
+// D290: the page of a finding shows its own tickets and no others.
+func TestTheTicketsOfAFinding_OnPostgreSQL(t *testing.T) {
+	l := readingTenant(t)
+	a, b, c := l.finding("a", domain.SeverityCritical), l.finding("b", domain.SeverityCritical), l.finding("c", domain.SeverityCritical)
+	l.put(a, b, c)
+	of := func(f *domain.Finding) (refs []string, waiting string) {
+		t.Helper()
+		ts, w, err := l.app.FindingTicketQueue(l.ctx, l.id, f.ID)
+		l.must(err)
+		for _, x := range ts {
+			refs = append(refs, fmt.Sprintf("%s %s %d", x.ExternalRef, x.State, x.FindingCount))
+		}
+		if w != nil {
+			if w.FindingID != f.ID {
+				t.Fatalf("the ticket of another finding: %+v", w)
+			}
+			waiting = w.Status
+		}
+		return refs, waiting
+	}
+	want := func(when string, f *domain.Finding, waiting string, refs ...string) {
+		t.Helper()
+		if got, w := of(f); !slices.Equal(got, refs) || w != waiting {
+			t.Fatalf("%s: %q %q, expected %q %q", when, got, w, refs, waiting)
+		}
+	}
+	want("nothing yet", a, "")
+
+	l.state(l.ticket("SEC-1", a), domain.TicketReplaced)
+	l.exec(`UPDATE ticket SET created_at = created_at - interval '1 day' WHERE external_ref = 'SEC-1'`)
+	l.ticket("SEC-2", a, b) // one ticket for two findings
+	want("two tickets, the newest first", a, "", "SEC-2 open 2", "SEC-1 replaced 1")
+	want("the other finding of the same ticket", b, "", "SEC-2 open 2")
+	want("one without", c, "")
+
+	if got := l.ask(c); !slices.Equal(got, []string{"c"}) {
+		t.Fatalf("asked for %q", got)
+	}
+	want("asked for", c, "reserved")
+	want("not for this one", a, "", "SEC-2 open 2", "SEC-1 replaced 1")
+
+	ts, w, err := l.app.FindingTicketQueue(l.ctx, uuid.New(), a.ID)
+	if err != nil || len(ts) != 0 || w != nil {
+		t.Fatalf("another tenant sees %+v %+v, %v", ts, w, err)
+	}
+}

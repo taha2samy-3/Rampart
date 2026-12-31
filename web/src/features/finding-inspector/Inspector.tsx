@@ -6,6 +6,7 @@ import { toBand } from '@/lib/band';
 import { deadline } from '@/lib/deadline';
 import { RunsIn } from '@/features/running/RunsIn';
 import { CampaignsOfFinding } from '@/features/campaigns/CampaignsOfFinding';
+import { TicketsOfFinding } from '@/features/tickets/TicketsOfFinding';
 import { ComplianceSection } from './ComplianceSection';
 import { DecisionLine } from './DecisionLine';
 import { DuplicateLine } from './DuplicateLine';
@@ -41,6 +42,7 @@ export function Inspector({ row, loading, onTriage, onAccept, onEdit }: { row: F
 
       <FindingFacts row={row} />
 
+      <TicketsOfFinding findingId={f.id} version={f.version} />
       <CampaignsOfFinding findingId={f.id} />
       <RunsIn findingId={f.id} />
 

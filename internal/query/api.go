@@ -348,6 +348,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/applications/{id}/sources", a.handleApplicationSources)
 	routes.HandleFunc("GET /api/v1/applications/{id}/running", a.handleApplicationRunning)
 	routes.HandleFunc("GET /api/v1/findings/{id}/running", a.handleFindingRunning)
+	routes.HandleFunc("GET /api/v1/findings/{id}/tickets", a.handleFindingTickets)
 	routes.HandleFunc("POST /api/v1/feeds/{name}", a.handleFeedPush)
 	routes.HandleFunc("POST /api/v1/connectors/validate", a.handleValidateConnector)
 

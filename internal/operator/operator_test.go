@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -188,23 +189,49 @@ func TestScanSourceReconciler_SecretSync(t *testing.T) {
 	}
 }
 
-type captureSecretStore struct{ saved map[string][]byte }
+type captureSecretStore struct {
+	mu     sync.Mutex
+	saved  map[string][]byte
+	tenant uuid.UUID // of the last one
+}
 
-func (c *captureSecretStore) SaveSecretMaterial(_ context.Context, _ uuid.UUID, key string, v []byte) error {
+func (c *captureSecretStore) SaveSecretMaterial(_ context.Context, tenant uuid.UUID, key string, v []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.saved == nil {
 		c.saved = map[string][]byte{}
 	}
-	c.saved[key] = v
+	c.saved[key], c.tenant = v, tenant
 	return nil
 }
 
 func (c *captureSecretStore) DeleteSecretMaterialPrefix(_ context.Context, _ uuid.UUID, prefix string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	for k := range c.saved {
 		if strings.HasPrefix(k, prefix) {
 			delete(c.saved, k)
 		}
 	}
 	return nil
+}
+
+// open gives what is stored, readable again, without what is empty. All of it is of one tenant.
+func (c *captureSecretStore) open(t *testing.T, cipher *secrets.Cipher) map[string]string {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := map[string]string{}
+	for k, v := range c.saved {
+		b, err := cipher.Decrypt(c.tenant, k, v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(b) > 0 {
+			out[k] = string(b)
+		}
+	}
+	return out
 }
 
 // D1: only ciphertext reaches the store.

@@ -57,6 +57,32 @@ func TestTicketTrackerStore_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("GetTicketTracker: got=%+v err=%v", got, err)
 	}
 
+	// The operator saves it every minute, to have its secrets read again. The same once more is no change (D289), and each change is one.
+	save := func(what string, changes bool) {
+		t.Helper()
+		if err := appStore.SaveTicketTracker(ctx, tt); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		now, err := appStore.GetTicketTracker(ctx, tnA.ID, "acme-ns", "jira-prod")
+		if err != nil || now == nil || now.ID != got.ID || now.UpdatedAt.Equal(got.UpdatedAt) == changes {
+			t.Fatalf("%s: before %+v, now %+v, error %v", what, got, now, err)
+		}
+		got = now
+	}
+	save("nothing is new", false)
+	tt.Generation = 2
+	save("another generation", true)
+	tt.Enabled = false
+	save("switched off", true)
+	tt.Spec.DefaultProject = "PAY"
+	save("another project", true)
+	tt.Status.Conditions[0].Status = "False"
+	save("another condition", true)
+	save("nothing is new again", false)
+	if got.Generation != 2 || got.Enabled || got.Spec.DefaultProject != "PAY" || got.Status.Conditions[0].Status != "False" {
+		t.Fatalf("every change is kept: %+v", got)
+	}
+
 	if err := appStore.DeleteTicketTracker(ctx, tnA.ID, "acme-ns", "jira-prod"); err != nil {
 		t.Fatalf("DeleteTicketTracker: %v", err)
 	}

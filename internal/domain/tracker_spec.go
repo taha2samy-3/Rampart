@@ -258,6 +258,8 @@ type TicketOutboxItem struct {
 type TicketQueueReader interface {
 	ListTickets(ctx context.Context, tenantID uuid.UUID, limit int) ([]TicketSummary, error)
 	ListTicketOutbox(ctx context.Context, tenantID uuid.UUID, limit int) ([]TicketOutboxItem, error)
+	// FindingTicketQueue gives the tickets of one finding, the newest first, and the one that is still to be opened, if any.
+	FindingTicketQueue(ctx context.Context, tenantID, findingID uuid.UUID) ([]TicketSummary, *TicketOutboxItem, error)
 }
 
 // TicketRetrier puts a failed finding-ticket outbox entry back to reserved so the next sweep retries it.

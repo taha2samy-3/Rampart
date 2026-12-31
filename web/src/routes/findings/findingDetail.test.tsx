@@ -74,6 +74,63 @@ describe('the page of one finding', () => {
     expect(within(list).getByText('sara@acme.example: something new')).toBeInTheDocument();
   });
 
+  // D290: a real run showed a finding with a ticket, and its page said nothing about it.
+  const ticket = { id: 't-1', connector: 'jira-dc', external_ref: 'SEC-4', url: 'https://jira.example.com/browse/SEC-4', state: 'open', finding_count: 1, created_at: '2026-12-31T10:00:00Z', updated_at: '2026-12-31T10:00:00Z' };
+  const ticketsIn = async () => within((await screen.findByRole('heading', { name: /^Tickets?$/ })).closest('section')!);
+
+  it('links to its ticket and says how it stands there', async () => {
+    mockFetch({ loggedIn: true, findings: [row()], findingTickets: { tickets: [{ ...ticket, seen: 'doing', seen_status: 'In Review', assignee: 'Robin' }] } });
+    const { container } = renderApp('/findings/f-1');
+    const its = await ticketsIn();
+    expect(its.getByRole('link', { name: 'SEC-4' })).toHaveAttribute('href', ticket.url);
+    expect(its.getByText('in jira-dc')).toBeInTheDocument();
+    expect(its.getByText('Open')).toBeInTheDocument();
+    expect(its.getByText('In Review')).toBeInTheDocument();
+    expect(its.getByText('Robin has it')).toBeInTheDocument();
+    expect(its.queryByText(/being opened/)).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows every ticket it had, and links to no address that is not one of the web', async () => {
+    mockFetch({ loggedIn: true, findings: [row()], findingTickets: { tickets: [{ ...ticket, url: 'javascript:alert(1)' }, { ...ticket, id: 't-2', external_ref: 'acme/security#1', connector: 'github', state: 'closed', seen: 'done', seen_status: 'Closed', seen_reason: 'fixed', seen_by: 'Sam' }] } });
+    renderApp('/findings/f-1');
+    const its = await ticketsIn();
+    expect(its.getByRole('heading', { name: 'Tickets' })).toBeInTheDocument();
+    expect(its.getAllByRole('listitem')).toHaveLength(2);
+    expect(its.queryByRole('link', { name: 'SEC-4' })).toBeNull();
+    expect(its.getByText('Not read yet')).toBeInTheDocument();
+    expect(its.getByText('By Sam')).toBeInTheDocument();
+  });
+
+  it('says that a ticket is on its way, or why it could not be opened', async () => {
+    const waiting = { finding_id: 'f-1', status: 'reserved', attempts: 0, next_attempt_at: '2026-12-31T10:00:00Z', updated_at: '2026-12-31T10:00:00Z' };
+    mockFetch({ loggedIn: true, findings: [row()], findingTickets: { tickets: [], waiting } });
+    const first = renderApp('/findings/f-1');
+    const its = await ticketsIn();
+    expect(its.getByText('A ticket is being opened.')).toBeInTheDocument();
+    expect(its.getByRole('link', { name: 'All tickets' })).toHaveAttribute('href', '/ticketing?tab=queue');
+    first.unmount();
+
+    mockFetch({ loggedIn: true, findings: [row()], findingTickets: { tickets: [], waiting: { ...waiting, status: 'failed', last_error: 'project SEC does not exist' } } });
+    renderApp('/findings/f-1');
+    const failed = await ticketsIn();
+    expect(failed.getByText('The ticket could not be opened.')).toBeInTheDocument();
+    expect(failed.getByText('project SEC does not exist')).toBeInTheDocument();
+  });
+
+  it('has no heading for a finding without a ticket, and says when they could not be read', async () => {
+    mockFetch({ loggedIn: true, findings: [row()] });
+    const first = renderApp('/findings/f-1');
+    expect(await screen.findByRole('heading', { name: 'Reported by' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^Tickets?$/ })).toBeNull();
+    first.unmount();
+
+    mockFetch({ loggedIn: true, findings: [row()], findingTickets: 'error' });
+    renderApp('/findings/f-1');
+    expect(await screen.findByText('The tickets could not be loaded')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Finding 1' })).toBeInTheDocument(); // the rest of the page is there
+  });
+
   it('gives a viewer no buttons, and copies the raw record', async () => {
     mockFetch({ loggedIn: true, role: 'viewer', findings: [row()] });
     const user = userEvent.setup();

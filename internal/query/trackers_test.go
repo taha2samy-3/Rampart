@@ -2,7 +2,10 @@ package query_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +17,7 @@ import (
 	"rampart/internal/enrich"
 	"rampart/internal/ingest"
 	"rampart/internal/query"
+	"rampart/internal/store"
 	trackerclient "rampart/internal/tracker/client"
 	trackerv1 "rampart/pkg/api/tracker/v1"
 )
@@ -24,6 +28,7 @@ type queryStoreWithTrackers struct {
 	tickets        []domain.TicketSummary
 	outbox         []domain.TicketOutboxItem
 	ticketTrackers []domain.TicketTracker
+	ticketsErr     error
 }
 
 func (s *queryStoreWithTrackers) ListTrackers(ctx context.Context, tenantID uuid.UUID) ([]domain.StoredTrackerObject, error) {
@@ -48,6 +53,18 @@ func (s *queryStoreWithTrackers) ListTickets(_ context.Context, _ uuid.UUID, _ i
 
 func (s *queryStoreWithTrackers) ListTicketOutbox(_ context.Context, _ uuid.UUID, _ int) ([]domain.TicketOutboxItem, error) {
 	return s.outbox, nil
+}
+
+func (s *queryStoreWithTrackers) FindingTicketQueue(_ context.Context, _ uuid.UUID, findingID uuid.UUID) ([]domain.TicketSummary, *domain.TicketOutboxItem, error) {
+	if s.ticketsErr != nil {
+		return nil, nil, s.ticketsErr
+	}
+	for i := range s.outbox {
+		if s.outbox[i].FindingID == findingID {
+			return nil, &s.outbox[i], nil
+		}
+	}
+	return s.tickets, nil, nil
 }
 
 func (s *queryStoreWithTrackers) SaveTicketTracker(_ context.Context, _ domain.TicketTracker) error {
@@ -340,5 +357,57 @@ func TestAPI_TheAddressForWebhooks(t *testing.T) {
 	}
 	if len(items) != 2 {
 		t.Fatalf("%v", body)
+	}
+}
+
+// D290: the page of a finding shows its ticket.
+func TestTheTicketsOfAFinding(t *testing.T) {
+	mem := ingest.NewMemoryStore()
+	tenantID, other := domain.NewID(), domain.NewID()
+	one, asked, foreign := domain.NewID(), domain.NewID(), domain.NewID()
+	for id, tenant := range map[uuid.UUID]uuid.UUID{one: tenantID, asked: tenantID, foreign: other} {
+		if err := mem.UpsertFindings(context.Background(), tenant, []*domain.Finding{{ID: id, TenantID: tenant, FindingKey: id.String(), Title: "x", Severity: domain.SeverityCritical, State: domain.StateOpen}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &queryStoreWithTrackers{MemoryStore: mem, trackers: apply.NewMemoryConfigStore(),
+		tickets: []domain.TicketSummary{{ID: domain.NewID(), Connector: "jira", ExternalRef: "SEC-4", State: "open", Seen: domain.SeenDoing}},
+		outbox:  []domain.TicketOutboxItem{{FindingID: asked, Status: "failed", LastError: "502"}}}
+	for name, c := range map[string]struct {
+		store store.Store
+		want  int
+	}{"with tickets": {s, 1}, "a store without them": {mem, 0}} {
+		authn := auth.NewAuthenticatorWithStore(c.store)
+		tok := auth.FormatToken(tenantID, "viewer_tok_tickets")
+		authn.RegisterToken(tok, &auth.TokenRecord{ID: domain.NewID(), TenantID: tenantID, Subject: "vera", Role: auth.RoleViewer, CreatedAt: time.Now().UTC()})
+		mux := http.NewServeMux()
+		query.NewAPIWithAuth(c.store, enrich.NewFeedStore(), authn).RegisterRoutes(mux)
+		rig := &analyzerRig{t: t, mux: mux}
+		get := func(id string) (int, map[string]any) {
+			return rig.call(tok, http.MethodGet, "/api/v1/findings/"+id+"/tickets", "")
+		}
+		code, body := get(one.String())
+		list, isList := body["tickets"].([]any)
+		if code != http.StatusOK || !isList || len(list) != c.want || body["waiting"] != nil {
+			t.Fatalf("%s: %d %v", name, code, body)
+		}
+		for _, id := range []string{foreign.String(), domain.NewID().String(), "no-id"} {
+			if code, body := get(id); code != http.StatusNotFound {
+				t.Fatalf("%s: %s answered %d %v", name, id, code, body)
+			}
+		}
+		if code, _ := rig.call("", http.MethodGet, "/api/v1/findings/"+one.String()+"/tickets", ""); code != http.StatusUnauthorized {
+			t.Fatalf("%s: nobody is signed in: %d", name, code)
+		}
+		if c.want == 0 {
+			continue
+		}
+		if code, body := get(asked.String()); code != http.StatusOK || len(body["tickets"].([]any)) != 0 || body["waiting"].(map[string]any)["last_error"] != "502" {
+			t.Fatalf("one that waits: %d %v", code, body)
+		}
+		s.ticketsErr = errors.New("password=hunter2")
+		if code, body := get(one.String()); code != http.StatusInternalServerError || strings.Contains(fmt.Sprint(body), "hunter2") {
+			t.Fatalf("a broken database: %d %v", code, body)
+		}
 	}
 }

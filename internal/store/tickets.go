@@ -265,32 +265,58 @@ func (s *PostgresStore) ListTickets(ctx context.Context, tenantID uuid.UUID, lim
 		limit = 50
 	}
 	var out []domain.TicketSummary
-	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `
-			SELECT t.id, t.connector, t.external_ref, COALESCE(t.url, ''), t.state,
-			       COUNT(tf.finding_id)::int AS finding_count, t.created_at, t.updated_at, t.sync_for, t.sync_error, t.sync_given_up, t.held,
-			       t.seen, t.seen_status, t.seen_reason, t.seen_by, t.assignee, t.seen_at, t.answer, t.answer_note
-			  FROM ticket t
-			  LEFT JOIN ticket_finding tf ON tf.tenant_id = t.tenant_id AND tf.ticket_id = t.id
-			 WHERE t.tenant_id = $1
-			 GROUP BY t.id
-			 ORDER BY t.updated_at DESC, t.created_at DESC
-			 LIMIT $2`, tenantID, limit)
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) (err error) {
+		out, err = ticketSummaries(ctx, tx, `TRUE`, `t.updated_at DESC, t.created_at DESC`, tenantID, limit)
+		return err
+	})
+	return out, err
+}
+
+// ticketSummaries reads the tickets of the tenant that meet where. args are the tenant, the limit, and what where needs.
+func ticketSummaries(ctx context.Context, tx pgx.Tx, where, order string, args ...any) ([]domain.TicketSummary, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT t.id, t.connector, t.external_ref, COALESCE(t.url, ''), t.state,
+		       COUNT(tf.finding_id)::int AS finding_count, t.created_at, t.updated_at, t.sync_for, t.sync_error, t.sync_given_up, t.held,
+		       t.seen, t.seen_status, t.seen_reason, t.seen_by, t.assignee, t.seen_at, t.answer, t.answer_note
+		  FROM ticket t
+		  LEFT JOIN ticket_finding tf ON tf.tenant_id = t.tenant_id AND tf.ticket_id = t.id
+		 WHERE t.tenant_id = $1 AND `+where+`
+		 GROUP BY t.id
+		 ORDER BY `+order+`
+		 LIMIT $2`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.TicketSummary
+	for rows.Next() {
+		var it domain.TicketSummary
+		if err := rows.Scan(&it.ID, &it.Connector, &it.ExternalRef, &it.URL, &it.State, &it.FindingCount, &it.CreatedAt, &it.UpdatedAt, &it.Wanted, &it.Error, &it.GivenUp, &it.Held,
+			&it.Seen, &it.SeenStatus, &it.SeenReason, &it.SeenBy, &it.Assignee, &it.SeenAt, &it.Answer, &it.AnswerNote); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// FindingTicketQueue gives the tickets of one finding, the newest first, and the one that is still to be opened (D290).
+func (s *PostgresStore) FindingTicketQueue(ctx context.Context, tenantID, findingID uuid.UUID) ([]domain.TicketSummary, *domain.TicketOutboxItem, error) {
+	var out []domain.TicketSummary
+	var waiting *domain.TicketOutboxItem
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) (err error) {
+		out, err = ticketSummaries(ctx, tx, `EXISTS (SELECT 1 FROM ticket_finding o WHERE o.tenant_id = t.tenant_id AND o.ticket_id = t.id AND o.finding_id = $3)`,
+			`t.created_at DESC, t.id DESC`, tenantID, 50, findingID)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var it domain.TicketSummary
-			if err := rows.Scan(&it.ID, &it.Connector, &it.ExternalRef, &it.URL, &it.State, &it.FindingCount, &it.CreatedAt, &it.UpdatedAt, &it.Wanted, &it.Error, &it.GivenUp, &it.Held,
-				&it.Seen, &it.SeenStatus, &it.SeenReason, &it.SeenBy, &it.Assignee, &it.SeenAt, &it.Answer, &it.AnswerNote); err != nil {
-				return err
-			}
-			out = append(out, it)
+		items, err := ticketOutbox(ctx, tx, `a.finding_id = $4`, tenantID, ticketAction, 1, findingID)
+		if len(items) > 0 {
+			waiting = &items[0]
 		}
-		return rows.Err()
+		return err
 	})
-	return out, err
+	return out, waiting, err
 }
 
 // ListTicketOutbox returns reserved or failed ticket creation jobs from action_ledger for the Ticketing queue view.
@@ -299,29 +325,36 @@ func (s *PostgresStore) ListTicketOutbox(ctx context.Context, tenantID uuid.UUID
 		limit = 50
 	}
 	var out []domain.TicketOutboxItem
-	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `
-			SELECT a.finding_id, COALESCE(f.title, ''), COALESCE(f.severity, ''), a.status,
-			       a.attempts, a.next_attempt_at, COALESCE(a.last_error, ''), a.updated_at
-			  FROM action_ledger a
-			  LEFT JOIN finding f ON f.tenant_id = a.tenant_id AND f.id = a.finding_id
-			 WHERE a.tenant_id = $1 AND a.action = $2 AND a.status IN ('reserved', 'failed')
-			 ORDER BY a.updated_at DESC
-			 LIMIT $3`, tenantID, ticketAction, limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var it domain.TicketOutboxItem
-			if err := rows.Scan(&it.FindingID, &it.FindingTitle, &it.Severity, &it.Status, &it.Attempts, &it.NextAttemptAt, &it.LastError, &it.UpdatedAt); err != nil {
-				return err
-			}
-			out = append(out, it)
-		}
-		return rows.Err()
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) (err error) {
+		out, err = ticketOutbox(ctx, tx, `TRUE`, tenantID, ticketAction, limit)
+		return err
 	})
 	return out, err
+}
+
+// ticketOutbox reads the tickets that are still to be opened and meet where. args are the tenant, the action, the limit, and what where needs.
+func ticketOutbox(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]domain.TicketOutboxItem, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT a.finding_id, COALESCE(f.title, ''), COALESCE(f.severity, ''), a.status,
+		       a.attempts, a.next_attempt_at, COALESCE(a.last_error, ''), a.updated_at
+		  FROM action_ledger a
+		  LEFT JOIN finding f ON f.tenant_id = a.tenant_id AND f.id = a.finding_id
+		 WHERE a.tenant_id = $1 AND a.action = $2 AND a.status IN ('reserved', 'failed') AND `+where+`
+		 ORDER BY a.updated_at DESC
+		 LIMIT $3`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.TicketOutboxItem
+	for rows.Next() {
+		var it domain.TicketOutboxItem
+		if err := rows.Scan(&it.FindingID, &it.FindingTitle, &it.Severity, &it.Status, &it.Attempts, &it.NextAttemptAt, &it.LastError, &it.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
 }
 
 // RetryFailedTicket puts a failed ticket creation job back into reserved status so the next sweep tries again.

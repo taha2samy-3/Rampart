@@ -313,6 +313,7 @@ spec:
 - **TLS is the default for a tracker**, because the token goes through this connection. A service without TLS needs `insecure: true`, and should then stay inside the cluster behind a network
   policy. A private certificate authority (`caSecretRef`) and `auth.secretRef` are refused: they are not built.
 - An `ExternalTracker` may name only a Service in its **own namespace**. Only a `ClusterExternalTracker` may use `endpoint`.
+- Rampart reads the Secret again every minute. After a new token the tickets go on within two minutes, without a restart (D289).
 - A message may have 64 MiB.
 
 ## 9. The same from outside: the REST API

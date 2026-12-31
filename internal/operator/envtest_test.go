@@ -49,6 +49,7 @@ func startEnv(t *testing.T) (client.Client, *apply.MemoryConfigStore, *captureSe
 		Logger:                  slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		SkipNameValidation:      true,
 		RetryInterval:           time.Second,
+		SecretInterval:          2 * time.Second,
 		SecretReaderClusterRole: "rampart-tenant-secret-reader", ServiceAccountName: "rampart", ServiceAccountNamespace: "rampart-system",
 	})
 	if err != nil {
@@ -204,6 +205,8 @@ func TestScanSourceSyncsItsSecretEncrypted(t *testing.T) {
 		t.Fatal(err)
 	}
 	ready(t, c, src, "Reconciled") // recovered by the periodic retry, nobody touched the CR
+	cap.mu.Lock()                  // it is saved again every now and then
+	defer cap.mu.Unlock()
 	for _, v := range cap.saved {
 		if string(v) == "ghp_supersecret" {
 			t.Fatal("the Secret reached the store in plaintext")
@@ -212,6 +215,61 @@ func TestScanSourceSyncsItsSecretEncrypted(t *testing.T) {
 	if len(cap.saved) == 0 {
 		t.Fatal("the Secret was not synced")
 	}
+}
+
+// A new token changes the Secret and nothing else. Every resource that names one has to notice, or it goes on with a token that ended (D289).
+func TestARotatedSecretIsReadAgain(t *testing.T) {
+	c, _, cap := startEnv(t)
+	ctx := context.Background()
+	if err := c.Create(ctx, cr("Tenant", "", "rot", map[string]any{"displayName": "R", "namespaces": []any{"rot-ns"}})); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		var ns corev1.Namespace
+		if c.Get(ctx, types.NamespacedName{Name: "rot-ns"}, &ns) == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "rot-ns", Name: "creds"}, Data: map[string][]byte{"token": []byte("the first")}}
+	if err := c.Create(ctx, secret); err != nil {
+		t.Fatal(err)
+	}
+	ref := map[string]any{"name": "creds", "key": "token"}
+	for _, u := range []*unstructured.Unstructured{
+		cr("TicketTracker", "rot-ns", "tickets", map[string]any{"trackerRef": map[string]any{"scope": "cluster", "name": "jira"}, "credentialsSecretRef": ref}),
+		cr("ScanSource", "rot-ns", "ci", map[string]any{"scannerFamily": "semgrep", "secretRef": ref}),
+		cr("PackageRegistry", "rot-ns", "internal", map[string]any{"ecosystem": "npm", "url": "https://npm.example.com", "credentialsSecretRef": ref}),
+	} {
+		if err := c.Create(ctx, u); err != nil {
+			t.Fatalf("%s: %v", u.GetKind(), err)
+		}
+		ready(t, c, u, "Reconciled")
+	}
+	cipher, _ := secrets.NewCipher([]byte("0123456789abcdef0123456789abcdef"))
+	first := cap.open(t, cipher)
+	if len(first) != 3 {
+		t.Fatalf("each of the three has its token: %v", first)
+	}
+	secret.Data["token"] = []byte("the second")
+	if err := c.Update(ctx, secret); err != nil {
+		t.Fatal(err)
+	}
+	var now map[string]string
+	for range 100 {
+		now = cap.open(t, cipher)
+		old := 0
+		for _, v := range now {
+			if v != "the second" {
+				old++
+			}
+		}
+		if old == 0 {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Fatalf("still the old token: %v", now)
 }
 
 // An SLAPolicy in a tenant's namespace is validated by the CRD schema and by the operator, and its status says

@@ -6487,3 +6487,38 @@ Code: `pkg/api/tracker/v1/tracker.proto`, `internal/domain/ticket_reading.go`, `
 - No release of either container exists yet.
 
 No migration.
+
+## D289: a new token is read again, and what the first run with both containers showed (2026-12-31)
+
+**Context.** The owner asked to try the ticketing on their machine. There, Rampart ran for the first time with the real programs of both containers, with PostgreSQL and a Kubernetes API, and without Docker. GitHub, Jira Cloud and Jira Data Center were the stand-ins of the containers' own tests. What worked: a ticket is opened for a new finding and for no older one, it is closed when a scan no longer finds the fault, and it is opened again when the fault comes back or when a scan still finds what a person called done. A ticket that a person closed as not planned became an acceptance of the risk. A webhook with a wrong signature was refused.
+
+**What was wrong.** A token was replaced in its Secret, and Rampart went on with the old one. The operator copies a Secret when it reconciles the resource that names it. A new value changes the Secret and not the resource, so nothing happened until the resource changed or the server started again. The page asked for a new token, and giving one did not help. `TicketTracker`, `ScanSource` and `PackageRegistry` had this fault. `Connector` and the identity providers did not: they are reconciled every 15 minutes.
+
+| Decision | Why |
+|---|---|
+| A `TicketTracker` is reconciled every minute. | Its tickets wait while the token is an old one, and somebody who gives a new one looks whether it works. It reads one Secret for each name and calls nobody. |
+| A `ScanSource` and a `PackageRegistry` are reconciled every 15 minutes, as `Connector` is. | The same reason, and nobody waits in front of a page. |
+| Secrets are not watched. | The operator may read a Secret by its name in the namespaces of tenants, and may not list them (D1). Watching needs the right to list. |
+| Saving a `TicketTracker` that did not change writes nothing. | Otherwise its row would change every minute. |
+
+**Limits.**
+- After a new token it takes up to two minutes: one for the operator, one for the next pass of the tickets.
+- A report that is uploaded in the first minute after a tracker was connected counts as older than the tracker, so its findings get no ticket by themselves. The page says how many there are.
+- GitHub and Jira were stand-ins here. The containers are tested on the real GitHub and on a real Jira Data Center in their own repositories, without Rampart. Jira Cloud was never tried for real.
+
+No migration.
+
+## D290: the page of a finding shows its ticket (2026-12-31)
+
+**Context.** In the same run a finding had a ticket in Jira, and its page did not say so. Only the timeline named it. Somebody who looks at a finding wants to know who works on it, and had to search the list of all tickets.
+
+| Decision | Why |
+|---|---|
+| `GET /api/v1/findings/{id}/tickets` gives the tickets of a finding, the newest first, and the one that is still to be opened. | The list of all tickets ends at 200 and is not about one finding. |
+| The page and the side pane show the key as a link, the connection, what Rampart made of it, and how it stands in the tracker, in the words of the list of tickets. | One text for one thing: both draw it with the same code. |
+| A finding without a ticket shows nothing. | Most findings get none, by the rule of the connection. A line on each of them would say nothing new. |
+| A ticket that could not be opened is shown with its error, and a link to the list, where an administrator tries it again. | The person who waits for it sees why. |
+
+**Limits.** A ticket for a whole group that is still to be opened is not shown at its findings. It is there once it is opened.
+
+No migration.

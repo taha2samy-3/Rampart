@@ -39,7 +39,9 @@ func (s *PostgresStore) SaveTicketTracker(ctx context.Context, tt domain.TicketT
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
 			ON CONFLICT (tenant_id, namespace, name)
 			DO UPDATE SET generation = EXCLUDED.generation, enabled = EXCLUDED.enabled,
-			              spec = EXCLUDED.spec, status = EXCLUDED.status, updated_at = NOW()`,
+			              spec = EXCLUDED.spec, status = EXCLUDED.status, updated_at = NOW()
+			  WHERE (ticket_tracker.generation, ticket_tracker.enabled, ticket_tracker.spec, ticket_tracker.status)
+			        IS DISTINCT FROM (EXCLUDED.generation, EXCLUDED.enabled, EXCLUDED.spec, EXCLUDED.status)`, // it is saved every minute (D289)
 			tt.ID, tt.TenantID, tt.Namespace, tt.Name, tt.Generation, enabled, specJSON, statusJSON,
 		)
 		return err

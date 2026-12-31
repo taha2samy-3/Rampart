@@ -1387,6 +1387,10 @@ const server = http.createServer((req, res) => {
         return;
       }
     }
+    if (/^\/api\/v1\/findings\/[^/]+\/tickets$/.test(p)) {
+      const at = new Date(Date.now() - 26 * 3600e3).toISOString();
+      return json(res, { tickets: [{ id: 't-SEC-112', connector: 'payments-tickets', external_ref: 'SEC-112', url: 'https://jira.example.com/browse/SEC-112', state: 'open', finding_count: 1, created_at: at, updated_at: at, seen: 'doing', seen_status: 'In Review', assignee: 'Robin Park', seen_at: at }] });
+    }
     if (p === '/api/v1/tickets' && req.method === 'GET') {
       return json(res, {
         configured: true,

@@ -5,25 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { listTickets, qk, retryTicket, toProblem } from '@/api';
 import { useAccess } from '@/app/useAccess';
 import { BAND_LABEL, Button, EmptyState, ProblemMessage, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
+import { Stands, There, TicketLink } from '@/features/tickets/ticket';
 import type { Band } from '@/lib/band';
-import type { TicketSummary } from '@/api/types';
 import { absoluteDateTime } from '@/lib/format';
-import { externalURL } from '@/lib/nav';
-
-/** How the ticket stands on its platform, in the words of that platform, and who has it. */
-function There({ row }: { row: TicketSummary }) {
-  const { t } = useTranslation();
-  if (!row.seen) return <>{t('ticketing.there.notRead')}</>;
-  const reason = row.seen === 'done' && row.seen_reason && row.seen_reason !== 'other' ? t(`ticketing.there.reason.${row.seen_reason}`, { defaultValue: '' }) : '';
-  return (
-    <span title={row.seen_at && t('ticketing.there.readAt', { at: absoluteDateTime(row.seen_at) })}>
-      <span className="text-ink">{row.seen_status || t(`ticketing.there.${row.seen}`)}</span>
-      {reason && `, ${reason}`}
-      {row.seen === 'done' && row.seen_by && <span className="block">{t('ticketing.there.closedBy', { who: row.seen_by })}</span>}
-      {row.seen !== 'done' && <span className="block">{row.assignee ? t('ticketing.there.has', { who: row.assignee }) : t('ticketing.there.nobody')}</span>}
-    </span>
-  );
-}
 
 export function TicketsQueueView() {
   const { t } = useTranslation();
@@ -146,33 +130,20 @@ export function TicketsQueueView() {
               </Tr>
             </THead>
             <TBody>
-              {data.tickets.map((row) => {
-                const href = externalURL(row.url);
-                return (
+              {data.tickets.map((row) => (
                 <Tr key={row.id}>
                   <Td className="font-mono text-14">
-                    {href ? (
-                      <a href={href} target="_blank" rel="noreferrer" className="text-accent hover:underline">
-                        {row.external_ref}
-                      </a>
-                    ) : (
-                      row.external_ref
-                    )}
+                    <TicketLink row={row} />
                   </Td>
                   <Td>{row.connector}</Td>
                   <Td className="whitespace-normal py-1.5 text-14 text-ink-2">
-                    {t(`ticketing.ticket.${row.wanted ? (row.given_up ? 'stuck' : 'changing') : 'is'}_${row.wanted || row.state}`, { defaultValue: row.state })}
-                    {row.error && <span className={`block break-words ${row.given_up ? 'text-critical' : ''}`}>{row.error}</span>}
-                    {row.held && <span className="block">{t('ticketing.ticket.held')}</span>}
-                    {row.answer && row.answer !== 'back' && <span className="block text-ink">{t(`ticketing.answer.${row.answer}`, { defaultValue: row.answer })}</span>}
-                    {row.answer_note && <span className="block break-words">{row.answer_note}</span>}
+                    <Stands row={row} />
                   </Td>
                   <Td className="whitespace-normal break-words py-1.5 text-14 text-ink-2"><There row={row} /></Td>
                   <Td align="end">{row.finding_count}</Td>
                   <Td className="text-14 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
                 </Tr>
-                );
-              })}
+              ))}
             </TBody>
           </Table>
         )}
