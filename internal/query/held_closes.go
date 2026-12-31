@@ -20,7 +20,7 @@ func (a *API) handleListHeldCloses(w http.ResponseWriter, r *http.Request) {
 	decision := r.URL.Query().Get("decision")
 	items, err := a.store.ListHeldCloses(r.Context(), tenantID, decision)
 	if err != nil {
-		problem(w, http.StatusInternalServerError, "internal-error", err.Error())
+		internalProblem(w, r, "The held closes could not be read", err)
 		return
 	}
 	if items == nil {
@@ -31,6 +31,15 @@ func (a *API) handleListHeldCloses(w http.ResponseWriter, r *http.Request) {
 		"items": items,
 		"total": len(items),
 	})
+}
+
+// heldCloseProblem says why a held close was not decided.
+func heldCloseProblem(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, store.ErrHeldCloseDecided) {
+		problem(w, http.StatusConflict, "conflict", "This held close is already decided, or it is gone")
+		return
+	}
+	internalProblem(w, r, "The held close could not be decided", err)
 }
 
 // handleConfirmHeldClose confirms a held close, closing those findings that are still open and absent (D22, Section 3.2).
@@ -66,7 +75,7 @@ func (a *API) handleConfirmHeldClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		problem(w, http.StatusBadRequest, "bad-request", err.Error())
+		heldCloseProblem(w, r, err)
 		return
 	}
 
@@ -118,7 +127,7 @@ func (a *API) handleDiscardHeldClose(w http.ResponseWriter, r *http.Request) {
 
 	actor := actorOf(user)
 	if err := a.store.DecideHeldClose(r.Context(), tenantID, id, domain.HeldCloseDecisionDiscarded, actor); err != nil {
-		problem(w, http.StatusBadRequest, "bad-request", err.Error())
+		heldCloseProblem(w, r, err)
 		return
 	}
 

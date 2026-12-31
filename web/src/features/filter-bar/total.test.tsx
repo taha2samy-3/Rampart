@@ -2,10 +2,18 @@ import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { AppCtx, type AppContext } from '@/app/session';
 import { BulkBar } from '@/features/bulk/BulkBar';
+import { CONFIG, SESSION } from '@/test/helpers';
 import { FilterBar } from './FilterBar';
 
-const wrap = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
+const app = { config: CONFIG, session: SESSION, permissions: { role: 'viewer', permissions: [] } } as unknown as AppContext;
+const wrap = (ui: React.ReactElement) =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <AppCtx.Provider value={app}>{ui}</AppCtx.Provider>
+    </QueryClientProvider>,
+  );
 
 // The server stops counting at 10,000 (docs/16 D219): the screen must not show that as the number there are.
 describe('the total of the finding list', () => {

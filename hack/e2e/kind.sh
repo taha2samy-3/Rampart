@@ -8,6 +8,8 @@
 # E2E_PART: "core" is everything but the reports of the cluster, "cluster-reports" is those alone on their own installation, and
 # "all" (the default) is both on one. CI runs the two parts side by side: the reports take as long as the rest together.
 set -euo pipefail
+# shellcheck source=hack/e2e/lib.sh
+. "$(dirname "$0")/lib.sh"
 
 : "${IMAGE_REPO:?set IMAGE_REPO}" "${IMAGE_TAG:?set IMAGE_TAG}"
 PART="${E2E_PART:-all}"
@@ -64,12 +66,13 @@ helm_args=(
 )
 
 log "Install the CloudNativePG operator (the chart's bundled database needs it)"
-helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
-helm repo update cnpg >/dev/null
-helm upgrade --install cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --create-namespace --wait --timeout 5m  # pinned: operator 1.31.0 (D183)
+retry helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
+retry helm repo update cnpg >/dev/null
+chart="$(fetch_chart cnpg/cloudnative-pg "${CNPG_CHART_VERSION:-0.30.0}")"
+helm upgrade --install cnpg "$chart" --namespace cnpg-system --create-namespace --wait --timeout 5m  # pinned: operator 1.31.0 (D183)
 
 log "Update chart dependencies"
-helm dependency update "$CHART"
+retry helm dependency update "$CHART"
 
 log "helm install (plain Job for migrations on install, D4)"
 helm install "$REL" "$CHART" "${helm_args[@]}" --create-namespace --wait --wait-for-jobs --timeout 10m

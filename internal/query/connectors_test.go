@@ -60,7 +60,7 @@ func TestConnectorsAPI_ReadDescribeValidate(t *testing.T) {
 	authn := auth.NewAuthenticatorWithStore(st)
 	tenantID := domain.NewID()
 	tok := auth.FormatToken(tenantID, "viewer_token_for_connectors_api")
-	authn.RegisterToken(tok, &auth.TokenRecord{ID: domain.NewID(), TenantID: tenantID, Subject: "reader", Role: auth.RoleViewer, CreatedAt: time.Now().UTC()})
+	authn.RegisterToken(tok, &auth.TokenRecord{ID: domain.NewID(), TenantID: tenantID, Subject: "reader", Role: auth.RoleAdmin, CreatedAt: time.Now().UTC()})
 	conn := domain.Connector{Name: "slack-appsec", Type: domain.ConnectorTypeSlack, Spec: domain.ConnectorSpec{Type: domain.ConnectorTypeSlack,
 		Slack: &domain.SlackConnectorConfig{TokenSecretRef: domain.SecretKeyRef{Name: "slack", Key: "token"}, DefaultChannel: "#appsec"}}}
 	conn.SetCondition("Connected", "True", "AuthOK", "Connector verified successfully")

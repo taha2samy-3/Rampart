@@ -54,7 +54,7 @@ func (a *API) handleExportFindings(w http.ResponseWriter, r *http.Request) {
 	// One more than the limit tells whether the export was cut; the client is told so (D84), never left to guess.
 	findings, err := querier.QueryFindings(r.Context(), tenantID, parsedQuery, "-score", exportLimit+1, nil)
 	if err != nil {
-		writeJSONProblem(w, http.StatusInternalServerError, "https://rampart.aspm.dev/problems/internal", err.Error())
+		internalProblem(w, r, "The findings could not be read", err)
 		return
 	}
 	if len(findings) > exportLimit {

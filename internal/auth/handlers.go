@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -19,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"rampart/internal/clientip"
 	"rampart/internal/domain"
 	"rampart/internal/httpjson"
 	"rampart/internal/telemetry"
@@ -205,6 +205,12 @@ func problem(w http.ResponseWriter, r *http.Request, status int, typ, title, det
 		"type": problemBase + typ, "title": title, "status": status, "detail": detail,
 		"request_id": telemetry.RequestID(r.Context()),
 	})
+}
+
+// internalProblem answers 500 and keeps the reason for the log: it can hold addresses and names of the database (D278).
+func (h *Handlers) internalProblem(w http.ResponseWriter, r *http.Request, title string, err error) {
+	h.Logger.Error("request failed", "path", r.URL.Path, "title", title, "err", err, "request_id", telemetry.RequestID(r.Context()))
+	problem(w, r, http.StatusInternalServerError, "internal", title, "Try again. The reason is in the server's log.")
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -607,14 +613,6 @@ func (h *Handlers) mePermissions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"role": u.Role, "scopes": u.Scopes, "permissions": u.Role.Permissions().Names()})
 }
 
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
 func (h *Handlers) audit(r *http.Request, tenantID uuid.UUID, actor, action string, detail map[string]any) {
 	h.auditAs(r, tenantID, actor, action, "session", "local", detail)
 }
@@ -629,7 +627,7 @@ func (h *Handlers) auditAs(r *http.Request, tenantID uuid.UUID, actor, action, r
 	}
 	err := h.Audit.RecordAudit(r.Context(), AuditEvent{
 		TenantID: tenantID, Actor: actor, Action: action, ResourceType: resourceType, ResourceID: resourceID,
-		Detail: detail, IP: clientIP(r), UserAgent: ua, RequestID: telemetry.RequestID(r.Context()),
+		Detail: detail, IP: clientip.Of(r), UserAgent: ua, RequestID: telemetry.RequestID(r.Context()),
 	})
 	if err != nil {
 		h.Logger.Error("audit write failed", "action", action, "err", err)
@@ -650,7 +648,7 @@ func (h *Handlers) localLogin(w http.ResponseWriter, r *http.Request) {
 		problem(w, r, http.StatusUnsupportedMediaType, "validation", "Send the sign-in as JSON", "")
 		return
 	}
-	if ok, wait := h.LocalLimiter.Allow(clientIP(r)); !ok {
+	if ok, wait := h.LocalLimiter.Allow(clientip.Of(r)); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		telemetry.RecordLogin(r.Context(), "local", "rate_limited")
 		problem(w, r, http.StatusTooManyRequests, "rate-limited", "Too many sign-in attempts", "Wait a minute and try again.")
@@ -729,7 +727,7 @@ func (h *Handlers) localLogin(w http.ResponseWriter, r *http.Request) {
 	h.audit(r, tenant.ID, actor, "local_login_success", nil)
 	telemetry.RecordLogin(r.Context(), "local", "success")
 	// Break-glass use must be noticed (doc 14 section 1: alerting on use).
-	h.Logger.Warn("break-glass sign-in: the local administrator signed in", "username", admin.Username, "tenant", body.Tenant, "ip", clientIP(r))
+	h.Logger.Warn("break-glass sign-in: the local administrator signed in", "username", admin.Username, "tenant", body.Tenant, "ip", clientip.Of(r))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -796,7 +794,7 @@ func (h *Handlers) deviceCode(w http.ResponseWriter, r *http.Request) {
 			problem(w, r, http.StatusTooManyRequests, "rate-limited", "Too many pending device authorizations", "Try again shortly.")
 			return
 		}
-		problem(w, r, http.StatusInternalServerError, "internal", "Failed to create device code", err.Error())
+		h.internalProblem(w, r, "Failed to create device code", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -987,7 +985,7 @@ func (h *Handlers) deviceVerify(w http.ResponseWriter, r *http.Request) {
 				problem(w, r, http.StatusBadRequest, "expired_token", "User code has expired", "")
 				return
 			}
-			problem(w, r, http.StatusInternalServerError, "internal", "Denial failed", err.Error())
+			h.internalProblem(w, r, "Denial failed", err)
 			return
 		}
 		if strings.Contains(r.Header.Get("Accept"), "text/html") || strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
@@ -1012,7 +1010,7 @@ func (h *Handlers) deviceVerify(w http.ResponseWriter, r *http.Request) {
 			problem(w, r, http.StatusBadRequest, "expired_token", "User code has expired", "")
 			return
 		}
-		problem(w, r, http.StatusInternalServerError, "internal", "Verification failed", err.Error())
+		h.internalProblem(w, r, "Verification failed", err)
 		return
 	}
 

@@ -156,8 +156,12 @@ func (s *Scorer) Policy(ctx context.Context, tenantID uuid.UUID) domain.SLAPolic
 	return s.policy.SLAPolicy(ctx, tenantID).SLAPolicy
 }
 
-// EPSSBucket names an exploitation probability: high from 50 %, moderate from 10 %, else low (docs/06).
-func EPSSBucket(epss float64) string {
+// EPSSBucket names an exploitation probability: high from 50 %, moderate from 10 %, else low (docs/06), and "" when there is none.
+func EPSSBucket(known *float64) string {
+	epss := 0.0
+	if known != nil {
+		epss = *known
+	}
 	switch {
 	case epss >= 0.5:
 		return "high"
@@ -217,7 +221,7 @@ func InputOf(f *domain.Finding, app *domain.Application, feeds *enrich.FeedStore
 		in.Vuln.ID = id
 		_, in.Vuln.KEV = feeds.GetKEV(id)
 		if e, ok := feeds.GetEPSS(id); ok {
-			in.Vuln.EPSS = e.EPSS
+			in.Vuln.EPSS, in.Vuln.EPSSKnown = e.EPSS, true
 		}
 		if e, ok := feeds.GetExploitation(id); ok {
 			in.Vuln.Exploited, in.Vuln.ExploitedSources, in.Vuln.ExploitMaturity = e.Exploited, e.Sources, e.Maturity

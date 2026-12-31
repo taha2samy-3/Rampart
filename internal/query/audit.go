@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/auth"
+	"rampart/internal/clientip"
 	"rampart/internal/domain"
 	"rampart/internal/store"
 	"rampart/internal/telemetry"
@@ -79,15 +80,11 @@ func (a *API) recordCall(r *http.Request, status int) {
 	if len(ua) > 200 {
 		ua = ua[:200]
 	}
-	ip := r.RemoteAddr
-	if i := strings.LastIndexByte(ip, ':'); i > 0 {
-		ip = strings.Trim(ip[:i], "[]")
-	}
 	err := a.store.RecordAudit(r.Context(), auth.AuditEvent{
 		TenantID: user.TenantID, Actor: actorOf(user), Action: firstNonEmptyStr(r.Pattern, r.Method+" "+r.URL.Path),
 		ResourceType: rt, ResourceID: r.PathValue("id"),
 		Detail: map[string]any{"method": r.Method, "path": r.URL.Path, "status": status},
-		IP:     ip, UserAgent: ua, RequestID: telemetry.RequestID(r.Context()),
+		IP:     clientip.Of(r), UserAgent: ua, RequestID: telemetry.RequestID(r.Context()),
 	})
 	if err != nil {
 		slog.Error("audit write failed", "route", r.Pattern, "err", err)

@@ -22,6 +22,9 @@ type HeldCloses interface {
 	SupersedeHeldCloses(ctx context.Context, tenantID uuid.UUID, scope domain.CloseScope, byRunID uuid.UUID) (int, error)
 }
 
+// ErrHeldCloseDecided is returned when somebody decided the held close already, or when it is gone.
+var ErrHeldCloseDecided = errors.New("held close not found or already decided")
+
 // ErrHeldCloseSuperseded is returned by ApplyHeldClose when a newer run of the same scope has completed: the hold
 // is marked superseded and nothing is closed (D83).
 var ErrHeldCloseSuperseded = errors.New("held close superseded by a newer run of the same scope; nothing was closed")
@@ -155,7 +158,7 @@ func (s *PostgresStore) DecideHeldClose(ctx context.Context, tenantID uuid.UUID,
 			return err
 		}
 		if res.RowsAffected() == 0 {
-			return errors.New("held close not found or already decided")
+			return ErrHeldCloseDecided
 		}
 		return nil
 	})
@@ -174,12 +177,12 @@ func (s *PostgresStore) ApplyHeldClose(ctx context.Context, tenantID uuid.UUID, 
 			FROM held_close WHERE tenant_id = $1 AND id = $2 FOR UPDATE`
 		if err := tx.QueryRow(ctx, query, tenantID, id).Scan(&ingestRunID, &scopeRaw, &findingIDs, &existingDecision); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return errors.New("held close not found")
+				return ErrHeldCloseDecided
 			}
 			return err
 		}
 		if existingDecision != nil && *existingDecision != "" {
-			return errors.New("held close already decided")
+			return ErrHeldCloseDecided
 		}
 
 		var scope domain.CloseScope

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"rampart/internal/clientip"
 	"rampart/internal/objectstore"
 	"rampart/internal/operator"
 	"rampart/internal/schedule"
@@ -625,7 +626,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		queryAPI.RegisterRoutes(mux)
 	}
 
-	ratelimit.SetTrustedProxies(r.cfg.Server.TrustedProxies) // whose X-Forwarded-For is believed (D84)
+	clientip.SetTrusted(r.cfg.Server.TrustedProxies) // whose X-Forwarded-For is believed (D84)
 	rlMiddleware := ratelimit.NewMiddleware(r.cfg.Limits, storeBackend, authn)
 
 	// Sign-in, sessions, ui-config and /me (doc 13 section 3, doc 14 section 2).

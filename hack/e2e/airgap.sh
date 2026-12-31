@@ -9,6 +9,8 @@
 # It refuses to run unless the current kubectl context is a local kind cluster.
 # Required: IMAGE_REPO and IMAGE_TAG (the image already loaded into kind).
 set -euo pipefail
+# shellcheck source=hack/e2e/lib.sh
+. "$(dirname "$0")/lib.sh"
 
 : "${IMAGE_REPO:?set IMAGE_REPO}" "${IMAGE_TAG:?set IMAGE_TAG}"
 NS=rampart-airgap
@@ -44,12 +46,13 @@ wait_until() { # wait_until <seconds> <description> <command...>
 }
 
 log "Install the CloudNativePG operator (the chart's bundled database needs it)"
-helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
-helm repo update cnpg >/dev/null
-helm upgrade --install cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --create-namespace --wait --timeout 5m  # pinned: operator 1.31.0 (D183)
+retry helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
+retry helm repo update cnpg >/dev/null
+chart="$(fetch_chart cnpg/cloudnative-pg "${CNPG_CHART_VERSION:-0.30.0}")"
+helm upgrade --install cnpg "$chart" --namespace cnpg-system --create-namespace --wait --timeout 5m  # pinned: operator 1.31.0 (D183)
 
 log "helm install with the air-gapped profile and no kubeApiCidrs (the chart reads the API's addresses)"
-helm dependency update "$CHART"
+retry helm dependency update "$CHART"
 helm install "$REL" "$CHART" --namespace "$NS" --create-namespace -f "$CHART/values-airgap.yaml" \
   --set "image.repository=$IMAGE_REPO" --set "image.tag=$IMAGE_TAG" --set image.pullPolicy=Never \
   --set database.cnpg.instances=1 --set database.cnpg.storage.size=1Gi --set seaweedfs.persistence.size=1Gi \

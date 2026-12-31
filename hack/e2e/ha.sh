@@ -12,6 +12,8 @@
 # Like kind.sh, it refuses to run against anything that is not a local kind cluster.
 # Required: IMAGE_REPO and IMAGE_TAG (the image already loaded into kind).
 set -euo pipefail
+# shellcheck source=hack/e2e/lib.sh
+. "$(dirname "$0")/lib.sh"
 
 : "${IMAGE_REPO:?set IMAGE_REPO}" "${IMAGE_TAG:?set IMAGE_TAG}"
 NS=rampart-system
@@ -66,9 +68,10 @@ outage() {
 }
 
 log "CloudNativePG, and the chart with values-ha.yaml"
-helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
-helm repo update cnpg >/dev/null
-helm upgrade --install cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --create-namespace --wait --timeout 5m -f - <<YAML
+retry helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
+retry helm repo update cnpg >/dev/null
+chart="$(fetch_chart cnpg/cloudnative-pg "${CNPG_CHART_VERSION:-0.30.0}")"
+helm upgrade --install cnpg "$chart" --namespace cnpg-system --create-namespace --wait --timeout 5m -f - <<YAML
 # The operator moves the primary. With one copy, on the node that is lost, nothing moves for more than five minutes.
 replicaCount: 2
 affinity:

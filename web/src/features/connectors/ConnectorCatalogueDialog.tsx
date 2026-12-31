@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { get, listIntegrationPackages, post, qk } from '@/api';
 import { ProblemError } from '@/api/client';
+import { useAccess } from '@/app/useAccess';
 import { Button, Dialog, DialogContent, Input, Spinner } from '@/components';
 import { SchemaFields } from './SchemaFields';
 import {
@@ -60,6 +61,7 @@ export function ConnectorCatalogueDialog({
   const [yaml, setYaml] = useState('');
   const [result, setResult] = useState<ValidateResult | null>(null);
   const [checking, setChecking] = useState(false);
+  const mayCheck = useAccess().can(undefined, 'integrations.manage'); // the check looks addresses up from the server (docs/16 D278)
   const [mode, setMode] = useState<'form' | 'yaml'>('form');
   const [name, setName] = useState('');
   const [config, setConfig] = useState<ConfigObject>({});
@@ -153,7 +155,7 @@ export function ConnectorCatalogueDialog({
         description={
           selected
             ? selected.description
-            : 'Connectors are Kubernetes resources. Pick a type to get a resource the server accepts, check it here, then apply it.'
+            : `Connectors are Kubernetes resources. Pick a type to get a resource the server accepts, ${mayCheck ? 'check it here, ' : ''}then apply it.`
         }
       >
         {!selected ? (
@@ -273,9 +275,11 @@ export function ConnectorCatalogueDialog({
                 >
                   Copy YAML
                 </Button>
-                <Button variant="primary" onClick={() => void validate()} disabled={checking}>
-                  {checking ? 'Checking…' : 'Validate'}
-                </Button>
+                {mayCheck && (
+                  <Button variant="primary" onClick={() => void validate()} disabled={checking}>
+                    {checking ? 'Checking…' : 'Validate'}
+                  </Button>
+                )}
               </div>
             </div>
           </div>

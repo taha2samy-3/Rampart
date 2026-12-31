@@ -36,7 +36,7 @@ func (a *API) handleListViews(w http.ResponseWriter, r *http.Request) {
 	owner := a.callerEmail(r)
 	views, err := a.store.ListSavedViews(r.Context(), tenantID, owner)
 	if err != nil {
-		writeJSONProblem(w, http.StatusInternalServerError, "https://rampart.aspm.dev/problems/internal", err.Error())
+		internalProblem(w, r, "The saved views could not be read", err)
 		return
 	}
 	if views == nil {
@@ -92,7 +92,7 @@ func (a *API) handleCreateView(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := a.store.CreateSavedView(r.Context(), view); err != nil {
-		writeJSONProblem(w, http.StatusInternalServerError, "https://rampart.aspm.dev/problems/internal", err.Error())
+		internalProblem(w, r, "The view could not be saved", err)
 		return
 	}
 
@@ -101,10 +101,11 @@ func (a *API) handleCreateView(w http.ResponseWriter, r *http.Request) {
 	_ = httpjson.Encode(w, view)
 }
 
+// handleDeleteView is DELETE /api/v1/views/{id}. Whoever saved a view deletes it. One that everybody sees can also be deleted by an
+// administrator; one that somebody saved for themselves is not there for anybody else (D278).
 func (a *API) handleDeleteView(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := a.resolveTenant(r)
-	if err != nil {
-		writeJSONProblem(w, http.StatusUnauthorized, "https://rampart.aspm.dev/problems/unauthorized", "Authentication required")
+	tenantID, user, ok := a.requireRole(w, r, domain.PermRead)
+	if !ok {
 		return
 	}
 
@@ -115,12 +116,26 @@ func (a *API) handleDeleteView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	view, err := a.store.GetSavedView(r.Context(), tenantID, viewID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		internalProblem(w, r, "The view could not be read", err)
+		return
+	}
+	mine := view != nil && view.Owner != "" && strings.EqualFold(view.Owner, meOf(user))
+	if view == nil || (view.Scope == "user" && !mine) {
+		problem(w, http.StatusNotFound, "not-found", "Saved view not found")
+		return
+	}
+	if !mine && !user.Role.Permissions().Has(domain.PermAdminister) {
+		problem(w, http.StatusForbidden, "forbidden", "Only the person who saved this view, or an administrator, can delete it")
+		return
+	}
 	if err := a.store.DeleteSavedView(r.Context(), tenantID, viewID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeJSONProblem(w, http.StatusNotFound, "https://rampart.aspm.dev/problems/not-found", "Saved view not found")
 			return
 		}
-		writeJSONProblem(w, http.StatusInternalServerError, "https://rampart.aspm.dev/problems/internal", err.Error())
+		internalProblem(w, r, "The view could not be deleted", err)
 		return
 	}
 

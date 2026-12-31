@@ -14112,7 +14112,6 @@
           "band",
           "base_points",
           "base_severity",
-          "epss_score",
           "factors",
           "has_kev",
           "total_score"

@@ -58,6 +58,8 @@ type VulnInput struct {
 	ID   string
 	KEV  bool
 	EPSS float64
+	// EPSSKnown says that FIRST has a score for it. Without one EPSS is 0 for the policies, and the finding shows none (D278).
+	EPSSKnown bool
 	// D88: from the optional sources. Exploited is exploitation in the wild reported by a source other than CISA KEV
 	// (vuln.kev stays CISA's); ExploitMaturity is none, poc or weaponized (public exploit code).
 	Exploited        bool
@@ -402,7 +404,11 @@ func (p *Policy) Evaluate(in Input) ScoreBreakdown {
 	if !ok {
 		base = p.base["low"] // an unknown severity weighs as low, as before D62
 	}
-	b := ScoreBreakdown{BaseSeverity: domain.Severity(sev), BasePoints: base, Factors: []Factor{}, HasKEV: in.Vuln.KEV, EPSSScore: in.Vuln.EPSS}
+	b := ScoreBreakdown{BaseSeverity: domain.Severity(sev), BasePoints: base, Factors: []Factor{}, HasKEV: in.Vuln.KEV}
+	if in.Vuln.EPSSKnown {
+		epss := in.Vuln.EPSS
+		b.EPSSScore = &epss
+	}
 	total := base
 	act := in.activation()
 	for _, f := range p.factors {

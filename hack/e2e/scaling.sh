@@ -11,6 +11,8 @@
 # Like kind.sh, it refuses to run against anything that is not a local kind cluster.
 # Required: IMAGE_REPO and IMAGE_TAG (the image already loaded into kind).
 set -euo pipefail
+# shellcheck source=hack/e2e/lib.sh
+. "$(dirname "$0")/lib.sh"
 
 : "${IMAGE_REPO:?set IMAGE_REPO}" "${IMAGE_TAG:?set IMAGE_TAG}"
 NS=rampart-system
@@ -59,9 +61,10 @@ keda="$(mktemp)"
 curl -fsSL --retry 3 -o "$keda" "https://github.com/kedacore/keda/releases/download/v$KEDA_VERSION/keda-$KEDA_VERSION-core.yaml"
 echo "$KEDA_SHA256  $keda" | sha256sum -c -
 kubectl apply --server-side -f "$keda" >/dev/null
-helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
-helm repo update cnpg >/dev/null
-helm upgrade --install cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --create-namespace --wait --timeout 5m
+retry helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
+retry helm repo update cnpg >/dev/null
+chart="$(fetch_chart cnpg/cloudnative-pg "${CNPG_CHART_VERSION:-0.30.0}")"
+helm upgrade --install cnpg "$chart" --namespace cnpg-system --create-namespace --wait --timeout 5m
 kubectl -n keda rollout status deploy/keda-operator --timeout=180s
 kubectl -n keda rollout status deploy/keda-metrics-apiserver --timeout=180s
 

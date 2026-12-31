@@ -117,9 +117,9 @@ type ValidateConnectorResult struct {
 // JSON. It runs the validation the operator runs, with the SSRF allowlist scoped to the caller's tenant and the
 // connector's type (D77), and stores nothing. A Secret in the body is refused: secret values never come here.
 func (a *API) handleValidateConnector(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := a.resolveTenant(r)
-	if err != nil {
-		problem(w, http.StatusUnauthorized, "unauthorized", "Authentication required")
+	// The check looks the address up from the server's network, so its answer says which inner names exist (D278).
+	tenantID, _, ok := a.requireRole(w, r, domain.PermManageIntegrations)
+	if !ok {
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))

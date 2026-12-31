@@ -10,6 +10,7 @@ on:
     paths:
       - deploy/helm/rampart/**
       - hack/e2e/ha.sh
+      - hack/e2e/lib.sh
       - hack/e2e/kind-ha.yaml
       - internal/targets/runner.go
       - internal/telemetry/ops.go

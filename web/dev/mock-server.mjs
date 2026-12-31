@@ -234,7 +234,7 @@ function makeFindings() {
         reopened_count: i % 7 === 5 ? 2 : 0,
         sla_paused_at: STATES[i % STATES.length] === 'risk_accepted' ? new Date(now - 4 * 86_400_000).toISOString() : undefined,
       },
-      risk: { base_severity: band, base_points: BAND_BASE[band], factors, total_score: total, band, has_kev: fs.includes('KEV'), epss_score: 0 },
+      risk: { base_severity: band, base_points: BAND_BASE[band], factors, total_score: total, band, has_kev: fs.includes('KEV') },
       sla_due_date: new Date(now + (6 - i) * 86_400_000).toISOString(),
       package: loc.startsWith('pkg:') ? newestOf(loc) : undefined,
     };

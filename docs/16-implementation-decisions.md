@@ -6031,7 +6031,7 @@ Code: `internal/store/signin.go`, `internal/query/signin.go`, `internal/store/po
 **Limits.**
 - Codes for `rampart login` are in the memory of one replica. With several replicas the sign-in needs the same one to answer.
 - Many addresses together can still push out codes. That needs a thousand new codes in the time that one person takes to sign in.
-- A Lua script has no limit of memory or of steps. It comes from the owner of the cluster, never from a tenant (D273).
+- A Lua script has no limit of memory or of steps. It comes from the owner of the cluster, never from a tenant (D273). Both limits are there since D278.
 - A database that ran the old migration 114 keeps its result. Both write the same values.
 
 Code: `internal/analysis/service.go`, `internal/store/analysis.go`, `internal/analyzer/matcher/fixed.go`, `internal/store/fixed_versions.go`, `internal/integrations/lua/parser.go`, `internal/store/migrations/00114_backfill_finding_purl_base.sql`, `internal/auth/device.go`, `internal/ratelimit/middleware.go`, `internal/query/feeds.go`. Tests: `internal/analysis/recovery_test.go`, `TestAnAnalysisLeftBehind_OnPostgreSQL`, `internal/analyzer/matcher/fixed_test.go`, `TestFixedVersions_OnPostgreSQL`, `TestVulnerabilityMatrix_FixOfTheOwnRelease`, `TestLuaScriptCannotReachTheHost`, `TestMigration114BackfillsWithoutStoppingReaders`, `TestDeviceCodes_AFloodDoesNotStopALogin`, `TestDeviceCodesAreAskedForSlowly`, `TestFeedSyncCooldownIsPerFeed`, `hack/helm-tests/migrate-and-proxies.sh`.
@@ -6156,3 +6156,25 @@ Code: `internal/store/vulnerability_matrix.go`, `internal/query/vulnerabilities.
 - CSAF VEX is still not read.
 
 Code: `internal/query/vex.go`, `internal/ingest/processor.go`, `internal/store/audit.go`, `web/src/features/vex/`. Tests: `internal/query/vex_import_test.go`, `TestProcessSBOM_VEX_OnlyTheLatestStatementCounts`, `TestVEX_ImportDecidesFindingsAndExportRoundTrips`, `VexImportDialog.test.tsx`, `web/e2e/vex.spec.ts`.
+
+## D278: six small faults before the trial goes on (2026-12-31)
+
+**Context.** They were on the list of small faults. Reading the code again showed that two of them were larger than the list said: the address of the ingress stood in the audit log for every change, not only for signing in, and an inner error could be shown in more than ten places, not one.
+
+| Fault | Now | Why |
+|---|---|---|
+| The limit of password sign-ins, and the audit log, took the address of the peer. Behind an ingress that is the ingress, for everybody: ten wrong passwords of one person in a minute stopped all others. | The address comes from one place, `internal/clientip`, for the rate limits, the sign-in limit, SCIM and the audit log. It believes `X-Forwarded-For` only from `server.trustedProxies` (D84). | Three copies of the same question had two different answers. |
+| Any member could delete a saved view of anybody. | The person who saved it can, and an administrator for one that everybody sees. One that somebody keeps for themselves is not found by others. The button follows the same rule. | A view that a team works with could disappear by one click. |
+| Any member could ask the server to check a connector. | It needs `integrations.manage`. Others can still write the resource in the form and copy it. | The check looks the address up from the server's network, so the answer says which inner names exist. |
+| The text of a database error was shown to the caller. | It goes to the log, with the request id. The caller reads what could not be done. A held close that was decided already is a conflict (409), and no longer a bad request. | Such a text can hold names and addresses of the database. |
+| A Lua script had no limit. | It is stopped after `limits.timeoutSeconds` (five minutes when not set), without the time the server needs to save a finding. It is stopped when the memory grows by more than `limits.maxMemoryMB`; without that value, when the server uses 80 % of its own limit. `string.rep` makes at most 16 MiB. | A script runs inside the server. A mistake in one would take every job with it. |
+| `risk.epss_score` was 0 for a finding whose EPSS nobody knows. | The field is left out. For the policies `vuln.epss` stays 0. | "Unknown" is not "0 %". The screens did not show it, but the API and an assistant did. |
+
+**Also here.** The scripts of `hack/e2e` fetch charts through `retry` in `hack/e2e/lib.sh`. The upgrade test failed on `main` because GitHub answered one download with 502. A test itself is never tried again.
+
+**Limits.**
+- `server.trustedProxies` has to be set to the addresses of the ingress. Without it the address is still that of the ingress, because a header from an unknown peer can be forged. Rows that are in the audit log already are not changed.
+- Go cannot tell whose memory is in use, so the memory of other jobs that run at the same time counts for the script too. The heap is looked at 40 times a second. One step of a script that takes very much at once can be faster than that.
+- `limits.timeoutSeconds` of a WASM parser for reports is still not read. Its memory limit is.
+
+Code: `internal/clientip/`, `internal/integrations/lua/limits.go`, `internal/query/{missing,groups_views,held_closes,connectors}.go`, `internal/auth/handlers.go`, `internal/risk/policy.go`, `hack/e2e/lib.sh`. Tests: `TestLocalLoginGoesByTheClientBehindAProxy`, `internal/query/small_faults_test.go`, `internal/integrations/lua/limits_test.go`, `TestUnknownEPSSIsNotZero`, `SavedViewsBar.test.tsx`.

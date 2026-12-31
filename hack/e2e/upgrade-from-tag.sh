@@ -9,6 +9,8 @@
 #
 # It refuses to run unless the current kubectl context is a local kind cluster.
 set -euo pipefail
+# shellcheck source=hack/e2e/lib.sh
+. "$(dirname "$0")/lib.sh"
 
 : "${OLD_CHART:?path to the chart of the release}" "${OLD_IMAGE_REPO:?}" "${OLD_IMAGE_TAG:?}" "${IMAGE_REPO:?}" "${IMAGE_TAG:?}"
 NS=rampart-system
@@ -60,11 +62,12 @@ common=(--namespace "$NS" --set image.pullPolicy=Never
 # CONNECT for PUBLIC, and the grant to the runtime roles came after the release. So the order is the one an operator
 # of a real cluster follows: the release on its own CloudNativePG, then CloudNativePG upgraded, then Rampart.
 log "Install the CloudNativePG operator the release was released with"
-helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
-helm upgrade --install cnpg cnpg/cloudnative-pg --version "${OLD_CNPG_CHART_VERSION:-0.29.2}" --namespace cnpg-system --create-namespace --wait --timeout 5m
+retry helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
+chart="$(fetch_chart cnpg/cloudnative-pg "${OLD_CNPG_CHART_VERSION:-0.29.2}")"
+helm upgrade --install cnpg "$chart" --namespace cnpg-system --create-namespace --wait --timeout 5m
 
 log "Install the release ($OLD_IMAGE_TAG) from its own chart"
-helm dependency update "$OLD_CHART" >/dev/null
+retry helm dependency update "$OLD_CHART" >/dev/null
 helm install "$REL" "$OLD_CHART" "${common[@]}" --set "image.repository=$OLD_IMAGE_REPO" --set "image.tag=$OLD_IMAGE_TAG" \
   --create-namespace --wait --wait-for-jobs --timeout 10m
 old_version="$(pg "select max(version_id) from goose_db_version where is_applied")"
@@ -90,7 +93,8 @@ app_id="$(pg "select id from application where slug='payments'")"
 before_session="$(kubectl -n "$NS" get secret "$REL-session" -o jsonpath='{.data.session\.key}')"
 
 log "Upgrade CloudNativePG to the version this commit pins; the release keeps running on it"
-helm upgrade cnpg cnpg/cloudnative-pg --version "${CNPG_CHART_VERSION:-0.30.0}" --namespace cnpg-system --wait --timeout 5m  # pinned: operator 1.31.0 (D183)
+chart="$(fetch_chart cnpg/cloudnative-pg "${CNPG_CHART_VERSION:-0.30.0}")"
+helm upgrade cnpg "$chart" --namespace cnpg-system --wait --timeout 5m  # pinned: operator 1.31.0 (D183)
 # The new operator replaces the instance's Pod some time after it starts, and until then the cluster still says Ready from before.
 # The Pod is the new one when its bootstrap container has the operator's image (CloudNativePG decides it so, cluster_upgrade.go).
 operator_image="$(kubectl -n cnpg-system get deploy -l app.kubernetes.io/name=cloudnative-pg -o jsonpath='{.items[0].spec.template.spec.containers[0].image}')"
@@ -108,7 +112,7 @@ assert_eq "$(pg "select id from application where slug='payments'")" "$app_id" "
 
 log "Upgrade: this commit's CRDs, then its chart and image"
 kubectl apply --server-side --force-conflicts -f deploy/rampart-crds.yaml
-helm dependency update "$CHART" >/dev/null
+retry helm dependency update "$CHART" >/dev/null
 helm upgrade "$REL" "$CHART" "${common[@]}" --set "image.repository=$IMAGE_REPO" --set "image.tag=$IMAGE_TAG" \
   --wait --wait-for-jobs --timeout 10m
 kubectl -n "$NS" rollout status "deploy/$REL" --timeout=300s

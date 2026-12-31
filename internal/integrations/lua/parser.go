@@ -8,6 +8,7 @@ import (
 	"io"
 	"iter"
 	"strings"
+	"time"
 
 	lua "github.com/yuin/gopher-lua"
 	"gopkg.in/yaml.v3"
@@ -40,6 +41,10 @@ type LuaParserSpec struct {
 	Description string            `yaml:"description"`
 	Script      string            `yaml:"script"`
 	Detect      domain.DetectSpec `yaml:"detect"`
+	Limits      struct {
+		MaxMemoryMB    int `yaml:"maxMemoryMB"`
+		TimeoutSeconds int `yaml:"timeoutSeconds"`
+	} `yaml:"limits"`
 }
 
 // LuaParser implements integrations.ParserContract using gopher-lua.
@@ -104,6 +109,8 @@ func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseConte
 		})
 		defer L.Close()
 
+		ctx, guard := startWatch(ctx, time.Duration(p.spec.Limits.TimeoutSeconds)*time.Second, p.spec.Limits.MaxMemoryMB)
+		defer guard.close()
 		L.SetContext(ctx)
 
 		// The base library also holds functions that open files of the host and load code: closeBase takes them away.
@@ -121,6 +128,7 @@ func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseConte
 			L.Call(1, 0)
 		}
 		closeBase(L)
+		boundRepeat(L)
 
 		// Register json library (json.decode, json.encode)
 		jsonMod := L.NewTable()
@@ -129,15 +137,15 @@ func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseConte
 		L.SetGlobal("json", jsonMod)
 
 		// Read the entire report stream into memory (subject to ParseContext limits)
-		data, err := io.ReadAll(r)
-		if err != nil {
+		var data strings.Builder // its text is the script's input, without a second copy
+		if _, err := io.Copy(&data, r); err != nil {
 			yield(domain.RawFinding{}, fmt.Errorf("lua parser read input: %w", err))
 			return
 		}
 
-		stopped := false
+		ended := false
 		emitFn := L.NewFunction(func(L *lua.LState) int {
-			if stopped {
+			if ended {
 				return 0
 			}
 			tbl := L.OptTable(1, nil)
@@ -146,8 +154,11 @@ func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseConte
 			}
 
 			rf := p.tableToRawFinding(tbl)
-			if !yield(rf, nil) {
-				stopped = true
+			guard.pause()
+			more := yield(rf, nil)
+			guard.resume()
+			if !more {
+				ended = true
 				L.RaiseError("iteration aborted")
 			}
 			return 0
@@ -155,8 +166,8 @@ func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseConte
 
 		// Compile and run the Lua script
 		if err := L.DoString(p.spec.Script); err != nil {
-			if !stopped {
-				yield(domain.RawFinding{}, fmt.Errorf("%w: %v", ErrExecution, err))
+			if !ended {
+				yield(domain.RawFinding{}, stopped(ctx, err))
 			}
 			return
 		}
@@ -169,12 +180,12 @@ func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseConte
 		}
 
 		L.Push(parseFn)
-		L.Push(lua.LString(string(data)))
+		L.Push(lua.LString(data.String()))
 		L.Push(emitFn)
 
 		if err := L.PCall(2, 0, nil); err != nil {
-			if !stopped && !strings.Contains(err.Error(), "iteration aborted") {
-				yield(domain.RawFinding{}, fmt.Errorf("%w: runtime error: %v", ErrExecution, err))
+			if !ended && !strings.Contains(err.Error(), "iteration aborted") {
+				yield(domain.RawFinding{}, stopped(ctx, fmt.Errorf("runtime error: %v", err)))
 			}
 		}
 	}

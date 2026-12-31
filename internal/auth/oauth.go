@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"rampart/internal/clientip"
 	"rampart/internal/domain"
 	"rampart/internal/httpjson"
 )
@@ -507,7 +508,7 @@ func (o *OAuth) audit(r *http.Request, g AssistantGrant, action, actor string) {
 		return
 	}
 	if err := o.Audit.RecordAudit(r.Context(), AuditEvent{TenantID: g.TenantID, Actor: actor, Action: action, ResourceType: "assistant", ResourceID: g.ID.String(),
-		Detail: map[string]any{"client": g.ClientName, "address": g.RedirectURI, "may_write": g.MayWrite}, IP: clientIP(r), UserAgent: shorten(r.UserAgent(), 200)}); err != nil {
+		Detail: map[string]any{"client": g.ClientName, "address": g.RedirectURI, "may_write": g.MayWrite}, IP: clientip.Of(r), UserAgent: shorten(r.UserAgent(), 200)}); err != nil {
 		o.Logger.Error("audit write failed", "action", action, "err", err)
 	}
 }
