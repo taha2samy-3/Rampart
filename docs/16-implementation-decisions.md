@@ -4714,6 +4714,7 @@ D28 asks for 500 ms. The run fails at 250 ms.
 **Decision.**
 - `values-ha.yaml` says that the operator needs `replicaCount: 2` and a pod anti-affinity. It is installed apart from this chart, so the chart cannot set it.
 - `server.drainDelay` (`RAMPART_SERVER_DRAIN_DELAY`): after the stop signal the server reports not ready and goes on answering for that time, and then finishes the open requests for up to 10 s. The chart sets 5 s, inside the default grace period of 30 s. The default of the binary is 0, so that stopping it by hand is immediate. More than 15 s is refused.
+- The port of the API is open before the process says that it is ready (corrected 2026-12-31). It said so a moment earlier, so the first request to a new pod could be refused. A process that cannot open the port stops with the reason and is never ready.
 
 **What to expect** (two runs, the last 51314853617).
 

@@ -769,7 +769,7 @@ func TestLinkingTickets_OnPostgreSQL(t *testing.T) {
 	if was, err := l.app.UnlinkTicket(l.ctx, other.id, x.ID, d.ID); err != nil || was {
 		t.Fatalf("another tenant takes it off: %v %v", was, err)
 	}
-	if n, got, err := l.app.LinkTicket(l.ctx, other.id, "sim", domain.FoundTicket{Ref: "X-1"}, []uuid.UUID{b.ID}); err != nil || n != nil || got != nil {
+	if n, got, err := l.app.LinkTicket(l.ctx, other.id, "sim", domain.FoundTicket{Ref: "X-1"}, []uuid.UUID{b.ID}); err != nil || n != nil || len(got) != 0 {
 		t.Fatalf("another tenant links it: %+v %v %v", n, got, err)
 	}
 }

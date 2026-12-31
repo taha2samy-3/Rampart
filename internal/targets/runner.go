@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"rampart/internal/clientip"
@@ -667,8 +668,13 @@ func (r *Runner) Run(ctx context.Context) error {
 func (r *Runner) serve(ctx context.Context, httpServer *http.Server, pgStore *store.PostgresStore, stopJobs func(), errOperatorChan, errOpsChan <-chan error) error {
 	errHTTPChan := make(chan error, 1)
 	if httpServer != nil {
+		// The port is open before the process says that it is ready: the Service sends requests from that moment on.
+		listener, err := (&net.ListenConfig{}).Listen(context.WithoutCancel(ctx), "tcp", httpServer.Addr)
+		if err != nil {
+			return fmt.Errorf("http server error: %w", err)
+		}
 		go func() {
-			if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			if err := httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
 				errHTTPChan <- fmt.Errorf("http server error: %w", err)
 			}
 		}()
