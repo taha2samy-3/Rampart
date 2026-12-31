@@ -33,8 +33,8 @@ func (namingParser) Parse(_ context.Context, r io.Reader, pc domain.ParseContext
 				if pc.Scanner != nil {
 					pc.Scanner(f[1])
 				}
-			case len(f) == 3:
-				if !yield(domain.RawFinding{Category: domain.CategorySAST, RuleID: f[1], Title: f[1], ToolSeverity: f[2], Severity: domain.Severity(f[2]), ScannerFamily: f[0],
+			case len(f) == 3 || len(f) == 4: // "X rule severity version"
+				if !yield(domain.RawFinding{ScannerVersion: strings.Join(f[3:], ""), Category: domain.CategorySAST, RuleID: f[1], Title: f[1], ToolSeverity: f[2], Severity: domain.Severity(f[2]), ScannerFamily: f[0],
 					Location: domain.Location{Code: &domain.CodeLocation{FilePath: f[1] + ".go", StartLine: 1}}}, nil) {
 					return
 				}
@@ -159,5 +159,26 @@ func TestNamedScanner_TheRequest(t *testing.T) {
 	}
 	if rec := post("/ingest/v1/reports?format=sarif&scanner="+strings.Repeat("s", 101), "application/json", []byte("{}")); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "scanner is longer") {
 		t.Errorf("direct: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// D284: the run keeps the version of the tool, for the report that says where the numbers come from. One that holds two tools has none:
+// it would be told of both.
+func TestScannerVersion_IsKeptWithTheRun(t *testing.T) {
+	for report, want := range map[string]string{
+		"semgrep a high 1.99.0\nsemgrep b high 1.99.0": "1.99.0",
+		"semgrep a high\nsemgrep b high 1.99.0":        "1.99.0",
+		"semgrep a high":                               "",
+		"semgrep a high 1.99.0\nsemgrep b high 2.0.0":  "",
+		"semgrep a high 1.99.0\ntrivy b high 1.99.0":   "",
+		"semgrep a high 1.99.0\ntrivy b high":          "",
+		"semgrep a high " + strings.Repeat("9", 101):   "",
+	} {
+		e := newPolicyEnv(t, nil)
+		pp := e.shared(report)
+		e.run(pp)
+		if pp.Run.ScannerVersion != want {
+			t.Errorf("%.60q: version %q, not %q", report, pp.Run.ScannerVersion, want)
+		}
 	}
 }

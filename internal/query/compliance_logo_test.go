@@ -77,7 +77,7 @@ func (s *fwStore) ControlsByApplication(_ context.Context, _ uuid.UUID, apps []u
 	for _, a := range apps {
 		out[a] = map[string]store.ControlReading{}
 		for _, c := range cs {
-			_, id, _ := strings.Cut(c.ID, "\x00")
+			_, id, _ := strings.Cut(c.ID, "\x1f")
 			if n := s.open[id]; n > 0 { // as the database: what nothing bears on is not there
 				out[a][c.ID] = store.ControlReading{Count: store.ControlCount{Open: map[string]int{"high": n}}, Deadline: s.deadlines[id]}
 			}

@@ -172,7 +172,7 @@ func TestReportDetails_Sources(t *testing.T) {
 		t.Errorf("the analyzer: %+v", s)
 	}
 	// The one that came through the pipeline: its findings are counted, and only those that are open.
-	if s := sourceOf(t, a, "Semgrep", ""); s.Open != 2 || s.Runs != 1 || s.Version != "1" || s.Parser == "" || !slices.Contains(s.Kinds, "sast") {
+	if s := sourceOf(t, a, "Semgrep", ""); s.Open != 2 || s.Runs != 1 || s.Parser == "" || !slices.Contains(s.Kinds, "sast") {
 		t.Errorf("semgrep %+v", s)
 	}
 	d.exec(`UPDATE finding SET state = 'fixed', resolution = 'fixed', resolved_at = now() WHERE id = $1`, d.ids["rule.b"])

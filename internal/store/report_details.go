@@ -290,7 +290,7 @@ func reportSources(ctx context.Context, tx pgx.Tx, tenantID, appID uuid.UUID, de
 			WHERE r.tenant_id = $1 AND r.application_id = $2 AND r.status IN ('completed', 'completed_with_errors', 'failed')
 		)
 		SELECT r.family, r.format, coalesce(s.name, ''),
-			(array_agg(coalesce(r.scanner_version, '') ORDER BY r.created_at DESC) FILTER (WHERE r.ok))[1],
+			coalesce((array_agg(r.scanner_version ORDER BY r.created_at DESC) FILTER (WHERE r.ok AND r.scanner_version <> ''))[1], ''), -- a report without a finding names no version
 			(array_agg(r.scan_finished ORDER BY r.created_at DESC) FILTER (WHERE r.ok))[1],
 			max(r.created_at) FILTER (WHERE r.ok),
 			count(DISTINCT r.id) FILTER (WHERE r.ok AND r.created_at >= $3),

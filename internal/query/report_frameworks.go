@@ -53,8 +53,8 @@ func (a *API) ReportFrameworks(ctx context.Context, tenantID uuid.UUID, apps []u
 		}
 	}
 	fws = slices.DeleteFunc(fws, func(f compliance.Framework) bool { return !wanted[f.ID] })
-	// Two frameworks can have a control of the same name, so each is asked about under the name of both.
-	id := func(fw, control string) string { return fw + "\x00" + control }
+	// Two frameworks can have a control of the same name, so each is asked about under the name of both. PostgreSQL keeps no NUL in JSON.
+	id := func(fw, control string) string { return fw + "\x1f" + control }
 	var all []store.ControlMatch
 	for _, fw := range fws {
 		for _, m := range matchesOf(fw) {
