@@ -16,7 +16,7 @@ parsers:
     gitleaks: {image: "ghcr.io/rampart-aspm/parsers/gitleaks@sha256:aaf51cb98d5951714b28e84f7e226cf05b50239aee997cff2e515283984310c9", sha256: "90ca613079079b38349408a640be2a0d95cc2408f6eb00fd3f982a45ea03a3af"}
     trufflehog: {image: "ghcr.io/rampart-aspm/parsers/trufflehog@sha256:7e4e072dc44489a2691a8562fd69f6c3962d8ad4d5861eccc7ea8ab7a7336571", sha256: "ca7b367381b4045e392c48f719a25d6aa879e81b31c3365b7b9e5aa168220cc2"}
     checkov: {image: "ghcr.io/rampart-aspm/parsers/checkov@sha256:6f3b8f79f6bbbe1b01b132fde1d63b86d356bd4431cd26ac4bc3bdc0c3d3352a", sha256: "21d540be4a4e59d13b07caadd96303365ec6ca32a9ae26512b895486b52d2a7b"}
-    snyk: {image: "ghcr.io/rampart-aspm/parsers/snyk@sha256:c4c00d251a73e39b2953084a46564c536ca674597defba7c8190a7ade42a53a0", sha256: "484394d1919ffae047f20ea73fc0c7e77e64ec91366061d43577eae0db8f5ab2"}
+    snyk: {image: "ghcr.io/rampart-aspm/parsers/snyk@sha256:c650bfa04bacd48f95d09e3ff9984b063f47ac6b153644ed02a552006e73b654", sha256: "484394d1919ffae047f20ea73fc0c7e77e64ec91366061d43577eae0db8f5ab2"}
     sonarqube: {image: "ghcr.io/rampart-aspm/parsers/sonarqube@sha256:cc4f0780d57043ebc408579311dbbcc9e3d6e5f4590024d886573d9ef4ecde1c", sha256: "e4451ff08d764dd1be605892324975d18a8e36208c7e0b8ff164a44be337225f"}
     kubebench: {image: "ghcr.io/rampart-aspm/parsers/kubebench@sha256:73fe7e7ef26579f4243ce09ac0431c1c6bd6ee1a169324bf5d903d6e73b96ac1", sha256: "4ba700f1487a955309e24efbd4813c7790165900d14ad8c47cfb2b4e33c6537a"}
     prowler: {image: "ghcr.io/rampart-aspm/parsers/prowler@sha256:254fbd33228b0dfe54592ae5f5773c95131c2d3f068998e56244fe9957254bb0", sha256: "dd57485a0f857a8550e151b5f17883fb3a4ee6d18ed0ecb246fefdac9bdc1eec"}
