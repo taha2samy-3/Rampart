@@ -117,7 +117,8 @@ function UploadForm({ onDone }: { onDone: () => void }) {
           onDrop={handleDrop}
           onClick={() => fileInputRef.current?.click()}
           className={cn(
-            'flex cursor-pointer flex-col items-center justify-center rounded-ctl border-2 border-dashed p-6 text-center transition-colors',
+            'relative flex cursor-pointer flex-col items-center justify-center rounded-ctl border-2 border-dashed p-6 text-center transition-colors',
+            'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent',
             isDragging ? 'border-accent bg-accent/5' : 'border-rule hover:border-ink-2',
             file && 'border-solid border-rule bg-surface',
           )}
@@ -126,7 +127,7 @@ function UploadForm({ onDone }: { onDone: () => void }) {
             ref={fileInputRef}
             id={ids.file}
             type="file"
-            className="hidden"
+            className="sr-only" // not hidden: the Tab key has to reach it
             accept=".json,.sarif,.xml,.spdx"
             onChange={(e) => {
               if (e.target.files && e.target.files.length > 0) {

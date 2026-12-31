@@ -6375,12 +6375,16 @@ Code: `internal/report/{pages,charts,table,method,points,tools,frameworks,pdf}.g
 | `limits.timeoutSeconds` counts the time in which the server waits for the parser, not the time to save what it found. Without it the limit is the job's, 30 minutes. In a careful reading it is five times as long. | As for a Lua script (D278). A limit of our own would refuse large reports that are read today. |
 | Without `limits.maxMemoryMB` a parser gets 1024 MB, and never more than 4095. | As the readers of SBOMs. |
 
+**Also here.**
+- A feed that a plugin pushes said "synced", with no records, before the plugin had ever called. It says "not synced yet" until its first file is there. This also puts right the feeds that said it already.
+- The field for the file in the upload dialog could not be reached with the keyboard.
+
 **Limits.**
 - The first reading of a parser that hangs still stops its server, until Kubernetes restarts it. The other jobs of that server start again. Only a parser in a process of its own would avoid that.
 - A large report whose server was lost for another reason is read slowly once, and fails when that takes more than 30 minutes.
 - A report that is sent directly, and not through the queue, has no second reading.
 - The readers of SBOMs always run with the check, so they are slower than they could be. That is not changed here.
 
-Code: `internal/integrations/wasm/{limits,parser}.go`, `internal/integrations/careful.go`, `internal/ingest/processor.go`. Tests: `internal/integrations/wasm/{limits,clock}_test.go`, with modules that are made byte by byte, and `internal/ingest/interrupted_test.go`.
+Code: `internal/integrations/wasm/{limits,parser}.go`, `internal/integrations/careful.go`, `internal/ingest/processor.go`. Tests: `internal/integrations/wasm/{limits,clock}_test.go`, with modules that are made byte by byte, `internal/ingest/interrupted_test.go`, `internal/store/feed_push_test.go` and `ingestion.test.tsx`.
 
 **Source.** The source of wazero v1.12.0: `RuntimeConfig.WithCloseOnContextDone`, and `internal/engine/wazevo/frontend/lower.go`, where each loop calls the check.
