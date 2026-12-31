@@ -91,6 +91,14 @@ describe('requesting a risk acceptance', () => {
     expect(within(insp).getByText(/Owner: omar@acme.example/)).toBeInTheDocument();
   });
 
+  it('names the connection when a ticket asked for it, and gives the reason once', async () => {
+    const accepted = finding(1);
+    Object.assign(accepted.finding, { state: 'risk_accepted', risk_acceptance_id: 'acc-1', state_reason: 'risk acceptance 01a2cc49-183a-716a-b108-793805454c8e: Ticket SEC-1 was closed by Robin.' });
+    const { insp } = await openInspector({ findings: [accepted], acceptances: [acceptance(1, { status: 'approved', owner: 'tracker:jira-dc', justification: 'Ticket SEC-1 was closed by Robin.' })] });
+    expect(await within(insp).findByText(/Owner: Ticketing \(jira-dc\)\. Ticket SEC-1 was closed by Robin\./)).toBeInTheDocument();
+    expect(within(insp).queryByText(/01a2cc49/)).toBeNull();
+  });
+
   it('the dialog has no accessibility violations', async () => {
     const { insp } = await openInspector({});
     await userEvent.click(within(insp).getByRole('button', { name: 'Request risk acceptance' }));

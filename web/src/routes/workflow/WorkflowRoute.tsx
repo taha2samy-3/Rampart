@@ -11,7 +11,7 @@ import { useAccess } from '@/app/useAccess';
 import { GroupsView } from './GroupsView';
 import { WorkflowTabs } from './WorkflowTabs';
 import { cn } from '@/lib/cn';
-import { absoluteDate, formatBytes } from '@/lib/format';
+import { actorName, absoluteDate, formatBytes } from '@/lib/format';
 
 // What a narrow list leaves out; the details of a row say all of it.
 const HIDE_NARROW = '@max-[731px]/list:hidden';
@@ -104,7 +104,7 @@ function AcceptancesView({ search, set }: { search: WorkflowSearch; set: (patch:
                 <Td className={cn('py-0', r.id === selected?.id && 'shadow-[inset_3px_0_0_var(--accent)]')}>
                   <span className="block truncate font-medium">{r.justification}</span>
                   <span className="block truncate text-13 leading-4 text-ink-2">
-                    {r.owner.replace(/^user:/, '')}
+                    {actorName(r.owner)}
                     {r.exception_ref && `, ${t('acceptance.fromException', { ref: r.exception_ref })}`}
                   </span>
                 </Td>
@@ -333,9 +333,9 @@ function Detail({ ra }: { ra: RiskAcceptance }) {
       <p className="mt-1 text-15 text-ink-2">{t(`acceptance.status.${ra.status}`)}. {t('acceptance.covers', { count: (ra.finding_ids ?? []).length })}.</p>
 
       <dl className="m-0 mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-15">
-        <dt className="text-ink-2">{t('acceptance.owner')}</dt><dd className="m-0">{ra.owner.replace(/^user:/, '')}</dd>
-        <dt className="text-ink-2">{t('acceptance.requestedBy')}</dt><dd className="m-0">{ra.requester.replace(/^user:/, '')}</dd>
-        {ra.approver && (<><dt className="text-ink-2">{t('acceptance.approvedBy')}</dt><dd className="m-0">{ra.approver.replace(/^user:/, '')}</dd></>)}
+        <dt className="text-ink-2">{t('acceptance.owner')}</dt><dd className="m-0">{actorName(ra.owner)}</dd>
+        <dt className="text-ink-2">{t('acceptance.requestedBy')}</dt><dd className="m-0">{actorName(ra.requester)}</dd>
+        {ra.approver && (<><dt className="text-ink-2">{t('acceptance.approvedBy')}</dt><dd className="m-0">{actorName(ra.approver)}</dd></>)}
         <dt className="text-ink-2">{t('acceptance.expires')}</dt><dd className="m-0">{absoluteDate(ra.expires_at)}</dd>
         {ra.impact_statement && (<><dt className="text-ink-2">{t('acceptance.impact')}</dt><dd className="m-0">{ra.impact_statement}</dd></>)}
         {ra.decision_note && (<><dt className="text-ink-2">{t('acceptance.note')}</dt><dd className="m-0">{ra.decision_note}</dd></>)}

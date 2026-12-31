@@ -17,9 +17,11 @@ export function TicketLink({ row }: { row: TicketSummary }) {
 /** What Rampart made of the ticket, what it is doing with it, and what it answered to a person who closed it. */
 export function Stands({ row }: { row: TicketSummary }) {
   const { t } = useTranslation();
+  // Somebody closed it there and Rampart has not agreed: what it answered says how it stands, and "Open" would deny it.
+  const answered = row.seen === 'done' && row.state === 'open' && !row.wanted && !!row.answer && row.answer !== 'back';
   return (
     <>
-      {t(`ticketing.ticket.${row.wanted ? (row.given_up ? 'stuck' : 'changing') : 'is'}_${row.wanted || row.state}`, { defaultValue: row.state })}
+      {!answered && t(`ticketing.ticket.${row.wanted ? (row.given_up ? 'stuck' : 'changing') : 'is'}_${row.wanted || row.state}`, { defaultValue: row.state })}
       {row.error && <span className={`block break-words ${row.given_up ? 'text-critical' : ''}`}>{row.error}</span>}
       {row.held && <span className="block">{t('ticketing.ticket.held')}</span>}
       {row.answer && row.answer !== 'back' && <span className="block text-ink">{t(`ticketing.answer.${row.answer}`, { defaultValue: row.answer })}</span>}

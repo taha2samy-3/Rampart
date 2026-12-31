@@ -113,6 +113,22 @@ describe('ticketing route and containerized trackers', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('says that a connection is switched off, whatever its last check said', async () => {
+    const ready = { conditions: [{ type: 'Ready', status: 'True' }, { type: 'Connected', status: 'True' }] };
+    mockFetch({
+      loggedIn: true, role: 'admin',
+      ticketTrackers: [{ id: '1', name: 'off-1', enabled: false, spec: { trackerRef: { name: 'jira' } }, status: ready }, { id: '2', name: 'on-1', enabled: true, spec: { trackerRef: { name: 'jira' } }, status: ready }],
+      connectors: [{ name: 'off-2', type: 'externalTracker', kind: 'tracker', direction: 'outbound', enabled: false, status: ready }, { name: 'on-2', type: 'externalTracker', kind: 'tracker', direction: 'outbound', enabled: true, status: ready }],
+    });
+    renderApp('/ticketing?tab=bindings');
+    const table = await screen.findByRole('table', { name: 'Connections to trackers' });
+    const row = (name: string) => within(table).getByText(name).closest('tr')!;
+    for (const n of ['off-1', 'off-2']) expect(row(n)).toHaveTextContent('Switched off');
+    expect(row('off-1')).not.toHaveTextContent('Ready');
+    expect(row('on-1')).toHaveTextContent('Ready');
+    expect(row('on-2')).toHaveTextContent('Connected');
+  });
+
   it('no longer claims live updates for the ticket queue', async () => {
     mockFetch({ loggedIn: true, role: 'admin' });
     renderApp('/ticketing?tab=queue');

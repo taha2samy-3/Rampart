@@ -2609,6 +2609,7 @@ export const en = {
     colMessage: 'Message',
     inProject: '{{tracker}}, project {{project}}',
     connected: 'Connected',
+    off: 'Switched off',
     notConnected: 'Failed: {{reason}}',
     notChecked: 'Not checked yet',
     unknownReason: 'no reason given',

@@ -132,6 +132,8 @@ describe('what comes back from the tracker (D287)', () => {
       ['S-7', /Closed, about to be opened again.*A scan still reports the finding\./], ['S-8', /closed there again and again.*ClosedBy Robin/],
       ['S-9', /It is left open.*Not started/], ['S-10', /something_new.*ClosedBy Robin/],
     ] as const) expect(row(ref)).toHaveTextContent(text);
+    for (const ref of ['S-4', 'S-5', 'S-6', 'S-8']) expect(within(row(ref)).queryByText('Open')).toBeNull(); // it is closed there, and the answer says what comes next
+    for (const ref of ['S-1', 'S-2', 'S-3']) expect(within(row(ref)).getByText('Open')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 

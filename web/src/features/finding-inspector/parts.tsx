@@ -9,7 +9,7 @@ import { toolName } from '@/lib/tools';
 import { toBand } from '@/lib/band';
 import { locationOf, whereText } from '@/lib/location';
 import { isOpen } from '@/lib/deadline';
-import { absoluteDate, shortAge } from '@/lib/format';
+import { actorName, absoluteDate, shortAge } from '@/lib/format';
 import { factorKind, factorLabel, type SegmentKind } from '@/lib/score';
 import { ScoreErrors } from './ScoreErrors';
 
@@ -39,7 +39,7 @@ export function FindingActions({ row, onTriage, onAccept, onEdit, keys }: { row:
 /** What people decided about it: until when its risk is accepted, who owns it, and why its state is what it is. */
 export function WhatWasDecided({ finding: f }: { finding: Finding }) {
   const { t } = useTranslation();
-  const reason = f.cross_tool === 'aside' ? undefined : f.state_reason; // DuplicateLine says it
+  const reason = f.cross_tool === 'aside' || (f.state === 'risk_accepted' && f.risk_acceptance_id) ? undefined : f.state_reason; // DuplicateLine or AcceptedLine says it
   const any = f.justification || f.impact_statement || reason || f.owner || f.team || f.team_source || f.codeowners?.length || f.tags?.length || f.severity_override_reason;
   return (
     <>
@@ -133,7 +133,7 @@ function AcceptedLine({ id }: { id: string }) {
   return (
     <p className="m-0 mt-3 text-15">
       <span className="font-semibold">{t('acceptance.accepted', { date: absoluteDate(q.data.expires_at) })}.</span>{' '}
-      {t('acceptance.acceptedBy', { owner: q.data.owner.replace(/^user:/, ''), why: q.data.justification })}
+      {t('acceptance.acceptedBy', { owner: actorName(q.data.owner), why: q.data.justification })}
     </p>
   );
 }

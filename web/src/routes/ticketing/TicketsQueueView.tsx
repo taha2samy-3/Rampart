@@ -118,7 +118,7 @@ export function TicketsQueueView() {
           <p className="m-0 text-15 text-ink-2">{t('ticketing.openedEmpty')}</p>
         ) : (
           <Table stack aria-label={t('ticketing.openedTable')}>
-            <colgroup><col className="w-[120px]" /><col /><col className="w-[330px]" /><col className="w-[230px]" /><col className="w-[92px]" /><col className="w-[194px]" /></colgroup>
+            <colgroup><col className="w-[190px]" /><col /><col className="w-[330px]" /><col className="w-[230px]" /><col className="w-[92px]" /><col className="w-[194px]" /></colgroup>
             <THead>
               <Tr>
                 <Th>{t('ticketing.colTicket')}</Th>
@@ -132,7 +132,7 @@ export function TicketsQueueView() {
             <TBody>
               {data.tickets.map((row) => (
                 <Tr key={row.id}>
-                  <Td className="font-mono text-14">
+                  <Td className="whitespace-normal break-words py-1.5 font-mono text-14">
                     <TicketLink row={row} />
                   </Td>
                   <Td>{row.connector}</Td>

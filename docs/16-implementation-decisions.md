@@ -6519,6 +6519,8 @@ No migration.
 | A finding without a ticket shows nothing. | Most findings get none, by the rule of the connection. A line on each of them would say nothing new. |
 | A ticket that could not be opened is shown with its error, and a link to the list, where an administrator tries it again. | The person who waits for it sees why. |
 
+The pictures of the run showed four small faults, which are corrected too: the number of a GitHub issue was cut off in the list of tickets, a connection that is switched off said "Ready", a ticket that somebody closed was called "Open" beside Rampart's answer to it, and an accepted finding gave its reason twice, once with the id of the acceptance.
+
 **Limits.** A ticket for a whole group that is still to be opened is not shown at its findings. It is there once it is opened.
 
 No migration.
