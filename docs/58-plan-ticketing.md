@@ -4,7 +4,7 @@ Status: planned 2026-12-31. Built: parts 1 and 2 of section 11 (D281, D287), and
 
 ## 1. What was wrong before
 
-All nine are corrected: 1 to 8 by D281, D282 and D287, 9 in the new container. Read in the code, and run against a Jira made from Atlassian's documentation, with the real container of `examples/jira-tracker`. No real Jira account was used.
+All nine are corrected: 1 to 8 by D281, D282 and D287, 9 in the new container. Read in the code, and run against a Jira made from Atlassian's documentation, with the container that was in `examples/jira-tracker` then (D288). No real Jira account was used.
 
 | # | Fault | Where |
 |---|---|---|

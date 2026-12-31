@@ -8,7 +8,7 @@ The contract is one file: [`pkg/api/tracker/v1/tracker.proto`](../pkg/api/tracke
 | Container | Where | What it shows |
 |---|---|---|
 | GitHub | [Rampart-Aspm/github-tracker](https://github.com/Rampart-Aspm/github-tracker) | A complete one, in a repository of its own, with an image, a chart and a test on the real GitHub. **Copy this one.** |
-| Jira Cloud | `examples/jira-tracker` | A screen, a preview, and two pages of its own |
+| Jira, Cloud and Data Center | [Rampart-Aspm/jira-tracker](https://github.com/Rampart-Aspm/jira-tracker) | Two kinds of one platform in one container, and a test on a real Jira Data Center that its CI starts |
 | In memory | `examples/external-tracker` | The smallest one that works, without a screen |
 
 ## 1. Who does what
