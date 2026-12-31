@@ -383,8 +383,8 @@ func TestWhatATicketShouldBe_OnPostgreSQL(t *testing.T) {
 	orig, dup := l.finding("original", domain.SeverityCritical), l.finding("duplicate", domain.SeverityCritical)
 	l.put(orig, dup)
 	l.ticket("SEC-4", dup)
-	dup.DuplicateOfID = &orig.ID
-	l.set(dup, domain.StateDuplicate)
+	dup.State, dup.DuplicateOfID = domain.StateDuplicate, &orig.ID
+	l.must(l.app.SaveCrossTool(ctx, l.id, []*domain.Finding{dup})) // a scan does not write which finding it repeats
 	l.wantWork("the original has no ticket of its own")
 	own := l.ticket("SEC-5", orig)
 	l.wantWork("now it has", "SEC-4 closed")
