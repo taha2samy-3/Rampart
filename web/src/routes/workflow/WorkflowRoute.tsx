@@ -358,7 +358,7 @@ function Detail({ ra }: { ra: RiskAcceptance }) {
           {asking === 'reject' && <p className="m-0 text-14 text-ink-2">{t('acceptance.reasonHelp')}</p>}
         </div>
       )}
-      {problem && <ProblemMessage className="mt-3" problem={{ ...problem, detail: problem.detail ?? (problem.status === 400 ? problem.title : undefined) }} title={t('acceptance.decisionFailed')} />}
+      {problem && <ProblemMessage className="mt-3" problem={problem} title={t('acceptance.decisionFailed')} />}
 
       <Proofs id={ra.id} canAdd={live && (mayDecide || mine)} />
 
@@ -429,7 +429,7 @@ function Proofs({ id, canAdd }: { id: string; canAdd: boolean }) {
           <p className="m-0 text-14 text-ink-2">{upload.isPending ? t('proofs.uploading') : t('proofs.help')}</p>
         </div>
       )}
-      {problem && <ProblemMessage className="mt-2" problem={{ ...problem, detail: problem.detail ?? problem.title }} title={t('proofs.failed')} />}
+      {problem && <ProblemMessage className="mt-2" problem={problem} title={t('proofs.failed')} />}
     </section>
   );
 }

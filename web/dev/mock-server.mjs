@@ -33,6 +33,8 @@ function withFeedRound(body) {
 const PORT = Number(process.env.MOCK_PORT ?? 8099);
 let scenario = process.env.MOCK_SCENARIO ?? 'populated';
 const ticketsAsked = new Set();
+const ticketsLinked = new Map(); // finding -> the key of the ticket somebody linked, or '' after it was taken off
+let ticketHas = 'Robin Park';
 let trackerTried = false, ticketsDecided = false; // what somebody decided on the Ticketing page
 const ended = new Set(); // sessions and tokens that somebody ended
 let dataMode = scenario === 'loggedout' ? 'populated' : scenario;
@@ -1391,8 +1393,31 @@ const server = http.createServer((req, res) => {
     if (/^\/api\/v1\/findings\/[^/]+\/tickets$/.test(p)) {
       const at = new Date(Date.now() - 26 * 3600e3).toISOString();
       const id = p.split('/')[4];
+      const its = (ref) => json(res, { connection: 'payments-tickets', tickets: [{ id: `t-${ref}`, connector: 'payments-tickets', external_ref: ref, url: `https://jira.example.com/browse/${ref}`, state: 'open', finding_count: 1, created_at: at, updated_at: at, seen: 'doing', seen_status: 'In Review', assignee: ticketHas, seen_at: at }] });
+      if (ticketsLinked.get(id)) return its(ticketsLinked.get(id));
+      if (ticketsLinked.has(id)) return json(res, { tickets: [], connection: 'payments-tickets' });
       if (id.charCodeAt(id.length - 1) % 2) return json(res, { tickets: [], connection: 'payments-tickets', before: !ticketsAsked.has(id), waiting: ticketsAsked.has(id) ? { finding_id: id, status: 'reserved', attempts: 0, next_attempt_at: at, updated_at: at } : undefined });
-      return json(res, { connection: 'payments-tickets', tickets: [{ id: 't-SEC-112', connector: 'payments-tickets', external_ref: 'SEC-112', url: 'https://jira.example.com/browse/SEC-112', state: 'open', finding_count: 1, created_at: at, updated_at: at, seen: 'doing', seen_status: 'In Review', assignee: 'Robin Park', seen_at: at }] });
+      return its('SEC-112');
+    }
+    if (/^\/api\/v1\/tickets\/(link|[^/]+\/(unlink|comment|assign))$/.test(p) && req.method === 'POST') { // D292
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        const b = JSON.parse(body || '{}');
+        if (p.endsWith('/unlink')) ticketsLinked.set(b.finding, '');
+        if (p.endsWith('/unlink') || p.endsWith('/comment')) { res.writeHead(204); res.end(); return; }
+        if (p.endsWith('/assign')) {
+          if (b.email && !b.email.endsWith('@example.com')) return json(res, { type: 'about:blank', title: 'Nobody with this address is a member here', status: 422 }, 422);
+          ticketHas = b.email ? 'Sam Doe' : '';
+          return json(res, { assigned: true, name: ticketHas });
+        }
+        const ref = String(b.ticket).split('/').pop();
+        if (!/^SEC-\d+$/.test(ref)) return json(res, { type: 'about:blank', title: `${ref} is not in a project of this connection.`, status: 404 }, 404);
+        const ids = b.ids ?? [];
+        ids.forEach((id) => ticketsLinked.set(id, ref));
+        json(res, { matched: ids.length, linked: ids.length, has_ticket: 0, not_open: 0, failed: [], title: 'Rotate the keys of the payment service', ticket: { id: `t-${ref}`, connector: 'payments-tickets', external_ref: ref, url: `https://jira.example.com/browse/${ref}`, state: 'open', finding_count: ids.length, created_at: new Date().toISOString(), updated_at: new Date().toISOString() } });
+      });
+      return;
     }
     if (p === '/api/v1/tickets' && req.method === 'POST') {
       let body = '';

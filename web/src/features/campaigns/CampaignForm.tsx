@@ -62,7 +62,7 @@ export function CampaignForm({ group, target, onDone, onCancel }: {
       ), t('campaign.dueHelp'))}
       {field('owner', t('campaign.owner'), <Input id={`${id}-owner`} autoComplete="off" value={owner} onChange={(e) => setOwner(e.target.value)} />)}
       {field('contact', t('campaign.contact'), <Input id={`${id}-contact`} autoComplete="off" value={contact} onChange={(e) => setContact(e.target.value)} aria-describedby={`${id}-contact-help`} />, t('campaign.contactHelp'))}
-      {problem && <ProblemMessage problem={{ ...problem, detail: problem.detail ?? problem.title }} title={group ? t('campaign.changeFailed') : t('campaign.startFailed')} />}
+      {problem && <ProblemMessage problem={problem} title={group ? t('campaign.changeFailed') : t('campaign.startFailed')} />}
       <div className="flex justify-end gap-2">
         <Button type="button" onClick={onCancel}>{t('campaign.cancel')}</Button>
         <Button type="submit" variant="primary" loading={mutation.isPending} disabled={!name.trim()}>{group ? t('campaign.save') : t('campaign.start')}</Button>

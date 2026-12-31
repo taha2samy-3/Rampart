@@ -622,3 +622,154 @@ func TestAskingForTickets_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("another tenant: %q", s)
 	}
 }
+
+// A person links a ticket that is there to findings, and takes one off again (D292).
+func TestLinkingTickets_OnPostgreSQL(t *testing.T) {
+	l := readingTenant(t)
+	sev := domain.SeverityCritical
+	a, b, has, waits, fixed := l.finding("a", sev), l.finding("b", sev), l.finding("has", sev), l.finding("waits", sev), l.finding("fixed", sev)
+	fixed.State = domain.StateFixed
+	l.put(a, b, has, waits, fixed)
+	l.ticket("SEC-1", has)
+	l.ask(waits)
+	link := func(ref string, fs ...*domain.Finding) (*domain.TicketSummary, []string) {
+		t.Helper()
+		ids := make([]uuid.UUID, len(fs))
+		for i, f := range fs {
+			ids[i] = f.ID
+		}
+		tk, got, err := l.app.LinkTicket(l.ctx, l.id, "sim", domain.FoundTicket{Ref: ref, URL: "https://sim.example/" + ref, PlatformID: "id-" + ref}, ids)
+		l.must(err)
+		var titles []string
+		for _, f := range fs {
+			if slices.Contains(got, f.ID) {
+				titles = append(titles, f.Title)
+			}
+		}
+		return tk, titles
+	}
+	status := func(when string, f *domain.Finding, want, why string) {
+		t.Helper()
+		if s, w := l.ledger(f); s != want || w != why {
+			t.Fatalf("%s: %s is %q (%s), expected %q (%s)", when, f.Title, s, w, want, why)
+		}
+	}
+	unlink := func(tk *domain.TicketSummary, f *domain.Finding, want bool) {
+		t.Helper()
+		was, err := l.app.UnlinkTicket(l.ctx, l.id, tk.ID, f.ID)
+		l.must(err)
+		if was != want {
+			t.Fatalf("%s off %s: %v", f.Title, tk.ExternalRef, was)
+		}
+	}
+
+	tk, got := link("OPS-7", a, b, has, waits, fixed)
+	if !slices.Equal(got, []string{"a", "b"}) || tk == nil || tk.ExternalRef != "OPS-7" || tk.FindingCount != 2 || tk.State != domain.TicketOpen || tk.URL == "" {
+		t.Fatalf("linked %q to %+v", got, tk)
+	}
+	status("linked", a, "done", "")
+	status("it keeps waiting", waits, "reserved", "")
+	if again := l.ask(a, b); len(again) != 0 {
+		t.Fatalf("the policy opens a second one: %q", again)
+	}
+	if r, ok := l.due()["OPS-7"]; !ok || r.PlatformID != "id-OPS-7" {
+		t.Fatalf("it is read at once: %+v", r)
+	}
+	if none, got := link("OPS-8", a, has); none != nil || got != nil {
+		t.Fatalf("they have theirs: %+v %q", none, got)
+	}
+	if ts, err := l.app.ListTickets(l.ctx, l.id, 50); err != nil || slices.ContainsFunc(ts, func(x domain.TicketSummary) bool { return x.ExternalRef == "OPS-8" }) {
+		t.Fatalf("a ticket nobody linked was stored: %+v %v", ts, err)
+	}
+	l.wantWork("both are open")
+
+	// It is followed like one that Rampart opened: closed when everything is fixed.
+	l.set(a, domain.StateFixed)
+	l.wantWork("one is left")
+	l.set(b, domain.StateFixed)
+	l.wantWork("all is fixed", "OPS-7 closed")
+	l.set(a, domain.StateOpen)
+	l.set(b, domain.StateOpen)
+
+	// Off the ticket. The policy asks for no other one, and the page does not count it with those that were there before.
+	unlink(tk, a, true)
+	unlink(tk, a, false)
+	status("off", a, "skipped", domain.TicketSkipUnlinked)
+	if again := l.ask(a); len(again) != 0 || l.tracker("sim").Before != 0 {
+		t.Fatalf("asked %q, before %d", again, l.tracker("sim").Before)
+	}
+	l.set(b, domain.StateFixed)
+	l.wantWork("b was the last one on it", "OPS-7 closed")
+	l.set(b, domain.StateOpen)
+	unlink(tk, b, true)
+	l.wantWork("nobody is left on it")
+	l.wantDue("it is left alone", "SEC-1")
+	if s, ids, err := l.app.TicketWithFindings(l.ctx, l.id, tk.ID); err != nil || s == nil || s.State != domain.TicketKept || len(ids) != 0 {
+		t.Fatalf("%+v %v %v", s, ids, err)
+	}
+
+	// A person asks for a new one after that, or links it again. The ticket is followed again.
+	back, got := link("OPS-7", a)
+	if back == nil || back.ID != tk.ID || back.State != domain.TicketOpen || !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("again: %+v %q", back, got)
+	}
+	if asked, err := l.app.AskForTickets(l.ctx, l.id, []uuid.UUID{a.ID, b.ID}, "user:ada"); err != nil || !slices.Equal(asked, []uuid.UUID{b.ID}) {
+		t.Fatalf("asked for %v %v", asked, err)
+	}
+	unlink(back, a, true)
+
+	// A finding that has its ticket without a reservation of its own, as through a group.
+	c := l.finding("c", sev)
+	l.put(c)
+	unlink(&domain.TicketSummary{ID: l.ticket("SEC-2", c).ID}, c, true)
+	status("of a group", c, "skipped", domain.TicketSkipUnlinked)
+
+	// Its ticket is gone on the platform: another one may be linked.
+	l.state(l.ticket("SEC-3", c), domain.TicketMissing)
+	if _, got := link("OPS-9", c); !slices.Equal(got, []string{"c"}) {
+		t.Fatalf("after a missing one: %q", got)
+	}
+
+	// Two people link one finding to two tickets at the same moment.
+	d := l.finding("d", sev)
+	l.put(d)
+	var wg sync.WaitGroup
+	won := make([]int, 6)
+	for i := range won {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, got, err := l.app.LinkTicket(l.ctx, l.id, "sim", domain.FoundTicket{Ref: fmt.Sprintf("RACE-%d", i)}, []uuid.UUID{d.ID})
+			if err != nil {
+				t.Error(err)
+			}
+			won[i] = len(got)
+		}()
+	}
+	wg.Wait()
+	if ts, err := l.app.TicketsOfFinding(l.ctx, l.id, d.ID); err != nil || len(ts) != 1 {
+		t.Fatalf("%d tickets, won %v, %v", len(ts), won, err)
+	}
+
+	// Who has it, until it is read again.
+	x := l.shown(d)
+	l.must(l.app.TicketGivenTo(l.ctx, l.id, x.ID, "Robin A."))
+	if s, ids, err := l.app.TicketWithFindings(l.ctx, l.id, x.ID); err != nil || s.Assignee != "Robin A." || !slices.Equal(ids, []uuid.UUID{d.ID}) {
+		t.Fatalf("%+v %v %v", s, ids, err)
+	}
+	if _, ok := l.due()[x.ExternalRef]; !ok {
+		t.Fatal("it is to be read")
+	}
+
+	// Another tenant sees and changes nothing of this.
+	other := newLoopTenant(t, l.ctx, l.app, l.sys)
+	if s, _, err := l.app.TicketWithFindings(l.ctx, other.id, x.ID); err != nil || s != nil {
+		t.Fatalf("another tenant reads it: %+v %v", s, err)
+	}
+	if was, err := l.app.UnlinkTicket(l.ctx, other.id, x.ID, d.ID); err != nil || was {
+		t.Fatalf("another tenant takes it off: %v %v", was, err)
+	}
+	if n, got, err := l.app.LinkTicket(l.ctx, other.id, "sim", domain.FoundTicket{Ref: "X-1"}, []uuid.UUID{b.ID}); err != nil || n != nil || got != nil {
+		t.Fatalf("another tenant links it: %+v %v %v", n, got, err)
+	}
+}

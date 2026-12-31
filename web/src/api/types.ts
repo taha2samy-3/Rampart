@@ -1807,13 +1807,26 @@ export interface FindingTickets {
   before?: boolean;
 }
 
-/** What became of each finding a ticket was asked for (D291). */
-export interface AskedTickets {
+/** What became of the findings that a request about tickets names. */
+export interface NamedForTickets {
   matched: number;
-  asked: number;
   has_ticket: number;
   not_open: number;
   failed: { id: string; error: string }[] | null;
+}
+
+/** The tickets that were asked for (D291). */
+export interface AskedTickets extends NamedForTickets {
+  asked: number;
+}
+
+/** The ticket that was linked (D292). It is absent when no finding was left to link. */
+export interface LinkedTicket extends NamedForTickets {
+  linked: number;
+  title?: string;
+  ticket?: TicketSummary;
+  /** Why the comment that says so could not be written on the platform. The ticket is linked all the same. */
+  not_told?: string;
 }
 
 export interface TicketQueueResponse {

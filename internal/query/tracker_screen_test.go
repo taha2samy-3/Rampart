@@ -112,6 +112,10 @@ func (f openerFunc) OpenTracker(_ context.Context, tenant uuid.UUID, name string
 	return f(tenant, name)
 }
 
+func (f openerFunc) OpenForTickets(ctx context.Context, tenant uuid.UUID, name string) (domain.Tracker, error) {
+	return f(tenant, name)
+}
+
 type screenAPI struct {
 	*analyzerRig
 	st      *screenStore

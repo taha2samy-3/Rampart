@@ -7637,6 +7637,192 @@
         "x-schema-from": "handleAskForTickets"
       }
     },
+    "/api/v1/tickets/link": {
+      "post": {
+        "summary": "Link a ticket that is on the platform to findings, by id or by a filter. Rampart follows it from then on (D292)",
+        "tags": [
+          "tickets"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkTicketRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What became of each finding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkTicketResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tracker has no such ticket, or the connection may not work with it"
+          },
+          "409": {
+            "description": "The ticket is closed there, or the tenant uses no tracker"
+          },
+          "422": {
+            "description": "More findings than one request may name"
+          },
+          "501": {
+            "description": "The container of the tracker cannot find tickets"
+          },
+          "502": {
+            "description": "The tracker refused, and why"
+          }
+        },
+        "x-schema-from": "handleLinkTicket"
+      }
+    },
+    "/api/v1/tickets/{id}/unlink": {
+      "post": {
+        "summary": "Take a finding off its ticket. No other one is opened for it by itself (D292)",
+        "tags": [
+          "tickets"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the ticket in Rampart",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlinkTicketRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The finding is off the ticket"
+          },
+          "404": {
+            "description": "No such ticket or finding"
+          },
+          "409": {
+            "description": "The finding is not on this ticket"
+          }
+        }
+      }
+    },
+    "/api/v1/tickets/{id}/comment": {
+      "post": {
+        "summary": "Write a comment on a ticket, with the name of the caller under it (D292)",
+        "tags": [
+          "tickets"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the ticket in Rampart",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentTicketRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The comment is on the platform"
+          },
+          "404": {
+            "description": "No such ticket"
+          },
+          "502": {
+            "description": "The tracker refused, and why"
+          },
+          "504": {
+            "description": "The tracker gave no answer in time. It may have written the comment"
+          }
+        }
+      }
+    },
+    "/api/v1/tickets/{id}/assign": {
+      "post": {
+        "summary": "Give a ticket to a member on its platform, or to nobody. The owner of the finding stays (D292)",
+        "tags": [
+          "tickets"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the ticket in Rampart",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignTicketRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Who has the ticket now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketAssignment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket"
+          },
+          "422": {
+            "description": "Nobody with this address is a member, or no account on the platform is certain to be this person"
+          },
+          "501": {
+            "description": "The container of the tracker cannot assign"
+          },
+          "502": {
+            "description": "The tracker refused, and why"
+          }
+        },
+        "x-schema-from": "handleAssignTicket"
+      }
+    },
     "/api/v1/tickets/{id}/retry": {
       "post": {
         "summary": "Put a failed ticket outbox entry back to reserved (administrator)",
@@ -21105,6 +21291,124 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/query.AskForTicketsResponse"
+      },
+      "LinkTicketRequest": {
+        "type": "object",
+        "description": "The ticket, and either ids or q",
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Its key, its number or its address"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "q": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ]
+      },
+      "UnlinkTicketRequest": {
+        "type": "object",
+        "properties": {
+          "finding": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "finding"
+        ]
+      },
+      "CommentTicketRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "AssignTicketRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "A member. Empty gives the ticket to nobody"
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "LinkTicketResponse": {
+        "properties": {
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/BulkFailure"
+            },
+            "type": "array"
+          },
+          "has_ticket": {
+            "type": "integer"
+          },
+          "linked": {
+            "type": "integer"
+          },
+          "matched": {
+            "type": "integer"
+          },
+          "not_open": {
+            "type": "integer"
+          },
+          "not_told": {
+            "type": "string"
+          },
+          "ticket": {
+            "$ref": "#/components/schemas/TicketSummary"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "failed",
+          "has_ticket",
+          "linked",
+          "matched",
+          "not_open"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.LinkTicketResponse"
+      },
+      "TicketAssignment": {
+        "properties": {
+          "assigned": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assigned"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.TicketAssignment"
       }
     }
   }

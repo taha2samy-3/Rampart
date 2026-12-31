@@ -7471,6 +7471,269 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tickets/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link a ticket that is on the platform to findings, by id or by a filter. Rampart follows it from then on (D292) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LinkTicketRequest"];
+                };
+            };
+            responses: {
+                /** @description What became of each finding */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LinkTicketResponse"];
+                    };
+                };
+                /** @description The tracker has no such ticket, or the connection may not work with it */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The ticket is closed there, or the tenant uses no tracker */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description More findings than one request may name */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The container of the tracker cannot find tickets */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The tracker refused, and why */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tickets/{id}/unlink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take a finding off its ticket. No other one is opened for it by itself (D292) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the ticket in Rampart */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UnlinkTicketRequest"];
+                };
+            };
+            responses: {
+                /** @description The finding is off the ticket */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No such ticket or finding */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The finding is not on this ticket */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tickets/{id}/comment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write a comment on a ticket, with the name of the caller under it (D292) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the ticket in Rampart */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CommentTicketRequest"];
+                };
+            };
+            responses: {
+                /** @description The comment is on the platform */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No such ticket */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The tracker refused, and why */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The tracker gave no answer in time. It may have written the comment */
+                504: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tickets/{id}/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give a ticket to a member on its platform, or to nobody. The owner of the finding stays (D292) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the ticket in Rampart */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AssignTicketRequest"];
+                };
+            };
+            responses: {
+                /** @description Who has the ticket now */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TicketAssignment"];
+                    };
+                };
+                /** @description No such ticket */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Nobody with this address is a member, or no account on the platform is certain to be this person */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The container of the tracker cannot assign */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The tracker refused, and why */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tickets/{id}/retry": {
         parameters: {
             query?: never;
@@ -13028,6 +13291,39 @@ export interface components {
             has_ticket: number;
             matched: number;
             not_open: number;
+        };
+        /** @description The ticket, and either ids or q */
+        LinkTicketRequest: {
+            /** @description Its key, its number or its address */
+            ticket: string;
+            ids?: string[];
+            q?: string;
+        };
+        UnlinkTicketRequest: {
+            /** Format: uuid */
+            finding: string;
+        };
+        CommentTicketRequest: {
+            text: string;
+        };
+        AssignTicketRequest: {
+            /** @description A member. Empty gives the ticket to nobody */
+            email: string;
+        };
+        LinkTicketResponse: {
+            failed: components["schemas"]["BulkFailure"][];
+            has_ticket: number;
+            linked: number;
+            matched: number;
+            not_open: number;
+            not_told?: string;
+            ticket?: components["schemas"]["TicketSummary"];
+            title?: string;
+        };
+        TicketAssignment: {
+            assigned: boolean;
+            name?: string;
+            why?: string;
         };
     };
     responses: never;

@@ -6546,3 +6546,34 @@ No migration.
 - Findings of a filter are counted when the request comes. One that appears later is not in it.
 
 No migration.
+
+## D292: work on a ticket from Rampart (2026-12-31)
+
+**Context.** The second half of part 5 of [58](58-plan-ticketing.md). A team often has a ticket for a fault before Rampart knows it, and Rampart opened a second one. To comment on a ticket or to give it to somebody one had to leave Rampart.
+
+| Decision | Why |
+|---|---|
+| A ticket that is on the platform is linked with its key, its number or its address, to one finding or to many. The container reads the text (`FindTicket`). | Only the container knows what an address of its platform looks like. An address is what people have in their hands. |
+| The container finds only tickets of the projects that the connection uses. | The token often reaches more. Whoever may decide on one finding must not be able to close any ticket of the company through Rampart. |
+| A linked ticket is followed like one that Rampart opened: closed when all of its findings are fixed, opened again when one comes back. A comment on it says so and names the findings. | Two kinds of tickets would need two sets of rules. The people on the platform must know why it closes one day. |
+| The link is kept when that comment cannot be written, and the answer says why it could not. | The link is what was asked for. |
+| A ticket that is closed there is not linked to an open finding. | Rampart would open it again at once, and nobody asked for that. |
+| A finding that has a ticket, waits for one, or is not open is left out and counted, as in D291. When none is left, nothing is stored. | The same question has the same answer. |
+| Two people who link one finding at the same moment come one after the other, for one tenant. | The rule "one ticket for a finding" is about two tables, so no unique index can hold it. |
+| Unlinking takes the finding off. No other ticket is opened by itself while it stays open. A ticket without findings is left as it is on the platform, and is not followed any more. | Somebody decided that the ticket is not about this. Closing it would say that something was fixed. |
+| A comment is written under the name of the member, or the part of the address before the `@`. The address is not sent. | The token belongs to one account, so the platform shows the same author for everybody. A GitHub issue can be public. |
+| Assigning takes the e-mail of a member, and the container finds the account by the rule of D282: only when it is certain. It does not change the owner of the finding. | The owner says who decides here, the assignee who works there. They are often two people. |
+| "Nobody" is a button of its own, and a request without an `email` is refused. | An empty field is more often a mistake than a decision. |
+| All four need the right to decide on the finding. For a comment or an assignment one finding of the ticket is enough. | A ticket of several applications belongs to each of them. |
+| Each is on the timeline of the findings, with who did it. | It is where people look for what happened. |
+| A container without `FindTicket` or `Assign` keeps working, and the person is told that it cannot do this. `PollStates` is not used in place of `FindTicket`. | `PollStates` reads every ticket that the token reaches, so it would find those of other projects. |
+
+**Found on the way.** The server puts its reason in the `title` of a problem, and the web app showed it only where nobody gave the message a title of its own. So "nobody with this address is a member" was lost in several forms, and general words stood there instead. The message shows the reason everywhere now.
+
+**Limits.**
+- A tracker that is a YAML package can comment. It cannot find a ticket or assign one, as its requests have no such operation.
+- A comment is sent once and waits in no queue. When the platform does not answer in time, the text says to look before it is sent again.
+- Comments that people write on the platform are not copied to Rampart, as section 12 of 58 says.
+- When a finding that was unlinked is fixed and comes back later, the policy asks for a ticket again.
+
+No migration.

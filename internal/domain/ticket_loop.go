@@ -24,6 +24,8 @@ const (
 	TicketSkipNotOpen = "the finding is no longer open"
 	// TicketSkipBefore: the finding was there before tickets were asked for in its band. Only a person asks for one.
 	TicketSkipBefore = "it was open before tickets were asked for"
+	// TicketSkipUnlinked: a person took the finding off its ticket. Only a person has another one opened.
+	TicketSkipUnlinked = "it was taken off its ticket"
 )
 
 // ErrTrackerCannot is what a tracker answers for an operation that it does not have.

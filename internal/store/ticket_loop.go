@@ -361,8 +361,8 @@ func (s *PostgresStore) ListTrackerStates(ctx context.Context, tenantID uuid.UUI
 				s.last_read_at, s.cannot_read, s.last_hook_at, s.hook_error, s.hook_error_at,
 				(SELECT COUNT(*) FROM ticket t WHERE t.tenant_id = s.tenant_id AND t.connector = s.connector AND t.held),
 				CASE WHEN s.active THEN (SELECT COUNT(*) FROM action_ledger a JOIN finding f ON f.tenant_id = a.tenant_id AND f.id = a.finding_id
-					WHERE a.tenant_id = s.tenant_id AND a.action = $2 AND a.status = 'skipped' AND a.last_error IS DISTINCT FROM $3 AND f.state IN `+activeStates+`) ELSE 0 END
-			FROM tracker_state s WHERE s.tenant_id = $1 ORDER BY s.active DESC, s.connector`, tenantID, ticketAction, domain.TicketSkipNotOpen)
+					WHERE a.tenant_id = s.tenant_id AND a.action = $2 AND a.status = 'skipped' AND COALESCE(a.last_error, '') <> ALL($3) AND f.state IN `+activeStates+`) ELSE 0 END
+			FROM tracker_state s WHERE s.tenant_id = $1 ORDER BY s.active DESC, s.connector`, tenantID, ticketAction, []string{domain.TicketSkipNotOpen, domain.TicketSkipUnlinked})
 		if err != nil {
 			return err
 		}

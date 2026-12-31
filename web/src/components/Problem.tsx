@@ -12,7 +12,8 @@ export function nextStep(status: number, t: (k: string) => string): string {
 
 /**
  * Shows an RFC 9457 problem: what failed (title), why (detail), what to do
- * next, and the request id to quote to support.
+ * next, and the request id to quote to support. The server puts its reason in
+ * the title, so a caller that says itself what failed still shows that reason.
  */
 export function ProblemMessage({
   problem,
@@ -28,6 +29,7 @@ export function ProblemMessage({
   title?: string;
 }) {
   const { t } = useTranslation();
+  const why = problem.detail ?? (title && title !== problem.title ? problem.title : undefined);
   const copy = () => void navigator.clipboard?.writeText(problem.request_id ?? '');
   return (
     <div role="alert" className={cn('border-s-2 border-critical ps-3 text-15', className)}>
@@ -35,7 +37,7 @@ export function ProblemMessage({
         <IconWarning width={16} height={16} className="text-critical" />
         {title ?? problem.title}
       </p>
-      {problem.detail && <p className="mt-0.5 text-ink-2">{problem.detail}</p>}
+      {why && <p className="mt-0.5 text-ink-2 [overflow-wrap:anywhere]">{why}</p>}
       {(next ?? nextStep(problem.status, t)).trim() && <p className="mt-0.5 text-ink-2">{next ?? nextStep(problem.status, t)}</p>}
       {problem.errors?.length ? (
         <ul className="mt-1 list-disc ps-4 text-ink-2">

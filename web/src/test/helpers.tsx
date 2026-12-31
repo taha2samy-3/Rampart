@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, AskedTickets, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary, SavedView, FindingTickets, TicketSummary, MappingKind, PageContent, PageResult, TestTicket, TicketPreview, TrackerChoice, TrackerScreen, TrackerState, TrackerSuggestion, VEXImportReport } from '@/api/types';
+import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, AskedTickets, LinkedTicket, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary, SavedView, FindingTickets, TicketSummary, MappingKind, PageContent, PageResult, TestTicket, TicketPreview, TrackerChoice, TrackerScreen, TrackerState, TrackerSuggestion, VEXImportReport } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -160,6 +160,8 @@ export interface Scenario {
   findingTickets?: FindingTickets | 'error';
   /** What POST /api/v1/tickets answers (default: every finding gets one). A finding that asked waits for its ticket from then on. */
   askTickets?: Partial<AskedTickets> | { status: number; title: string };
+  /** What the calls that link, unlink, comment on or assign a ticket answer (D292; default: it is done). A finding gets the ticket that was linked. */
+  ticketHand?: Partial<LinkedTicket> & { status?: number; name?: string };
   ticketOutbox?: Array<{ finding_id: string; finding_title?: string; severity?: string; status: string; attempts: number; next_attempt_at: string; last_error?: string; updated_at: string }>;
   /** TicketTracker bindings returned by GET /api/v1/ticket-trackers. */
   ticketTrackers?: Array<{ id: string; namespace?: string; name: string; enabled: boolean; spec: { trackerRef: { scope?: string; namespace?: string; name: string }; defaultProject?: string; ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number } }; status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }>; webhookURL?: string } }>;
@@ -391,6 +393,14 @@ export function mockFetch(sc: Scenario): Calls {
     }
     if (/^\/api\/v1\/findings\/[^/]+\/tickets$/.test(path)) {
       return sc.findingTickets === 'error' ? json({ type: 'u', title: 'boom', status: 500 }, 500) : json(sc.findingTickets ?? { tickets: [] });
+    }
+    if (path.startsWith('/api/v1/tickets/') && !path.endsWith('/retry') && init?.method === 'POST') {
+      const { status, name, ...answer } = sc.ticketHand ?? {};
+      if (status) return json({ type: 'u', title: answer.title, status }, status);
+      if (path.endsWith('/assign')) return json({ assigned: true, name });
+      if (!path.endsWith('/link')) return new Response(null, { status: 204 });
+      if (answer.ticket && typeof sc.findingTickets === 'object') sc.findingTickets = { ...sc.findingTickets, tickets: [answer.ticket] };
+      return json({ matched: 1, linked: 1, has_ticket: 0, not_open: 0, failed: [], ...answer });
     }
     if (path === '/api/v1/tickets' && init?.method === 'POST') {
       if (sc.askTickets && 'status' in sc.askTickets) return json({ type: 'u', ...sc.askTickets }, sc.askTickets.status);

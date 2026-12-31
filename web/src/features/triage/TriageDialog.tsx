@@ -118,7 +118,7 @@ function TriageForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
 
       {problem && (
         <ProblemMessage
-          problem={{ ...problem, detail: problem.detail ?? (problem.status === 400 ? problem.title : undefined) }}
+          problem={problem}
           title={conflict ? t('triage.conflictTitle') : t('triage.failedTitle')}
           next={conflict ? t('triage.conflictBody') : undefined}
         />

@@ -112,7 +112,7 @@ function AcceptanceForm({ row, onDone }: { row: FindingRow; onDone: () => void }
       </div>
 
       {problem && (
-        <ProblemMessage problem={{ ...problem, detail: problem.detail ?? (problem.status === 400 ? problem.title : undefined) }} title={t('acceptance.failedTitle')} />
+        <ProblemMessage problem={problem} title={t('acceptance.failedTitle')} />
       )}
 
       <div className="flex justify-end gap-2 pt-1">

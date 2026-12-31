@@ -316,7 +316,11 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `POST /ticket-trackers/{name}/test-ticket` | Open a ticket marked as a test for a finding, and close it (administrator) |
 | `GET /tickets` | Returns opened tickets and pending/failed outbox entries |
 | `POST /tickets` | Ask for the tickets of findings, by id or by a filter, whatever the policy of the tracker says about them (D291) |
+| `POST /tickets/link` | Link a ticket that is on the platform to findings, by id or by a filter. Rampart follows it from then on (D292) |
+| `POST /tickets/{id}/assign` | Give a ticket to a member on its platform, or to nobody. The owner of the finding stays (D292) |
+| `POST /tickets/{id}/comment` | Write a comment on a ticket, with the name of the caller under it (D292) |
 | `POST /tickets/{id}/retry` | Put a failed ticket outbox entry back to reserved (administrator) |
+| `POST /tickets/{id}/unlink` | Take a finding off its ticket. No other one is opened for it by itself (D292) |
 | `GET /tokens` | The API tokens that are good now: your own, or everybody's for an administrator (D268). Never the token or its hash |
 | `DELETE /tokens/current` | End the token that makes this request; `rampart logout` calls it |
 | `DELETE /tokens/{id}` | End a token: it is refused from the next request on |

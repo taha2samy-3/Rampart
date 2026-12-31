@@ -32,6 +32,19 @@ const (
 
 // OpenTracker gives a tracker of the tenant by its name, also one that opens no tickets by itself yet: it is set up before it is switched on.
 func (r *DefaultTrackerResolver) OpenTracker(ctx context.Context, tenantID uuid.UUID, name string) (domain.ScreenTracker, error) {
+	t, err := r.OpenForTickets(ctx, tenantID, name)
+	if err != nil {
+		return nil, err
+	}
+	s, ok := t.(domain.ScreenTracker)
+	if !ok {
+		return nil, fmt.Errorf("a package of requests has no screen: %w", domain.ErrTrackerCannot)
+	}
+	return s, nil
+}
+
+// OpenForTickets gives a tracker of the tenant by its name, with a screen or without.
+func (r *DefaultTrackerResolver) OpenForTickets(ctx context.Context, tenantID uuid.UUID, name string) (domain.Tracker, error) {
 	slug := r.tenantSlug(ctx, tenantID)
 	if tts, ok := r.store.(domain.TicketTrackerStore); ok {
 		list, err := tts.ListTicketTrackers(ctx, tenantID)
@@ -40,7 +53,7 @@ func (r *DefaultTrackerResolver) OpenTracker(ctx context.Context, tenantID uuid.
 		}
 		for _, tt := range list {
 			if tt.Name == name {
-				return screenOf(r.resolveTicketTracker(ctx, tenantID, slug, tt))
+				return r.resolveTicketTracker(ctx, tenantID, slug, tt)
 			}
 		}
 	}
@@ -54,25 +67,17 @@ func (r *DefaultTrackerResolver) OpenTracker(ctx context.Context, tenantID uuid.
 		}
 		switch c.Type {
 		case domain.ConnectorTypeExternalTracker:
-			return screenOf(r.resolveExternalTracker(ctx, tenantID, slug, c))
+			return r.resolveExternalTracker(ctx, tenantID, slug, c)
 		case domain.ConnectorTypePlugin:
-			if _, isTracker, _ := pluginTrackerSpec(ctx, r.store, tenantID, c); isTracker {
-				return nil, fmt.Errorf("a package of requests has no screen: %w", domain.ErrTrackerCannot)
+			if spec, isTracker, err := pluginTrackerSpec(ctx, r.store, tenantID, c); isTracker {
+				if err != nil {
+					return nil, err
+				}
+				return r.resolvePluginTracker(ctx, tenantID, slug, c, spec)
 			}
 		}
 	}
 	return nil, domain.ErrNoSuchTracker
-}
-
-func screenOf(t Tracker, err error) (domain.ScreenTracker, error) {
-	if err != nil {
-		return nil, err
-	}
-	s, ok := t.(domain.ScreenTracker)
-	if !ok {
-		return nil, domain.ErrTrackerCannot
-	}
-	return s, nil
 }
 
 // setMappings takes what the resource names, and what was chosen on the screen where the resource says nothing.
