@@ -15,7 +15,10 @@ function useRefresh() {
   return () => Promise.all([qc.invalidateQueries({ queryKey: qk.tickets.all() }), qc.invalidateQueries({ queryKey: qk.findings.all() })]);
 }
 
-/** What a person does with one ticket of a finding: comment on it, give it to somebody, take the finding off it (D292). */
+/**
+ * What a person does with one ticket of a finding: comment on it, give it to somebody, take the finding off it (D292). A ticket that is gone on
+ * its platform can still be taken off, as that is only in Rampart.
+ */
 export function TicketHands({ row, findingId, owner }: { row: TicketSummary; findingId: string; owner?: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<Hand | null>(null);
@@ -23,7 +26,7 @@ export function TicketHands({ row, findingId, owner }: { row: TicketSummary; fin
   const title = open && t(`ticketing.hands.${open}Title`, { ref: row.external_ref });
   return (
     <div className="mt-1 flex flex-wrap gap-2">
-      {(['comment', 'assign', 'unlink'] as const).map((h) => (
+      {(row.state === 'missing' ? ['unlink'] as const : ['comment', 'assign', 'unlink'] as const).map((h) => (
         <Button key={h} onClick={() => setOpen(h)} aria-label={t(`ticketing.hands.${h}Title`, { ref: row.external_ref })}>{t(`ticketing.hands.${h}`)}</Button>
       ))}
       <Dialog open={!!open} onOpenChange={(o) => !o && close()}>
@@ -102,7 +105,8 @@ function AssignForm({ ticket, owner = '', onDone }: { ticket: TicketSummary; own
         <p id={`${id}-help`} className="m-0 text-14 text-ink-2">{t('ticketing.hands.whoHelp')}</p>
       </div>
       <Finish error={give.error} failed={t('ticketing.hands.assignFailed')}>
-        {ticket.assignee && <Button onClick={() => give.mutate('')} disabled={give.isPending}>{t('ticketing.hands.assignNobody')}</Button>}
+        {/* Always: a ticket that was just linked may have somebody that Rampart did not read yet. */}
+        <Button onClick={() => give.mutate('')} disabled={give.isPending}>{t('ticketing.hands.assignNobody')}</Button>
         <Button type="submit" variant="primary" loading={give.isPending} disabled={!to}>{t('ticketing.hands.assign')}</Button>
       </Finish>
     </form>

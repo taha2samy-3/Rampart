@@ -3,12 +3,14 @@ package connectors_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"rampart/internal/connectors"
 	"rampart/internal/domain"
 	trackerv1 "rampart/pkg/api/tracker/v1"
 )
@@ -64,11 +66,9 @@ func TestFindingATicketThatIsThere(t *testing.T) {
 		err  error
 		says string
 	}{
-		"open":      {find: there, poll: open, want: domain.FoundTicket{Ref: "SEC-7", URL: pasted, Title: "Old work", PlatformID: "10", Status: "In Review"}},
-		"closed":    {find: there, poll: shows(&trackerv1.PolledTicketState{Category: "done", ExternalStatus: "Done"}), want: domain.FoundTicket{Ref: "SEC-7", URL: pasted, Title: "Old work", Closed: true, Status: "Done"}},
-		"moved":     {find: there, poll: shows(&trackerv1.PolledTicketState{CurrentRef: "PAY-9", TicketUrl: "https://jira.example.com/browse/PAY-9"}), want: domain.FoundTicket{Ref: "PAY-9", URL: "https://jira.example.com/browse/PAY-9", Title: "Old work"}},
-		"no states": {find: there, poll: noPoll, want: domain.FoundTicket{Ref: "SEC-7", URL: pasted, Title: "Old work"}},
-		"a trap":    {find: finds(&trackerv1.FindTicketResponse{Found: true, TicketId: "SEC-7", TicketUrl: "javascript:alert(1)"}), poll: open, want: domain.FoundTicket{Ref: "SEC-7", PlatformID: "10", Status: "In Review"}},
+		"open":   {find: there, poll: open, want: domain.FoundTicket{Ref: "SEC-7", URL: pasted, Title: "Old work", PlatformID: "10", Status: "In Review"}},
+		"closed": {find: there, poll: shows(&trackerv1.PolledTicketState{Category: "done", ExternalStatus: "Done"}), want: domain.FoundTicket{Ref: "SEC-7", URL: pasted, Title: "Old work", Closed: true, Status: "Done"}},
+		"a trap": {find: finds(&trackerv1.FindTicketResponse{Found: true, TicketId: "SEC-7", TicketUrl: "javascript:alert(1)"}), poll: open, want: domain.FoundTicket{Ref: "SEC-7", PlatformID: "10", Status: "In Review"}},
 
 		"not there":                  {find: finds(&trackerv1.FindTicketResponse{}), poll: open, err: domain.ErrTicketNotFound},
 		"another project":            {find: finds(&trackerv1.FindTicketResponse{Reason: "OPS is not a project of this connection"}), poll: open, err: domain.ErrTicketNotFound, says: "OPS is not a project"},
@@ -76,6 +76,8 @@ func TestFindingATicketThatIsThere(t *testing.T) {
 		"a key too long to keep":     {find: finds(&trackerv1.FindTicketResponse{Found: true, TicketId: strings.Repeat("x", domain.MaxMappingValue+1)}), poll: open, err: domain.ErrTicketNotFound},
 		"gone between the two calls": {find: there, poll: shows(&trackerv1.PolledTicketState{Missing: true}), err: domain.ErrTicketNotFound},
 		"the platform said no":       {find: finds(&trackerv1.FindTicketResponse{Error: &trackerv1.TrackerCallError{HttpStatus: 401, Message: "bad token"}}), poll: open, says: "bad token"},
+
+		"nobody can say whether it is open": {find: there, poll: noPoll, err: domain.ErrTrackerCannot},
 
 		"an older container, which would read any key": {poll: open, err: domain.ErrTrackerCannot},
 	} {
@@ -96,6 +98,89 @@ func TestFindingATicketThatIsThere(t *testing.T) {
 		if len(svc.texts) != 1 || svc.texts[0] != pasted {
 			t.Errorf("%s: asked for %q", name, svc.texts)
 		}
+	}
+}
+
+// A ticket that was moved is linked only where the connection works. PollStates follows it anywhere.
+func TestFindingATicketThatWasMoved(t *testing.T) {
+	const at = "https://jira.example.com/browse/"
+	for name, c := range map[string]struct {
+		uses  string            // the projects of the connection
+		moves map[string]string // where each key leads
+		want  domain.FoundTicket
+		asked []string
+	}{
+		"to another project of this connection": {"SEC PAY", map[string]string{"SEC-7": "PAY-9"}, domain.FoundTicket{Ref: "PAY-9", URL: at + "PAY-9", Title: "PAY-9", PlatformID: "10"}, []string{"SEC-7", "PAY-9"}},
+		"to a project that it does not use":     {"SEC", map[string]string{"SEC-7": "OPS-1"}, domain.FoundTicket{}, []string{"SEC-7", "OPS-1"}},
+		"again while it is looked for":          {"SEC PAY", map[string]string{"SEC-7": "PAY-9", "PAY-9": "OPS-1"}, domain.FoundTicket{}, []string{"SEC-7", "PAY-9"}},
+	} {
+		svc := &handyTracker{find: func(r *trackerv1.FindTicketRequest) (*trackerv1.FindTicketResponse, error) {
+			if project, _, _ := strings.Cut(r.GetText(), "-"); !strings.Contains(c.uses, project) {
+				return &trackerv1.FindTicketResponse{Reason: project + " is not a project of this connection"}, nil
+			}
+			return &trackerv1.FindTicketResponse{Found: true, TicketId: r.GetText(), TicketUrl: at + r.GetText(), Title: r.GetText()}, nil
+		}}
+		svc.poll = func(r *trackerv1.PollStatesRequest) (*trackerv1.PollStatesResponse, error) {
+			ref := r.GetTicketRefs()[0]
+			return &trackerv1.PollStatesResponse{States: []*trackerv1.PolledTicketState{{TicketRef: ref, CurrentRef: c.moves[ref], PlatformId: "10"}}}, nil
+		}
+		got, err := reader(t, svc).FindTicket(context.Background(), "SEC-7")
+		if got != c.want || (c.want.Ref == "") != errors.Is(err, domain.ErrTicketNotFound) || !slices.Equal(svc.texts, c.asked) {
+			t.Errorf("%s: %+v %v, asked for %q", name, got, err, svc.texts)
+		}
+	}
+}
+
+// The container is told every project that a ticket of Rampart can be in, or it refuses to link one that is where Rampart opens its own.
+func TestWhereATicketIsLookedFor(t *testing.T) {
+	var got []string
+	svc := &handyTracker{find: func(r *trackerv1.FindTicketRequest) (*trackerv1.FindTicketResponse, error) {
+		got = r.GetPlaces()
+		return &trackerv1.FindTicketResponse{}, nil
+	}}
+	tr, err := connectors.NewGrpcTracker(domain.ExternalTrackerConnectorConfig{TrackerRef: domain.ExternalTrackerRef{Scope: "cluster", Name: "jira"},
+		DefaultProject: "SEC", Config: []byte(`{"site":"x"}`)}, startFakeTrackerClient(t, svc), nil, "https://rampart.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func() []string {
+		_, _ = tr.FindTicket(context.Background(), "SEC-7")
+		return got
+	}
+	if p := ask(); !slices.Equal(p, []string{"SEC"}) {
+		t.Errorf("the default: %q", p)
+	}
+	tr.SetTicketingPolicy(domain.ConnectorTicketingPolicy{Project: " GEN ", Projects: map[string]string{"shop": "PAY", "web": "OPS", "old": " "}})
+	if p := ask(); !slices.Equal(p, []string{"GEN", "OPS", "PAY", "SEC"}) {
+		t.Errorf("with a policy: %q", p)
+	}
+}
+
+// saying is a container whose comments fail.
+type saying struct {
+	fakeTrackerService
+	err  error
+	said *trackerv1.TrackerCallError
+}
+
+func (s *saying) Comment(context.Context, *trackerv1.CommentRequest) (*trackerv1.CommentResponse, error) {
+	return &trackerv1.CommentResponse{Error: s.said}, s.err
+}
+
+func TestACommentThatFails(t *testing.T) {
+	say := func(s *saying) error { return reader(t, s).Comment(context.Background(), "SEC-7", "x") }
+	if err := say(&saying{}); err != nil {
+		t.Error(err)
+	}
+	if err := say(&saying{err: status.Error(codes.DeadlineExceeded, "")}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("no answer: %v", err)
+	}
+	if err := say(&saying{err: status.Error(codes.Unimplemented, "")}); !errors.Is(err, domain.ErrTrackerCannot) {
+		t.Errorf("no such call: %v", err)
+	}
+	var te *domain.TrackerError
+	if err := say(&saying{said: &trackerv1.TrackerCallError{HttpStatus: 504, Message: "slow"}}); !errors.As(err, &te) || te.Status != 504 {
+		t.Errorf("the platform did not answer: %v", err)
 	}
 }
 

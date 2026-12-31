@@ -144,10 +144,10 @@ func ownerEmail(owner string) string {
 	return owner
 }
 
-// screenErr reads the two ways in which a call of the screen fails.
+// screenErr reads the two ways in which a call that a person waits for fails.
 func screenErr(err error, ce *trackerv1.TrackerCallError) error {
 	if status.Code(err) == codes.Unimplemented {
-		return fmt.Errorf("the container has no screen: %w", domain.ErrTrackerCannot)
+		return fmt.Errorf("the container has no such call: %w", domain.ErrTrackerCannot)
 	}
 	if status.Code(err) == codes.DeadlineExceeded {
 		return fmt.Errorf("the container gave no answer in time: %w", context.DeadlineExceeded)

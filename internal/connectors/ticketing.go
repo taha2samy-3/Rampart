@@ -491,6 +491,9 @@ func (s *ticketSession) follow(ctx context.Context) (closed, reopened, failed in
 		if ctx.Err() != nil || s.stopped {
 			return
 		}
+		if !w.Lost && !s.stands(ctx, w) {
+			continue
+		}
 		w.Sync.For = w.Want
 		var done bool
 		if w.Lost {
@@ -511,9 +514,19 @@ func (s *ticketSession) follow(ctx context.Context) (closed, reopened, failed in
 	return
 }
 
+// stands says whether the ticket is still to be changed. A pass takes many tickets up at once, and a person may link or unlink a finding before
+// the turn of one comes.
+func (s *ticketSession) stands(ctx context.Context, w domain.TicketWork) bool {
+	ok, err := s.p.loop.TicketWorkStands(ctx, s.tenant, w.ID, w.Want)
+	if err != nil {
+		s.p.log.Warn("tickets: reading a ticket again failed; it waits", "tenant", s.tenant, "ticket", w.Ref, "error", err)
+	}
+	return ok && err == nil
+}
+
 func (s *ticketSession) closeTicket(ctx context.Context, w domain.TicketWork) bool {
 	why := closedBecause(w.Findings)
-	if gone, stop := s.tell(ctx, &w, why); gone || stop {
+	if gone, stop := s.tell(ctx, &w, why); gone || stop || !s.stands(ctx, w) {
 		return false
 	}
 	if err := s.tracker.Close(ctx, w.Ref); err != nil {
@@ -538,7 +551,7 @@ func (s *ticketSession) reopenTicket(ctx context.Context, w domain.TicketWork) b
 		return s.replaceTicket(ctx, w)
 	}
 	why := reopenBecause(w)
-	if gone, stop := s.tell(ctx, &w, why); gone || stop {
+	if gone, stop := s.tell(ctx, &w, why); gone || stop || !s.stands(ctx, w) {
 		return false
 	}
 	if err := r.Reopen(ctx, w.Ref); err != nil {

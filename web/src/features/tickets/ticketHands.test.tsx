@@ -68,10 +68,10 @@ describe('the ticket of a finding, from Rampart', () => {
     expect(sent()).toEqual([['/api/v1/tickets/t-1/assign', { email: 'mona@acme.example' }], ['/api/v1/tickets/t-1/assign', { email: '' }]]);
   });
 
-  it('says why it was not assigned, and offers "nobody" only for a ticket that somebody has', async () => {
+  it('says why it was not assigned, and offers "nobody" also when Rampart does not know who has it', async () => {
     await page({ findingTickets: { tickets: [{ ...ticket, assignee: '' }], connection: 'jira-dc' }, ticketHand: { status: 422, title: 'Nobody there has this address.' } });
     const d = await open('Assign SEC-4');
-    expect(d.queryByRole('button', { name: 'Assign to nobody' })).toBeNull();
+    expect(d.getByRole('button', { name: 'Assign to nobody' })).toBeEnabled();
     await userEvent.click(d.getByRole('button', { name: 'Assign' }));
     expect(await d.findByText('The ticket was not assigned')).toBeInTheDocument();
     expect(d.getByText(/Nobody there has this address/)).toBeInTheDocument();
@@ -89,7 +89,7 @@ describe('the ticket of a finding, from Rampart', () => {
     expect(sent()).toEqual([['/api/v1/tickets/t-1/unlink', { finding: 'f-1' }]]);
   });
 
-  it('works on the ticket of a fixed finding too, and offers nothing to a reader or for a ticket that is gone', async () => {
+  it('works on the ticket of a fixed finding too, and offers nothing to a reader; one that is gone can only be taken off', async () => {
     const fixed = await page({ findings: [row({ state: 'fixed' })] });
     expect(await screen.findByRole('button', { name: 'Comment on SEC-4' })).toBeInTheDocument();
     fixed.unmount();
@@ -97,9 +97,14 @@ describe('the ticket of a finding, from Rampart', () => {
     await waitFor(() => expect(screen.queryAllByLabelText('Loading')).toHaveLength(0));
     expect(screen.queryByRole('button', { name: 'Comment on SEC-4' })).toBeNull();
     reader.unmount();
-    await page({ findingTickets: { tickets: [{ ...ticket, state: 'missing' }], connection: 'jira-dc' } });
+    const { sent } = await page({ findingTickets: { tickets: [{ ...ticket, state: 'missing' }], connection: 'jira-dc' } });
     expect(await screen.findByRole('button', { name: 'Link a ticket' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Comment on SEC-4' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Assign SEC-4' })).toBeNull();
+    const d = await open('Unlink SEC-4');
+    await userEvent.click(d.getByRole('button', { name: 'Unlink' }));
+    expect(await screen.findByText('Unlinked from SEC-4')).toBeInTheDocument();
+    expect(sent()).toEqual([['/api/v1/tickets/t-1/unlink', { finding: 'f-1' }]]);
   });
 
   it('links a ticket that is there, and still says what became of it when the finding shows it', async () => {

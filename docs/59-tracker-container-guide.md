@@ -41,8 +41,8 @@ A container is called with everything it needs in each call: the settings, the s
 | **Add pages of its own to Rampart**, with texts, facts and tables | `Show` | |
 | **Add buttons of its own**, with a question or a form | `Act` | |
 | Say how tickets are now, why one is closed, and who has it | `PollStates` | **Nothing comes back.** What people do on the platform is not seen, and the page says so |
-| Find a ticket that somebody opened there, from what a person typed or pasted | `FindTicket` | No ticket can be linked, and the button says so |
-| Give a ticket to a person after it was opened | `Assign` | The button says that this container cannot do it |
+| Find a ticket that somebody opened there, from what a person typed or pasted | `FindTicket` | No ticket can be linked. The person is told when they try. It needs `PollStates` too: Rampart links only a ticket that it knows to be open |
+| Give a ticket to a person after it was opened | `Assign` | Nobody can be given a ticket from Rampart. The person is told when they try |
 | Say that a ticket has changed, at once | `ParseWebhook` | It is seen at the next reading, after up to 15 minutes |
 
 A container that does not have a call answers `UNIMPLEMENTED`. In Go, embed `UnimplementedTrackerServiceServer` and that is done for you. A container that was written before the screen keeps
@@ -128,6 +128,9 @@ A person links a ticket that is there to a finding (D292). `text` is what they t
 
 **Find only what this connection works with.** Without that check anybody who may decide on one finding can make Rampart close and comment on every ticket that the token reaches. Read the address yourself
 and take the key out of it; never call the address that was pasted.
+
+`places` holds every project that Rampart sends tickets to: those chosen on the screen, those of the ticketing policy and `defaultProject`. When `PollStates` says that the ticket was moved, Rampart asks again
+with its new key, and links it only when you find that one too.
 
 ### `Assign`
 

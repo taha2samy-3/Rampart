@@ -43,7 +43,7 @@ export function TicketsOfFinding({ findingId, version, owner, canAsk = false, ca
               <dt>{t('ticketing.colThere')}</dt>
               <dd className="m-0 min-w-0 [overflow-wrap:anywhere]"><There row={row} /></dd>
             </dl>
-            {canWork && row.state !== 'missing' && <TicketHands row={row} findingId={findingId} owner={owner} />}
+            {canWork && <TicketHands row={row} findingId={findingId} owner={owner} />}
           </li>
         ))}
       </ul>

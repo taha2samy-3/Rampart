@@ -172,7 +172,9 @@ func (a *API) handleLinkTicket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := t.Comment(ctx, ticket.ExternalRef, finder.LinkNote(now)); err != nil {
-		res.NotTold = shortText(err.Error(), 300)
+		if res.NotTold = shortText(err.Error(), 300); noAnswer(err) {
+			res.NotTold = "the tracker gave no answer in time, so it may be there"
+		}
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -248,8 +250,19 @@ func (a *API) ticketOfPath(w http.ResponseWriter, r *http.Request) (handOn, bool
 	return h, true
 }
 
-// mayWork says whether the caller may decide on one of the findings of the ticket, and answers when not.
-func (a *API) mayWork(w http.ResponseWriter, r *http.Request, h handOn) bool {
+// mayWork says whether the caller may decide on one of the findings of the ticket, and answers when not. It reads the findings again: the body
+// of a request can take its time, and somebody may have taken the finding off the ticket meanwhile. So it comes after the body.
+func (a *API) mayWork(w http.ResponseWriter, r *http.Request, h *handOn) bool {
+	t, ids, err := h.store.TicketWithFindings(r.Context(), h.tenant, h.ticket.ID)
+	if err != nil {
+		internalProblem(w, r, "The ticket could not be read", err)
+		return false
+	}
+	if t == nil {
+		problem(w, http.StatusNotFound, "not-found", "No such ticket")
+		return false
+	}
+	h.ticket, h.findings = t, ids
 	for _, id := range h.findings {
 		if f, _, err := a.store.GetFinding(r.Context(), h.tenant, id); err == nil && f != nil && h.allow(f.ApplicationID) {
 			return true
@@ -323,10 +336,16 @@ func signature(u *auth.ContextUser) string {
 	return name + ", in Rampart"
 }
 
+// noAnswer says whether nobody knows what the platform did: the container did not answer in time, or it says so of its platform.
+func noAnswer(err error) bool {
+	var te *domain.TrackerError
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &te) && (te.Status == http.StatusGatewayTimeout || te.Status == http.StatusRequestTimeout)
+}
+
 // handleCommentTicket handles POST /api/v1/tickets/{id}/comment.
 func (a *API) handleCommentTicket(w http.ResponseWriter, r *http.Request) {
 	h, ok := a.ticketOfPath(w, r)
-	if !ok || !a.mayWork(w, r, h) {
+	if !ok {
 		return
 	}
 	var req CommentTicketRequest
@@ -339,13 +358,16 @@ func (a *API) handleCommentTicket(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "validation", fmt.Sprintf("text has from 1 to %d characters", maxTicketComment))
 		return
 	}
+	if !a.mayWork(w, r, &h) {
+		return
+	}
 	ctx, done, t, ok := a.openItsTracker(w, r, h)
 	if !ok {
 		return
 	}
 	defer done()
 	if err := t.Comment(ctx, h.ticket.ExternalRef, req.Text+"\n\n"+signature(h.user)); err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
+		if noAnswer(err) {
 			problem(w, http.StatusGatewayTimeout, "tracker-failed", "The tracker gave no answer in time. It may have written the comment: look before you try again")
 			return
 		}
@@ -359,7 +381,7 @@ func (a *API) handleCommentTicket(w http.ResponseWriter, r *http.Request) {
 // handleAssignTicket handles POST /api/v1/tickets/{id}/assign: an empty address takes the ticket from whoever has it. The owner of the finding in Rampart stays who it is.
 func (a *API) handleAssignTicket(w http.ResponseWriter, r *http.Request) {
 	h, ok := a.ticketOfPath(w, r)
-	if !ok || !a.mayWork(w, r, h) {
+	if !ok {
 		return
 	}
 	var req struct {
@@ -367,6 +389,9 @@ func (a *API) handleAssignTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req) != nil || req.Email == nil {
 		problem(w, http.StatusBadRequest, "validation", "The body must be JSON with an email, which is empty for nobody")
+		return
+	}
+	if !a.mayWork(w, r, &h) {
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(*req.Email))

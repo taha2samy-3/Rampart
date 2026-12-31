@@ -28,10 +28,13 @@ type TicketLoop interface {
 	TidyTickets(ctx context.Context, tenantID uuid.UUID, connector string, now time.Time) error
 	// ListTicketWork gives tickets of this tracker that are not as they should be and whose turn it is.
 	ListTicketWork(ctx context.Context, tenantID uuid.UUID, connector string, now time.Time, limit int) ([]domain.TicketWork, error)
+	// TicketWorkStands says whether a ticket is still not as it should be, and want is what it should be.
+	TicketWorkStands(ctx context.Context, tenantID, ticketID uuid.UUID, want string) (bool, error)
 	SaveTicketSync(ctx context.Context, tenantID, ticketID uuid.UUID, sync domain.TicketSync) error
-	// SetTicketState records what a ticket is now. It clears what was being tried.
+	// SetTicketState records what a ticket is now. It clears what was being tried. A ticket that a person left as it is stays so.
 	SetTicketState(ctx context.Context, tenantID, ticketID uuid.UUID, state string) error
-	// ReplaceTicket records a new ticket that goes on in the place of one that cannot be opened again, for these findings.
+	// ReplaceTicket records a new ticket that goes on in the place of one that cannot be opened again, for those of these findings that are
+	// still on the old one.
 	ReplaceTicket(ctx context.Context, tenantID, oldID uuid.UUID, connector, ref, url string, findings []uuid.UUID) error
 	// DeferTenantTickets lets the waiting tickets of a tenant wait until then, without counting an attempt.
 	DeferTenantTickets(ctx context.Context, tenantID uuid.UUID, until time.Time) error
@@ -86,6 +89,12 @@ const (
 
 	// ticketLost is true when another ticket was asked for in the place of the closed ticket t, nobody knows the answer, and nobody needs it now.
 	ticketLost = `(t.state = 'closed' AND t.sync_called AND NOT ` + ticketMissed + `)`
+
+	// wasClosed is true when the finding of a reservation was closed after the reservation was decided. TidyTickets says the same of a finding that
+	// is closed when it looks, and one can be fixed and come back between two of its rounds. The kinds are those of loadTransitions.
+	wasClosed = `EXISTS (SELECT 1 FROM finding_event e WHERE e.tenant_id = action_ledger.tenant_id AND e.finding_id = action_ledger.finding_id
+		AND e.at > action_ledger.updated_at AND (e.type IN ('closed_by_rescan', 'closed_asset_gone', 'risk_acceptance_approved')
+			OR e.type = 'state_changed' AND (e."to" #>> '{}') IN ('fixed', 'not_affected', 'risk_accepted', 'out_of_scope', 'duplicate')))`
 
 	clearSync = `sync_for = '', sync_attempts = 0, sync_next_at = NULL, sync_error = '', sync_told = FALSE, sync_called = FALSE, sync_given_up = FALSE`
 )
@@ -247,10 +256,19 @@ func (s *PostgresStore) ListTicketWork(ctx context.Context, tenantID uuid.UUID, 
 	return out, err
 }
 
+func (s *PostgresStore) TicketWorkStands(ctx context.Context, tenantID, ticketID uuid.UUID, want string) (bool, error) {
+	stands := false
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM ticket t WHERE t.tenant_id = $1 AND t.id = $2 AND t.state = CASE $3 WHEN 'open' THEN 'closed' ELSE 'open' END
+			AND NOT t.held AND NOT `+ticketSeenRight+` AND `+ticketOff+`)`, tenantID, ticketID, want).Scan(&stands)
+	})
+	return stands, err
+}
+
 func (s *PostgresStore) SaveTicketSync(ctx context.Context, tenantID, ticketID uuid.UUID, y domain.TicketSync) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE ticket SET sync_for = $3, sync_attempts = $4, sync_next_at = $5, sync_error = $6, sync_told = $7,
-			sync_called = $8, sync_given_up = $9, updated_at = NOW() WHERE tenant_id = $1 AND id = $2`,
+			sync_called = $8, sync_given_up = $9, updated_at = NOW() WHERE tenant_id = $1 AND id = $2 AND state <> 'kept'`,
 			tenantID, ticketID, y.For, y.Attempts, y.NextAt, y.Error, y.Told, y.Called, y.GivenUp)
 		return err
 	})
@@ -270,10 +288,11 @@ func (s *PostgresStore) ReplaceTicket(ctx context.Context, tenantID, oldID uuid.
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO ticket_finding (tenant_id, ticket_id, finding_id)
-			SELECT $1, $2, f.id FROM finding f WHERE f.tenant_id = $1 AND f.id = ANY($3) ON CONFLICT DO NOTHING`, tenantID, id, findings); err != nil {
+			SELECT $1, $2, o.finding_id FROM ticket_finding o WHERE o.tenant_id = $1 AND o.ticket_id = $4 AND o.finding_id = ANY($3) ON CONFLICT DO NOTHING`,
+			tenantID, id, findings, oldID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE ticket SET state = 'replaced', updated_at = NOW(), `+clearSync+` WHERE tenant_id = $1 AND id = $2`, tenantID, oldID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE ticket SET state = 'replaced', updated_at = NOW(), `+clearSync+` WHERE tenant_id = $1 AND id = $2 AND state <> 'kept'`, tenantID, oldID); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE finding_group SET ticket_id = $3, updated_at = NOW() WHERE tenant_id = $1 AND ticket_id = $2`, tenantID, oldID, id)
@@ -343,7 +362,7 @@ func (s *PostgresStore) ReserveTickets(ctx context.Context, tenantID uuid.UUID, 
 			SELECT DISTINCT $1::uuid, $2::uuid, x, $3::text, NOW(), 'reserved', NOW(), NOW() FROM unnest($4::uuid[]) x
 			ON CONFLICT (tenant_id, policy_id, finding_id, action) DO UPDATE
 			SET status = 'reserved', attempts = 0, last_error = NULL, called_at = NULL, created_at = NOW(), next_attempt_at = NOW(), updated_at = NOW()
-			WHERE action_ledger.status = 'skipped' AND action_ledger.last_error = $5
+			WHERE action_ledger.status = 'skipped' AND (action_ledger.last_error = $5 OR `+wasClosed+`)
 			RETURNING finding_id`, tenantID, domain.PolicyTicketOnCriticalID, ticketAction, findings, domain.TicketSkipNotOpen)
 		if err != nil {
 			return err

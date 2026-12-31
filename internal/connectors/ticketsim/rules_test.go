@@ -667,3 +667,61 @@ func (m *memory) held() (n int) {
 	}
 	return n
 }
+
+// interrupted lets somebody do something right after the comment that says why a ticket is changed.
+type interrupted struct {
+	*ticketsim.Platform
+	then func(ref string)
+}
+
+func (i *interrupted) Comment(ctx context.Context, ref, text string) error {
+	err := i.Platform.Comment(ctx, ref, text)
+	if i.then != nil {
+		i.then(ref)
+	}
+	return err
+}
+
+// D292: a pass takes many tickets up at once. One whose finding a person took off meanwhile is left as it is.
+func TestATicketThatAPersonTookOverDuringThePass(t *testing.T) {
+	b := newBench(t, ticketsim.Kind{})
+	tr := &interrupted{Platform: b.p}
+	b.tr = tr
+	b.restart()
+	b.after(0)
+	one, two := crit("A"), crit("B")
+	b.save(one, two)
+	b.after(time.Minute)
+	b.state(one, domain.StateFixed)
+	b.state(two, domain.StateFixed)
+	b.after(time.Minute)
+	b.eq("open after the fix", b.openIssues(), 0)
+	said := len(b.p.Issues["SIM-1"].Comments) + len(b.p.Issues["SIM-2"].Comments)
+
+	// Both came back. While the first is told, both are taken over: that one is not opened, and the other one hears nothing.
+	b.state(one, domain.StateOpen)
+	b.state(two, domain.StateOpen)
+	leave := func(string) {
+		for _, x := range b.m.tickets {
+			x.State, x.findings = domain.TicketKept, nil
+		}
+	}
+	tr.then = leave
+	r := b.after(time.Minute)
+	b.eq("opened again", r.Reopened, 0)
+	b.eq("open there", b.openIssues(), 0)
+	b.eq("comments", len(b.p.Issues["SIM-1"].Comments)+len(b.p.Issues["SIM-2"].Comments), said+1)
+
+	// The other way: a fixed ticket gets an open finding while it is being closed.
+	tr.then = nil
+	f, open := crit("C"), crit("D")
+	b.save(f)
+	b.after(time.Minute)
+	b.state(f, domain.StateFixed)
+	tr.then = func(ref string) {
+		b.m.findings[open.ID] = open
+		b.m.ticket(ref).findings = append(b.m.ticket(ref).findings, open.ID)
+	}
+	b.eq("closed", b.after(time.Minute).Closed, 0)
+	b.eq("still open there", b.openIssues(), 1)
+}

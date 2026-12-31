@@ -2,7 +2,6 @@ package connectors
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -19,8 +18,34 @@ const notedFindings = 20
 
 // FindTicket finds a ticket that is on the platform already, and says whether it is closed there. Only the container knows which projects this
 // connection works with, so one without this call finds nothing: PollStates would read every ticket that the token reaches, and Rampart would
-// close it one day.
+// close it one day. One without PollStates links nothing either: nobody could say that the ticket is open.
 func (g *GrpcTracker) FindTicket(ctx context.Context, text string) (domain.FoundTicket, error) {
+	out, err := g.findTicket(ctx, text)
+	if err != nil {
+		return domain.FoundTicket{}, err
+	}
+	s, err := g.readTicket(ctx, out.Ref)
+	if err == nil && s.NewRef != "" {
+		// It was moved. The place where it is now has to be one of this connection too, and PollStates does not look at that.
+		if out, err = g.findTicket(ctx, s.NewRef); err == nil {
+			s, err = g.readTicket(ctx, out.Ref)
+		}
+	}
+	if err != nil {
+		return domain.FoundTicket{}, err
+	}
+	if s.NewRef != "" { // it has no name that stays
+		return domain.FoundTicket{}, domain.ErrTicketNotFound
+	}
+	if s.URL != "" {
+		out.URL = s.URL
+	}
+	out.PlatformID, out.Closed, out.Status = s.PlatformID, s.Phase == domain.SeenDone, s.Status
+	return out, nil
+}
+
+// findTicket asks the container for a ticket in one of the places of this connection.
+func (g *GrpcTracker) findTicket(ctx context.Context, text string) (domain.FoundTicket, error) {
 	res, err := g.client.FindTicket(ctx, g.targetContext(), text, g.places())
 	if err := screenErr(err, res.GetError()); err != nil {
 		return domain.FoundTicket{}, err
@@ -35,25 +60,19 @@ func (g *GrpcTracker) FindTicket(ctx context.Context, text string) (domain.Found
 	if out.Ref == "" || len(out.Ref) > domain.MaxMappingValue {
 		return domain.FoundTicket{}, domain.ErrTicketNotFound
 	}
-	seen, err := g.ReadTickets(ctx, []domain.TicketKey{{Ref: out.Ref}})
-	if errors.Is(err, domain.ErrTrackerCannot) {
-		return out, nil // it cannot say how a ticket is, and then nobody asks it later either
-	}
+	return out, nil
+}
+
+// readTicket says how one ticket is now.
+func (g *GrpcTracker) readTicket(ctx context.Context, ref string) (domain.TicketSeen, error) {
+	seen, err := g.ReadTickets(ctx, []domain.TicketKey{{Ref: ref}})
 	if err != nil {
-		return domain.FoundTicket{}, err
+		return domain.TicketSeen{}, err
 	}
 	if len(seen) == 0 || seen[0].Missing {
-		return domain.FoundTicket{}, domain.ErrTicketNotFound
+		return domain.TicketSeen{}, domain.ErrTicketNotFound
 	}
-	s := seen[0]
-	if s.NewRef != "" {
-		out.Ref = s.NewRef
-	}
-	if s.URL != "" {
-		out.URL = s.URL
-	}
-	out.PlatformID, out.Closed, out.Status = s.PlatformID, s.Phase == domain.SeenDone, s.Status
-	return out, nil
+	return seen[0], nil
 }
 
 // LinkNote tells the people of the platform that Rampart follows their ticket now, and what it will do to it.

@@ -385,6 +385,11 @@ func (m *memory) byID(id uuid.UUID) *memTicket {
 	return nil
 }
 
+func (m *memory) TicketWorkStands(_ context.Context, _, id uuid.UUID, want string) (bool, error) {
+	t := m.byID(id)
+	return t != nil && t.State != want && !t.held && !m.seenRight(t) && m.off(t), nil
+}
+
 func (m *memory) SaveTicketSync(_ context.Context, _, id uuid.UUID, y domain.TicketSync) error {
 	m.byID(id).sync = y
 	return nil

@@ -32,6 +32,8 @@ type handsStore struct {
 	linked    domain.FoundTicket
 	givenTo   []string
 	failStore error
+	reads     int
+	meanwhile func() // what others do between the two readings of a ticket
 }
 
 func (s *handsStore) ListTrackerStates(context.Context, uuid.UUID) ([]domain.TrackerState, error) {
@@ -41,6 +43,9 @@ func (s *handsStore) ListTrackerStates(context.Context, uuid.UUID) ([]domain.Tra
 func (s *handsStore) TicketWithFindings(_ context.Context, _, id uuid.UUID) (*domain.TicketSummary, []uuid.UUID, error) {
 	if s.failStore != nil || s.ticket == nil || s.ticket.ID != id {
 		return nil, nil, s.failStore
+	}
+	if s.reads++; s.reads == 2 && s.meanwhile != nil {
+		s.meanwhile()
 	}
 	return s.ticket, s.on, nil
 }
@@ -218,11 +223,15 @@ func TestLinkingATicket(t *testing.T) {
 	if out := h.post(h.triager, "link", m{"ticket": "SEC-7", "ids": []uuid.UUID{h.one}}, 200); out["linked"] != 1.0 || out["not_told"] != "jira returned 403" {
 		t.Fatalf("%v", out)
 	}
+	h.tr.saidErr = &domain.TrackerError{Status: 504, Message: "slow"}
+	if out := h.post(h.triager, "link", m{"ticket": "SEC-7", "ids": []uuid.UUID{h.one}}, 200); !strings.Contains(fmt.Sprint(out["not_told"]), "may be there") {
+		t.Fatalf("%v", out)
+	}
 	h.tr.saidErr = nil
 
 	// Whoever decides in one application links the findings of that one.
 	h.st.has = nil
-	if out := h.post(h.partly, "link", m{"ticket": "SEC-7", "q": "severity:low"}, 200); out["linked"] != 1.0 || len(h.wrote(h.two, "ticket_linked")) != 1 || len(h.wrote(h.one, "ticket_linked")) != 2 {
+	if out := h.post(h.partly, "link", m{"ticket": "SEC-7", "q": "severity:low"}, 200); out["linked"] != 1.0 || len(h.wrote(h.two, "ticket_linked")) != 1 || len(h.wrote(h.one, "ticket_linked")) != 3 {
 		t.Fatalf("%v", out)
 	}
 
@@ -343,6 +352,14 @@ func TestCommentingOnATicket(t *testing.T) {
 	if b, _ := json.Marshal(h.post(h.triager, h.on("comment"), m{"text": "x"}, 504)); !strings.Contains(string(b), "may have written") {
 		t.Fatalf("%s", b)
 	}
+	for _, status := range []int{504, 408} {
+		h.tr.saidErr = fmt.Errorf("comment: %w", &domain.TrackerError{Status: status, Message: "slow"})
+		if b, _ := json.Marshal(h.post(h.triager, h.on("comment"), m{"text": "x"}, 504)); !strings.Contains(string(b), "may have written") {
+			t.Fatalf("%s", b)
+		}
+	}
+	h.tr.saidErr = fmt.Errorf("comment: %w", domain.ErrTrackerCannot)
+	h.post(h.triager, h.on("comment"), m{"text": "x"}, 501)
 	h.tr.saidErr = errors.New("jira returned 500")
 	h.post(h.triager, h.on("comment"), m{"text": "x"}, 502)
 	if n := len(h.wrote(h.one, "ticket_commented")); n != 3 {
@@ -381,6 +398,27 @@ func TestGivingATicketToSomebody(t *testing.T) {
 	h.post(h.triager, h.on("assign"), m{"email": "robin@acme.example"}, 501)
 	if len(h.st.givenTo) != 0 || len(h.wrote(h.one, "ticket_assigned")) != 2 {
 		t.Fatal("what failed was stored")
+	}
+}
+
+// The finding that gave somebody the right is taken off the ticket while their request is on its way.
+func TestARightThatEndsMeanwhile(t *testing.T) {
+	for what, body := range map[string]m{"comment": {"text": "x"}, "assign": {"email": ""}} {
+		h := newHandsRig(t)
+		h.st.meanwhile = func() { h.st.on = []uuid.UUID{h.one} }
+		h.post(h.partly, h.on(what), body, 403)
+		h.st.reads, h.st.meanwhile = 0, func() { h.st.ticket = nil }
+		h.post(h.triager, h.on(what), body, 404)
+		if len(h.tr.comments)+len(h.tr.assigned)+len(h.op.opened) != 0 {
+			t.Errorf("%s: the platform was asked", what)
+		}
+	}
+	// What is written on the timeline is about the findings that are on it now.
+	h := newHandsRig(t)
+	h.st.meanwhile = func() { h.st.on = []uuid.UUID{h.one} }
+	h.post(h.triager, h.on("comment"), m{"text": "x"}, 204)
+	if len(h.wrote(h.one, "ticket_commented")) != 1 || len(h.wrote(h.two, "ticket_commented")) != 0 {
+		t.Error("the timeline of a finding that is not on it any more")
 	}
 }
 

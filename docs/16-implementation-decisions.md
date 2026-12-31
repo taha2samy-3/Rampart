@@ -6576,5 +6576,22 @@ No migration.
 - A comment is sent once and waits in no queue. When the platform does not answer in time, the text says to look before it is sent again.
 - Comments that people write on the platform are not copied to Rampart, as section 12 of 58 says.
 - When a finding that was unlinked is fixed and comes back later, the policy asks for a ticket again.
+- The web app does not know beforehand that a container cannot find or assign tickets. It shows the buttons, and the person is told when they try.
+- A change that was already sent to the platform when somebody takes the last finding off is not taken back there. In Rampart the ticket stays "kept".
+
+**Corrected in review (2027-01-01).**
+
+| What | Why |
+|---|---|
+| A ticket that was moved is looked for again under its new key, in the projects of the connection. | `PollStates` follows a ticket anywhere, so a moved one could be linked in a project that the connection does not use. |
+| The container is told the projects of the ticketing policy and `defaultProject` too. | Rampart opens tickets there, and a ticket from there was refused. |
+| A container that cannot say whether a ticket is open links none. | A closed one was stored as open. |
+| The loop reads a ticket again right before it changes it, and never writes over "kept". | A pass takes up many at once. A person could take the last finding off meanwhile. |
+| Linking and unlinking in one tenant wait for each other. | The last two findings taken off at the same moment left an empty ticket that the loop closed. |
+| A finding that was closed after it was unlinked may ask again, by its timeline and not only by what the loop saw. | One that was fixed and came back within a minute got no ticket. |
+| A finding that waits for the ticket of its group cannot be linked to another one. | It got both. |
+| The right to work on a ticket is read after the body of the request. | It was read from findings that could have been taken off by then. |
+| A comment without an answer in time says so for each way in which a container tells it, and a container without comments is named as such. | Both looked like a broken tracker, and a second try could write the comment twice. |
+| "Nobody" is always offered, and a ticket that is gone can be unlinked. | Rampart may not know yet who has a ticket. Unlinking needs no platform. |
 
 No migration.

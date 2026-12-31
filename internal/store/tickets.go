@@ -185,7 +185,7 @@ func (s *PostgresStore) SetTicketState(ctx context.Context, tenantID, ticketID u
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE ticket SET state = $3, held = FALSE, updated_at = NOW(), `+clearSync+`, `+clearSeen+`,
 			sent_back = CASE WHEN $3 = 'open' THEN sent_back ELSE 0 END
-			WHERE tenant_id = $1 AND id = $2`, tenantID, ticketID, state)
+			WHERE tenant_id = $1 AND id = $2 AND state <> 'kept'`, tenantID, ticketID, state)
 		return err
 	})
 }
