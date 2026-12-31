@@ -52,6 +52,33 @@ jobs:
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
           golangci-lint run ./...
 
+  vulnerabilities:
+    # Only what the program reaches counts, so a finding here is one to act on (D288). An update of Go or of the library ends it.
+    name: Known vulnerabilities in our Go code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: ${{ env.GO_VERSION_FILE }}
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  example-images:
+    # People copy these two to begin a container of their own, so each has to build and to start (D288).
+    name: The images of the examples
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build and start each
+        run: |
+          for name in external-tracker external-analyzer; do
+            docker build -q -f "examples/$name/Dockerfile" -t "$name:ci" .
+            docker run -d --name "$name" "$name:ci"
+            sleep 3
+            docker logs "$name"
+            [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ]
+          done
+
   # The Go suites run as separate jobs, in parallel, each with only the services it needs. Split by
   # dependency, not by size: a failure says at once whether code, the database or Kubernetes broke.
   test-unit:

@@ -1,6 +1,6 @@
 module rampart
 
-go 1.26.4
+go 1.26.12
 
 require (
 	codeberg.org/go-pdf/fpdf v0.12.0

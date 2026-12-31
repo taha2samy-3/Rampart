@@ -6465,3 +6465,24 @@ Code: `internal/domain/contract.go`, `internal/integrations/wasm/parser.go`, `in
 - It was tested with a simulated platform and with PostgreSQL in CI. A running Rampart has not read a real Jira or GitHub yet: part 7 of the plan.
 
 Code: `pkg/api/tracker/v1/tracker.proto`, `internal/domain/ticket_reading.go`, `internal/connectors/{ticket_readings,tracker_webhook,grpc_tracker}.go`, `internal/store/ticket_readings.go`, migration 118, `web/src/routes/ticketing/{TicketsQueueView,TrackerBindingsView}.tsx`. Tests: `internal/connectors/ticketsim/people_test.go`, `tracker_reading_test.go`, `tracker_webhook_test.go`, `internal/store/ticket_readings_test.go`, `ticket_reading_test.go`, `trackerStates.test.tsx`.
+
+## D288: the Jira container has its own repository, and CI looks for known vulnerabilities (2026-12-31)
+
+**Context.** The owner asked for two ticketing containers in two repositories. GitHub was the first (D283). Jira was still an example in this repository: it knew only Jira Cloud, checked the wrong webhook header, and had never met a real Jira. The new one is [Rampart-Aspm/jira-tracker](https://github.com/Rampart-Aspm/jira-tracker).
+
+| Decision | Why |
+|---|---|
+| `examples/jira-tracker` is removed. `examples/external-tracker` stays, as the smallest container that works. | Two Jira containers would drift apart, and the old one was wrong in places. |
+| One container for Jira Cloud and Jira Data Center. | Most of it is the same. What differs is the version of the API, the form of long texts, and how people and tokens are named. |
+| Its CI starts a real Jira Data Center, 10.3 and 11.3, with the licence for tests that Atlassian publishes. | The documentation did not say what a real one does. A project made without a template has no field for labels, a token that ended is answered like a stranger, and two backslashes in a text become a new line. |
+| Why a ticket is done is read from the resolution, and from the status where that says more. A name that leaves a doubt is `other`. The connection can name its own words (`closeReasons`). | Many workflows give every closed ticket the resolution "Done". A wrong guess would ask for an acceptance that nobody meant. |
+| CI runs `govulncheck` in a job of its own. It fails only for a vulnerability that the program reaches. | A library with a known fault that is never called is no reason to stop a change. An advisory that is published today can stop a change that has nothing to do with it: then the update comes first. |
+| Go is 1.26.12. | The version before had known vulnerabilities in the standard library that both containers reached. |
+| The images of the two examples are built with Go 1.26, as the server is. | They asked for 1.24, and `go.mod` needs a newer one, so neither image could be built, and no check built them. Now CI builds and starts both. |
+
+**Limits.**
+- Opening a ticket in Jira **Cloud** was never tried: it needs an account there. The calls follow Atlassian's description, and what a public site tells a stranger was asked.
+- A running Rampart has not called either container yet: part 7 of [58](58-plan-ticketing.md).
+- No release of either container exists yet.
+
+No migration.
