@@ -919,3 +919,45 @@ func TestLinksThatChangeMeanwhile_OnPostgreSQL(t *testing.T) {
 		t.Fatalf("that one was given up: %v %v", got, err)
 	}
 }
+
+// The web app offers what the tracker of a ticket can do.
+func TestWhatAPersonCanDoWithTickets_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	app, sys := setupStores(t, ctx)
+	l, other := newLoopTenant(t, ctx, app, sys), newLoopTenant(t, ctx, app, sys)
+	l.start("sim", domain.SeverityCritical)
+	other.start("sim", domain.SeverityCritical)
+	a := l.finding("a", domain.SeverityCritical)
+	l.put(a)
+	l.ticket("SEC-1", a)
+	is := func(when string, tn *loopTenant, find, assign bool) {
+		t.Helper()
+		if s := tn.tracker("sim"); s.CanFind != find || s.CanAssign != assign {
+			t.Fatalf("%s: the tracker: %+v", when, s)
+		}
+		if tn != l {
+			return
+		}
+		q, err := app.FindingTicketQueue(ctx, l.id, a.ID)
+		l.must(err)
+		if len(q.Tickets) != 1 || q.CanLink != find || q.Tickets[0].CanAssign != assign {
+			t.Fatalf("%s: the finding: %+v", when, q)
+		}
+	}
+	is("nobody asked it yet", l, false, false)
+	l.must(app.SaveTrackerHands(ctx, l.id, "sim", domain.TrackerHands{Find: true, Assign: true}))
+	is("both", l, true, true)
+	is("another tenant", other, false, false)
+	l.must(app.SaveTrackerHands(ctx, l.id, "sim", domain.TrackerHands{Assign: true}))
+	is("one", l, false, true)
+
+	// Another tracker is used now. The old ticket is still assigned through its own.
+	l.start("new", domain.SeverityCritical)
+	l.must(app.SaveTrackerHands(ctx, l.id, "new", domain.TrackerHands{Find: true}))
+	q, err := app.FindingTicketQueue(ctx, l.id, a.ID)
+	l.must(err)
+	if q.Connection != "new" || !q.CanLink || !q.Tickets[0].CanAssign {
+		t.Fatalf("%+v", q)
+	}
+}

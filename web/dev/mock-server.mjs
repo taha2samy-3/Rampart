@@ -1393,10 +1393,10 @@ const server = http.createServer((req, res) => {
     if (/^\/api\/v1\/findings\/[^/]+\/tickets$/.test(p)) {
       const at = new Date(Date.now() - 26 * 3600e3).toISOString();
       const id = p.split('/')[4];
-      const its = (ref) => json(res, { connection: 'payments-tickets', tickets: [{ id: `t-${ref}`, connector: 'payments-tickets', external_ref: ref, url: `https://jira.example.com/browse/${ref}`, state: 'open', finding_count: 1, created_at: at, updated_at: at, seen: 'doing', seen_status: 'In Review', assignee: ticketHas.get(`t-${ref}`) ?? 'Robin Park', seen_at: at }] });
+      const its = (ref) => json(res, { connection: 'payments-tickets', can_link: true, tickets: [{ id: `t-${ref}`, connector: 'payments-tickets', external_ref: ref, url: `https://jira.example.com/browse/${ref}`, state: 'open', finding_count: 1, created_at: at, updated_at: at, seen: 'doing', seen_status: 'In Review', can_assign: true, assignee: ticketHas.get(`t-${ref}`) ?? 'Robin Park', seen_at: at }] });
       if (ticketsLinked.get(id)) return its(ticketsLinked.get(id));
-      if (ticketsLinked.has(id)) return json(res, { tickets: [], connection: 'payments-tickets' });
-      if (id.charCodeAt(id.length - 1) % 2) return json(res, { tickets: [], connection: 'payments-tickets', before: !ticketsAsked.has(id), waiting: ticketsAsked.has(id) ? { finding_id: id, status: 'reserved', attempts: 0, next_attempt_at: at, updated_at: at } : undefined });
+      if (ticketsLinked.has(id)) return json(res, { tickets: [], connection: 'payments-tickets', can_link: true });
+      if (id.charCodeAt(id.length - 1) % 2) return json(res, { tickets: [], connection: 'payments-tickets', can_link: true, before: !ticketsAsked.has(id), waiting: ticketsAsked.has(id) ? { finding_id: id, status: 'reserved', attempts: 0, next_attempt_at: at, updated_at: at } : undefined });
       return its('SEC-112');
     }
     if (/^\/api\/v1\/tickets\/(link|[^/]+\/(unlink|comment|assign))$/.test(p) && req.method === 'POST') { // D292
@@ -1801,7 +1801,7 @@ const server = http.createServer((req, res) => {
       if (p === '/api/v1/ticket-trackers') return json(res, { configured: true, items: scenario === 'populated' ? [
         { name: 'payments-tickets', namespace: 'payments', spec: { trackerRef: { scope: 'cluster', name: 'jira-tracker' }, defaultProject: 'SEC' }, status: { conditions: [{ type: 'Ready', status: 'True', message: 'Project SEC accepts tickets' }], webhookURL: '/hooks/tracker/01a2a51d-0484-720d-a740-5b1f0c7e9d21' } },
       ] : [], states: scenario === 'populated' ? [
-        { connector: 'payments-tickets', active: true, band: 'critical', started_at: new Date(Date.now() - 9 * 86400000).toISOString(), held: ticketsDecided ? 0 : 14, before: 212, last_read_at: new Date(Date.now() - 4 * 60000).toISOString(), last_hook_at: new Date(Date.now() - 9 * 60000).toISOString(), health: trackerTried ? { state: 'working' } : { state: 'paused', message: 'jira create issue returned 401: the token has ended', since: new Date(Date.now() - 3 * 3600000).toISOString(), tries: 4, next_try_at: new Date(Date.now() + 22 * 60000).toISOString() } },
+        { connector: 'payments-tickets', active: true, can_find: true, can_assign: true, band: 'critical', started_at: new Date(Date.now() - 9 * 86400000).toISOString(), held: ticketsDecided ? 0 : 14, before: 212, last_read_at: new Date(Date.now() - 4 * 60000).toISOString(), last_hook_at: new Date(Date.now() - 9 * 60000).toISOString(), health: trackerTried ? { state: 'working' } : { state: 'paused', message: 'jira create issue returned 401: the token has ended', since: new Date(Date.now() - 3 * 3600000).toISOString(), tries: 4, next_try_at: new Date(Date.now() + 22 * 60000).toISOString() } },
       ] : [] });
       if (p === '/api/v1/report-ingests') return json(res, { items: scenario === 'populated' ? REPORT_INGESTS() : [] });
       if (p === '/api/v1/cluster-sources') return json(res, { items: scenario === 'populated' ? CLUSTER_SOURCES : [], configured: true });

@@ -17,7 +17,7 @@ export function TicketsOfFinding({ findingId, version, owner, canAsk = false, ca
   const [linking, setLinking] = useState(false);
   const q = useQuery({ queryKey: [...qk.tickets.ofFinding(findingId), version], queryFn: ({ signal }) => getFindingTickets(findingId, signal), retry: false });
   if (q.isError) return <ProblemMessage problem={toProblem(q.error)} title={t('ticketing.ticketsFailed')} onRetry={() => void q.refetch()} className="mt-5" />;
-  const { tickets = [], waiting, connection, before } = q.data ?? {};
+  const { tickets = [], waiting, connection, before, can_link } = q.data ?? {};
   const has = tickets.some((x) => x.state !== 'missing');
   const mayAsk = canAsk && !!connection && !has && (!waiting || waiting.status === 'failed');
   if (!tickets.length && !waiting && !mayAsk) return null;
@@ -47,7 +47,7 @@ export function TicketsOfFinding({ findingId, version, owner, canAsk = false, ca
           </li>
         ))}
       </ul>
-      {mayAsk && <Ask findingId={findingId} onLink={() => setLinking(true)} label={t(waiting ? 'ticketing.ofFinding.again' : 'ticketing.ofFinding.open')}>
+      {mayAsk && <Ask findingId={findingId} onLink={can_link ? () => setLinking(true) : undefined} label={t(waiting ? 'ticketing.ofFinding.again' : 'ticketing.ofFinding.open')}>
         {waiting ? '' : tickets.length ? t('ticketing.ofFinding.gone') : before ? t('ticketing.ofFinding.before', { connection }) : t('ticketing.ofFinding.none')}
       </Ask>}
       {/* Here and not beside its button: the button goes when the finding has its ticket, and what became of it is still to be read. */}
@@ -62,7 +62,7 @@ export function TicketsOfFinding({ findingId, version, owner, canAsk = false, ca
   );
 }
 
-function Ask({ findingId, onLink, label, children }: { findingId: string; onLink: () => void; label: string; children: string }) {
+function Ask({ findingId, onLink, label, children }: { findingId: string; onLink?: () => void; label: string; children: string }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const ask = useMutation({
@@ -75,7 +75,7 @@ function Ask({ findingId, onLink, label, children }: { findingId: string; onLink
       {children && <p className="m-0 mb-1.5 text-ink-2">{children}</p>}
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => ask.mutate()} loading={ask.isPending}>{label}</Button>
-        <Button onClick={onLink}>{t('ticketing.link.action')}</Button>
+        {onLink && <Button onClick={onLink}>{t('ticketing.link.action')}</Button>}
       </div>
       {ask.isError && <ProblemMessage problem={toProblem(ask.error)} title={t('ticketing.ofFinding.askFailed')} className="mt-2" />}
       {refused && <p role="alert" className="m-0 mt-1.5 text-14 text-critical">{refused}</p>}

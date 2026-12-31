@@ -19,6 +19,8 @@ type TicketLoop interface {
 	// TrackerHealths gives how the trackers of a tenant do, by name.
 	TrackerHealths(ctx context.Context, tenantID uuid.UUID) (map[string]domain.TrackerHealth, error)
 	SaveTrackerHealth(ctx context.Context, tenantID uuid.UUID, connector string, h domain.TrackerHealth) error
+	// SaveTrackerHands records what a person can do with the tickets of this tracker (D292).
+	SaveTrackerHands(ctx context.Context, tenantID uuid.UUID, connector string, can domain.TrackerHands) error
 	// StartTracker makes a tracker the one that opens tickets, for findings from this band on. The first time, tickets that are not as they
 	// should be are held for a person. Findings that are open already when the band begins to count get no ticket.
 	StartTracker(ctx context.Context, tenantID uuid.UUID, connector string, band domain.Severity, now time.Time) (held int, err error)
@@ -134,6 +136,14 @@ func (s *PostgresStore) SaveTrackerHealth(ctx context.Context, tenantID uuid.UUI
 			ON CONFLICT (tenant_id, connector) DO UPDATE SET health = EXCLUDED.health, message = EXCLUDED.message, since = EXCLUDED.since,
 				tries = EXCLUDED.tries, next_try_at = EXCLUDED.next_try_at, told = EXCLUDED.told, needs_create = EXCLUDED.needs_create, updated_at = NOW()`,
 			tenantID, connector, h.State, h.Message, h.Since, h.Tries, h.NextTryAt, h.Told, h.NeedsCreate)
+		return err
+	})
+}
+
+func (s *PostgresStore) SaveTrackerHands(ctx context.Context, tenantID uuid.UUID, connector string, can domain.TrackerHands) error {
+	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE tracker_state SET can_find = $3, can_assign = $4, updated_at = NOW()
+			WHERE tenant_id = $1 AND connector = $2 AND (can_find, can_assign) IS DISTINCT FROM ($3::boolean, $4::boolean)`, tenantID, connector, can.Find, can.Assign)
 		return err
 	})
 }
@@ -377,7 +387,7 @@ func (s *PostgresStore) ListTrackerStates(ctx context.Context, tenantID uuid.UUI
 	var out []domain.TrackerState
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT s.connector, s.active, s.band, s.started_at, s.health, s.message, s.since, s.tries, s.next_try_at,
-				s.last_read_at, s.cannot_read, s.last_hook_at, s.hook_error, s.hook_error_at,
+				s.last_read_at, s.cannot_read, s.can_find, s.can_assign, s.last_hook_at, s.hook_error, s.hook_error_at,
 				(SELECT COUNT(*) FROM ticket t WHERE t.tenant_id = s.tenant_id AND t.connector = s.connector AND t.held),
 				CASE WHEN s.active THEN (SELECT COUNT(*) FROM action_ledger a JOIN finding f ON f.tenant_id = a.tenant_id AND f.id = a.finding_id
 					WHERE a.tenant_id = s.tenant_id AND a.action = $2 AND a.status = 'skipped' AND COALESCE(a.last_error, '') <> ALL($3) AND f.state IN `+activeStates+`) ELSE 0 END
@@ -389,7 +399,7 @@ func (s *PostgresStore) ListTrackerStates(ctx context.Context, tenantID uuid.UUI
 		for rows.Next() {
 			var t domain.TrackerState
 			if err := rows.Scan(&t.Connector, &t.Active, &t.Band, &t.StartedAt, &t.Health.State, &t.Health.Message, &t.Health.Since, &t.Health.Tries,
-				&t.Health.NextTryAt, &t.LastReadAt, &t.CannotRead, &t.LastHookAt, &t.HookError, &t.HookErrorAt, &t.Held, &t.Before); err != nil {
+				&t.Health.NextTryAt, &t.LastReadAt, &t.CannotRead, &t.CanFind, &t.CanAssign, &t.LastHookAt, &t.HookError, &t.HookErrorAt, &t.Held, &t.Before); err != nil {
 				return err
 			}
 			out = append(out, t)

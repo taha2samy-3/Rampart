@@ -470,9 +470,29 @@ func (s *ticketSession) start(ctx context.Context) {
 		s.notify(ctx, "tickets_held", fmt.Sprintf("%d older tickets wait for your decision", held),
 			"Rampart now closes a ticket when its finding is closed. These were left behind before. Decide on the Ticketing page whether Rampart closes them.", "/ticketing?tab=bindings")
 	}
+	s.learnHands(ctx)
 	if err := s.p.loop.TidyTickets(ctx, s.tenant, s.name, s.p.now); err != nil {
 		s.p.log.Warn("tickets: tidying up failed", "tenant", s.tenant, "error", err)
 		schedule.FailFor(ctx, s.tenant, err)
+	}
+}
+
+// learnHands keeps what a person can do with the tickets of this tracker, so that the web app offers nothing else. A container that does not
+// answer keeps what it said before: whether it works is another question.
+func (s *ticketSession) learnHands(ctx context.Context) {
+	if s.stopped {
+		return
+	}
+	var can domain.TrackerHands
+	if h, ok := s.tracker.(domain.HandyTracker); ok {
+		var err error
+		if can, err = h.Hands(ctx); err != nil {
+			s.p.log.Warn("tickets: the container did not say what it can do", "tenant", s.tenant, "tracker", s.name, "error", err)
+			return
+		}
+	}
+	if err := s.p.loop.SaveTrackerHands(ctx, s.tenant, s.name, can); err != nil {
+		s.p.log.Warn("tickets: recording what the tracker can do failed", "tenant", s.tenant, "tracker", s.name, "error", err)
 	}
 }
 

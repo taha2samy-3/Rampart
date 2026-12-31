@@ -156,6 +156,36 @@ func TestWhereATicketIsLookedFor(t *testing.T) {
 	}
 }
 
+// telling is a container that says what it can do.
+type telling struct {
+	fakeTrackerService
+	can []string
+	err error
+}
+
+func (s *telling) GetMetadata(context.Context, *trackerv1.GetMetadataRequest) (*trackerv1.GetMetadataResponse, error) {
+	return &trackerv1.GetMetadataResponse{Capabilities: s.can}, s.err
+}
+
+func TestWhatAContainerSaysItCanDo(t *testing.T) {
+	for _, c := range []struct {
+		can  []string
+		want domain.TrackerHands
+	}{
+		{[]string{"comment", "find_ticket", "assign", "poll"}, domain.TrackerHands{Find: true, Assign: true}},
+		{[]string{"find_ticket"}, domain.TrackerHands{}}, // it cannot say whether the ticket is open, so none is linked
+		{[]string{"poll", "assign"}, domain.TrackerHands{Assign: true}},
+		{nil, domain.TrackerHands{}},
+	} {
+		if got, err := reader(t, &telling{can: c.can}).Hands(context.Background()); err != nil || got != c.want {
+			t.Errorf("%q: %+v %v", c.can, got, err)
+		}
+	}
+	if _, err := reader(t, &telling{err: status.Error(codes.Unavailable, "")}).Hands(context.Background()); err == nil {
+		t.Error("no answer is not an answer")
+	}
+}
+
 // saying is a container whose comments fail.
 type saying struct {
 	fakeTrackerService

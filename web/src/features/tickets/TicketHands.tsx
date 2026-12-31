@@ -17,16 +17,18 @@ function useRefresh() {
 
 /**
  * What a person does with one ticket of a finding: comment on it, give it to somebody, take the finding off it (D292). A ticket that is gone on
- * its platform can still be taken off, as that is only in Rampart.
+ * its platform can still be taken off, as that is only in Rampart. Only a tracker that can assign tickets offers it.
  */
 export function TicketHands({ row, findingId, owner }: { row: TicketSummary; findingId: string; owner?: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<Hand | null>(null);
   const close = () => setOpen(null);
+  const gone = row.state === 'missing';
+  const can = { comment: !gone, assign: !gone && !!row.can_assign, unlink: true };
   const title = open && t(`ticketing.hands.${open}Title`, { ref: row.external_ref });
   return (
     <div className="mt-1 flex flex-wrap gap-2">
-      {(row.state === 'missing' ? ['unlink'] as const : ['comment', 'assign', 'unlink'] as const).map((h) => (
+      {(['comment', 'assign', 'unlink'] as const).filter((h) => can[h]).map((h) => (
         <Button key={h} onClick={() => setOpen(h)} aria-label={t(`ticketing.hands.${h}Title`, { ref: row.external_ref })}>{t(`ticketing.hands.${h}`)}</Button>
       ))}
       <Dialog open={!!open} onOpenChange={(o) => !o && close()}>

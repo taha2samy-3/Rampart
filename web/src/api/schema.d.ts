@@ -11815,6 +11815,7 @@ export interface components {
             seen_by?: string;
             seen_reason?: string;
             seen_status?: string;
+            can_assign?: boolean;
         };
         TicketTracker: {
             /** Format: date-time */
@@ -13153,6 +13154,8 @@ export interface components {
             last_hook_at?: string;
             /** Format: date-time */
             last_read_at?: string;
+            can_assign?: boolean;
+            can_find?: boolean;
         };
         TestTicket: {
             close_error?: string;
@@ -13284,6 +13287,7 @@ export interface components {
             waiting?: components["schemas"]["TicketOutboxItem"];
             before?: boolean;
             connection?: string;
+            can_link?: boolean;
         };
         AskForTicketsResponse: {
             asked: number;

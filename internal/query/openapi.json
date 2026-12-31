@@ -15935,6 +15935,9 @@
           },
           "seen_status": {
             "type": "string"
+          },
+          "can_assign": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -20733,6 +20736,12 @@
           "last_read_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "can_assign": {
+            "type": "boolean"
+          },
+          "can_find": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -21253,6 +21262,9 @@
           },
           "connection": {
             "type": "string"
+          },
+          "can_link": {
+            "type": "boolean"
           }
         },
         "required": [

@@ -1645,6 +1645,8 @@ export interface TicketSummary {
   /** What Rampart answered to somebody who closed or reopened it there. */
   answer?: string;
   answer_note?: string;
+  /** Its tracker can give it to somebody from here (D292). */
+  can_assign?: boolean;
 }
 
 /** How a tracker of the tenant does (D281). connector is empty for one that cannot be set up. */
@@ -1659,6 +1661,9 @@ export interface TrackerState {
   last_read_at?: string;
   /** Its container cannot say how tickets are, so what people do there is not seen. */
   cannot_read?: boolean;
+  /** What a person can do with its tickets from here: link one that is there, and give one to somebody (D292). */
+  can_find?: boolean;
+  can_assign?: boolean;
   last_hook_at?: string;
   /** Why the last webhook was refused. */
   hook_error?: string;
@@ -1805,6 +1810,8 @@ export interface FindingTickets {
   connection?: string;
   /** It has no ticket because it was open before the tracker was connected. */
   before?: boolean;
+  /** The tracker can find a ticket that is there, so one can be linked. */
+  can_link?: boolean;
 }
 
 /** What became of the findings that a request about tickets names. */

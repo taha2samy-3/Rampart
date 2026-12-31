@@ -29,6 +29,17 @@ type TicketFinder interface {
 	LinkNote(findings []*Finding) string
 }
 
+// TrackerHands is what a person can do with the tickets of a tracker from Rampart, besides a comment.
+type TrackerHands struct {
+	Find   bool // link a ticket that is there. It takes both finding it and saying whether it is open
+	Assign bool // give one to somebody
+}
+
+// HandyTracker is a Tracker that says which of the two it can do. One that does not say can do neither.
+type HandyTracker interface {
+	Hands(ctx context.Context) (TrackerHands, error)
+}
+
 // TicketAssignment is what became of giving a ticket to somebody.
 type TicketAssignment struct {
 	Assigned bool   `json:"assigned"`

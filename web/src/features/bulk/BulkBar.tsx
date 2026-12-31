@@ -49,7 +49,8 @@ export function BulkBar({
   const [asking, setAsking] = useState(false);
   const [linking, setLinking] = useState(false);
   const trackers = useQuery({ queryKey: qk.tickets.trackers(), queryFn: ({ signal }) => listTicketTrackers(signal), enabled: canTriage, retry: false });
-  const connection = trackers.data?.states.find((s) => s.active)?.connector;
+  const tracker = trackers.data?.states.find((s) => s.active);
+  const connection = tracker?.connector;
   const count = all ? (total ?? ids.length) : ids.length;
   return (
     <div role="region" aria-label={t('bulk.action')} className="flex flex-wrap items-center gap-2 border-t border-rule bg-chrome px-3 py-2 text-15">
@@ -62,7 +63,7 @@ export function BulkBar({
       <span className="flex-1" />
       {canCampaign && <Button onClick={() => setStarting(true)}>{t('campaign.startOne')}</Button>}
       {canTriage && connection && <Button onClick={() => setAsking(true)}>{t('ticketing.ask.action')}</Button>}
-      {canTriage && connection && <Button onClick={() => setLinking(true)}>{t('ticketing.link.action')}</Button>}
+      {canTriage && connection && tracker?.can_find && <Button onClick={() => setLinking(true)}>{t('ticketing.link.action')}</Button>}
       {canTriage && <Button variant="primary" onClick={() => setOpen(true)}>{t('bulk.action')}</Button>}
       <Button onClick={onClear}>{t('bulk.clear')}</Button>
       <Dialog open={starting} onOpenChange={setStarting}>

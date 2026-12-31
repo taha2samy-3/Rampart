@@ -3,6 +3,7 @@ package connectors
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"rampart/internal/domain"
@@ -11,10 +12,21 @@ import (
 var (
 	_ domain.TicketFinder   = (*GrpcTracker)(nil)
 	_ domain.TicketAssigner = (*GrpcTracker)(nil)
+	_ domain.HandyTracker   = (*GrpcTracker)(nil)
 )
 
 // notedFindings is how many findings a comment names. Many can be linked to one ticket.
 const notedFindings = 20
+
+// Hands reads what the container says that it can do. Its platform is not asked.
+func (g *GrpcTracker) Hands(ctx context.Context) (domain.TrackerHands, error) {
+	meta, err := g.client.GetMetadata(ctx)
+	if err != nil {
+		return domain.TrackerHands{}, SanitizeError(err)
+	}
+	has := func(what string) bool { return slices.Contains(meta.GetCapabilities(), what) }
+	return domain.TrackerHands{Find: has("find_ticket") && has("poll"), Assign: has("assign")}, nil
+}
 
 // FindTicket finds a ticket that is on the platform already, and says whether it is closed there. Only the container knows which projects this
 // connection works with, so one without this call finds nothing: PollStates would read every ticket that the token reaches, and Rampart would

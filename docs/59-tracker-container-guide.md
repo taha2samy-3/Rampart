@@ -41,8 +41,8 @@ A container is called with everything it needs in each call: the settings, the s
 | **Add pages of its own to Rampart**, with texts, facts and tables | `Show` | |
 | **Add buttons of its own**, with a question or a form | `Act` | |
 | Say how tickets are now, why one is closed, and who has it | `PollStates` | **Nothing comes back.** What people do on the platform is not seen, and the page says so |
-| Find a ticket that somebody opened there, from what a person typed or pasted | `FindTicket` | No ticket can be linked. The person is told when they try. It needs `PollStates` too: Rampart links only a ticket that it knows to be open |
-| Give a ticket to a person after it was opened | `Assign` | Nobody can be given a ticket from Rampart. The person is told when they try |
+| Find a ticket that somebody opened there, from what a person typed or pasted | `FindTicket` | Rampart offers no "Link a ticket". It needs `PollStates` too: Rampart links only a ticket that it knows to be open |
+| Give a ticket to a person after it was opened | `Assign` | Rampart offers no "Assign" |
 | Say that a ticket has changed, at once | `ParseWebhook` | It is seen at the next reading, after up to 15 minutes |
 
 A container that does not have a call answers `UNIMPLEMENTED`. In Go, embed `UnimplementedTrackerServiceServer` and that is done for you. A container that was written before the screen keeps
@@ -72,6 +72,9 @@ Never log a secret, and never put one in an error: Rampart shows errors to peopl
 
 `GetMetadata` gives `provider`, `display_name`, `version`, `description`, `capabilities`, `config_schema_json` (a JSON Schema of `spec.config`), `declared_secrets` and `example_yaml`. They are
 shown on the Ticketing page.
+
+Rampart also reads `capabilities` once a minute, to offer only what your container can do. **Name `find_ticket` and `poll` for "Link a ticket", and `assign` for "Assign".** Without its name an operation that you have is not offered. The
+other names are shown and change nothing: `create_issue`, `find_by_label`, `comment`, `close`, `reopen`, `two_way_webhook`, `screen`, `pages`.
 
 ### `Check`
 

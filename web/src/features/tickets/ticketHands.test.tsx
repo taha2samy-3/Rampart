@@ -10,13 +10,13 @@ afterEach(() => {
 });
 
 const at = '2026-12-31T10:00:00Z';
-const ticket = { id: 't-1', connector: 'jira-dc', external_ref: 'SEC-4', url: 'https://jira.example.com/browse/SEC-4', state: 'open', finding_count: 1, created_at: at, updated_at: at, seen: 'doing', seen_status: 'In Review', assignee: 'Robin' };
+const ticket = { id: 't-1', connector: 'jira-dc', external_ref: 'SEC-4', url: 'https://jira.example.com/browse/SEC-4', state: 'open', finding_count: 1, created_at: at, updated_at: at, seen: 'doing', seen_status: 'In Review', assignee: 'Robin', can_assign: true };
 const row = (over: Record<string, unknown> = {}) => {
   const r = finding(1);
   return { ...r, finding: { ...r.finding, ...over } } as typeof r;
 };
 const page = async (sc: Parameters<typeof mockFetch>[0]) => {
-  const calls = mockFetch({ loggedIn: true, findings: [row({ owner: 'mona@acme.example' })], findingTickets: { tickets: [ticket], connection: 'jira-dc' }, ...sc });
+  const calls = mockFetch({ loggedIn: true, findings: [row({ owner: 'mona@acme.example' })], findingTickets: { tickets: [ticket], connection: 'jira-dc', can_link: true }, ...sc });
   const view = renderApp('/findings/f-1');
   await screen.findByRole('heading', { name: /^Tickets?$/ });
   return { ...view, sent: () => calls.filter((c) => c.method === 'POST' && c.url.startsWith('/api/v1/tickets/')).map((c) => [c.url, JSON.parse(c.body ?? 'null') as unknown]) };
@@ -69,7 +69,7 @@ describe('the ticket of a finding, from Rampart', () => {
   });
 
   it('says why it was not assigned, and offers "nobody" also when Rampart does not know who has it', async () => {
-    await page({ findingTickets: { tickets: [{ ...ticket, assignee: '' }], connection: 'jira-dc' }, ticketHand: { status: 422, title: 'Nobody there has this address.' } });
+    await page({ findingTickets: { tickets: [{ ...ticket, assignee: '' }], connection: 'jira-dc', can_link: true }, ticketHand: { status: 422, title: 'Nobody there has this address.' } });
     const d = await open('Assign SEC-4');
     expect(d.getByRole('button', { name: 'Assign to nobody' })).toBeEnabled();
     await userEvent.click(d.getByRole('button', { name: 'Assign' }));
@@ -97,7 +97,7 @@ describe('the ticket of a finding, from Rampart', () => {
     await waitFor(() => expect(screen.queryAllByLabelText('Loading')).toHaveLength(0));
     expect(screen.queryByRole('button', { name: 'Comment on SEC-4' })).toBeNull();
     reader.unmount();
-    const { sent } = await page({ findingTickets: { tickets: [{ ...ticket, state: 'missing' }], connection: 'jira-dc' } });
+    const { sent } = await page({ findingTickets: { tickets: [{ ...ticket, state: 'missing' }], connection: 'jira-dc', can_link: true } });
     expect(await screen.findByRole('button', { name: 'Link a ticket' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Comment on SEC-4' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Assign SEC-4' })).toBeNull();
@@ -107,8 +107,31 @@ describe('the ticket of a finding, from Rampart', () => {
     expect(sent()).toEqual([['/api/v1/tickets/t-1/unlink', { finding: 'f-1' }]]);
   });
 
+  it('offers only what the tracker can do', async () => {
+    const other = { ...ticket, id: 't-2', external_ref: 'NEW-1', can_assign: true };
+    const has = await page({ findingTickets: { tickets: [{ ...ticket, can_assign: false }, other], connection: 'new' } });
+    expect(await screen.findByRole('button', { name: 'Comment on SEC-4' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Assign SEC-4' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Assign NEW-1' })).toBeInTheDocument(); // each ticket by its own tracker
+    has.unmount();
+    await page({ findingTickets: { tickets: [], connection: 'jira-dc' } });
+    expect(await screen.findByRole('button', { name: 'Open a ticket' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Link a ticket' })).toBeNull();
+  });
+
+  it('offers no link for many findings when the tracker cannot find a ticket', async () => {
+    mockFetch({ loggedIn: true, findings: [finding(1)], trackerStates: [
+      { connector: 'yaml', active: true, held: 0, before: 0, health: { state: 'working' } },
+      { connector: 'old', active: false, can_find: true, held: 0, before: 0, health: { state: 'working' } },
+    ] });
+    renderApp('/findings');
+    await userEvent.click(await within(await screen.findByRole('grid')).findByRole('checkbox', { name: 'Select Finding 1' }));
+    expect(await screen.findByRole('button', { name: 'Open tickets' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Link a ticket' })).toBeNull();
+  });
+
   it('links a ticket that is there, and still says what became of it when the finding shows it', async () => {
-    const { sent } = await page({ findingTickets: { tickets: [], connection: 'jira-dc' }, ticketHand: { title: 'Old work', ticket: { ...ticket, external_ref: 'SEC-9' }, not_told: 'jira returned 403' } });
+    const { sent } = await page({ findingTickets: { tickets: [], connection: 'jira-dc', can_link: true }, ticketHand: { title: 'Old work', ticket: { ...ticket, external_ref: 'SEC-9' }, not_told: 'jira returned 403' } });
     const d = await open('Link a ticket');
     expect(await axe(screen.getByRole('dialog', { name: 'Link a ticket to 1 finding' }))).toHaveNoViolations();
     expect(d.getByRole('button', { name: 'Link it' })).toBeDisabled();
@@ -127,7 +150,7 @@ describe('the ticket of a finding, from Rampart', () => {
   });
 
   it('says why a ticket was not linked, and lets it be typed again', async () => {
-    await page({ findingTickets: { tickets: [], connection: 'jira-dc' }, ticketHand: { status: 404, title: 'OPS is not a project of this connection' } });
+    await page({ findingTickets: { tickets: [], connection: 'jira-dc', can_link: true }, ticketHand: { status: 404, title: 'OPS is not a project of this connection' } });
     const d = await open('Link a ticket');
     await userEvent.type(d.getByLabelText('Ticket'), 'OPS-1');
     await userEvent.click(d.getByRole('button', { name: 'Link it' }));
@@ -138,7 +161,7 @@ describe('the ticket of a finding, from Rampart', () => {
   });
 
   it('links one ticket to many findings, or to what a filter matches', async () => {
-    const working = { connector: 'jira-dc', active: true, held: 0, before: 0, health: { state: 'working' as const } };
+    const working = { connector: 'jira-dc', active: true, can_find: true, held: 0, before: 0, health: { state: 'working' as const } };
     const calls = mockFetch({ loggedIn: true, findings: [finding(1), finding(2), finding(3)], trackerStates: [working],
       ticketHand: { matched: 3, linked: 1, has_ticket: 1, failed: [{ id: 'f-9-0000-0000', error: 'finding not found' }], ticket } });
     renderApp('/findings?q=severity%3Ahigh');

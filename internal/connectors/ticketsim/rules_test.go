@@ -668,6 +668,34 @@ func (m *memory) held() (n int) {
 	return n
 }
 
+// handy is a tracker that says what a person can do with its tickets.
+type handy struct {
+	*ticketsim.Platform
+	can domain.TrackerHands
+	err error
+}
+
+func (h *handy) Hands(context.Context) (domain.TrackerHands, error) { return h.can, h.err }
+
+func TestWhatAPersonCanDoIsReadFromTheTracker(t *testing.T) {
+	b := newBench(t, ticketsim.Kind{})
+	tr := &handy{Platform: b.p, can: domain.TrackerHands{Find: true, Assign: true}}
+	b.tr = tr
+	b.restart()
+	b.after(0)
+	b.eq("both", b.m.hands, domain.TrackerHands{Find: true, Assign: true})
+	tr.can, tr.err = domain.TrackerHands{}, errors.New("no answer")
+	b.after(time.Minute)
+	b.eq("kept while it does not answer", b.m.hands, domain.TrackerHands{Find: true, Assign: true})
+	tr.can, tr.err = domain.TrackerHands{Find: true}, nil
+	b.after(time.Minute)
+	b.eq("an older version of it", b.m.hands, domain.TrackerHands{Find: true})
+	b.tr = b.p // a tracker that does not say, such as a package of requests
+	b.restart()
+	b.after(time.Minute)
+	b.eq("one that does not say", b.m.hands, domain.TrackerHands{})
+}
+
 // interrupted lets somebody do something right after the comment that says why a ticket is changed.
 type interrupted struct {
 	*ticketsim.Platform

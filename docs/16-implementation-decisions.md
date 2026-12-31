@@ -6567,7 +6567,7 @@ No migration.
 | "Nobody" is a button of its own, and a request without an `email` is refused. | An empty field is more often a mistake than a decision. |
 | All four need the right to decide on the finding. For a comment or an assignment one finding of the ticket is enough. | A ticket of several applications belongs to each of them. |
 | Each is on the timeline of the findings, with who did it. | It is where people look for what happened. |
-| A container without `FindTicket` or `Assign` keeps working, and the person is told that it cannot do this. `PollStates` is not used in place of `FindTicket`. | `PollStates` reads every ticket that the token reaches, so it would find those of other projects. |
+| A container without `FindTicket` or `Assign` keeps working, and Rampart does not offer what it cannot do. `PollStates` is not used in place of `FindTicket`. | `PollStates` reads every ticket that the token reaches, so it would find those of other projects. |
 
 **Found on the way.** The server puts its reason in the `title` of a problem, and the web app showed it only where nobody gave the message a title of its own. So "nobody with this address is a member" was lost in several forms, and general words stood there instead. The message shows the reason everywhere now.
 
@@ -6576,7 +6576,7 @@ No migration.
 - A comment is sent once and waits in no queue. When the platform does not answer in time, the text says to look before it is sent again.
 - Comments that people write on the platform are not copied to Rampart, as section 12 of 58 says.
 - When a finding that was unlinked is fixed and comes back later, the policy asks for a ticket again.
-- The web app does not know beforehand that a container cannot find or assign tickets. It shows the buttons, and the person is told when they try.
+- What a tracker can do is read once a minute, so a new version of a container is offered up to a minute late.
 - A change that was already sent to the platform when somebody takes the last finding off is not taken back there. In Rampart the ticket stays "kept".
 
 **Corrected in review (2027-01-01).**
@@ -6592,6 +6592,7 @@ No migration.
 | A finding that waits for the ticket of its group cannot be linked to another one. | It got both. |
 | The right to work on a ticket is read after the body of the request. | It was read from findings that could have been taken off by then. |
 | A comment without an answer in time says so for each way in which a container tells it, and a container without comments is named as such. | Both looked like a broken tracker, and a second try could write the comment twice. |
+| "Link a ticket" and "Assign" are shown only for a tracker that can do it. The loop reads that from the `capabilities` of the container (migration 119). The server still refuses what it cannot do. | People filled in a form that could not succeed. The containers of Jira and GitHub name both already. |
 | "Nobody" is always offered, and a ticket that is gone can be unlinked. | Rampart may not know yet who has a ticket. Unlinking needs no platform. |
 
-No migration.
+Migration 119 adds two columns to `tracker_state`.
