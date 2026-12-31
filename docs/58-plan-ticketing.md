@@ -346,7 +346,7 @@ The owner asked for the screen first, so 3 and 4 are built before 2. What of the
 | 3. The contract of the screen | `Describe`, `Lookup`, `Preview`, `Act`, `tracker_mapping`, owner and team | Every case of the person and every mapping has a test |
 | 4. The screens | Section 8, after the pictures are agreed | Jira is set up without a key typed. Browser tests, dark, phone, keyboard |
 | 5. Tickets where people work (built, D291 and D292) | Finding, list, group, application: open, link, comment, assign, for many too | The same operations work from the finding, the list and the API |
-| 6. Any platform | The YAML package gets the same operations, a test any container can run, a GitLab container | GitLab gets its screen without a line changed in the web app |
+| 6. Any platform (the test is built, D293) | A test any container can run. The YAML package gets the same operations. A GitLab container was planned and is dropped: Jira and GitHub are the two that are kept | Both containers pass the same test in their CI |
 | 7. Real accounts | A free Jira Cloud site, and Rampart itself with a GitHub repository | What differs from the documentation is corrected |
 
 "Soon" comes after 5, `groupBy` first. Each pull request is useful alone, brings its tests and its decision in docs/16, and is merged only after the owner's word. Ticketing is called finished after 7.

@@ -97,6 +97,20 @@ type PageResult struct {
 	Link    string `json:"link,omitempty"`
 }
 
+// What a container may send for its screen. More than this is cut (docs/59, section 6).
+const (
+	MaxPages         = 8
+	MaxPageBlocks    = 20
+	MaxPageFacts     = 40
+	MaxPageColumns   = 10
+	MaxPageRows      = 200
+	MaxPageActions   = 20
+	MaxActionFields  = 20 // an action with more is left out
+	MaxPageText      = 4000
+	MaxScreenText    = 400
+	MaxLookupChoices = 100
+)
+
 // The most that one press of a button may send.
 const (
 	maxActionValues = 40

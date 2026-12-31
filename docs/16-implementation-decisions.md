@@ -6596,3 +6596,25 @@ No migration.
 | "Nobody" is always offered, and a ticket that is gone can be unlinked. | Rampart may not know yet who has a ticket. Unlinking needs no platform. |
 
 Migration 119 adds two columns to `tracker_state`.
+
+## D293: one test for every tracker container (2026-12-31)
+
+**Context.** Part 6 of [58](58-plan-ticketing.md). The rules for a container were a list in [59](59-tracker-container-guide.md) that its author had to read. The containers for GitHub and Jira each tested them in their own way, and the example in this repository broke some of them.
+
+| Decision | Why |
+|---|---|
+| The rules that hold on every platform are a program, `hack/tracker-check`. It speaks only the contract. | A rule that a program checks is kept. It needs nothing of the platform but the settings and the token that Rampart would send. |
+| It has three steps: without a platform, signed in without changing anything, and with one ticket from open to closed. | A container can be tried before there is an account, and nobody gets a ticket without asking for it. |
+| A call that is not there is named with what is missing because of it. It is no fault. | The contract lets a container leave calls out. |
+| What Rampart would leave out of a screen without a word is a fault here. The limits are in one place, `internal/domain`, for both. | The author sees a button that is missing and cannot know why. |
+| It presses only buttons that must be refused: one that does not exist, and rows that do not exist. | What a button does is not known here, and it can be anything. |
+| `find_ticket`, `poll` and `assign` are in `capabilities` exactly when the calls are there. | Rampart offers a person what is named (D292). A name that is missing hides what works. |
+| It goes on after a fault, except when the sign-in does not work. No secret is in what it prints. | One run tells everything. The output stands in the public log of a CI. |
+| It runs from a checkout of Rampart, and is not copied into the containers. | A copy grows old. Both containers are compared with the main branch already. |
+| Jira and GitHub are the two containers that are kept. The one for GitLab, which 58 planned, is dropped. | Decision of the owner. Somebody who needs another platform has the guide, the example and this test. |
+
+**Found on the way.** The example container took any token and an empty webhook secret, expected its token under a name that Rampart does not send, and could not say how its tickets are. It passes the test now.
+
+**Limits.** It cannot see whether a `@name` calls a stranger, whether a public project is refused, or whether an account that was found is the right one. The containers test that themselves.
+
+No migration.
