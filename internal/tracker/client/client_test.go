@@ -166,7 +166,7 @@ func TestTrackerClient_FullContractAndProbe(t *testing.T) {
 		t.Fatalf("ParseWebhook: %+v err=%v", wh, err)
 	}
 
-	polled, err := c.PollStates(ctx, target, []string{"SEC-42"})
+	polled, err := c.PollStates(ctx, target, []string{"SEC-42"}, map[string]string{"SEC-42": "10042"})
 	if err != nil || len(polled.GetStates()) != 1 || !polled.GetStates()[0].GetClosed() {
 		t.Fatalf("PollStates: %+v err=%v", polled, err)
 	}

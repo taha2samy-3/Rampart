@@ -197,8 +197,10 @@ func (s *PostgresStore) StopTrackers(ctx context.Context, tenantID uuid.UUID) er
 
 func (s *PostgresStore) TidyTickets(ctx context.Context, tenantID uuid.UUID, connector string, now time.Time) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE ticket t SET held = FALSE, `+clearSync+`
-			WHERE t.tenant_id = $1 AND t.connector = $2 AND (t.held OR t.sync_for <> '') AND NOT `+ticketOff+` AND NOT `+ticketLost, tenantID, connector); err != nil {
+		// 'back' is over too: the finding was closed before the ticket was opened again.
+		if _, err := tx.Exec(ctx, `UPDATE ticket t SET held = FALSE, `+clearSync+`, answer = CASE t.answer WHEN 'back' THEN '' ELSE t.answer END,
+				answer_note = CASE t.answer WHEN 'back' THEN '' ELSE t.answer_note END, sent_back = CASE t.answer WHEN 'back' THEN 0 ELSE t.sent_back END
+			WHERE t.tenant_id = $1 AND t.connector = $2 AND (t.held OR t.sync_for <> '' OR t.answer = 'back') AND NOT `+ticketOff+` AND NOT `+ticketLost, tenantID, connector); err != nil {
 			return err
 		}
 		// A ticket that was given up after the tracker was asked may exist all the same: the outbox looks once more before it lets go.
@@ -215,12 +217,11 @@ func (s *PostgresStore) TidyTickets(ctx context.Context, tenantID uuid.UUID, con
 func (s *PostgresStore) ListTicketWork(ctx context.Context, tenantID uuid.UUID, connector string, now time.Time, limit int) ([]domain.TicketWork, error) {
 	var out []domain.TicketWork
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT w.*, ARRAY(SELECT tf.finding_id FROM ticket_finding tf WHERE tf.tenant_id = $1 AND tf.ticket_id = w.id ORDER BY tf.finding_id),
-				ARRAY(SELECT f.state FROM ticket_finding tf JOIN finding f ON f.tenant_id = tf.tenant_id AND f.id = tf.finding_id
-					WHERE tf.tenant_id = $1 AND tf.ticket_id = w.id ORDER BY tf.finding_id)
+		rows, err := tx.Query(ctx, `SELECT w.*, `+ticketFindings+`
 			FROM (SELECT t.id, t.external_ref, t.url, CASE t.state WHEN 'open' THEN 'closed' ELSE 'open' END AS want, `+ticketLost+` AS lost,
+					CASE t.answer WHEN 'back' THEN t.answer_note ELSE '' END AS why,
 					t.sync_for, t.sync_attempts, t.sync_next_at, t.sync_error, t.sync_told, t.sync_called, t.sync_given_up
-				FROM ticket t WHERE t.tenant_id = $1 AND t.connector = $2 AND NOT t.held AND (`+ticketOff+` OR `+ticketLost+`)
+				FROM ticket t WHERE t.tenant_id = $1 AND t.connector = $2 AND NOT t.held AND NOT `+ticketSeenRight+` AND (`+ticketOff+` OR `+ticketLost+`)
 				  AND (t.sync_for = t.state OR NOT t.sync_given_up AND (t.sync_next_at IS NULL OR t.sync_next_at <= $3))
 				ORDER BY t.sync_next_at NULLS FIRST, t.updated_at LIMIT $4) w`, tenantID, connector, now, limit)
 		if err != nil {
@@ -231,15 +232,11 @@ func (s *PostgresStore) ListTicketWork(ctx context.Context, tenantID uuid.UUID, 
 			w := domain.TicketWork{TenantID: tenantID, Connector: connector}
 			var ids []uuid.UUID
 			var states []string
-			if err := rows.Scan(&w.ID, &w.Ref, &w.URL, &w.Want, &w.Lost, &w.Sync.For, &w.Sync.Attempts, &w.Sync.NextAt, &w.Sync.Error, &w.Sync.Told,
+			if err := rows.Scan(&w.ID, &w.Ref, &w.URL, &w.Want, &w.Lost, &w.Why, &w.Sync.For, &w.Sync.Attempts, &w.Sync.NextAt, &w.Sync.Error, &w.Sync.Told,
 				&w.Sync.Called, &w.Sync.GivenUp, &ids, &states); err != nil {
 				return err
 			}
-			for i, id := range ids {
-				if i < len(states) {
-					w.Findings = append(w.Findings, domain.TicketFinding{ID: id, State: domain.FindingState(states[i])})
-				}
-			}
+			w.Findings = findingsOf(ids, states)
 			if w.Sync.For != w.Want { // what was tried was about the other state
 				w.Sync = domain.TicketSync{For: w.Want}
 			}
@@ -266,6 +263,10 @@ func (s *PostgresStore) ReplaceTicket(ctx context.Context, tenantID, oldID uuid.
 			VALUES ($1, $2, $3, $4, $5, 'open', NOW(), NOW())
 			ON CONFLICT (tenant_id, connector, external_ref) DO UPDATE SET url = EXCLUDED.url, state = 'open', updated_at = NOW()
 			RETURNING id`, id, tenantID, connector, ref, url).Scan(&id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE ticket n SET sent_back = o.sent_back FROM ticket o WHERE n.tenant_id = $1 AND n.id = $2 AND o.tenant_id = $1 AND o.id = $3`,
+			tenantID, id, oldID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO ticket_finding (tenant_id, ticket_id, finding_id)
@@ -357,6 +358,7 @@ func (s *PostgresStore) ListTrackerStates(ctx context.Context, tenantID uuid.UUI
 	var out []domain.TrackerState
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT s.connector, s.active, s.band, s.started_at, s.health, s.message, s.since, s.tries, s.next_try_at,
+				s.last_read_at, s.cannot_read, s.last_hook_at, s.hook_error, s.hook_error_at,
 				(SELECT COUNT(*) FROM ticket t WHERE t.tenant_id = s.tenant_id AND t.connector = s.connector AND t.held),
 				CASE WHEN s.active THEN (SELECT COUNT(*) FROM action_ledger a JOIN finding f ON f.tenant_id = a.tenant_id AND f.id = a.finding_id
 					WHERE a.tenant_id = s.tenant_id AND a.action = $2 AND a.status = 'skipped' AND a.last_error IS DISTINCT FROM $3 AND f.state IN `+activeStates+`) ELSE 0 END
@@ -368,7 +370,7 @@ func (s *PostgresStore) ListTrackerStates(ctx context.Context, tenantID uuid.UUI
 		for rows.Next() {
 			var t domain.TrackerState
 			if err := rows.Scan(&t.Connector, &t.Active, &t.Band, &t.StartedAt, &t.Health.State, &t.Health.Message, &t.Health.Since, &t.Health.Tries,
-				&t.Health.NextTryAt, &t.Held, &t.Before); err != nil {
+				&t.Health.NextTryAt, &t.LastReadAt, &t.CannotRead, &t.LastHookAt, &t.HookError, &t.HookErrorAt, &t.Held, &t.Before); err != nil {
 				return err
 			}
 			out = append(out, t)
@@ -381,7 +383,7 @@ func (s *PostgresStore) ListTrackerStates(ctx context.Context, tenantID uuid.UUI
 func (s *PostgresStore) DecideHeldTickets(ctx context.Context, tenantID uuid.UUID, connector string, follow bool) (int, error) {
 	n := 0
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE ticket SET held = FALSE, state = CASE WHEN $3 THEN state ELSE 'kept' END, updated_at = NOW()
+		tag, err := tx.Exec(ctx, `UPDATE ticket SET held = FALSE, state = CASE WHEN $3 THEN state ELSE 'kept' END, read_due = NULL, updated_at = NOW()
 			WHERE tenant_id = $1 AND connector = $2 AND held`, tenantID, connector, follow)
 		n = int(tag.RowsAffected())
 		return err

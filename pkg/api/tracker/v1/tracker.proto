@@ -35,10 +35,13 @@ service TrackerService {
   // Reopen opens a closed ticket again. A container that answers UNIMPLEMENTED gets a new ticket instead (D281).
   rpc Reopen(ReopenRequest) returns (ReopenResponse);
 
-  // ParseWebhook verifies vendor webhook signatures and normalizes inbound payloads.
+  // ParseWebhook proves that a message came from the platform and says which ticket it is about. Rampart does not act on the rest of the
+  // answer: it reads that ticket again with PollStates (D287).
   rpc ParseWebhook(ParseWebhookRequest) returns (ParseWebhookResponse);
 
-  // PollStates fetches current ticket states for trackers that poll instead of using webhooks.
+  // PollStates says how these tickets are now. Rampart reads the open ones every quarter of an hour and closed ones once a day, and one at once
+  // when a webhook names it. This is how what people do on the platform reaches the finding (D287). A container that answers UNIMPLEMENTED
+  // opens and closes tickets, and nothing comes back from it.
   rpc PollStates(PollStatesRequest) returns (PollStatesResponse);
 
   // Describe tells what the screen of this platform holds. It is data and never a page: Rampart draws it, and Rampart alone stores what is
@@ -236,14 +239,27 @@ message ParseWebhookResponse {
 message PollStatesRequest {
   TargetContext target = 1;
   repeated string ticket_refs = 2;
+  // The platform's own id of these tickets, by ticket_ref, where an earlier answer gave one. It finds a ticket whose key changed (D287).
+  map<string, string> platform_ids = 3;
 }
 
 message PolledTicketState {
-  string ticket_ref = 1;
-  string external_status = 2;
+  string ticket_ref = 1; // as it was asked for
+  string external_status = 2; // the name of the status on the platform, for people
   bool closed = 3;
-  string resolution = 4;
+  string resolution = 4; // why it is closed, in the words of the platform
   string updated_at_rfc3339 = 5;
+  // D287:
+  string category = 6; // "todo", "doing" or "done". Empty: closed decides
+  // Why it is done, in the words of Rampart: "fixed", "wont_do", "false_positive", "not_affected", "duplicate" or "other". Empty is "other".
+  // "wont_do" asks for an acceptance of the risk. "false_positive" and "not_affected" ask a person to look. After the others a scan decides.
+  string reason = 7;
+  string assignee_name = 8;
+  string closed_by_name = 9; // where the platform tells it
+  bool missing = 10;         // it is not there, or this token cannot see it. Only when the platform says so: a call that fails is an error
+  string platform_id = 11;   // stays the same when the ticket moves
+  string current_ref = 12;   // the key it has now, when that is not ticket_ref
+  string ticket_url = 13;
 }
 
 message PollStatesResponse {

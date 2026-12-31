@@ -468,7 +468,10 @@ func (a *API) handleListTicketTrackers(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusInternalServerError, "internal", "Could not list ticket trackers")
 			return
 		}
-		items = append(items, found...)
+		for _, t := range found {
+			t.Status.WebhookURL = t.WebhookPath()
+			items = append(items, t)
+		}
 	}
 	if st, ok := a.store.(store.TrackerStates); ok {
 		found, err := st.ListTrackerStates(r.Context(), tenantID)

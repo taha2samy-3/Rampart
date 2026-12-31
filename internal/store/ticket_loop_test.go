@@ -27,6 +27,7 @@ type loopTenant struct {
 	shop     uuid.UUID
 	asset    uuid.UUID
 	now      time.Time
+	owner    *pgx.Conn
 }
 
 func newLoopTenant(t *testing.T, ctx context.Context, app, sys *store.PostgresStore) *loopTenant {
@@ -175,12 +176,62 @@ func (b pgBackend) Save(ctx context.Context, f *domain.Finding) error {
 	if err := b.app.UpsertFindings(ctx, b.id, []*domain.Finding{f}); err != nil {
 		return err
 	}
+	if f.State.IsActive() {
+		b.scanned(f, f.LastSeen, "sarif")
+	}
 	_, err := workflow.RequestTickets(ctx, b.app, b.id, []*domain.Finding{f}, b.now)
 	return err
 }
 
 func (b pgBackend) Tickets(ctx context.Context, finding uuid.UUID) ([]*domain.Ticket, error) {
 	return b.app.TicketsOfFinding(ctx, b.id, finding)
+}
+
+func (b pgBackend) State(ctx context.Context, finding uuid.UUID) (domain.FindingState, error) {
+	f, _, err := b.app.GetFinding(ctx, b.id, finding)
+	if err != nil {
+		return "", err
+	}
+	return f.State, nil
+}
+
+func (b pgBackend) Clock(now time.Time) { b.now = now }
+
+func (b pgBackend) Acceptances() connectors.AcceptanceRequester { return b }
+
+// Request is what the server does. The acceptance gets the time of the simulation, which goes on faster than that of the database.
+func (b pgBackend) Request(ctx context.Context, tenant uuid.UUID, requester string, req domain.RiskAcceptanceRequest) (*workflow.Outcome, error) {
+	out, err := workflow.New(b.sys).Request(ctx, tenant, requester, req)
+	if err == nil {
+		b.exec(`UPDATE risk_acceptance SET created_at = $2 WHERE id = $1`, out.Acceptance.ID, b.now)
+	}
+	return out, err
+}
+
+// exec changes the database as its owner.
+func (l *loopTenant) exec(q string, args ...any) {
+	l.t.Helper()
+	if l.owner == nil {
+		direct, _ := getTestPostgresURLs(l.t)
+		c, err := pgx.Connect(l.ctx, direct)
+		l.must(err)
+		l.owner = c
+		l.t.Cleanup(func() { _ = c.Close(context.Background()) })
+	}
+	_, err := l.owner.Exec(l.ctx, q, args...)
+	l.must(err)
+}
+
+// scanned is a report of this format that has the finding.
+func (l *loopTenant) scanned(f *domain.Finding, at time.Time, format string) {
+	l.t.Helper()
+	run := uuid.New()
+	l.exec(`INSERT INTO ingest_run (id, tenant_id, application_id, asset_id, track, scanner_family, format, status, created_at) VALUES ($1, $2, $3, $4, 'main', 's', $5, 'completed', $6)`,
+		run, l.id, l.shop, l.asset, format, at)
+	l.exec(`INSERT INTO occurrence (id, tenant_id, finding_id, ingest_run_id, occurrence_key, asset_id, track, scanner_family, scanner_name, tool_severity, location, last_seen)
+		VALUES (gen_random_uuid(), $1, $2, $3, 'k', $4, 'main', 's', 's', 'high', '{}', $5)
+		ON CONFLICT (tenant_id, finding_id, scan_source_id, occurrence_key) DO UPDATE SET last_seen = EXCLUDED.last_seen, ingest_run_id = EXCLUDED.ingest_run_id, present = TRUE`,
+		l.id, f.ID, run, l.asset, at)
 }
 
 // The simulation of docs/58 section 7 with the real queries: tokens end, the platform goes down, answers are lost, findings are fixed and come

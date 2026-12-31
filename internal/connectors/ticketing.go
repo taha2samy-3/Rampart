@@ -16,6 +16,7 @@ import (
 	"rampart/internal/schedule"
 	"rampart/internal/store"
 	"rampart/internal/telemetry"
+	"rampart/internal/workflow"
 )
 
 // trackerQuiet is how long a tracker may give no answer before the tenant is told. A restart of the platform is not worth a message.
@@ -26,6 +27,8 @@ const trackerQuiet = 15 * time.Minute
 type Ticketing struct {
 	st    any // what each part needs is asked of it
 	loop  store.TicketLoop
+	reads store.TicketReadings
+	ask   AcceptanceRequester
 	tr    domain.TrackerResolver
 	log   *slog.Logger
 	print map[uuid.UUID]string // the settings of each tenant's tracker, as last seen
@@ -35,11 +38,23 @@ type Ticketing struct {
 func NewTicketing(st any, tr domain.TrackerResolver, log *slog.Logger) *Ticketing {
 	k := &Ticketing{st: st, tr: tr, log: log, print: map[uuid.UUID]string{}}
 	k.loop, _ = st.(store.TicketLoop)
+	k.reads, _ = st.(store.TicketReadings)
+	return k
+}
+
+// AcceptanceRequester asks for an acceptance of a risk, as a person would (D27).
+type AcceptanceRequester interface {
+	Request(ctx context.Context, tenantID uuid.UUID, requester string, req domain.RiskAcceptanceRequest) (*workflow.Outcome, error)
+}
+
+// SetAcceptances says who is asked when a ticket is closed as "won't do". Without it a person of the tenant is told instead.
+func (k *Ticketing) SetAcceptances(a AcceptanceRequester) *Ticketing {
+	k.ask = a
 	return k
 }
 
 // PassResult counts what one pass did.
-type PassResult struct{ Opened, Closed, Reopened, Failed int }
+type PassResult struct{ Opened, Closed, Reopened, Failed, Read int }
 
 // Pass looks at every tenant once.
 func (k *Ticketing) Pass(ctx context.Context, now time.Time) PassResult {
@@ -77,7 +92,10 @@ func (k *Ticketing) Pass(ctx context.Context, now time.Time) PassResult {
 		if ctx.Err() != nil {
 			return r
 		}
-		c, o, f := p.session(ctx, t).follow(ctx)
+		s := p.session(ctx, t)
+		r.Read += s.read(ctx) // before the others: what a person did meanwhile counts
+		s.answer(ctx)
+		c, o, f := s.follow(ctx)
 		r.Closed, r.Reopened, r.Failed = r.Closed+c, r.Reopened+o, r.Failed+f
 	}
 	return r
@@ -519,7 +537,7 @@ func (s *ticketSession) reopenTicket(ctx context.Context, w domain.TicketWork) b
 	if !ok || w.Sync.Called {
 		return s.replaceTicket(ctx, w)
 	}
-	why := openBecause(w.Findings)
+	why := reopenBecause(w)
 	if gone, stop := s.tell(ctx, &w, why); gone || stop {
 		return false
 	}
@@ -586,7 +604,7 @@ func (s *ticketSession) replaceTicket(ctx context.Context, w domain.TicketWork) 
 		if len(open) > 1 {
 			issue = *GroupIssue(&domain.FindingGroup{Name: "Open again"}, open)
 		}
-		issue.Description = strings.TrimSpace(fmt.Sprintf("This goes on from %s, which was closed and cannot be opened again from Rampart. %s\n\n%s", strings.TrimSpace(w.Ref+" "+w.URL), openBecause(w.Findings), issue.Description))
+		issue.Description = strings.TrimSpace(fmt.Sprintf("This goes on from %s, which was closed and cannot be opened again from Rampart. %s\n\n%s", strings.TrimSpace(w.Ref+" "+w.URL), reopenBecause(w), issue.Description))
 		w.Sync.Called = true
 		if !s.save(ctx, w) {
 			return false
@@ -690,8 +708,12 @@ func (s *ticketSession) syncRetry(ctx context.Context, w domain.TicketWork, err 
 
 func (s *ticketSession) missing(ctx context.Context, w domain.TicketWork) {
 	if s.setState(ctx, w, domain.TicketMissing) {
-		s.record(ctx, w, "ticket_missing", "find_ticket", fmt.Sprintf("Ticket %s is not there any more, or the token cannot see it. No other one is opened by itself", w.Ref))
+		s.missingNoted(ctx, w)
 	}
+}
+
+func (s *ticketSession) missingNoted(ctx context.Context, w domain.TicketWork) {
+	s.record(ctx, w, "ticket_missing", "find_ticket", fmt.Sprintf("Ticket %s is not there any more, or the token cannot see it. No other one is opened by itself", w.Ref))
 }
 
 func (s *ticketSession) save(ctx context.Context, w domain.TicketWork) bool {
@@ -761,7 +783,15 @@ func closedBecause(fs []domain.TicketFinding) string {
 	return fmt.Sprintf("All %d findings of this ticket are closed in Rampart: %s.", len(fs), strings.Join(parts, ", "))
 }
 
-// openBecause is the comment on a ticket that is opened again.
+// reopenBecause is openBecause, unless the ticket is sent back to the person who closed it.
+func reopenBecause(w domain.TicketWork) string {
+	if w.Why != "" {
+		return w.Why
+	}
+	return openBecause(w.Findings)
+}
+
+// openBecause is the comment on a ticket whose finding came back.
 func openBecause(fs []domain.TicketFinding) string {
 	open := len(slices.DeleteFunc(slices.Clone(fs), func(f domain.TicketFinding) bool { return !f.State.IsActive() }))
 	if len(fs) <= 1 {

@@ -1210,19 +1210,6 @@ func (m *MemoryStore) GetConnector(ctx context.Context, tenantID uuid.UUID, name
 	return &cp, nil
 }
 
-// GetConnectorByID finds a connector by its id alone (inbound webhooks, D78).
-func (m *MemoryStore) GetConnectorByID(ctx context.Context, id uuid.UUID) (*domain.Connector, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	for _, c := range m.connectors {
-		if id != uuid.Nil && c.ID == id {
-			cp := *c
-			return &cp, nil
-		}
-	}
-	return nil, store.ErrConnectorNotFound
-}
-
 func (m *MemoryStore) ListConnectors(ctx context.Context, tenantID uuid.UUID, connType ...domain.ConnectorType) ([]domain.Connector, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -2681,10 +2668,6 @@ func (m *MemoryStore) SetTicketState(ctx context.Context, tenantID, ticketID uui
 
 func (m *MemoryStore) CountTicketsCreatedSince(ctx context.Context, tenantID uuid.UUID, connector string, since time.Time) (int, error) {
 	return 0, nil
-}
-
-func (m *MemoryStore) RecordWebhookDelivery(ctx context.Context, tenantID uuid.UUID, connector, deliveryID string, expiresAt time.Time) (bool, error) {
-	return true, nil
 }
 
 func (m *MemoryStore) GetScanSourceIngestionPolicy(ctx context.Context, tenantID, sourceID uuid.UUID) (*domain.IngestionPolicy, error) {

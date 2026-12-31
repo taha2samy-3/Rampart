@@ -228,24 +228,16 @@ func (s *ticketSession) retryTicket(ctx context.Context, st TicketStore, w store
 }
 
 // RunTicketSweeper opens due tickets and keeps the opened ones as they should be, every interval. One replica works at a time (an advisory lock).
-func RunTicketSweeper(ctx context.Context, st TicketStore, tr domain.TrackerResolver, pool *pgxpool.Pool, interval time.Duration, log *slog.Logger) {
-	k := NewTicketing(st, tr, log)
+func RunTicketSweeper(ctx context.Context, st TicketStore, tr domain.TrackerResolver, ask AcceptanceRequester, pool *pgxpool.Pool, interval time.Duration, log *slog.Logger) {
+	k := NewTicketing(st, tr, log).SetAcceptances(ask)
 	t := schedule.Task{ID: schedule.Tickets, Lock: 0x52414d50_5449434b, Every: interval, Pool: pool, Log: log} // "RAMPTICK"
 	t.Loop(ctx, func(ctx context.Context) {
 		if r := k.Pass(ctx, time.Now().UTC()); r != (PassResult{}) {
-			log.Info("tickets processed", "opened", r.Opened, "closed", r.Closed, "reopened", r.Reopened, "failed", r.Failed)
+			log.Info("tickets processed", "opened", r.Opened, "closed", r.Closed, "reopened", r.Reopened, "failed", r.Failed, "read", r.Read)
 		}
 	})
 }
 
 type notificationCreator interface {
 	CreateNotification(ctx context.Context, tenantID uuid.UUID, n *domain.Notification) error
-}
-
-// StoreTenantNotifier writes an in-app notification to the tenant (docs/16 D45).
-type StoreTenantNotifier struct{ S notificationCreator }
-
-// NotifyTenant implements TenantNotifier.
-func (n StoreTenantNotifier) NotifyTenant(ctx context.Context, tenantID uuid.UUID, title, body, link string) error {
-	return n.S.CreateNotification(ctx, tenantID, &domain.Notification{Kind: "ticket_resolved", Title: title, Body: body, Link: link, CreatedAt: time.Now().UTC()})
 }

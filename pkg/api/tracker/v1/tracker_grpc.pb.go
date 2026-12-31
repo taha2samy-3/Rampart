@@ -63,9 +63,12 @@ type TrackerServiceClient interface {
 	Close(ctx context.Context, in *CloseRequest, opts ...grpc.CallOption) (*CloseResponse, error)
 	// Reopen opens a closed ticket again. A container that answers UNIMPLEMENTED gets a new ticket instead (D281).
 	Reopen(ctx context.Context, in *ReopenRequest, opts ...grpc.CallOption) (*ReopenResponse, error)
-	// ParseWebhook verifies vendor webhook signatures and normalizes inbound payloads.
+	// ParseWebhook proves that a message came from the platform and says which ticket it is about. Rampart does not act on the rest of the
+	// answer: it reads that ticket again with PollStates (D287).
 	ParseWebhook(ctx context.Context, in *ParseWebhookRequest, opts ...grpc.CallOption) (*ParseWebhookResponse, error)
-	// PollStates fetches current ticket states for trackers that poll instead of using webhooks.
+	// PollStates says how these tickets are now. Rampart reads the open ones every quarter of an hour and closed ones once a day, and one at once
+	// when a webhook names it. This is how what people do on the platform reaches the finding (D287). A container that answers UNIMPLEMENTED
+	// opens and closes tickets, and nothing comes back from it.
 	PollStates(ctx context.Context, in *PollStatesRequest, opts ...grpc.CallOption) (*PollStatesResponse, error)
 	// Describe tells what the screen of this platform holds. It is data and never a page: Rampart draws it, and Rampart alone stores what is
 	// chosen on it. A container that answers UNIMPLEMENTED has no screen and works as before (D282).
@@ -266,9 +269,12 @@ type TrackerServiceServer interface {
 	Close(context.Context, *CloseRequest) (*CloseResponse, error)
 	// Reopen opens a closed ticket again. A container that answers UNIMPLEMENTED gets a new ticket instead (D281).
 	Reopen(context.Context, *ReopenRequest) (*ReopenResponse, error)
-	// ParseWebhook verifies vendor webhook signatures and normalizes inbound payloads.
+	// ParseWebhook proves that a message came from the platform and says which ticket it is about. Rampart does not act on the rest of the
+	// answer: it reads that ticket again with PollStates (D287).
 	ParseWebhook(context.Context, *ParseWebhookRequest) (*ParseWebhookResponse, error)
-	// PollStates fetches current ticket states for trackers that poll instead of using webhooks.
+	// PollStates says how these tickets are now. Rampart reads the open ones every quarter of an hour and closed ones once a day, and one at once
+	// when a webhook names it. This is how what people do on the platform reaches the finding (D287). A container that answers UNIMPLEMENTED
+	// opens and closes tickets, and nothing comes back from it.
 	PollStates(context.Context, *PollStatesRequest) (*PollStatesResponse, error)
 	// Describe tells what the screen of this platform holds. It is data and never a page: Rampart draws it, and Rampart alone stores what is
 	// chosen on it. A container that answers UNIMPLEMENTED has no screen and works as before (D282).

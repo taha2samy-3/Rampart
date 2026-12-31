@@ -425,26 +425,17 @@ func (r *Runner) Run(ctx context.Context) error {
 		queryAPI.SetAnalysisDispatcher(analysisSvc)
 	}
 
-	// Inbound signed webhooks for ticket updates & resolution requests (D27, Milestone 3.2)
-	wfService := workflow.New(storeBackend)
-	wfService.SetScorer(scorer)
-	wfService.SetNotificationRouter(notifRouter)
-	inboundHandler := connectors.NewInboundWebhookHandler(storeBackend, wfService, secretResolver).
-		WithSettings(storeBackend).WithLogger(r.logger).WithRateLimit(r.cfg.Limits.WebhookPerMinute).
-		WithTrackerConnections(trackerResolver.Connections()) // docs/51 step 1.4: no dial per webhook
-	if pgStore != nil { // a ticket is tied to its finding by the outbox, which only PostgreSQL has
-		inboundHandler.WithTicketVerifier(pgStore).WithNotifier(connectors.StoreTenantNotifier{S: pgStore})
-	}
-	if ts, ok := storeBackend.(domain.TrackerStore); ok {
-		inboundHandler.WithTrackerStore(ts)
-	}
 	// The ticket sweeper reads the pending tickets of every tenant, which row-level security allows only the system
 	// role. Without it the application role would see no rows at all and every ticket would wait for ever, so it is
 	// not started, and the log says why. The advisory lock the sweeper takes needs the system pool as well: without
 	// one, two replicas could open the same ticket.
 	if pgStore != nil {
 		if sysStore != nil {
-			go connectors.RunTicketSweeper(ctx, sysStore, trackerResolver, sysStore.Pool(), time.Minute, r.logger)
+			// A ticket that a person closes as "won't do" asks for an acceptance, which follows the tenant's approval (D27, D287).
+			acceptances := workflow.New(sysStore)
+			acceptances.SetScorer(scorer)
+			acceptances.SetNotificationRouter(notifRouter)
+			go connectors.RunTicketSweeper(ctx, sysStore, trackerResolver, acceptances, sysStore.Pool(), time.Minute, r.logger)
 			scheduled = append(scheduled, schedule.Tickets)
 			stopObserving, err := telemetry.ObserveTickets(sysStore.TicketBacklog)
 			if err != nil {
@@ -618,10 +609,10 @@ func (r *Runner) Run(ctx context.Context) error {
 	if isAll || contains(targetList, "ingest-gateway") {
 		r.logger.Info("mounting ingest-gateway routes on /ingest/v1 and /hooks")
 		gw.RegisterRoutes(mux)
-		// Public callbacks live under /hooks on the write path (docs/04, 11, 15; D78), addressed by the connector id.
-		mux.Handle("POST /hooks/jira/{id}", inboundHandler)
-		mux.Handle("POST /hooks/github/{id}", inboundHandler)
-
+		// Public callbacks live under /hooks on the write path (docs/04, 11, 15; D78), addressed by the id of the tracker (D287).
+		if pgStore != nil {
+			mux.Handle("POST "+domain.TrackerHookPath("{id}"), connectors.NewTrackerWebhook(pgStore, trackerResolver, r.cfg.Limits.WebhookPerMinute, r.logger))
+		}
 	}
 
 	if isAll || contains(targetList, "query-api") {

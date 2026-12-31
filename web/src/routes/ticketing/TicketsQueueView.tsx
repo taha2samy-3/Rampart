@@ -6,8 +6,24 @@ import { listTickets, qk, retryTicket, toProblem } from '@/api';
 import { useAccess } from '@/app/useAccess';
 import { BAND_LABEL, Button, EmptyState, ProblemMessage, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import type { Band } from '@/lib/band';
+import type { TicketSummary } from '@/api/types';
 import { absoluteDateTime } from '@/lib/format';
 import { externalURL } from '@/lib/nav';
+
+/** How the ticket stands on its platform, in the words of that platform, and who has it. */
+function There({ row }: { row: TicketSummary }) {
+  const { t } = useTranslation();
+  if (!row.seen) return <>{t('ticketing.there.notRead')}</>;
+  const reason = row.seen === 'done' && row.seen_reason && row.seen_reason !== 'other' ? t(`ticketing.there.reason.${row.seen_reason}`, { defaultValue: '' }) : '';
+  return (
+    <span title={row.seen_at && t('ticketing.there.readAt', { at: absoluteDateTime(row.seen_at) })}>
+      <span className="text-ink">{row.seen_status || t(`ticketing.there.${row.seen}`)}</span>
+      {reason && `, ${reason}`}
+      {row.seen === 'done' && row.seen_by && <span className="block">{t('ticketing.there.closedBy', { who: row.seen_by })}</span>}
+      {row.seen !== 'done' && <span className="block">{row.assignee ? t('ticketing.there.has', { who: row.assignee }) : t('ticketing.there.nobody')}</span>}
+    </span>
+  );
+}
 
 export function TicketsQueueView() {
   const { t } = useTranslation();
@@ -118,12 +134,13 @@ export function TicketsQueueView() {
           <p className="m-0 text-15 text-ink-2">{t('ticketing.openedEmpty')}</p>
         ) : (
           <Table stack aria-label={t('ticketing.openedTable')}>
-            <colgroup><col /><col /><col className="w-[260px]" /><col className="w-[92px]" /><col className="w-[194px]" /></colgroup>
+            <colgroup><col className="w-[120px]" /><col /><col className="w-[260px]" /><col className="w-[230px]" /><col className="w-[92px]" /><col className="w-[194px]" /></colgroup>
             <THead>
               <Tr>
                 <Th>{t('ticketing.colTicket')}</Th>
                 <Th>{t('ticketing.colConnection')}</Th>
                 <Th>{t('ticketing.colState')}</Th>
+                <Th>{t('ticketing.colThere')}</Th>
                 <Th align="end">{t('ticketing.colFindings')}</Th>
                 <Th>{t('ticketing.colUpdated')}</Th>
               </Tr>
@@ -147,7 +164,10 @@ export function TicketsQueueView() {
                     {t(`ticketing.ticket.${row.wanted ? (row.given_up ? 'stuck' : 'changing') : 'is'}_${row.wanted || row.state}`, { defaultValue: row.state })}
                     {row.error && <span className={`block break-words ${row.given_up ? 'text-critical' : ''}`}>{row.error}</span>}
                     {row.held && <span className="block">{t('ticketing.ticket.held')}</span>}
+                    {row.answer && row.answer !== 'back' && <span className="block text-ink">{t(`ticketing.answer.${row.answer}`, { defaultValue: row.answer })}</span>}
+                    {row.answer_note && <span className="block break-words">{row.answer_note}</span>}
                   </Td>
+                  <Td className="whitespace-normal break-words py-1.5 text-14 text-ink-2"><There row={row} /></Td>
                   <Td align="end">{row.finding_count}</Td>
                   <Td className="text-14 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
                 </Tr>
