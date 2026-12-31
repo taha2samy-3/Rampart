@@ -267,5 +267,5 @@ func webLink(s string) string {
 
 // screenText makes one line of what a container says.
 func screenText(s string) string {
-	return truncateRunes(strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " "), domain.MaxScreenText)
+	return truncateRunes(domain.OneLine(s), domain.MaxScreenText)
 }

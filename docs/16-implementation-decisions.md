@@ -6607,13 +6607,26 @@ Migration 119 adds two columns to `tracker_state`.
 | It has three steps: without a platform, signed in without changing anything, and with one ticket from open to closed. | A container can be tried before there is an account, and nobody gets a ticket without asking for it. |
 | A call that is not there is named with what is missing because of it. It is no fault. | The contract lets a container leave calls out. |
 | What Rampart would leave out of a screen without a word is a fault here. The limits are in one place, `internal/domain`, for both. | The author sees a button that is missing and cannot know why. |
-| It presses only buttons that must be refused: one that does not exist, and rows that do not exist. | What a button does is not known here, and it can be anything. |
+| It presses only buttons that must be refused: one that does not exist, and rows that do not exist. It presses none at all without `-write`. | What a button does is not known here, and it can be anything. A container that is wrong may do it. |
 | `find_ticket`, `poll` and `assign` are in `capabilities` exactly when the calls are there. | Rampart offers a person what is named (D292). A name that is missing hides what works. |
 | It goes on after a fault, except when the sign-in does not work. No secret is in what it prints. | One run tells everything. The output stands in the public log of a CI. |
 | It runs from a checkout of Rampart, and is not copied into the containers. | A copy grows old. Both containers are compared with the main branch already. |
 | Jira and GitHub are the two containers that are kept. The one for GitLab, which 58 planned, is dropped. | Decision of the owner. Somebody who needs another platform has the guide, the example and this test. |
 
 **Found on the way.** The example container took any token and an empty webhook secret, expected its token under a name that Rampart does not send, and could not say how its tickets are. It passes the test now.
+
+**Corrected in review.**
+
+| Was | Is |
+|---|---|
+| A run without `-write` pressed buttons, and the button "that is not there" had a fixed name that a page could really have. | No button is pressed without `-write`, and the name is compared with those of the page. |
+| Secrets were taken out of the problem only, and only those of 8 characters or more. | They are taken out of everything that is printed, short ones and keys of many lines too. A short one accuses nobody, because it may be a part of any word. |
+| Every address was spoken to without TLS. | Only this machine is. Every other address needs a certificate that is trusted, or the one of `-ca`. |
+| The ticket stayed open after an address that was no link, an interrupt, a lost answer to `CreateIssue`, or a last `Close` that did nothing. | It is closed in all four, and read again. Where that does not work, the test says which ticket to close by hand. |
+| `category: done` without `closed` was a fault, and a missing ticket passed as open again. | A state is read as Rampart reads it: `missing`, then `category`, then `closed`. |
+| Without `Check`, nothing proved that the sign-in works. | `FindIssueByLabel` for a label that no ticket has proves it. |
+| Facts, columns and cells had no limit of length; calls that a person waits for had 30 seconds. | They have the limits of Rampart: 400 characters, and `domain.TrackerScreenTimeout`, 25 seconds. |
+| The example took a comment, a close and a reopen from anybody, made a ticket by closing it, linked tickets of any project, and its files did not hold the token that it wants. | It signs in for each call, answers 404, keeps to its projects, and its manifest has the Secret and the `TicketTracker`. |
 
 **Limits.** It cannot see whether a `@name` calls a stranger, whether a public project is refused, or whether an account that was found is the right one. The containers test that themselves.
 

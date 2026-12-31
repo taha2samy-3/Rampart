@@ -14,8 +14,10 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -96,21 +98,54 @@ type run struct {
 }
 
 func (t *run) skip(name, why string) {
-	t.results = append(t.results, Result{Name: name, Skipped: true, Note: why})
+	t.add(Result{Name: name, Skipped: true, Note: why})
 }
+
+// add keeps every secret out of what is printed, also a short one, and also where a container put it into the name of a page.
+func (t *run) add(r Result) {
+	secrets := []string{}
+	for _, s := range append(slices.Collect(maps.Values(t.o.Secrets)), t.wrong) {
+		quoted := strconv.Quote(s) // as %q writes it: a key has more than one line
+		for _, form := range []string{s, strings.TrimSpace(s), quoted[1 : len(quoted)-1]} {
+			if form != "" {
+				secrets = append(secrets, form)
+			}
+		}
+	}
+	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) }) // one may hold another
+	pairs := []string{}
+	for _, s := range secrets {
+		pairs = append(pairs, s, "[secret]")
+		// Rampart shows these texts to people. A short secret may be a part of any word, so it accuses nobody.
+		if len(s) >= 8 && strings.Contains(r.Name+"\n"+r.Problem, s) && !strings.HasPrefix(r.Problem, secretTold) {
+			r.Problem = secretTold + orElse(r.Problem, "in the name of this check")
+		}
+	}
+	clean := strings.NewReplacer(pairs...)
+	r.Name, r.Note = domain.OneLine(clean.Replace(r.Name)), domain.OneLine(clean.Replace(r.Note))
+	if told, is := strings.CutPrefix(r.Problem, secretTold); is {
+		r.Problem = secretTold + domain.OneLine(clean.Replace(told))
+	} else {
+		r.Problem = domain.OneLine(clean.Replace(r.Problem))
+	}
+	t.results = append(t.results, r)
+}
+
+const secretTold = "a secret is in the answer: "
 
 // check notes one thing. problem is empty when all is well.
 func (t *run) check(name, problem string) bool {
-	for _, s := range append(slices.Collect(maps.Values(t.o.Secrets)), t.wrong) { // Rampart shows these texts to people
-		if len(s) >= 8 && strings.Contains(problem, s) {
-			problem = "a secret is in the answer: " + strings.ReplaceAll(problem, s, "[secret]")
-		}
-	}
-	t.results = append(t.results, Result{Name: name, Problem: problem})
-	return problem == ""
+	t.add(Result{Name: name, Problem: problem})
+	return t.results[len(t.results)-1].Problem == ""
 }
 
-func (t *run) soon() (context.Context, context.CancelFunc) {
+// soon gives a call the time that Rampart gives it. A person waits for some of them.
+func (t *run) soon(req any) (context.Context, context.CancelFunc) {
+	switch req.(type) {
+	case *trackerv1.DescribeRequest, *trackerv1.LookupRequest, *trackerv1.PreviewRequest, *trackerv1.ShowRequest, *trackerv1.ActRequest,
+		*trackerv1.FindTicketRequest, *trackerv1.AssignRequest:
+		return context.WithTimeout(t.ctx, domain.TrackerScreenTimeout)
+	}
 	return context.WithTimeout(t.ctx, callTimeout)
 }
 
@@ -135,7 +170,7 @@ type failure interface {
 
 // call makes one call. missing: the container does not have it. problem: it failed in one of the two ways.
 func call[Q, A any](t *run, f func(context.Context, Q, ...grpc.CallOption) (A, error), req Q) (res A, missing bool, problem string) {
-	ctx, done := t.soon()
+	ctx, done := t.soon(req)
 	defer done()
 	res, err := f(ctx, req)
 	if status.Code(err) == codes.Unimplemented {
@@ -178,7 +213,7 @@ func (t *run) container() {
 	h, missing, problem := call(t, t.c.HealthCheck, &trackerv1.HealthCheckRequest{})
 	t.check("HealthCheck says that it serves", all(problem, when(missing, "it is not there"), when(problem == "" && !missing && h.GetStatus() != trackerv1.HealthCheckResponse_SERVING, "it says %s", h.GetStatus())))
 
-	ctx, done := t.soon()
+	ctx, done := t.soon(nil)
 	g, err := t.health.Check(ctx, &healthpb.HealthCheckRequest{})
 	done()
 	t.check("the health service of gRPC serves, for the probes of Kubernetes", all(when(err != nil, "%v", err), when(err == nil && g.GetStatus() != healthpb.HealthCheckResponse_SERVING, "it says %s", g.GetStatus())))
@@ -248,20 +283,30 @@ func signatures(key string) map[string]string {
 
 // connection looks at the sign-in. False: it does not work.
 func (t *run) connection() bool {
-	res, missing, problem := call(t, t.c.Check, &trackerv1.CheckRequest{Target: t.target()})
-	if missing {
+	nobodys := func(target *trackerv1.TargetContext) *trackerv1.FindIssueByLabelRequest {
+		return &trackerv1.FindIssueByLabelRequest{Target: target, Label: "rampart-test-" + uuid.NewString(), Places: t.o.Places}
+	}
+	res, noCheck, problem := call(t, t.c.Check, &trackerv1.CheckRequest{Target: t.target()})
+	if !noCheck {
+		if !t.check("Check takes these settings", all(problem, when(problem == "" && !res.GetOk(), "it is not ok, and gives no error"))) {
+			return false
+		}
+	} else {
 		t.skip("Check takes these settings", "it has no Check, so Rampart looks for a ticket that does not exist instead")
-	} else if !t.check("Check takes these settings", all(problem, when(problem == "" && !res.GetOk(), "it is not ok, and gives no error"))) {
-		return false
+		name := "the sign-in works, by a look for a ticket that does not exist"
+		if res, missing, problem := call(t, t.c.FindIssueByLabel, nobodys(t.target())); missing {
+			t.skip(name, "it has no FindIssueByLabel either, so nobody knows before the first ticket whether the settings work")
+		} else if !t.check(name, all(problem, when(res.GetFound(), "it found %s", res.GetTicketId()))) {
+			return false
+		}
 	}
 
 	// A token that ended is about every ticket, and must never look like tickets that are gone.
 	bad := t.targetWithWrongToken()
-	if _, missing, _ := call(t, t.c.Check, &trackerv1.CheckRequest{Target: bad}); !missing {
-		res, _, problem := call(t, t.c.Check, &trackerv1.CheckRequest{Target: bad})
+	if res, missing, problem := call(t, t.c.Check, &trackerv1.CheckRequest{Target: bad}); !missing {
 		t.check("Check refuses a wrong token, for the whole tracker", refusal(res.GetError(), problem))
 	}
-	if res, missing, problem := call(t, t.c.FindIssueByLabel, &trackerv1.FindIssueByLabelRequest{Target: bad, Label: "rampart-test-" + uuid.NewString(), Places: t.o.Places}); !missing {
+	if res, missing, problem := call(t, t.c.FindIssueByLabel, nobodys(bad)); !missing {
 		t.check("FindIssueByLabel with a wrong token is an error, and not \"there is none\"", refusal(res.GetError(), problem))
 	}
 	if res, missing, problem := call(t, t.c.FindTicket, &trackerv1.FindTicketRequest{Target: t.target(), Text: "https://tracker.invalid/browse/SEC-1", Places: t.o.Places}); !missing {
@@ -297,7 +342,8 @@ func (t *run) screen() {
 	bad := []string{problem, when(len(d.GetPages()) > domain.MaxPages, "%d pages, and %d are shown", len(d.GetPages()), domain.MaxPages)}
 	seen := map[string]bool{}
 	for _, m := range d.GetMappings() {
-		bad = append(bad, when(!slices.Contains(domain.MappingKinds, m.GetKind()) || seen["kind "+m.GetKind()], "the mapping %q is unknown or there twice", m.GetKind()), when(m.GetTitle() == "", "the mapping %q has no title", m.GetKind()))
+		bad = append(bad, when(!slices.Contains(domain.MappingKinds, m.GetKind()) || seen["kind "+m.GetKind()], "the mapping %q is unknown or there twice", m.GetKind()), text("the title of the mapping "+m.GetKind(), m.GetTitle(), true),
+			text("the help of the mapping "+m.GetKind(), m.GetHelp(), false), text("when_empty of the mapping "+m.GetKind(), m.GetWhenEmpty(), false))
 		seen["kind "+m.GetKind()] = true
 	}
 	for _, p := range d.GetPages() {
@@ -332,7 +378,8 @@ func (t *run) screen() {
 }
 
 func text(what, s string, needed bool) string {
-	return all(when(needed && strings.TrimSpace(s) == "", "%s is empty", what), when(len([]rune(s)) > domain.MaxScreenText, "%s has more than %d characters", what, domain.MaxScreenText))
+	s = domain.OneLine(s)
+	return all(when(needed && s == "", "%s is empty", what), when(utf8.RuneCountInString(s) > domain.MaxScreenText, "%s has more than %d characters", what, domain.MaxScreenText))
 }
 
 func choices(items []*trackerv1.LookupItem) string {
@@ -350,7 +397,7 @@ func link(what, s string) string {
 	return when(s != "" && (err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http"), "%s is no link that a browser may follow: %q", what, s)
 }
 
-// page looks at one page and its buttons, and gives the kinds of lookup that they need. It presses only what has to be refused.
+// page looks at one page and its buttons, and gives the kinds of lookup that they need. With leave to write it presses what has to be refused.
 func (t *run) page(id string) (lookups []string) {
 	res, missing, problem := call(t, t.c.Show, &trackerv1.ShowRequest{Target: t.target(), Page: id, Places: t.o.Places})
 	if missing || problem != "" {
@@ -363,13 +410,13 @@ func (t *run) page(id string) (lookups []string) {
 	for _, a := range res.GetActions() {
 		_, twice := onRow[a.GetId()]
 		what := "the button " + a.GetId()
-		bad = append(bad, when(!domain.ScreenID(a.GetId()) || twice, "%s has no usable id, or is there twice", what), text("the title of "+what, a.GetTitle(), true), text("the help of "+what, a.GetHelp(), false),
+		bad = append(bad, when(!domain.ScreenID(a.GetId()) || twice, "%s has no usable id, or is there twice", what), text("the title of "+what, a.GetTitle(), true), text("the help of "+what, a.GetHelp(), false), text("the question of "+what, a.GetConfirm(), false),
 			when(len(a.GetFields()) > domain.MaxActionFields, "%s has %d fields, and is left out", what, len(a.GetFields())))
 		onRow[a.GetId()] = a.GetOnRow()
 		names := map[string]bool{}
 		for _, f := range a.GetFields() {
 			field := fmt.Sprintf("the field %q of %s", f.GetName(), what)
-			bad = append(bad, when(!domain.ScreenID(f.GetName()) || names[f.GetName()], "%s has no usable name, or is there twice", field), text("the title of "+field, f.GetTitle(), true))
+			bad = append(bad, when(!domain.ScreenID(f.GetName()) || names[f.GetName()], "%s has no usable name, or is there twice", field), text("the title of "+field, f.GetTitle(), true), text("the help of "+field, f.GetHelp(), false))
 			names[f.GetName()] = true
 			switch f.GetKind() {
 			case domain.FieldText, domain.FieldLongText, domain.FieldNumber, domain.FieldYesNo:
@@ -385,9 +432,16 @@ func (t *run) page(id string) (lookups []string) {
 	}
 	for _, b := range res.GetBlocks() {
 		table := b.GetTable()
-		bad = append(bad, when(len([]rune(b.GetText())) > domain.MaxPageText, "a text has more than %d characters", domain.MaxPageText), when(len(b.GetFacts()) > domain.MaxPageFacts, "%d facts, and %d are shown", len(b.GetFacts()), domain.MaxPageFacts),
+		bad = append(bad, text("the title of a block", b.GetTitle(), false), text("what an empty table says", table.GetEmpty(), false),
+			when(utf8.RuneCountInString(strings.TrimSpace(b.GetText())) > domain.MaxPageText, "a text has more than %d characters", domain.MaxPageText), when(len(b.GetFacts()) > domain.MaxPageFacts, "%d facts, and %d are shown", len(b.GetFacts()), domain.MaxPageFacts),
 			when(len(table.GetColumns()) > domain.MaxPageColumns, "%d columns, and %d are shown", len(table.GetColumns()), domain.MaxPageColumns), when(len(table.GetRows()) > 0 && len(table.GetColumns()) == 0, "a table has rows and no columns"),
 			when(b.GetText() == "" && len(b.GetFacts()) == 0 && len(table.GetColumns()) == 0, "a block is empty"))
+		for _, f := range b.GetFacts() {
+			bad = append(bad, text("the name of a fact", f.GetName(), true), text("the value of the fact "+f.GetName(), f.GetValue(), false), text("the reason of the fact "+f.GetName(), f.GetBecause(), false))
+		}
+		for _, c := range table.GetColumns() {
+			bad = append(bad, text("the name of a column", c, false))
+		}
 		for _, r := range table.GetRows() {
 			bad = append(bad, when(len(r.GetCells()) != len(table.GetColumns()), "the row %q has %d cells for %d columns", r.GetId(), len(r.GetCells()), len(table.GetColumns())),
 				when(len(r.GetActions()) > 0 && (r.GetId() == "" || len(r.GetId()) > domain.MaxMappingValue), "a row with buttons has no usable id"))
@@ -395,23 +449,31 @@ func (t *run) page(id string) (lookups []string) {
 				bad = append(bad, when(!onRow[a], "the row %q names the button %q, which is not one of the rows", r.GetId(), a))
 			}
 			for _, c := range r.GetCells() {
-				bad = append(bad, link("a cell of the row "+r.GetId(), c.GetLink()), when(!slices.Contains(tones, c.GetTone()), "the tone %q is unknown", c.GetTone()))
+				bad = append(bad, text("a cell of the row "+r.GetId(), c.GetText(), false), link("the link of a cell of the row "+r.GetId(), c.GetLink()), when(!slices.Contains(tones, c.GetTone()), "the tone %q is unknown", c.GetTone()))
 			}
 		}
 	}
 	slices.Sort(bad)
 	t.check("the page "+id, all(slices.Compact(bad)...))
 
+	if len(res.GetActions()) == 0 {
+		return lookups
+	}
+	if !t.o.Write {
+		t.skip("the page "+id+" refuses what is not there", "a button may change something, and it was not allowed to write")
+		return lookups
+	}
 	// What comes from a browser need not come from this page.
 	press := func(name string, req *trackerv1.ActRequest) {
 		req.Target, req.Page, req.Places = t.target(), id, t.o.Places
 		res, missing, problem := call(t, t.c.Act, req)
 		t.check(name, all(when(missing, "it has no Act, and the page has buttons"), when(!missing && problem == "", "it did it: %s", res.GetMessage()), when(problem != "" && res.GetError() == nil, "%s", problem)))
 	}
-	if len(res.GetActions()) == 0 {
-		return lookups
+	none := "none-" + uuid.NewString()[:8]
+	for _, named := onRow[none]; named; _, named = onRow[none] {
+		none = "none-" + uuid.NewString()[:8]
 	}
-	press("the page "+id+" refuses a button that is not there", &trackerv1.ActRequest{Action: "no-such-button"})
+	press("the page "+id+" refuses a button that is not there", &trackerv1.ActRequest{Action: none})
 	for _, a := range res.GetActions() {
 		if a.GetOnRow() {
 			press(fmt.Sprintf("the button %s of the page %s refuses a row that is not there", a.GetId(), id), &trackerv1.ActRequest{Action: a.GetId(), Row: "no-such-row-" + uuid.NewString()})
@@ -436,11 +498,10 @@ func (t *run) ticket() {
 	find := func(l string) (*trackerv1.FindIssueByLabelResponse, bool, string) {
 		return call(t, t.c.FindIssueByLabel, &trackerv1.FindIssueByLabelRequest{Target: t.target(), Label: l, Places: t.o.Places})
 	}
-	_, noFind, _ := find(label)
+	res, noFind, problem := find(label)
 	if noFind {
 		t.skip("FindIssueByLabel", "it is not there, so a second ticket can be opened after a lost answer")
 	} else {
-		res, _, problem := find(label)
 		t.check("a label that no ticket has is not found", all(problem, when(res.GetFound(), "it found %s", res.GetTicketId())))
 	}
 	if d, missing, _ := call(t, t.c.Describe, &trackerv1.DescribeRequest{Target: t.target()}); !missing && d.GetPreview() {
@@ -452,23 +513,51 @@ func (t *run) ticket() {
 	}
 
 	made, missing, problem := call(t, t.c.CreateIssue, &trackerv1.CreateIssueRequest{Target: t.target(), Issue: issue})
-	if !t.check("CreateIssue opens a ticket", all(problem, when(missing, "it is not there"), when(problem == "" && !missing && made.GetTicketId() == "", "ticket_id is empty"), when(problem == "" && made.GetTicketUrl() == "", "ticket_url is empty"), link("ticket_url", made.GetTicketUrl()))) || made.GetTicketId() == "" {
-		return
-	}
-	ref := made.GetTicketId()
+	ref, lost := made.GetTicketId(), made == nil && !missing
+	state, reads := t.stateOf(ref)
 	shut := func() (bool, string) {
 		_, missing, problem := call(t, t.c.Close, &trackerv1.CloseRequest{Target: t.target(), TicketRef: ref, Reason: "The test is over."})
 		return missing, problem
 	}
-	closed := false
+	isClosed := func() string {
+		if !reads {
+			return "" // Close said so, and there is nobody else to ask
+		}
+		s, problem := state()
+		return all(problem, phaseIs(s, domain.SeenDone))
+	}
+	closed := false // and seen to be
 	defer func() {
-		if closed {
+		if closed || ref == "" && !lost {
 			return
 		}
-		if missing, problem := shut(); missing || problem != "" {
-			t.check("the ticket of the test is closed at the end", all(problem, "close "+made.GetTicketUrl()+" by hand"))
+		// Also after an interrupt: the ticket is there all the same.
+		ctx, done := context.WithTimeout(context.WithoutCancel(t.ctx), 2*callTimeout+2*t.o.Patience)
+		defer done()
+		t.ctx = ctx
+		name := "the ticket of the test is closed at the end"
+		if ref == "" { // no answer came, and it may be open
+			if noFind || t.until(func() string {
+				res, _, problem := find(label)
+				ref = res.GetTicketId()
+				return all(problem, when(ref == "", "it is not found"))
+			}) != "" {
+				t.check(name, "no answer came to CreateIssue. Look for a ticket with the label "+label+", and close it by hand")
+				return
+			}
+		}
+		state, reads = t.stateOf(ref)
+		missing, problem := shut()
+		if problem = all(problem, when(missing, "it has no Close")); problem == "" {
+			problem = t.until(isClosed)
+		}
+		if problem != "" {
+			t.check(name, all(problem, "close "+orElse(made.GetTicketUrl(), ref)+" by hand"))
 		}
 	}()
+	if !t.check("CreateIssue opens a ticket", all(problem, when(missing, "it is not there"), when(problem == "" && !missing && ref == "", "ticket_id is empty"), when(problem == "" && !missing && made.GetTicketUrl() == "", "ticket_url is empty"), link("ticket_url", made.GetTicketUrl()))) || ref == "" {
+		return
+	}
 
 	if !noFind {
 		problem := t.until(func() string {
@@ -478,12 +567,11 @@ func (t *run) ticket() {
 		t.check("the ticket is found again by its label, so that a lost answer opens no second one", problem)
 	}
 
-	state, reads := t.stateOf(ref)
 	if !reads {
 		t.skip("PollStates", "it is not there, so nothing that people do on the platform comes back")
 	} else {
 		s, problem := state()
-		t.check("PollStates reads the open ticket", all(problem, when(problem == "" && s.GetClosed(), "it says that it is closed"), when(problem == "" && !slices.Contains([]string{"", "todo", "doing"}, s.GetCategory()), "category is %q", s.GetCategory()), when(s.GetMissing(), "it says that it is missing"), when(s.GetCurrentRef() != "" && s.GetCurrentRef() != ref, "current_ref is %s, and it was not moved", s.GetCurrentRef()), link("ticket_url", s.GetTicketUrl())))
+		t.check("PollStates reads the open ticket", all(problem, phaseIs(s, domain.SeenTodo, domain.SeenDoing), when(s.GetCurrentRef() != "" && s.GetCurrentRef() != ref, "current_ref is %s, and it was not moved", s.GetCurrentRef()), link("ticket_url", s.GetTicketUrl())))
 		if none := lastNumber.ReplaceAllString(ref, "99999999"); none != ref {
 			res, _, problem := call(t, t.c.PollStates, &trackerv1.PollStatesRequest{Target: t.target(), TicketRefs: []string{none}})
 			t.check("PollStates says that a ticket is missing which is not there", all(problem, when(problem == "" && (len(res.GetStates()) != 1 || !res.GetStates()[0].GetMissing()), "it says %v", res.GetStates())))
@@ -503,35 +591,59 @@ func (t *run) ticket() {
 
 	missing, problem = shut()
 	if missing {
-		t.skip("Close", "it is not there, so tickets stay open")
+		t.skip("Close", "it is not there, so tickets stay open, and this one too: "+made.GetTicketUrl())
 		closed = true
 		return
 	}
-	closed = t.check("Close", problem)
+	t.check("Close", problem)
 	_, problem = shut()
 	t.check("Close of a closed ticket is a success", problem)
-	isClosed := func() string {
-		s, problem := state()
-		return all(problem, when(problem == "" && !s.GetClosed(), "it is open"), when(problem == "" && s.GetCategory() != "" && s.GetCategory() != "done", "category is %q", s.GetCategory()), when(!slices.Contains(reasons, s.GetReason()), "reason is %q, and Rampart closed it because it is fixed", s.GetReason()))
-	}
 	if reads {
-		t.check("PollStates reads the closed ticket", t.until(isClosed))
+		t.check("PollStates reads the closed ticket", t.until(func() string {
+			s, problem := state()
+			return all(problem, phaseIs(s, domain.SeenDone), when(!slices.Contains(reasons, s.GetReason()), "reason is %q, and Rampart closed it because it is fixed", s.GetReason()))
+		}))
 	}
 
 	_, missing, problem = call(t, t.c.Reopen, &trackerv1.ReopenRequest{Target: t.target(), TicketRef: ref})
 	if missing {
 		t.skip("Reopen", "it is not there, so a new ticket names the old one")
-		return
+	} else {
+		t.check("Reopen", problem)
+		if reads && problem == "" {
+			t.check("PollStates reads the ticket that is open again", t.until(func() string {
+				s, problem := state()
+				return all(problem, phaseIs(s, domain.SeenTodo, domain.SeenDoing), when(s.GetReason() != "", "it has the old reason %q", s.GetReason()))
+			}))
+		}
+		missing, problem = shut()
+		t.check("Close, a second time", all(problem, when(missing, "it is not there")))
 	}
-	closed = !t.check("Reopen", problem) && closed
-	if reads && problem == "" {
-		t.check("PollStates reads the ticket that is open again", t.until(func() string {
-			s, problem := state()
-			return all(problem, when(s.GetClosed() || s.GetCategory() == "done", "it is closed"), when(s.GetReason() != "", "it has the old reason %q", s.GetReason()))
-		}))
+	if missing || problem == "" { // the last Close worked. Without Reopen it was the one above
+		problem = t.until(isClosed)
+		t.check("the ticket is closed when the test is over", problem)
+		closed = problem == ""
 	}
-	missing, problem = shut()
-	closed = t.check("Close, a second time", all(problem, when(missing, "it is not there")))
+}
+
+// phaseIs says what is wrong when a ticket that is there is in none of these phases. It reads an answer as Rampart does: the category counts,
+// and closed only where there is no category.
+func phaseIs(s *trackerv1.PolledTicketState, want ...string) string {
+	if s == nil {
+		return "" // the problem is told already
+	}
+	phase := s.GetCategory()
+	switch {
+	case s.GetMissing():
+		return "it says that it is missing"
+	case phase == "" && s.GetClosed():
+		phase = domain.SeenDone
+	case phase == "":
+		phase = domain.SeenTodo
+	case !slices.Contains([]string{domain.SeenTodo, domain.SeenDoing, domain.SeenDone}, phase):
+		return fmt.Sprintf("category %q is not in the contract", phase)
+	}
+	return when(!slices.Contains(want, phase), "it is %q, and not %s", phase, strings.Join(want, " or "))
 }
 
 // hands is what a person does with a ticket from Rampart (D292).
@@ -549,6 +661,9 @@ func (t *run) hands(ref, address string) {
 		if res, missing, problem := call(t, t.c.FindTicket, &trackerv1.FindTicketRequest{Target: t.target(), Text: none, Places: t.o.Places}); !missing {
 			t.check("FindTicket does not find a ticket that is not there", all(problem, when(res.GetFound(), "it found %s", res.GetTicketId())))
 		}
+	}
+	if res, missing, problem := call(t, t.c.FindTicket, &trackerv1.FindTicketRequest{Target: t.targetWithWrongToken(), Text: ref, Places: t.o.Places}); !missing {
+		t.check("FindTicket with a wrong token is an error, and not \"there is none\"", refusal(res.GetError(), problem))
 	}
 	res, missing, problem := call(t, t.c.Assign, &trackerv1.AssignRequest{Target: t.target(), TicketRef: ref, Email: "nobody-" + uuid.NewString()[:8] + "@example.com"})
 	if missing {

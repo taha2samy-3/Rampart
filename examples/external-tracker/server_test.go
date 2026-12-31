@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net"
+	"os"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -13,6 +15,7 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/test/bufconn"
+	"sigs.k8s.io/yaml"
 
 	trackerclient "rampart/internal/tracker/client"
 	"rampart/internal/tracker/conformance"
@@ -90,5 +93,97 @@ func TestReferenceTrackerContainer(t *testing.T) {
 	wh, err := cli.ParseWebhook(ctx, target, map[string]string{"x-tracker-signature": sig}, body, "whsec")
 	if err != nil || !wh.GetVerified() || wh.GetExternalRef() != "SEC-2" {
 		t.Fatalf("ParseWebhook failed: %+v err=%v", wh, err)
+	}
+}
+
+// What the common test cannot know about this container.
+func TestReferenceTrackerRefuses(t *testing.T) {
+	ctx, s := context.Background(), NewServer()
+	target := func(token, project string) *trackerv1.TargetContext {
+		return &trackerv1.TargetContext{Secrets: map[string]string{"credentials": token}, ConfigJson: []byte(`{"defaultProject":"` + project + `"}`)}
+	}
+	good := target(exampleToken, "SEC")
+	made, err := s.CreateIssue(ctx, &trackerv1.CreateIssueRequest{Target: good, Issue: &trackerv1.IssuePayload{Title: "RCE", Project: "PAY"}})
+	if err != nil || made.GetTicketId() != "PAY-1" {
+		t.Fatalf("%v %v", made, err)
+	}
+	if made, _ := s.CreateIssue(ctx, &trackerv1.CreateIssueRequest{Target: target(exampleToken, "OPS"), Issue: &trackerv1.IssuePayload{}}); made.GetTicketId() != "OPS-2" {
+		t.Errorf("the default project is not used: %v", made)
+	}
+
+	for _, c := range []struct {
+		name   string
+		target *trackerv1.TargetContext
+		places []string
+		found  bool
+	}{
+		{"a project that nobody chose", good, []string{"OPS"}, false}, {"a chosen project", good, []string{"OPS", "PAY"}, true}, {"the default project", target(exampleToken, "PAY"), nil, true},
+	} {
+		res, _ := s.FindTicket(ctx, &trackerv1.FindTicketRequest{Target: c.target, Text: address + "PAY-1", Places: c.places})
+		if res.GetFound() != c.found || !c.found && res.GetReason() == "" {
+			t.Errorf("%s: %v", c.name, res)
+		}
+	}
+
+	type answer interface {
+		GetError() *trackerv1.TrackerCallError
+	}
+	for name, call := range map[string]func(*trackerv1.TargetContext, string) answer{
+		"Comment": func(t *trackerv1.TargetContext, ref string) answer {
+			res, _ := s.Comment(ctx, &trackerv1.CommentRequest{Target: t, TicketRef: ref})
+			return res
+		},
+		"Close": func(t *trackerv1.TargetContext, ref string) answer {
+			res, _ := s.Close(ctx, &trackerv1.CloseRequest{Target: t, TicketRef: ref})
+			return res
+		},
+		"Reopen": func(t *trackerv1.TargetContext, ref string) answer {
+			res, _ := s.Reopen(ctx, &trackerv1.ReopenRequest{Target: t, TicketRef: ref})
+			return res
+		},
+	} {
+		if e := call(good, "PAY-1").GetError(); e != nil {
+			t.Errorf("%s: %v", name, e)
+		}
+		if e := call(target("another", "SEC"), "PAY-1").GetError(); e.GetHttpStatus() != 401 || e.GetScope() != "tracker" {
+			t.Errorf("%s with a wrong token: %v", name, e)
+		}
+		if e := call(good, "PAY-9").GetError(); e.GetHttpStatus() != 404 || e.GetScope() != "ticket" {
+			t.Errorf("%s of an issue that is not there: %v", name, e)
+		}
+	}
+	if len(s.issues) != 2 {
+		t.Errorf("a call for an issue that is not there made one: %v", s.issues)
+	}
+}
+
+// What is applied to a cluster and what the container shows as its example both have to work as they are.
+func TestReferenceTrackerExamplesHoldTheToken(t *testing.T) {
+	file, err := os.ReadFile("k8s-manifest.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := NewServer().GetMetadata(context.Background(), nil)
+	for name, text := range map[string]string{"k8s-manifest.yaml": string(file), "example_yaml": meta.GetExampleYaml()} {
+		token, ref := "", map[string]any{}
+		for _, doc := range strings.Split(text, "\n---\n") {
+			var o struct {
+				Kind       string
+				StringData map[string]string `json:"stringData"`
+				Spec       map[string]any
+			}
+			if err := yaml.Unmarshal([]byte(doc), &o); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			switch o.Kind {
+			case "Secret":
+				token = o.StringData["token"]
+			case "TicketTracker":
+				ref, _ = o.Spec["credentialsSecretRef"].(map[string]any)
+			}
+		}
+		if token != exampleToken || ref["name"] != "reference-tracker" || ref["key"] != "token" {
+			t.Errorf("%s: token %q, credentialsSecretRef %v", name, token, ref)
+		}
 	}
 }

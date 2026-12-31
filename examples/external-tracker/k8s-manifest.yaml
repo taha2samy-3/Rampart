@@ -60,3 +60,28 @@ spec:
   # tenant's tracker credentials on every call, so serve TLS (or a mesh with mTLS) before pointing it at a real tracker.
   tls:
     insecure: true
+---
+# The token that Rampart sends with every call. This example knows only this one; a real container takes the token of its platform.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: reference-tracker
+  namespace: acme # the namespace of the tenant
+type: Opaque
+stringData:
+  token: example-token
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: TicketTracker
+metadata:
+  name: tickets
+  namespace: acme
+spec:
+  trackerRef:
+    scope: cluster
+    name: reference-tracker
+  config:
+    defaultProject: SEC
+  credentialsSecretRef:
+    name: reference-tracker
+    key: token

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -110,6 +111,14 @@ const (
 	MaxScreenText    = 400
 	MaxLookupChoices = 100
 )
+
+// TrackerScreenTimeout is how long a person waits for a container: for its screen, and for what is done with a ticket by hand.
+const TrackerScreenTimeout = 25 * time.Second
+
+// OneLine is a text of a container as Rampart shows it, before it is cut.
+func OneLine(s string) string {
+	return strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " ")
+}
 
 // The most that one press of a button may send.
 const (

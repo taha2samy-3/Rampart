@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
+	"rampart/internal/domain"
 	pb "rampart/pkg/api/tracker/v1"
 )
 
@@ -357,6 +358,36 @@ func TestEachFaultIsFound(t *testing.T) {
 		"a ticket is lost": {"FindIssueByLabel", func(_, r any) (any, error) {
 			return &pb.FindIssueByLabelResponse{Error: r.(*pb.FindIssueByLabelResponse).Error}, nil
 		}, "a lost answer opens no second one: it is not found"},
+		"a refused token finds nothing": {"FindTicket", func(q, r any) (any, error) {
+			if wrongToken(q.(*pb.FindTicketRequest).GetTarget()) {
+				return &pb.FindTicketResponse{}, nil
+			}
+			return r, nil
+		}, "FindTicket with a wrong token is an error"},
+		"a category nobody knows": {"PollStates", func(_, r any) (any, error) {
+			for _, s := range r.(*pb.PollStatesResponse).States {
+				if s.Category != "" {
+					s.Category = "resolved"
+				}
+			}
+			return r, nil
+		}, `category "resolved" is not in the contract`},
+		"a long fact": {"Show", func(_, r any) (any, error) {
+			r.(*pb.ShowResponse).Blocks[0].Facts = []*pb.PreviewField{{Name: "Plan", Value: strings.Repeat("x", 401)}}
+			return r, nil
+		}, "the value of the fact Plan has more than 400"},
+		"a long reason of a fact": {"Show", func(_, r any) (any, error) {
+			r.(*pb.ShowResponse).Blocks[0].Facts = []*pb.PreviewField{{Name: "Plan", Because: strings.Repeat("x", 401)}}
+			return r, nil
+		}, "the reason of the fact Plan has more than 400"},
+		"a long column": {"Show", func(_, r any) (any, error) {
+			r.(*pb.ShowResponse).Blocks[0].Table.Columns[0] = strings.Repeat("x", 401)
+			return r, nil
+		}, "the name of a column has more than 400"},
+		"a long cell": {"Show", func(_, r any) (any, error) {
+			r.(*pb.ShowResponse).Blocks[0].Table.Rows[0].Cells[0].Text = strings.Repeat("\u00e9", 401)
+			return r, nil
+		}, "a cell of the row SEC-1 has more than 400"},
 		"another key when linked": {"FindTicket", func(_, r any) (any, error) {
 			if x := r.(*pb.FindTicketResponse); x.Found {
 				x.TicketId = "sec-1"
@@ -441,4 +472,285 @@ func TestEachFaultIsFound(t *testing.T) {
 			t.Errorf("%q", p)
 		}
 	})
+}
+
+// watched looks at every call before it is sent, and may refuse it.
+type watched struct {
+	grpc.ClientConnInterface
+	see func(ctx context.Context, method string, req any)
+	// after is told when an answer came, and may take it away.
+	after func(method string) error
+}
+
+func (w watched) Invoke(ctx context.Context, method string, req, res any, o ...grpc.CallOption) error {
+	full := method
+	if method = method[strings.LastIndexByte(method, '/')+1:]; strings.HasPrefix(full, "/grpc.health") {
+		method = "health"
+	}
+	if w.see != nil {
+		w.see(ctx, method, req)
+	}
+	err := w.ClientConnInterface.Invoke(ctx, full, req, res, o...)
+	if err == nil && w.after != nil {
+		err = w.after(method)
+	}
+	return err
+}
+
+func says(rs []Result, want string) bool {
+	return slices.ContainsFunc(problems(rs), func(p string) bool { return strings.Contains(p, want) })
+}
+
+func TestAButtonIsPressedOnlyWithLeave(t *testing.T) {
+	for _, write := range []bool{false, true} {
+		var pressed []*pb.ActRequest
+		o := options()
+		o.Write = write
+		rs := Run(context.Background(), watched{ClientConnInterface: start(t, &good{}, nil), see: func(_ context.Context, m string, q any) {
+			if m == "Act" {
+				pressed = append(pressed, q.(*pb.ActRequest))
+			}
+		}}, o)
+		if !write {
+			if len(pressed) != 0 || !slices.ContainsFunc(rs, func(r Result) bool { return r.Skipped && strings.Contains(r.Name, "refuses what is not there") }) {
+				t.Errorf("without leave it pressed %v, and says %+v", pressed, rs)
+			}
+			continue
+		}
+		if len(pressed) != 2 || pressed[0].GetAction() == "assign" || !domain.ScreenID(pressed[0].GetAction()) || pressed[1].GetAction() != "assign" || pressed[1].GetRow() == "SEC-1" {
+			t.Errorf("it pressed %v", pressed)
+		}
+	}
+}
+
+func TestNoSecretIsPrinted(t *testing.T) {
+	const pem = "-----BEGIN KEY-----\nabcdefgh\n-----END KEY-----"
+	for name, c := range map[string]struct {
+		secret, where string
+		accused       bool
+	}{
+		"a long one in an error": {"another-long-secret", "error", true}, "a short one in an error": {"k7Q", "error", false},
+		"a long one as an id": {"abcdefgh-secret", "id", true}, "a short one as an id": {"k7q", "id", false},
+		"one of many lines, quoted": {pem, "quoted", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := options()
+			o.Secrets["other"] = c.secret
+			rs := Run(context.Background(), start(t, &good{}, func(m string, _, r any) (any, error) {
+				switch x := r.(type) {
+				case *pb.CommentResponse:
+					if c.where == "error" {
+						x.Error = &pb.TrackerCallError{Message: "refused " + c.secret}
+					}
+				case *pb.DescribeResponse:
+					if c.where == "id" {
+						x.Pages[0].Id = c.secret
+					}
+				case *pb.ShowResponse:
+					if c.where == "quoted" {
+						x.Blocks[0].Table.Rows[0].Cells[0].Link = c.secret
+					}
+				}
+				return r, nil
+			}), o)
+			told := false
+			for _, r := range rs {
+				all := r.Name + "|" + r.Problem + "|" + r.Note
+				if strings.Contains(all, c.secret) || strings.Contains(all, "abcdefgh") || strings.Contains(all, "\n") {
+					t.Errorf("it prints %q", all)
+				}
+				told = told || strings.Contains(all, "[secret]")
+			}
+			if !told || says(rs, "a secret is in the answer") != c.accused {
+				t.Errorf("told %v: %q", told, problems(rs))
+			}
+		})
+	}
+}
+
+// What a ticket is after each step, and that the test leaves none open.
+func TestTheTicketIsClosedAtTheEnd(t *testing.T) {
+	closed := func(t *testing.T, g *good) {
+		t.Helper()
+		if len(g.tickets) != 1 || !g.tickets[0].closed {
+			t.Errorf("it leaves %+v", g.tickets)
+		}
+	}
+	t.Run("missing after it was opened again", func(t *testing.T) {
+		reopened := false
+		rs := Run(context.Background(), start(t, &good{}, func(m string, _, r any) (any, error) {
+			if m == "Reopen" || m == "Close" {
+				reopened = m == "Reopen"
+			}
+			if x, is := r.(*pb.PollStatesResponse); is && reopened && len(x.States) == 1 {
+				x.States[0] = &pb.PolledTicketState{TicketRef: x.States[0].TicketRef, Missing: true}
+			}
+			return r, nil
+		}), options())
+		if !says(rs, "open again: it says that it is missing") {
+			t.Errorf("%q", problems(rs))
+		}
+	})
+	t.Run("a category is enough", func(t *testing.T) { // as for Rampart
+		rs := Run(context.Background(), start(t, &good{}, func(_ string, _, r any) (any, error) {
+			if x, is := r.(*pb.PollStatesResponse); is {
+				for _, s := range x.States {
+					s.Closed = false
+				}
+			}
+			return r, nil
+		}), options())
+		if p := problems(rs); len(p) != 0 {
+			t.Errorf("%q", p)
+		}
+	})
+	t.Run("closed is enough", func(t *testing.T) {
+		rs := Run(context.Background(), start(t, &good{}, func(_ string, _, r any) (any, error) {
+			if x, is := r.(*pb.PollStatesResponse); is {
+				for _, s := range x.States {
+					s.Category = ""
+				}
+			}
+			return r, nil
+		}), options())
+		if p := problems(rs); len(p) != 0 {
+			t.Errorf("%q", p)
+		}
+	})
+	t.Run("no usable address", func(t *testing.T) {
+		for _, address := range []string{"", "javascript:alert(1)"} {
+			g := &good{}
+			rs := Run(context.Background(), start(t, g, func(_ string, _, r any) (any, error) {
+				if x, is := r.(*pb.CreateIssueResponse); is {
+					x.TicketUrl = address
+				}
+				return r, nil
+			}), options())
+			if !says(rs, "ticket_url is") {
+				t.Errorf("%q", problems(rs))
+			}
+			closed(t, g)
+		}
+	})
+	t.Run("interrupted", func(t *testing.T) {
+		for _, at := range []string{"CreateIssue", "Comment", "Reopen"} {
+			ctx, stop := context.WithCancel(context.Background())
+			g := &good{}
+			rs := Run(ctx, watched{ClientConnInterface: start(t, g, nil), after: func(m string) error {
+				if m == at {
+					stop()
+				}
+				return nil
+			}}, options())
+			stop()
+			if Failed(rs) == nil {
+				t.Errorf("%s: an interrupted test passes", at)
+			}
+			closed(t, g)
+		}
+	})
+	t.Run("the answer was lost", func(t *testing.T) {
+		lose := func(m string) error {
+			if m == "CreateIssue" {
+				return status.Error(codes.Unavailable, "gone")
+			}
+			return nil
+		}
+		g := &good{}
+		rs := Run(context.Background(), watched{ClientConnInterface: start(t, g, nil), after: lose}, options())
+		if p := problems(rs); !says(rs, "CreateIssue opens a ticket") || says(rs, "by hand") {
+			t.Errorf("%q", p)
+		}
+		closed(t, g)
+		rs = Run(context.Background(), watched{ClientConnInterface: start(t, &good{}, func(m string, _, r any) (any, error) {
+			if m == "FindIssueByLabel" {
+				return nil, status.Error(codes.Unimplemented, "")
+			}
+			return r, nil
+		}), after: lose}, options())
+		if !says(rs, "Look for a ticket with the label rampart-test-") {
+			t.Errorf("nobody is told about it: %q", problems(rs))
+		}
+	})
+	t.Run("the last close does nothing", func(t *testing.T) {
+		n := 0
+		g := &good{}
+		rs := Run(context.Background(), start(t, g, func(m string, q, r any) (any, error) {
+			if m == "Close" {
+				if n++; n == 3 { // it says that it is closed, and it is not
+					g.set(q.(*pb.CloseRequest).GetTicketRef(), false)
+				}
+			}
+			return r, nil
+		}), options())
+		if !says(rs, "the ticket is closed when the test is over: it is \"todo\"") {
+			t.Errorf("%q", problems(rs))
+		}
+		closed(t, g) // by the last try
+	})
+	t.Run("no reading and no opening again", func(t *testing.T) {
+		g := &good{}
+		rs := Run(context.Background(), start(t, g, func(m string, q, r any) (any, error) {
+			if x, is := r.(*pb.GetMetadataResponse); is {
+				x.Capabilities = []string{"find_ticket", "assign"}
+			}
+			if x, is := q.(*pb.ReopenRequest); is { // the model has done it already
+				g.set(x.GetTicketRef(), true)
+			}
+			if m == "PollStates" || m == "Reopen" {
+				return nil, status.Error(codes.Unimplemented, "")
+			}
+			return r, nil
+		}), options())
+		if p := problems(rs); len(p) != 0 {
+			t.Errorf("%q", p)
+		}
+		closed(t, g)
+	})
+}
+
+func TestTheSignInWithoutCheck(t *testing.T) {
+	without := func(g *good, gone ...string) *grpc.ClientConn {
+		return start(t, g, func(m string, _, r any) (any, error) {
+			if slices.Contains(gone, m) {
+				return nil, status.Error(codes.Unimplemented, "")
+			}
+			return r, nil
+		})
+	}
+	bad := options()
+	bad.Secrets = map[string]string{"credentials": "some-other-token"}
+	g := &good{}
+	if rs := Run(context.Background(), without(g, "Check"), bad); len(problems(rs)) != 1 || !says(rs, "the sign-in works") || len(g.tickets) != 0 {
+		t.Errorf("a token that is refused: %q", problems(rs))
+	}
+	if rs := Run(context.Background(), without(&good{}, "Check"), options()); len(problems(rs)) != 0 {
+		t.Errorf("%q", problems(rs))
+	}
+	rs := Run(context.Background(), without(&good{}, "Check", "FindIssueByLabel"), options())
+	if len(problems(rs)) != 0 || !slices.ContainsFunc(rs, func(r Result) bool { return r.Skipped && strings.HasPrefix(r.Name, "the sign-in works") }) {
+		t.Errorf("neither call: %+v", rs)
+	}
+}
+
+func TestEachCallHasTheTimeThatRampartGives(t *testing.T) {
+	seen := map[string]bool{}
+	wrong := 0
+	Run(context.Background(), watched{ClientConnInterface: start(t, &good{}, nil), see: func(ctx context.Context, m string, q any) {
+		end, _ := ctx.Deadline()
+		most := 30 * time.Second
+		if slices.Contains([]string{"Describe", "Lookup", "Preview", "Show", "Act", "FindTicket", "Assign"}, m) {
+			most = domain.TrackerScreenTimeout
+		}
+		if left := time.Until(end); left > most || left < most-5*time.Second {
+			t.Errorf("%s has %s", m, left)
+		}
+		if r, is := q.(*pb.CheckRequest); is && r.GetTarget().GetSecrets()["credentials"] != token && len(r.GetTarget().GetConfigJson()) > 0 {
+			wrong++
+		}
+		seen[m] = true
+	}}, options())
+	if len(seen) < 14 || wrong != 1 { // a platform may lock an account after a few wrong tokens
+		t.Errorf("only %v, and %d times Check with a wrong token", seen, wrong)
+	}
 }
