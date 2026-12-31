@@ -241,7 +241,7 @@ func TestTicketsFollowTheirFindings_OnPostgreSQL(t *testing.T) {
 	defer cancel()
 	app, sys := setupStores(t, ctx)
 	for _, kind := range ticketsim.Kinds {
-		for seed := range uint64(2) {
+		for _, seed := range []uint64{4, 8} { // both open every ticket, and in the first people make Rampart ask for an acceptance
 			t.Run(fmt.Sprintf("%s %d", kind.Name, seed), func(t *testing.T) {
 				l := newLoopTenant(t, ctx, app, sys)
 				var fs []*domain.Finding

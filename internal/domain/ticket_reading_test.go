@@ -80,6 +80,15 @@ func TestWhatAReadingMeans(t *testing.T) {
 }
 
 // An old ticket that changed just now is read again tomorrow, and not in a hundred years.
+// The page says since when a ticket is gone.
+func TestAMissingTicketKeepsWhenItWent(t *testing.T) {
+	first := readAt.Add(-2 * time.Hour)
+	n, saw := TicketReading{State: TicketOpen, MissingAt: &first}.See(TicketSeen{Missing: true}, readAt)
+	if n.State != TicketMissing || n.MissingAt == nil || !n.MissingAt.Equal(first) || len(saw) != 1 {
+		t.Fatalf("%+v %v", n, saw)
+	}
+}
+
 func TestAChangeKeepsATicketInTheReadings(t *testing.T) {
 	old := readAt.AddDate(-1, 0, 0)
 	for name, c := range map[string]struct {

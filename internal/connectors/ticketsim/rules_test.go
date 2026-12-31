@@ -605,6 +605,32 @@ func TestWithoutAnyCheck(t *testing.T) {
 	}
 }
 
+// Where nothing can be asked, a reading that worked says that the address and the token are right. So a refusal is about the ticket.
+func TestAReadingCountsAsACheck(t *testing.T) {
+	b := newBench(t, ticketsim.Kind{NoCheck: true})
+	b.after(0)
+	f := crit("A")
+	b.save(f)
+	b.after(time.Minute)
+	b.save(crit("B"))
+	b.after(time.Minute)
+	b.p.Fail = func(op, what string, _ *domain.Finding) error {
+		if op == "find" {
+			return domain.ErrTrackerCannot
+		}
+		if op == "close" && what == "SIM-1" {
+			return &domain.TrackerError{Status: 403, Message: "this one is locked"}
+		}
+		return nil
+	}
+	b.state(f, domain.StateFixed)
+	for range 20 {
+		b.after(7 * time.Hour)
+	}
+	b.eq("given up", b.m.ticket("SIM-1").sync.GivenUp, true)
+	b.eq("the tracker works", b.m.health["sim"].Works(), true)
+}
+
 // The connection is taken away and made again. Nobody is told that tickets wait, and what waited is opened when it is back.
 func TestATrackerThatIsTakenAwayComesBack(t *testing.T) {
 	b := newBench(t, ticketsim.Kinds[0])

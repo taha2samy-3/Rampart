@@ -32,6 +32,7 @@ type memory struct {
 	scanned  map[uuid.UUID]time.Time // when a scan last reported a finding
 	asked    []*domain.RiskAcceptance
 	approval bool // an acceptance waits for a person of the tenant
+	maxDays  int  // how long the tenant lets one run at most
 	canRead  *bool
 	lastRead time.Time
 
@@ -470,6 +471,10 @@ func (m *memory) Request(_ context.Context, _ uuid.UUID, requester string, req d
 		m.decide(ra, domain.AcceptanceApproved, "")
 	}
 	return &workflow.Outcome{Acceptance: *ra}, nil
+}
+
+func (m *memory) GetTenantSettings(context.Context, uuid.UUID) (domain.TenantSettings, error) {
+	return domain.TenantSettings{RiskAcceptanceMaxDays: m.maxDays}, nil
 }
 
 func (m *memory) decide(ra *domain.RiskAcceptance, s domain.RiskAcceptanceStatus, note string) {

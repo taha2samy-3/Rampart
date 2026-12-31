@@ -2,9 +2,12 @@ package ticketsim_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"rampart/internal/connectors"
 	"rampart/internal/connectors/ticketsim"
@@ -232,6 +235,34 @@ func TestAnAcceptanceIsAskedForOnce(t *testing.T) {
 	b.eq("notes", len(b.m.notes), 0)
 }
 
+// A ticket can stand for several findings. The risk of one that is fixed needs nobody's word.
+func TestAnAcceptanceIsAskedForWhatIsOpen(t *testing.T) {
+	b, f, _ := opened(t, ticketsim.Kind{})
+	fixed := crit("B")
+	fixed.State = domain.StateFixed
+	b.save(fixed)
+	b.m.tickets[0].findings = append(b.m.tickets[0].findings, fixed.ID)
+	b.m.approval = true
+	b.p.PersonCloses("SIM-1", domain.DoneWontDo)
+	b.after(readAgain)
+	b.eq("asked for", len(b.m.asked), 1)
+	b.eq("findings", fmt.Sprint(b.m.asked[0].FindingIDs), fmt.Sprint([]uuid.UUID{f.ID}))
+}
+
+func TestHowLongAnAcceptanceOfATicketRuns(t *testing.T) {
+	for most, want := range map[int]int{0: 90, 30: 30, 365: 90} {
+		b, _, _ := opened(t, ticketsim.Kind{})
+		b.m.approval, b.m.maxDays = true, most
+		b.p.PersonCloses("SIM-1", domain.DoneWontDo)
+		b.after(readAgain)
+		b.eq("asked for", len(b.m.asked), 1)
+		// In the clock of the server, which the check of a request uses too.
+		if left := time.Until(b.m.asked[0].ExpiresAt); left > time.Duration(want)*24*time.Hour || left < time.Duration(want)*24*time.Hour-2*time.Minute {
+			t.Errorf("the tenant allows %d days: it runs for %s", most, left)
+		}
+	}
+}
+
 func TestAFalsePositiveIsForAPersonToDecide(t *testing.T) {
 	for reason, title := range map[string]string{
 		domain.DoneFalsePositive: "A ticket says a finding is a false positive", domain.DoneNotAffected: "A ticket says a finding does not affect you",
@@ -402,6 +433,46 @@ func TestAReadingThatStopsHalfWay(t *testing.T) {
 	for _, ref := range []string{"SIM-1", "SIM-2", "SIM-3"} {
 		b.eq(ref, b.answer(ref), domain.AnswerWaiting)
 	}
+}
+
+// The token ends in the middle of a reading. The tickets that were not read keep their turn: they are read as soon as it works again.
+func TestATokenThatEndsInTheMiddleOfAReading(t *testing.T) {
+	b := newBench(t, ticketsim.Kind{})
+	b.after(0)
+	b.save(crit("A"), crit("B"), crit("C"))
+	b.after(time.Minute)
+	b.after(time.Minute)
+	b.eq("tickets", len(b.p.Issues), 3)
+	for ref := range b.p.Issues {
+		b.p.PersonCloses(ref, domain.DoneFixed)
+	}
+	read := 0
+	b.p.Fail = func(op, _ string, _ *domain.Finding) error {
+		if op != "read" {
+			return nil
+		}
+		if read++; read == 2 {
+			b.p.TokenDead = true
+			return &domain.TrackerError{Status: 401, Message: "the token has ended"}
+		}
+		return nil
+	}
+	answered := func() (n int) {
+		for ref := range b.p.Issues {
+			if b.answer(ref) == domain.AnswerWaiting {
+				n++
+			}
+		}
+		return n
+	}
+	b.after(readAgain)
+	b.eq("read before it ended", answered(), 1)
+	b.eq("the tracker works", b.m.health["sim"].Works(), false)
+	b.p.Fail, b.p.TokenDead = nil, false
+	b.after(6 * time.Minute) // the pause is over, and the next turn of a ticket that was read is not
+	b.eq("the tracker works again", b.m.health["sim"].Works(), true)
+	b.after(time.Minute)
+	b.eq("read after it", answered(), 3)
 }
 
 // Rampart closed a ticket, and a reading that is older says it is open. The next one tells the truth, and nobody is asked anything.
