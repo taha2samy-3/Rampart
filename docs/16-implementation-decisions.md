@@ -6249,3 +6249,41 @@ The contract `TrackerService` gets `Reopen`, and `scope` and `retry_after_second
 - A finding that was open before gets a ticket only through a group, until pull request 5.
 
 Code: `internal/connectors/{ticketing,tickets,group_tickets,ticket_text}.go`, `internal/store/ticket_loop.go`, migration 116, `internal/domain/ticket_loop.go`, `web/src/routes/ticketing/TrackerStates.tsx`, `examples/*-tracker`. Tests: `internal/connectors/ticketsim`, `internal/store/ticket_loop_test.go`, `ticket_text_test.go`, `trackerStates.test.tsx`, the `loop_test.go` of the containers.
+
+## D282: the container of a tracker brings its own screen (2026-12-31)
+
+**Context.** The owner asked that the container that talks to Jira opens a screen inside Rampart, and that the platform is set up from there. Before, whoever wanted the tickets of a team in another project, or on somebody's name, had no way to say it. This is parts 3 and 4 of the plan in [58](58-plan-ticketing.md), built before part 2 because the owner asked for it first.
+
+| Decision | Why |
+|---|---|
+| The container describes its screen and Rampart draws it. It sends no HTML and no JavaScript. | Its code would run with the session of whoever looks at it. Every platform looks the same this way, and a new one needs no change in the web app. |
+| Only Rampart writes to its database. The container keeps nothing. | It can be replaced or run twice. |
+| Four kinds can be mapped: person, team, application, severity. A container offers those that its platform has. | They decide who gets a ticket, where it goes and how urgent it looks. |
+| Nobody types a key. Everything is chosen from what the platform has, asked live. | A key with a typing error is found when a ticket fails. |
+| A person is taken without a choice only when the platform is certain. Several matches are used by nobody, and the screen says so. | A ticket on the wrong name shows a vulnerability to somebody who should not see it. |
+| Jira hides most addresses. One account counts as certain when it is active, was the only answer to a search with the whole address, and does not show another address. | It is the most that Jira Cloud tells an ordinary token. |
+| Teams, applications and severities are only suggested, also when the name is the same. | A project with the name of a team can belong to somebody else. |
+| The project comes from the application, then the team, then the connection. | The nearest one counts, as with owners. |
+| What the resource names (`spec.mappings`, `ticketing.projects`) counts first and is locked on the screen. | A value from Git that a screen could change would change back at the next sync. |
+| "Nobody" and "none" can be chosen. That is not the same as no choice. | Else a person that was found by mistake could not be taken away. |
+| When the platform refuses the person or the priority, the ticket is opened without it. | A person who left must not stop the tickets of their findings. |
+| "Try it" shows the ticket of a real finding before one is opened. A test ticket is opened, marked as a test and closed again. | A wrong project is seen before the first real ticket. |
+| A container can add pages of its own, with texts, facts, tables and buttons. A button can ask for values first, and can belong to a row. | The owner asked that a container can add features. Rampart draws the pages and reads no meaning into them, so a new feature of a platform needs a new container and nothing else. |
+| Rampart takes from such a page only what it can draw. A form with a field it does not know is left out whole. | Half a form would send something else than the container expects. |
+| The container checks the values of a button. Rampart limits their number and size. | Only the container knows what they mean. |
+| A button without an answer in time says that it may have been done. Nothing is sent twice by itself. | Rampart cannot know what the platform did. |
+| All of it needs `integrations.manage`. A choice, a test ticket and a button are written to the audit log, a button also when it failed. Of its values only the names are written. | It decides who reads about vulnerabilities outside Rampart. A value can hold anything. |
+
+The Jira container adds two pages. "Projects" compares the form of a new ticket in each project with what Rampart sends, so a missing issue type or a field that must be filled in is seen before the first ticket. "Followers" lets somebody follow a ticket that Rampart opened.
+
+This changes one thing of 2026-12-25: names of accounts on another platform can now be in the database of Rampart. It stores them for the container and reads no meaning into them.
+
+**Limits.**
+- Only the Jira container has a screen, and only for Jira Cloud. A container without one works as before.
+- No real Jira was used. The container is tested against answers written from the documentation.
+- A change counts for tickets that are opened after it. Tickets that exist keep their project, person and priority.
+- The reasons a ticket is done and the fields of a finding are not mapped yet.
+- A container cannot store a setting of its own. What it needs stands in `spec.config` of the resource.
+- Pages belong to a tracker. A container cannot add a button to the page of a finding yet.
+
+Code: `pkg/api/tracker/v1/tracker.proto`, `internal/connectors/tracker_screen.go`, `internal/query/tracker_screen.go`, `internal/store/tracker_mapping.go`, migration 117, `internal/domain/tracker_screen.go`, `internal/{domain,connectors}/tracker_page.go`, `examples/jira-tracker/{screen,pages}.go`, `web/src/routes/ticketing/{TrackerRoute,TrackerMappings,ChoiceDialog,TrackerTryOut,TrackerPage,ActionDialog}.tsx`. Tests: the `tracker_screen_test.go` of each package, `tracker_page_test.go`, `tracker_mapping_test.go`, `screen_test.go`, `pages_test.go`, `trackerScreen.test.tsx`.

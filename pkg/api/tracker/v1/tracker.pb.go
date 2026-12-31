@@ -750,8 +750,13 @@ type IssuePayload struct {
 	IdempotencyLabel string                 `protobuf:"bytes,17,opt,name=idempotency_label,json=idempotencyLabel,proto3" json:"idempotency_label,omitempty"`
 	CustomFields     []*CustomFieldValue    `protobuf:"bytes,18,rep,name=custom_fields,json=customFields,proto3" json:"custom_fields,omitempty"`
 	OccurrenceCount  int32                  `protobuf:"varint,19,opt,name=occurrence_count,json=occurrenceCount,proto3" json:"occurrence_count,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// What was chosen on the platform for this ticket, by kind of mapping: the id that Lookup gave. A kind that is there with an empty value
+	// means that somebody chose nothing. A kind that is not there was not decided (D282).
+	Mapped        map[string]string `protobuf:"bytes,20,rep,name=mapped,proto3" json:"mapped,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	OwnerEmail    string            `protobuf:"bytes,21,opt,name=owner_email,json=ownerEmail,proto3" json:"owner_email,omitempty"` // who answers for the finding. A container assigns only an account it is certain of
+	Team          string            `protobuf:"bytes,22,opt,name=team,proto3" json:"team,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IssuePayload) Reset() {
@@ -917,6 +922,27 @@ func (x *IssuePayload) GetOccurrenceCount() int32 {
 	return 0
 }
 
+func (x *IssuePayload) GetMapped() map[string]string {
+	if x != nil {
+		return x.Mapped
+	}
+	return nil
+}
+
+func (x *IssuePayload) GetOwnerEmail() string {
+	if x != nil {
+		return x.OwnerEmail
+	}
+	return ""
+}
+
+func (x *IssuePayload) GetTeam() string {
+	if x != nil {
+		return x.Team
+	}
+	return ""
+}
+
 type CreateIssueRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
@@ -1030,9 +1056,11 @@ func (x *CreateIssueResponse) GetError() *TrackerCallError {
 }
 
 type FindIssueByLabelRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
-	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Target *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	Label  string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// What was chosen for teams and applications: the ticket can be there too, on a platform that cannot search everywhere at once (D282).
+	Places        []string `protobuf:"bytes,3,rep,name=places,proto3" json:"places,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1079,6 +1107,13 @@ func (x *FindIssueByLabelRequest) GetLabel() string {
 		return x.Label
 	}
 	return ""
+}
+
+func (x *FindIssueByLabelRequest) GetPlaces() []string {
+	if x != nil {
+		return x.Places
+	}
+	return nil
 }
 
 type FindIssueByLabelResponse struct {
@@ -1817,6 +1852,1354 @@ func (x *PollStatesResponse) GetError() *TrackerCallError {
 	return nil
 }
 
+type DescribeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DescribeRequest) Reset() {
+	*x = DescribeRequest{}
+	mi := &file_tracker_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DescribeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DescribeRequest) ProtoMessage() {}
+
+func (x *DescribeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DescribeRequest.ProtoReflect.Descriptor instead.
+func (*DescribeRequest) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *DescribeRequest) GetTarget() *TargetContext {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+// MappingKind is one thing of Rampart that has a counterpart on the platform.
+type MappingKind struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`                            // "person" (an e-mail), "team", "application" (a name) or "severity" (critical, high, medium, low)
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`                          // what it is on the platform, as "Project"
+	Help          string                 `protobuf:"bytes,3,opt,name=help,proto3" json:"help,omitempty"`                            // one sentence
+	WhenEmpty     string                 `protobuf:"bytes,4,opt,name=when_empty,json=whenEmpty,proto3" json:"when_empty,omitempty"` // what happens to a ticket when nothing is chosen
+	Automatic     bool                   `protobuf:"varint,5,opt,name=automatic,proto3" json:"automatic,omitempty"`                 // an item that Lookup marks as exact is taken without anybody choosing it
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MappingKind) Reset() {
+	*x = MappingKind{}
+	mi := &file_tracker_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MappingKind) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MappingKind) ProtoMessage() {}
+
+func (x *MappingKind) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MappingKind.ProtoReflect.Descriptor instead.
+func (*MappingKind) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *MappingKind) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *MappingKind) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *MappingKind) GetHelp() string {
+	if x != nil {
+		return x.Help
+	}
+	return ""
+}
+
+func (x *MappingKind) GetWhenEmpty() string {
+	if x != nil {
+		return x.WhenEmpty
+	}
+	return ""
+}
+
+func (x *MappingKind) GetAutomatic() bool {
+	if x != nil {
+		return x.Automatic
+	}
+	return false
+}
+
+type DescribeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Mappings      []*MappingKind         `protobuf:"bytes,1,rep,name=mappings,proto3" json:"mappings,omitempty"`
+	Place         string                 `protobuf:"bytes,2,opt,name=place,proto3" json:"place,omitempty"`      // where the tickets go, in words: the address and the project
+	Preview       bool                   `protobuf:"varint,3,opt,name=preview,proto3" json:"preview,omitempty"` // Preview works
+	Error         *TrackerCallError      `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	Pages         []*ScreenPage          `protobuf:"bytes,5,rep,name=pages,proto3" json:"pages,omitempty"` // pages of the container's own
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DescribeResponse) Reset() {
+	*x = DescribeResponse{}
+	mi := &file_tracker_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DescribeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DescribeResponse) ProtoMessage() {}
+
+func (x *DescribeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DescribeResponse.ProtoReflect.Descriptor instead.
+func (*DescribeResponse) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *DescribeResponse) GetMappings() []*MappingKind {
+	if x != nil {
+		return x.Mappings
+	}
+	return nil
+}
+
+func (x *DescribeResponse) GetPlace() string {
+	if x != nil {
+		return x.Place
+	}
+	return ""
+}
+
+func (x *DescribeResponse) GetPreview() bool {
+	if x != nil {
+		return x.Preview
+	}
+	return false
+}
+
+func (x *DescribeResponse) GetError() *TrackerCallError {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
+func (x *DescribeResponse) GetPages() []*ScreenPage {
+	if x != nil {
+		return x.Pages
+	}
+	return nil
+}
+
+type LookupRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`                         // a kind of mapping, or what a field of an action names in lookup_kind
+	Search        string                 `protobuf:"bytes,3,opt,name=search,proto3" json:"search,omitempty"`                     // what a person typed. Empty: the first ones
+	ForValue      string                 `protobuf:"bytes,4,opt,name=for_value,json=forValue,proto3" json:"for_value,omitempty"` // the value in Rampart, to find its counterpart. The items that fit it certainly are exact
+	Limit         int32                  `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LookupRequest) Reset() {
+	*x = LookupRequest{}
+	mi := &file_tracker_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LookupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LookupRequest) ProtoMessage() {}
+
+func (x *LookupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LookupRequest.ProtoReflect.Descriptor instead.
+func (*LookupRequest) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *LookupRequest) GetTarget() *TargetContext {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *LookupRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *LookupRequest) GetSearch() string {
+	if x != nil {
+		return x.Search
+	}
+	return ""
+}
+
+func (x *LookupRequest) GetForValue() string {
+	if x != nil {
+		return x.ForValue
+	}
+	return ""
+}
+
+func (x *LookupRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type LookupItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Hint          string                 `protobuf:"bytes,3,opt,name=hint,proto3" json:"hint,omitempty"` // tells two with one name apart
+	Exact         bool                   `protobuf:"varint,4,opt,name=exact,proto3" json:"exact,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LookupItem) Reset() {
+	*x = LookupItem{}
+	mi := &file_tracker_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LookupItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LookupItem) ProtoMessage() {}
+
+func (x *LookupItem) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LookupItem.ProtoReflect.Descriptor instead.
+func (*LookupItem) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *LookupItem) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *LookupItem) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *LookupItem) GetHint() string {
+	if x != nil {
+		return x.Hint
+	}
+	return ""
+}
+
+func (x *LookupItem) GetExact() bool {
+	if x != nil {
+		return x.Exact
+	}
+	return false
+}
+
+type LookupResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*LookupItem          `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	More          bool                   `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"` // there are more than these
+	Error         *TrackerCallError      `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LookupResponse) Reset() {
+	*x = LookupResponse{}
+	mi := &file_tracker_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LookupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LookupResponse) ProtoMessage() {}
+
+func (x *LookupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LookupResponse.ProtoReflect.Descriptor instead.
+func (*LookupResponse) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *LookupResponse) GetItems() []*LookupItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *LookupResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+func (x *LookupResponse) GetError() *TrackerCallError {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
+type PreviewRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	Issue         *IssuePayload          `protobuf:"bytes,2,opt,name=issue,proto3" json:"issue,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewRequest) Reset() {
+	*x = PreviewRequest{}
+	mi := &file_tracker_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewRequest) ProtoMessage() {}
+
+func (x *PreviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewRequest.ProtoReflect.Descriptor instead.
+func (*PreviewRequest) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *PreviewRequest) GetTarget() *TargetContext {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *PreviewRequest) GetIssue() *IssuePayload {
+	if x != nil {
+		return x.Issue
+	}
+	return nil
+}
+
+type PreviewField struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	Because       string                 `protobuf:"bytes,3,opt,name=because,proto3" json:"because,omitempty"` // where the value comes from
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewField) Reset() {
+	*x = PreviewField{}
+	mi := &file_tracker_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewField) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewField) ProtoMessage() {}
+
+func (x *PreviewField) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewField.ProtoReflect.Descriptor instead.
+func (*PreviewField) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *PreviewField) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PreviewField) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *PreviewField) GetBecause() string {
+	if x != nil {
+		return x.Because
+	}
+	return ""
+}
+
+type PreviewResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	Body          string                 `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
+	Fields        []*PreviewField        `protobuf:"bytes,3,rep,name=fields,proto3" json:"fields,omitempty"`
+	Notes         []string               `protobuf:"bytes,4,rep,name=notes,proto3" json:"notes,omitempty"` // what a person should know, as that the owner has no account
+	Error         *TrackerCallError      `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewResponse) Reset() {
+	*x = PreviewResponse{}
+	mi := &file_tracker_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewResponse) ProtoMessage() {}
+
+func (x *PreviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewResponse.ProtoReflect.Descriptor instead.
+func (*PreviewResponse) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *PreviewResponse) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PreviewResponse) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *PreviewResponse) GetFields() []*PreviewField {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+func (x *PreviewResponse) GetNotes() []string {
+	if x != nil {
+		return x.Notes
+	}
+	return nil
+}
+
+func (x *PreviewResponse) GetError() *TrackerCallError {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
+// ScreenPage is a page that only this container has.
+type ScreenPage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // small letters, digits and "-"
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Help          string                 `protobuf:"bytes,3,opt,name=help,proto3" json:"help,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScreenPage) Reset() {
+	*x = ScreenPage{}
+	mi := &file_tracker_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScreenPage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScreenPage) ProtoMessage() {}
+
+func (x *ScreenPage) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScreenPage.ProtoReflect.Descriptor instead.
+func (*ScreenPage) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ScreenPage) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ScreenPage) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ScreenPage) GetHelp() string {
+	if x != nil {
+		return x.Help
+	}
+	return ""
+}
+
+type ShowRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	Page          string                 `protobuf:"bytes,2,opt,name=page,proto3" json:"page,omitempty"`
+	Places        []string               `protobuf:"bytes,3,rep,name=places,proto3" json:"places,omitempty"` // what was chosen for teams and applications: tickets go there too
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShowRequest) Reset() {
+	*x = ShowRequest{}
+	mi := &file_tracker_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShowRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShowRequest) ProtoMessage() {}
+
+func (x *ShowRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShowRequest.ProtoReflect.Descriptor instead.
+func (*ShowRequest) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *ShowRequest) GetTarget() *TargetContext {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *ShowRequest) GetPage() string {
+	if x != nil {
+		return x.Page
+	}
+	return ""
+}
+
+func (x *ShowRequest) GetPlaces() []string {
+	if x != nil {
+		return x.Places
+	}
+	return nil
+}
+
+type ShowResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Blocks        []*PageBlock           `protobuf:"bytes,1,rep,name=blocks,proto3" json:"blocks,omitempty"`
+	Actions       []*PageAction          `protobuf:"bytes,2,rep,name=actions,proto3" json:"actions,omitempty"`
+	Error         *TrackerCallError      `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShowResponse) Reset() {
+	*x = ShowResponse{}
+	mi := &file_tracker_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShowResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShowResponse) ProtoMessage() {}
+
+func (x *ShowResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShowResponse.ProtoReflect.Descriptor instead.
+func (*ShowResponse) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *ShowResponse) GetBlocks() []*PageBlock {
+	if x != nil {
+		return x.Blocks
+	}
+	return nil
+}
+
+func (x *ShowResponse) GetActions() []*PageAction {
+	if x != nil {
+		return x.Actions
+	}
+	return nil
+}
+
+func (x *ShowResponse) GetError() *TrackerCallError {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
+// PageBlock is a part of a page. It holds a text, facts, a table, or more than one of them. All of it is shown as text.
+type PageBlock struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	Facts         []*PreviewField        `protobuf:"bytes,3,rep,name=facts,proto3" json:"facts,omitempty"`
+	Table         *PageTable             `protobuf:"bytes,4,opt,name=table,proto3" json:"table,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PageBlock) Reset() {
+	*x = PageBlock{}
+	mi := &file_tracker_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PageBlock) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PageBlock) ProtoMessage() {}
+
+func (x *PageBlock) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PageBlock.ProtoReflect.Descriptor instead.
+func (*PageBlock) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *PageBlock) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PageBlock) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *PageBlock) GetFacts() []*PreviewField {
+	if x != nil {
+		return x.Facts
+	}
+	return nil
+}
+
+func (x *PageBlock) GetTable() *PageTable {
+	if x != nil {
+		return x.Table
+	}
+	return nil
+}
+
+type PageTable struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Columns       []string               `protobuf:"bytes,1,rep,name=columns,proto3" json:"columns,omitempty"`
+	Rows          []*PageRow             `protobuf:"bytes,2,rep,name=rows,proto3" json:"rows,omitempty"`
+	Empty         string                 `protobuf:"bytes,3,opt,name=empty,proto3" json:"empty,omitempty"` // said when there are no rows
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PageTable) Reset() {
+	*x = PageTable{}
+	mi := &file_tracker_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PageTable) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PageTable) ProtoMessage() {}
+
+func (x *PageTable) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PageTable.ProtoReflect.Descriptor instead.
+func (*PageTable) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *PageTable) GetColumns() []string {
+	if x != nil {
+		return x.Columns
+	}
+	return nil
+}
+
+func (x *PageTable) GetRows() []*PageRow {
+	if x != nil {
+		return x.Rows
+	}
+	return nil
+}
+
+func (x *PageTable) GetEmpty() string {
+	if x != nil {
+		return x.Empty
+	}
+	return ""
+}
+
+type PageRow struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // given back to Act
+	Cells         []*PageCell            `protobuf:"bytes,2,rep,name=cells,proto3" json:"cells,omitempty"`
+	Actions       []string               `protobuf:"bytes,3,rep,name=actions,proto3" json:"actions,omitempty"` // the actions with on_row that this row has
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PageRow) Reset() {
+	*x = PageRow{}
+	mi := &file_tracker_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PageRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PageRow) ProtoMessage() {}
+
+func (x *PageRow) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PageRow.ProtoReflect.Descriptor instead.
+func (*PageRow) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *PageRow) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PageRow) GetCells() []*PageCell {
+	if x != nil {
+		return x.Cells
+	}
+	return nil
+}
+
+func (x *PageRow) GetActions() []string {
+	if x != nil {
+		return x.Actions
+	}
+	return nil
+}
+
+type PageCell struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Link          string                 `protobuf:"bytes,2,opt,name=link,proto3" json:"link,omitempty"` // http or https
+	Tone          string                 `protobuf:"bytes,3,opt,name=tone,proto3" json:"tone,omitempty"` // "", "good", "warning" or "bad"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PageCell) Reset() {
+	*x = PageCell{}
+	mi := &file_tracker_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PageCell) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PageCell) ProtoMessage() {}
+
+func (x *PageCell) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PageCell.ProtoReflect.Descriptor instead.
+func (*PageCell) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *PageCell) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *PageCell) GetLink() string {
+	if x != nil {
+		return x.Link
+	}
+	return ""
+}
+
+func (x *PageCell) GetTone() string {
+	if x != nil {
+		return x.Tone
+	}
+	return ""
+}
+
+// PageAction is a button. With fields or a question it opens a small form first.
+type PageAction struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"` // what it does, as "Add a follower"
+	Help          string                 `protobuf:"bytes,3,opt,name=help,proto3" json:"help,omitempty"`
+	Confirm       string                 `protobuf:"bytes,4,opt,name=confirm,proto3" json:"confirm,omitempty"`           // asked before it is done
+	OnRow         bool                   `protobuf:"varint,5,opt,name=on_row,json=onRow,proto3" json:"on_row,omitempty"` // it belongs to the rows that name it, and not to the page
+	Fields        []*ActionField         `protobuf:"bytes,6,rep,name=fields,proto3" json:"fields,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PageAction) Reset() {
+	*x = PageAction{}
+	mi := &file_tracker_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PageAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PageAction) ProtoMessage() {}
+
+func (x *PageAction) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PageAction.ProtoReflect.Descriptor instead.
+func (*PageAction) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *PageAction) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PageAction) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PageAction) GetHelp() string {
+	if x != nil {
+		return x.Help
+	}
+	return ""
+}
+
+func (x *PageAction) GetConfirm() string {
+	if x != nil {
+		return x.Confirm
+	}
+	return ""
+}
+
+func (x *PageAction) GetOnRow() bool {
+	if x != nil {
+		return x.OnRow
+	}
+	return false
+}
+
+func (x *PageAction) GetFields() []*ActionField {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+type ActionField struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Help          string                 `protobuf:"bytes,3,opt,name=help,proto3" json:"help,omitempty"`
+	Kind          string                 `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"` // "text", "long_text", "number", "yes_no", "choice" or "lookup"
+	Required      bool                   `protobuf:"varint,5,opt,name=required,proto3" json:"required,omitempty"`
+	Value         string                 `protobuf:"bytes,6,opt,name=value,proto3" json:"value,omitempty"`                             // what stands in it at first
+	Choices       []*LookupItem          `protobuf:"bytes,7,rep,name=choices,proto3" json:"choices,omitempty"`                         // of a "choice"
+	LookupKind    string                 `protobuf:"bytes,8,opt,name=lookup_kind,json=lookupKind,proto3" json:"lookup_kind,omitempty"` // of a "lookup": the kind that Lookup is asked for
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ActionField) Reset() {
+	*x = ActionField{}
+	mi := &file_tracker_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ActionField) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ActionField) ProtoMessage() {}
+
+func (x *ActionField) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ActionField.ProtoReflect.Descriptor instead.
+func (*ActionField) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *ActionField) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ActionField) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ActionField) GetHelp() string {
+	if x != nil {
+		return x.Help
+	}
+	return ""
+}
+
+func (x *ActionField) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ActionField) GetRequired() bool {
+	if x != nil {
+		return x.Required
+	}
+	return false
+}
+
+func (x *ActionField) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *ActionField) GetChoices() []*LookupItem {
+	if x != nil {
+		return x.Choices
+	}
+	return nil
+}
+
+func (x *ActionField) GetLookupKind() string {
+	if x != nil {
+		return x.LookupKind
+	}
+	return ""
+}
+
+type ActRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	Page          string                 `protobuf:"bytes,2,opt,name=page,proto3" json:"page,omitempty"`
+	Action        string                 `protobuf:"bytes,3,opt,name=action,proto3" json:"action,omitempty"`
+	Row           string                 `protobuf:"bytes,4,opt,name=row,proto3" json:"row,omitempty"`                                                                                 // the id of the row, for an action with on_row
+	Values        map[string]string      `protobuf:"bytes,5,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // by the name of the field. "yes_no" is "true" or "false"
+	Places        []string               `protobuf:"bytes,6,rep,name=places,proto3" json:"places,omitempty"`                                                                           // as in ShowRequest
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ActRequest) Reset() {
+	*x = ActRequest{}
+	mi := &file_tracker_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ActRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ActRequest) ProtoMessage() {}
+
+func (x *ActRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ActRequest.ProtoReflect.Descriptor instead.
+func (*ActRequest) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *ActRequest) GetTarget() *TargetContext {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *ActRequest) GetPage() string {
+	if x != nil {
+		return x.Page
+	}
+	return ""
+}
+
+func (x *ActRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *ActRequest) GetRow() string {
+	if x != nil {
+		return x.Row
+	}
+	return ""
+}
+
+func (x *ActRequest) GetValues() map[string]string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+func (x *ActRequest) GetPlaces() []string {
+	if x != nil {
+		return x.Places
+	}
+	return nil
+}
+
+type ActResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Message       string                 `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"` // what was done, in one sentence
+	Link          string                 `protobuf:"bytes,2,opt,name=link,proto3" json:"link,omitempty"`
+	Error         *TrackerCallError      `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ActResponse) Reset() {
+	*x = ActResponse{}
+	mi := &file_tracker_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ActResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ActResponse) ProtoMessage() {}
+
+func (x *ActResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ActResponse.ProtoReflect.Descriptor instead.
+func (*ActResponse) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *ActResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *ActResponse) GetLink() string {
+	if x != nil {
+		return x.Link
+	}
+	return ""
+}
+
+func (x *ActResponse) GetError() *TrackerCallError {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
 var File_tracker_proto protoreflect.FileDescriptor
 
 const file_tracker_proto_rawDesc = "" +
@@ -1882,7 +3265,7 @@ const file_tracker_proto_rawDesc = "" +
 	"\fstring_value\x18\x03 \x01(\tR\vstringValue\x12!\n" +
 	"\fnumber_value\x18\x04 \x01(\x01R\vnumberValue\x12\x1d\n" +
 	"\n" +
-	"bool_value\x18\x05 \x01(\bR\tboolValue\"\xf7\x04\n" +
+	"bool_value\x18\x05 \x01(\bR\tboolValue\"\xad\x06\n" +
 	"\fIssuePayload\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
@@ -1905,7 +3288,14 @@ const file_tracker_proto_rawDesc = "" +
 	"findingUrl\x12+\n" +
 	"\x11idempotency_label\x18\x11 \x01(\tR\x10idempotencyLabel\x12I\n" +
 	"\rcustom_fields\x18\x12 \x03(\v2$.rampart.tracker.v1.CustomFieldValueR\fcustomFields\x12)\n" +
-	"\x10occurrence_count\x18\x13 \x01(\x05R\x0foccurrenceCount\"\x87\x01\n" +
+	"\x10occurrence_count\x18\x13 \x01(\x05R\x0foccurrenceCount\x12D\n" +
+	"\x06mapped\x18\x14 \x03(\v2,.rampart.tracker.v1.IssuePayload.MappedEntryR\x06mapped\x12\x1f\n" +
+	"\vowner_email\x18\x15 \x01(\tR\n" +
+	"ownerEmail\x12\x12\n" +
+	"\x04team\x18\x16 \x01(\tR\x04team\x1a9\n" +
+	"\vMappedEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x87\x01\n" +
 	"\x12CreateIssueRequest\x129\n" +
 	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x126\n" +
 	"\x05issue\x18\x02 \x01(\v2 .rampart.tracker.v1.IssuePayloadR\x05issue\"\x8d\x01\n" +
@@ -1913,10 +3303,11 @@ const file_tracker_proto_rawDesc = "" +
 	"\tticket_id\x18\x01 \x01(\tR\bticketId\x12\x1d\n" +
 	"\n" +
 	"ticket_url\x18\x02 \x01(\tR\tticketUrl\x12:\n" +
-	"\x05error\x18\x03 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"j\n" +
+	"\x05error\x18\x03 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"\x82\x01\n" +
 	"\x17FindIssueByLabelRequest\x129\n" +
 	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\"\xa8\x01\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
+	"\x06places\x18\x03 \x03(\tR\x06places\"\xa8\x01\n" +
 	"\x18FindIssueByLabelResponse\x12\x14\n" +
 	"\x05found\x18\x01 \x01(\bR\x05found\x12\x1b\n" +
 	"\tticket_id\x18\x02 \x01(\tR\bticketId\x12\x1d\n" +
@@ -1981,7 +3372,115 @@ const file_tracker_proto_rawDesc = "" +
 	"\x12updated_at_rfc3339\x18\x05 \x01(\tR\x10updatedAtRfc3339\"\x8f\x01\n" +
 	"\x12PollStatesResponse\x12=\n" +
 	"\x06states\x18\x01 \x03(\v2%.rampart.tracker.v1.PolledTicketStateR\x06states\x12:\n" +
-	"\x05error\x18\x02 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error2\xa0\a\n" +
+	"\x05error\x18\x02 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"L\n" +
+	"\x0fDescribeRequest\x129\n" +
+	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\"\x88\x01\n" +
+	"\vMappingKind\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
+	"\x04help\x18\x03 \x01(\tR\x04help\x12\x1d\n" +
+	"\n" +
+	"when_empty\x18\x04 \x01(\tR\twhenEmpty\x12\x1c\n" +
+	"\tautomatic\x18\x05 \x01(\bR\tautomatic\"\xf1\x01\n" +
+	"\x10DescribeResponse\x12;\n" +
+	"\bmappings\x18\x01 \x03(\v2\x1f.rampart.tracker.v1.MappingKindR\bmappings\x12\x14\n" +
+	"\x05place\x18\x02 \x01(\tR\x05place\x12\x18\n" +
+	"\apreview\x18\x03 \x01(\bR\apreview\x12:\n" +
+	"\x05error\x18\x04 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\x124\n" +
+	"\x05pages\x18\x05 \x03(\v2\x1e.rampart.tracker.v1.ScreenPageR\x05pages\"\xa9\x01\n" +
+	"\rLookupRequest\x129\n" +
+	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06search\x18\x03 \x01(\tR\x06search\x12\x1b\n" +
+	"\tfor_value\x18\x04 \x01(\tR\bforValue\x12\x14\n" +
+	"\x05limit\x18\x05 \x01(\x05R\x05limit\"Z\n" +
+	"\n" +
+	"LookupItem\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
+	"\x04hint\x18\x03 \x01(\tR\x04hint\x12\x14\n" +
+	"\x05exact\x18\x04 \x01(\bR\x05exact\"\x96\x01\n" +
+	"\x0eLookupResponse\x124\n" +
+	"\x05items\x18\x01 \x03(\v2\x1e.rampart.tracker.v1.LookupItemR\x05items\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\x12:\n" +
+	"\x05error\x18\x03 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"\x83\x01\n" +
+	"\x0ePreviewRequest\x129\n" +
+	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x126\n" +
+	"\x05issue\x18\x02 \x01(\v2 .rampart.tracker.v1.IssuePayloadR\x05issue\"R\n" +
+	"\fPreviewField\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\x12\x18\n" +
+	"\abecause\x18\x03 \x01(\tR\abecause\"\xc7\x01\n" +
+	"\x0fPreviewResponse\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
+	"\x04body\x18\x02 \x01(\tR\x04body\x128\n" +
+	"\x06fields\x18\x03 \x03(\v2 .rampart.tracker.v1.PreviewFieldR\x06fields\x12\x14\n" +
+	"\x05notes\x18\x04 \x03(\tR\x05notes\x12:\n" +
+	"\x05error\x18\x05 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"F\n" +
+	"\n" +
+	"ScreenPage\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
+	"\x04help\x18\x03 \x01(\tR\x04help\"t\n" +
+	"\vShowRequest\x129\n" +
+	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x12\x12\n" +
+	"\x04page\x18\x02 \x01(\tR\x04page\x12\x16\n" +
+	"\x06places\x18\x03 \x03(\tR\x06places\"\xbb\x01\n" +
+	"\fShowResponse\x125\n" +
+	"\x06blocks\x18\x01 \x03(\v2\x1d.rampart.tracker.v1.PageBlockR\x06blocks\x128\n" +
+	"\aactions\x18\x02 \x03(\v2\x1e.rampart.tracker.v1.PageActionR\aactions\x12:\n" +
+	"\x05error\x18\x03 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"\xa2\x01\n" +
+	"\tPageBlock\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x126\n" +
+	"\x05facts\x18\x03 \x03(\v2 .rampart.tracker.v1.PreviewFieldR\x05facts\x123\n" +
+	"\x05table\x18\x04 \x01(\v2\x1d.rampart.tracker.v1.PageTableR\x05table\"l\n" +
+	"\tPageTable\x12\x18\n" +
+	"\acolumns\x18\x01 \x03(\tR\acolumns\x12/\n" +
+	"\x04rows\x18\x02 \x03(\v2\x1b.rampart.tracker.v1.PageRowR\x04rows\x12\x14\n" +
+	"\x05empty\x18\x03 \x01(\tR\x05empty\"g\n" +
+	"\aPageRow\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x122\n" +
+	"\x05cells\x18\x02 \x03(\v2\x1c.rampart.tracker.v1.PageCellR\x05cells\x12\x18\n" +
+	"\aactions\x18\x03 \x03(\tR\aactions\"F\n" +
+	"\bPageCell\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x12\n" +
+	"\x04link\x18\x02 \x01(\tR\x04link\x12\x12\n" +
+	"\x04tone\x18\x03 \x01(\tR\x04tone\"\xb0\x01\n" +
+	"\n" +
+	"PageAction\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
+	"\x04help\x18\x03 \x01(\tR\x04help\x12\x18\n" +
+	"\aconfirm\x18\x04 \x01(\tR\aconfirm\x12\x15\n" +
+	"\x06on_row\x18\x05 \x01(\bR\x05onRow\x127\n" +
+	"\x06fields\x18\x06 \x03(\v2\x1f.rampart.tracker.v1.ActionFieldR\x06fields\"\xec\x01\n" +
+	"\vActionField\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
+	"\x04help\x18\x03 \x01(\tR\x04help\x12\x12\n" +
+	"\x04kind\x18\x04 \x01(\tR\x04kind\x12\x1a\n" +
+	"\brequired\x18\x05 \x01(\bR\brequired\x12\x14\n" +
+	"\x05value\x18\x06 \x01(\tR\x05value\x128\n" +
+	"\achoices\x18\a \x03(\v2\x1e.rampart.tracker.v1.LookupItemR\achoices\x12\x1f\n" +
+	"\vlookup_kind\x18\b \x01(\tR\n" +
+	"lookupKind\"\x9c\x02\n" +
+	"\n" +
+	"ActRequest\x129\n" +
+	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x12\x12\n" +
+	"\x04page\x18\x02 \x01(\tR\x04page\x12\x16\n" +
+	"\x06action\x18\x03 \x01(\tR\x06action\x12\x10\n" +
+	"\x03row\x18\x04 \x01(\tR\x03row\x12B\n" +
+	"\x06values\x18\x05 \x03(\v2*.rampart.tracker.v1.ActRequest.ValuesEntryR\x06values\x12\x16\n" +
+	"\x06places\x18\x06 \x03(\tR\x06places\x1a9\n" +
+	"\vValuesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"w\n" +
+	"\vActResponse\x12\x18\n" +
+	"\amessage\x18\x01 \x01(\tR\amessage\x12\x12\n" +
+	"\x04link\x18\x02 \x01(\tR\x04link\x12:\n" +
+	"\x05error\x18\x03 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error2\xaf\n" +
+	"\n" +
 	"\x0eTrackerService\x12^\n" +
 	"\vHealthCheck\x12&.rampart.tracker.v1.HealthCheckRequest\x1a'.rampart.tracker.v1.HealthCheckResponse\x12^\n" +
 	"\vGetMetadata\x12&.rampart.tracker.v1.GetMetadataRequest\x1a'.rampart.tracker.v1.GetMetadataResponse\x12L\n" +
@@ -1993,7 +3492,12 @@ const file_tracker_proto_rawDesc = "" +
 	"\x06Reopen\x12!.rampart.tracker.v1.ReopenRequest\x1a\".rampart.tracker.v1.ReopenResponse\x12a\n" +
 	"\fParseWebhook\x12'.rampart.tracker.v1.ParseWebhookRequest\x1a(.rampart.tracker.v1.ParseWebhookResponse\x12[\n" +
 	"\n" +
-	"PollStates\x12%.rampart.tracker.v1.PollStatesRequest\x1a&.rampart.tracker.v1.PollStatesResponseB&Z$rampart/pkg/api/tracker/v1;trackerv1b\x06proto3"
+	"PollStates\x12%.rampart.tracker.v1.PollStatesRequest\x1a&.rampart.tracker.v1.PollStatesResponse\x12U\n" +
+	"\bDescribe\x12#.rampart.tracker.v1.DescribeRequest\x1a$.rampart.tracker.v1.DescribeResponse\x12O\n" +
+	"\x06Lookup\x12!.rampart.tracker.v1.LookupRequest\x1a\".rampart.tracker.v1.LookupResponse\x12R\n" +
+	"\aPreview\x12\".rampart.tracker.v1.PreviewRequest\x1a#.rampart.tracker.v1.PreviewResponse\x12I\n" +
+	"\x04Show\x12\x1f.rampart.tracker.v1.ShowRequest\x1a .rampart.tracker.v1.ShowResponse\x12F\n" +
+	"\x03Act\x12\x1e.rampart.tracker.v1.ActRequest\x1a\x1f.rampart.tracker.v1.ActResponseB&Z$rampart/pkg/api/tracker/v1;trackerv1b\x06proto3"
 
 var (
 	file_tracker_proto_rawDescOnce sync.Once
@@ -2008,7 +3512,7 @@ func file_tracker_proto_rawDescGZIP() []byte {
 }
 
 var file_tracker_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_tracker_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_tracker_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
 var file_tracker_proto_goTypes = []any{
 	(HealthCheckResponse_ServingStatus)(0), // 0: rampart.tracker.v1.HealthCheckResponse.ServingStatus
 	(*HealthCheckRequest)(nil),             // 1: rampart.tracker.v1.HealthCheckRequest
@@ -2037,57 +3541,114 @@ var file_tracker_proto_goTypes = []any{
 	(*PollStatesRequest)(nil),              // 24: rampart.tracker.v1.PollStatesRequest
 	(*PolledTicketState)(nil),              // 25: rampart.tracker.v1.PolledTicketState
 	(*PollStatesResponse)(nil),             // 26: rampart.tracker.v1.PollStatesResponse
-	nil,                                    // 27: rampart.tracker.v1.TargetContext.SecretsEntry
-	nil,                                    // 28: rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
+	(*DescribeRequest)(nil),                // 27: rampart.tracker.v1.DescribeRequest
+	(*MappingKind)(nil),                    // 28: rampart.tracker.v1.MappingKind
+	(*DescribeResponse)(nil),               // 29: rampart.tracker.v1.DescribeResponse
+	(*LookupRequest)(nil),                  // 30: rampart.tracker.v1.LookupRequest
+	(*LookupItem)(nil),                     // 31: rampart.tracker.v1.LookupItem
+	(*LookupResponse)(nil),                 // 32: rampart.tracker.v1.LookupResponse
+	(*PreviewRequest)(nil),                 // 33: rampart.tracker.v1.PreviewRequest
+	(*PreviewField)(nil),                   // 34: rampart.tracker.v1.PreviewField
+	(*PreviewResponse)(nil),                // 35: rampart.tracker.v1.PreviewResponse
+	(*ScreenPage)(nil),                     // 36: rampart.tracker.v1.ScreenPage
+	(*ShowRequest)(nil),                    // 37: rampart.tracker.v1.ShowRequest
+	(*ShowResponse)(nil),                   // 38: rampart.tracker.v1.ShowResponse
+	(*PageBlock)(nil),                      // 39: rampart.tracker.v1.PageBlock
+	(*PageTable)(nil),                      // 40: rampart.tracker.v1.PageTable
+	(*PageRow)(nil),                        // 41: rampart.tracker.v1.PageRow
+	(*PageCell)(nil),                       // 42: rampart.tracker.v1.PageCell
+	(*PageAction)(nil),                     // 43: rampart.tracker.v1.PageAction
+	(*ActionField)(nil),                    // 44: rampart.tracker.v1.ActionField
+	(*ActRequest)(nil),                     // 45: rampart.tracker.v1.ActRequest
+	(*ActResponse)(nil),                    // 46: rampart.tracker.v1.ActResponse
+	nil,                                    // 47: rampart.tracker.v1.TargetContext.SecretsEntry
+	nil,                                    // 48: rampart.tracker.v1.IssuePayload.MappedEntry
+	nil,                                    // 49: rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
+	nil,                                    // 50: rampart.tracker.v1.ActRequest.ValuesEntry
 }
 var file_tracker_proto_depIdxs = []int32{
 	0,  // 0: rampart.tracker.v1.HealthCheckResponse.status:type_name -> rampart.tracker.v1.HealthCheckResponse.ServingStatus
 	3,  // 1: rampart.tracker.v1.GetMetadataResponse.declared_secrets:type_name -> rampart.tracker.v1.SecretDeclaration
-	27, // 2: rampart.tracker.v1.TargetContext.secrets:type_name -> rampart.tracker.v1.TargetContext.SecretsEntry
+	47, // 2: rampart.tracker.v1.TargetContext.secrets:type_name -> rampart.tracker.v1.TargetContext.SecretsEntry
 	6,  // 3: rampart.tracker.v1.CheckRequest.target:type_name -> rampart.tracker.v1.TargetContext
 	7,  // 4: rampart.tracker.v1.CheckResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
 	10, // 5: rampart.tracker.v1.IssuePayload.custom_fields:type_name -> rampart.tracker.v1.CustomFieldValue
-	6,  // 6: rampart.tracker.v1.CreateIssueRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	11, // 7: rampart.tracker.v1.CreateIssueRequest.issue:type_name -> rampart.tracker.v1.IssuePayload
-	7,  // 8: rampart.tracker.v1.CreateIssueResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 9: rampart.tracker.v1.FindIssueByLabelRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	7,  // 10: rampart.tracker.v1.FindIssueByLabelResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 11: rampart.tracker.v1.CommentRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	7,  // 12: rampart.tracker.v1.CommentResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 13: rampart.tracker.v1.CloseRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	7,  // 14: rampart.tracker.v1.CloseResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 15: rampart.tracker.v1.ReopenRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	7,  // 16: rampart.tracker.v1.ReopenResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 17: rampart.tracker.v1.ParseWebhookRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	28, // 18: rampart.tracker.v1.ParseWebhookRequest.headers:type_name -> rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
-	6,  // 19: rampart.tracker.v1.PollStatesRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	25, // 20: rampart.tracker.v1.PollStatesResponse.states:type_name -> rampart.tracker.v1.PolledTicketState
-	7,  // 21: rampart.tracker.v1.PollStatesResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	1,  // 22: rampart.tracker.v1.TrackerService.HealthCheck:input_type -> rampart.tracker.v1.HealthCheckRequest
-	4,  // 23: rampart.tracker.v1.TrackerService.GetMetadata:input_type -> rampart.tracker.v1.GetMetadataRequest
-	8,  // 24: rampart.tracker.v1.TrackerService.Check:input_type -> rampart.tracker.v1.CheckRequest
-	12, // 25: rampart.tracker.v1.TrackerService.CreateIssue:input_type -> rampart.tracker.v1.CreateIssueRequest
-	14, // 26: rampart.tracker.v1.TrackerService.FindIssueByLabel:input_type -> rampart.tracker.v1.FindIssueByLabelRequest
-	16, // 27: rampart.tracker.v1.TrackerService.Comment:input_type -> rampart.tracker.v1.CommentRequest
-	18, // 28: rampart.tracker.v1.TrackerService.Close:input_type -> rampart.tracker.v1.CloseRequest
-	20, // 29: rampart.tracker.v1.TrackerService.Reopen:input_type -> rampart.tracker.v1.ReopenRequest
-	22, // 30: rampart.tracker.v1.TrackerService.ParseWebhook:input_type -> rampart.tracker.v1.ParseWebhookRequest
-	24, // 31: rampart.tracker.v1.TrackerService.PollStates:input_type -> rampart.tracker.v1.PollStatesRequest
-	2,  // 32: rampart.tracker.v1.TrackerService.HealthCheck:output_type -> rampart.tracker.v1.HealthCheckResponse
-	5,  // 33: rampart.tracker.v1.TrackerService.GetMetadata:output_type -> rampart.tracker.v1.GetMetadataResponse
-	9,  // 34: rampart.tracker.v1.TrackerService.Check:output_type -> rampart.tracker.v1.CheckResponse
-	13, // 35: rampart.tracker.v1.TrackerService.CreateIssue:output_type -> rampart.tracker.v1.CreateIssueResponse
-	15, // 36: rampart.tracker.v1.TrackerService.FindIssueByLabel:output_type -> rampart.tracker.v1.FindIssueByLabelResponse
-	17, // 37: rampart.tracker.v1.TrackerService.Comment:output_type -> rampart.tracker.v1.CommentResponse
-	19, // 38: rampart.tracker.v1.TrackerService.Close:output_type -> rampart.tracker.v1.CloseResponse
-	21, // 39: rampart.tracker.v1.TrackerService.Reopen:output_type -> rampart.tracker.v1.ReopenResponse
-	23, // 40: rampart.tracker.v1.TrackerService.ParseWebhook:output_type -> rampart.tracker.v1.ParseWebhookResponse
-	26, // 41: rampart.tracker.v1.TrackerService.PollStates:output_type -> rampart.tracker.v1.PollStatesResponse
-	32, // [32:42] is the sub-list for method output_type
-	22, // [22:32] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	48, // 6: rampart.tracker.v1.IssuePayload.mapped:type_name -> rampart.tracker.v1.IssuePayload.MappedEntry
+	6,  // 7: rampart.tracker.v1.CreateIssueRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	11, // 8: rampart.tracker.v1.CreateIssueRequest.issue:type_name -> rampart.tracker.v1.IssuePayload
+	7,  // 9: rampart.tracker.v1.CreateIssueResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 10: rampart.tracker.v1.FindIssueByLabelRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	7,  // 11: rampart.tracker.v1.FindIssueByLabelResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 12: rampart.tracker.v1.CommentRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	7,  // 13: rampart.tracker.v1.CommentResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 14: rampart.tracker.v1.CloseRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	7,  // 15: rampart.tracker.v1.CloseResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 16: rampart.tracker.v1.ReopenRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	7,  // 17: rampart.tracker.v1.ReopenResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 18: rampart.tracker.v1.ParseWebhookRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	49, // 19: rampart.tracker.v1.ParseWebhookRequest.headers:type_name -> rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
+	6,  // 20: rampart.tracker.v1.PollStatesRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	25, // 21: rampart.tracker.v1.PollStatesResponse.states:type_name -> rampart.tracker.v1.PolledTicketState
+	7,  // 22: rampart.tracker.v1.PollStatesResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 23: rampart.tracker.v1.DescribeRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	28, // 24: rampart.tracker.v1.DescribeResponse.mappings:type_name -> rampart.tracker.v1.MappingKind
+	7,  // 25: rampart.tracker.v1.DescribeResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	36, // 26: rampart.tracker.v1.DescribeResponse.pages:type_name -> rampart.tracker.v1.ScreenPage
+	6,  // 27: rampart.tracker.v1.LookupRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	31, // 28: rampart.tracker.v1.LookupResponse.items:type_name -> rampart.tracker.v1.LookupItem
+	7,  // 29: rampart.tracker.v1.LookupResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 30: rampart.tracker.v1.PreviewRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	11, // 31: rampart.tracker.v1.PreviewRequest.issue:type_name -> rampart.tracker.v1.IssuePayload
+	34, // 32: rampart.tracker.v1.PreviewResponse.fields:type_name -> rampart.tracker.v1.PreviewField
+	7,  // 33: rampart.tracker.v1.PreviewResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 34: rampart.tracker.v1.ShowRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	39, // 35: rampart.tracker.v1.ShowResponse.blocks:type_name -> rampart.tracker.v1.PageBlock
+	43, // 36: rampart.tracker.v1.ShowResponse.actions:type_name -> rampart.tracker.v1.PageAction
+	7,  // 37: rampart.tracker.v1.ShowResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	34, // 38: rampart.tracker.v1.PageBlock.facts:type_name -> rampart.tracker.v1.PreviewField
+	40, // 39: rampart.tracker.v1.PageBlock.table:type_name -> rampart.tracker.v1.PageTable
+	41, // 40: rampart.tracker.v1.PageTable.rows:type_name -> rampart.tracker.v1.PageRow
+	42, // 41: rampart.tracker.v1.PageRow.cells:type_name -> rampart.tracker.v1.PageCell
+	44, // 42: rampart.tracker.v1.PageAction.fields:type_name -> rampart.tracker.v1.ActionField
+	31, // 43: rampart.tracker.v1.ActionField.choices:type_name -> rampart.tracker.v1.LookupItem
+	6,  // 44: rampart.tracker.v1.ActRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	50, // 45: rampart.tracker.v1.ActRequest.values:type_name -> rampart.tracker.v1.ActRequest.ValuesEntry
+	7,  // 46: rampart.tracker.v1.ActResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	1,  // 47: rampart.tracker.v1.TrackerService.HealthCheck:input_type -> rampart.tracker.v1.HealthCheckRequest
+	4,  // 48: rampart.tracker.v1.TrackerService.GetMetadata:input_type -> rampart.tracker.v1.GetMetadataRequest
+	8,  // 49: rampart.tracker.v1.TrackerService.Check:input_type -> rampart.tracker.v1.CheckRequest
+	12, // 50: rampart.tracker.v1.TrackerService.CreateIssue:input_type -> rampart.tracker.v1.CreateIssueRequest
+	14, // 51: rampart.tracker.v1.TrackerService.FindIssueByLabel:input_type -> rampart.tracker.v1.FindIssueByLabelRequest
+	16, // 52: rampart.tracker.v1.TrackerService.Comment:input_type -> rampart.tracker.v1.CommentRequest
+	18, // 53: rampart.tracker.v1.TrackerService.Close:input_type -> rampart.tracker.v1.CloseRequest
+	20, // 54: rampart.tracker.v1.TrackerService.Reopen:input_type -> rampart.tracker.v1.ReopenRequest
+	22, // 55: rampart.tracker.v1.TrackerService.ParseWebhook:input_type -> rampart.tracker.v1.ParseWebhookRequest
+	24, // 56: rampart.tracker.v1.TrackerService.PollStates:input_type -> rampart.tracker.v1.PollStatesRequest
+	27, // 57: rampart.tracker.v1.TrackerService.Describe:input_type -> rampart.tracker.v1.DescribeRequest
+	30, // 58: rampart.tracker.v1.TrackerService.Lookup:input_type -> rampart.tracker.v1.LookupRequest
+	33, // 59: rampart.tracker.v1.TrackerService.Preview:input_type -> rampart.tracker.v1.PreviewRequest
+	37, // 60: rampart.tracker.v1.TrackerService.Show:input_type -> rampart.tracker.v1.ShowRequest
+	45, // 61: rampart.tracker.v1.TrackerService.Act:input_type -> rampart.tracker.v1.ActRequest
+	2,  // 62: rampart.tracker.v1.TrackerService.HealthCheck:output_type -> rampart.tracker.v1.HealthCheckResponse
+	5,  // 63: rampart.tracker.v1.TrackerService.GetMetadata:output_type -> rampart.tracker.v1.GetMetadataResponse
+	9,  // 64: rampart.tracker.v1.TrackerService.Check:output_type -> rampart.tracker.v1.CheckResponse
+	13, // 65: rampart.tracker.v1.TrackerService.CreateIssue:output_type -> rampart.tracker.v1.CreateIssueResponse
+	15, // 66: rampart.tracker.v1.TrackerService.FindIssueByLabel:output_type -> rampart.tracker.v1.FindIssueByLabelResponse
+	17, // 67: rampart.tracker.v1.TrackerService.Comment:output_type -> rampart.tracker.v1.CommentResponse
+	19, // 68: rampart.tracker.v1.TrackerService.Close:output_type -> rampart.tracker.v1.CloseResponse
+	21, // 69: rampart.tracker.v1.TrackerService.Reopen:output_type -> rampart.tracker.v1.ReopenResponse
+	23, // 70: rampart.tracker.v1.TrackerService.ParseWebhook:output_type -> rampart.tracker.v1.ParseWebhookResponse
+	26, // 71: rampart.tracker.v1.TrackerService.PollStates:output_type -> rampart.tracker.v1.PollStatesResponse
+	29, // 72: rampart.tracker.v1.TrackerService.Describe:output_type -> rampart.tracker.v1.DescribeResponse
+	32, // 73: rampart.tracker.v1.TrackerService.Lookup:output_type -> rampart.tracker.v1.LookupResponse
+	35, // 74: rampart.tracker.v1.TrackerService.Preview:output_type -> rampart.tracker.v1.PreviewResponse
+	38, // 75: rampart.tracker.v1.TrackerService.Show:output_type -> rampart.tracker.v1.ShowResponse
+	46, // 76: rampart.tracker.v1.TrackerService.Act:output_type -> rampart.tracker.v1.ActResponse
+	62, // [62:77] is the sub-list for method output_type
+	47, // [47:62] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_tracker_proto_init() }
@@ -2101,7 +3662,7 @@ func file_tracker_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tracker_proto_rawDesc), len(file_tracker_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   28,
+			NumMessages:   50,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

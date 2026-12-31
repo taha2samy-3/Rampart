@@ -1663,6 +1663,63 @@ const server = http.createServer((req, res) => {
       req.on('close', () => clearInterval(beat));
       return;
     }
+    // The screen of a tracker (D282): a Jira with a few people, as its container would describe it.
+    const trackerScreen = /^\/api\/v1\/ticket-trackers\/([^/]+)\/(screen|lookup|suggestions|mappings|preview|test-ticket|pages\/[^/]+(?:\/actions\/[^/]+)?)$/.exec(p);
+    if (trackerScreen) {
+      const PEOPLE = [['5b10a1', 'Omar A.', 'omar@acme.example'], ['5b10a2', 'Lina K.', 'lina@acme.example'], ['5b10a3', 'Sam R.', ''], ['5b10a4', 'Sam T.', ''], ['5b10a5', 'Noor H.', '']].map(([id, name, hint]) => ({ id, name, hint, exact: false }));
+      const PROJECTS = [['PAY', 'Payments'], ['ID', 'Identity'], ['SEC', 'Security'], ['WEB', 'Web shop']].map(([id, name]) => ({ id, name, hint: id, exact: false }));
+      const PRIORITIES = [['1', 'Highest'], ['2', 'High'], ['3', 'Medium'], ['4', 'Low'], ['5', 'Lowest']].map(([id, name]) => ({ id, name, exact: false }));
+      const list = (kind) => (kind === 'person' ? PEOPLE : kind === 'severity' ? PRIORITIES : PROJECTS);
+      const at = new Date(Date.now() - 86400000).toISOString();
+      globalThis.__mappings ??= [
+        { kind: 'person', source: 'lina@acme.example', target: '5b10a2', target_name: 'Lina K.', origin: 'screen', by: 'user:sara@acme.example', at },
+        { kind: 'person', source: 'noor@acme.example', target: '5b10a5', origin: 'resource' },
+        { kind: 'team', source: 'payments', target: 'PAY', target_name: 'Payments', origin: 'screen', by: 'user:sara@acme.example', at },
+        { kind: 'severity', source: 'critical', target: '1', target_name: 'Highest', origin: 'screen', by: 'user:sara@acme.example', at },
+      ];
+      const rowsOf = (kind, values) => values.map(([source, open]) => ({ source, open, mapping: globalThis.__mappings.find((m) => m.kind === kind && m.source === source) }));
+      const what = trackerScreen[2];
+      if (what === 'screen') return json(res, { name: decodeURIComponent(trackerScreen[1]), supported: true, place: 'acme.atlassian.example, project SEC', preview: true, kinds: [
+        { kind: 'person', title: 'Assignee', automatic: true, more: false, help: "Who in Jira gets the ticket of somebody's finding. Jira is asked for the e-mail address.", when_empty: 'The ticket has no assignee and names the owner in its text.', rows: rowsOf('person', [['omar@acme.example', 12], ['sam@acme.example', 9], ['lina@acme.example', 4], ['noor@acme.example', 2], ['ci-bot@acme.example', 1]]) },
+        { kind: 'team', title: 'Project', automatic: false, more: false, help: 'The Jira project that gets the tickets of a team.', when_empty: 'The ticket goes to SEC.', rows: rowsOf('team', [['payments', 16], ['identity', 7], ['platform', 3]]) },
+        { kind: 'application', title: 'Project', automatic: false, more: false, help: 'The Jira project that gets the tickets of an application. It counts before the project of the team.', when_empty: 'The project of the team. Without one: The ticket goes to SEC.', rows: rowsOf('application', [['Payments API', 14], ['Web shop', 8]]) },
+        { kind: 'severity', title: 'Priority', automatic: false, more: false, help: 'The Jira priority of a ticket.', when_empty: 'Jira sets its own default.', rows: rowsOf('severity', [['critical', 6], ['high', 15], ['medium', 40], ['low', 21]]) },
+      ], pages: [
+        { id: 'projects', title: 'Projects', help: 'Whether Jira would take a ticket in each project that is used.' },
+        { id: 'followers', title: 'Followers', help: 'Jira gives a ticket to one person. Here others can follow it.' },
+      ] });
+      if (what === 'pages/projects') return json(res, { actions: [], blocks: [{ table: { more: false, columns: ['Project', 'Tickets', 'Assignee', 'Priority'], rows: [
+        ['SEC', ['Can be opened', 'good'], ['Set'], ['Set']], ['PAY', ['Can be opened', 'good'], ['Set'], ['Not in this project, left out', 'warning']],
+        ['WEB', ['It asks for fields that Rampart does not always send: Component. Set them in customFields', 'bad'], [''], ['']],
+      ].map(([id, ...cells]) => ({ id, cells: [{ text: id, link: `https://acme.atlassian.example/browse/${id}` }, ...cells.map(([text, tone]) => ({ text, tone }))] })) } }] });
+      if (what === 'pages/followers') return json(res, { blocks: [{ text: 'Whoever follows a ticket gets a message from Jira about each change. The person must be allowed to see the project.' }], actions: [{ id: 'follow', title: 'Add a follower', on_row: false, fields: [
+        { name: 'ticket', title: 'Ticket', help: 'Its key, as SEC-104. Only tickets that Rampart opened.', kind: 'text', required: true }, { name: 'person', title: 'Person', kind: 'lookup', lookup: 'person', required: true }] }] });
+      if (what === 'lookup') {
+        const s = (url.searchParams.get('search') ?? '').toLowerCase();
+        return json(res, { choices: list(url.searchParams.get('kind')).filter((c) => `${c.name} ${c.hint ?? ''}`.toLowerCase().includes(s)), more: false });
+      }
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+      const body = JSON.parse(raw || '{}');
+      if (what === 'suggestions') return json(res, { items: body.values.map((v) => ({ source: v, more: false, choices: body.kind === 'person'
+        ? PEOPLE.filter((c) => c.name.toLowerCase().startsWith(v.split('@')[0])).map((c) => ({ ...c, exact: c.hint === v }))
+        : list(body.kind).map((c) => ({ ...c, exact: c.name.toLowerCase() === v.toLowerCase() })) })) });
+      if (what === 'mappings') {
+        globalThis.__mappings = globalThis.__mappings.filter((m) => m.kind !== body.kind || m.source !== body.source);
+        if (body.target !== null) globalThis.__mappings.push({ ...body, origin: 'screen', by: 'user:sara@acme.example', at: new Date().toISOString() });
+        res.writeHead(204); res.end(); return;
+      }
+      if (what.endsWith('/actions/follow')) return json(res, { message: `The person follows ${body.values.ticket} now.`, link: `https://acme.atlassian.example/browse/${body.values.ticket}` });
+      if (what === 'test-ticket') return json(res, { ref: 'SEC-219', url: 'https://acme.atlassian.example/browse/SEC-219', closed: true });
+      const f = ALL.find((r) => r.finding.id === body.finding_id)?.finding ?? ALL[0].finding;
+      return json(res, { title: f.title, body: `${f.description ?? 'User input reaches a query without being escaped.'}\nSeverity: ${f.severity}\nhttps://rampart.acme.example/t/acme/findings/${f.id}`, notes: [], fields: [
+        { name: 'Project', value: 'PAY', because: 'team payments' }, { name: 'Type', value: 'Bug' }, { name: 'Priority', value: 'Highest', because: `severity ${f.severity}` },
+        { name: 'Assignee', value: 'Omar A.', because: 'omar@acme.example' }, { name: 'Labels', value: `rampart-${f.id}` },
+      ] });
+      });
+      return;
+    }
     if (p === '/api/v1/ticket-trackers/retry' && req.method === 'POST') { trackerTried = true; res.writeHead(202); res.end(); return; }
     if (p === '/api/v1/ticket-trackers/held' && req.method === 'POST') { ticketsDecided = true; return json(res, { tickets: 14 }); }
     if (/^\/api\/v1\/groups\/[^/]+\/ticket$/.test(p) && req.method === 'POST') return json(res, { ticket: { status: 'reserved' } }, 202);

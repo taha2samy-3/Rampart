@@ -6530,6 +6530,28 @@ spec:
                       minimum: 0
                     template:
                       type: string
+                mappings:
+                  type: object
+                  description: What on the platform stands for people, teams and severities of Rampart, as the ids that the platform uses. They count before what is chosen on the screen of the tracker, and are shown there as locked. The project of an application is in ticketing.projects.
+                  properties:
+                    people:
+                      type: object
+                      description: From the e-mail address of an owner to an account. An empty value gives the ticket to nobody.
+                      additionalProperties:
+                        type: string
+                        maxLength: 320
+                    teams:
+                      type: object
+                      description: From the name of a team to its project.
+                      additionalProperties:
+                        type: string
+                        maxLength: 320
+                    severities:
+                      type: object
+                      description: From critical, high, medium or low to a priority.
+                      additionalProperties:
+                        type: string
+                        maxLength: 320
                 twoWaySync:
                   type: object
                   properties:

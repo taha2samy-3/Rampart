@@ -32,12 +32,35 @@ This architecture follows Rampart's **Zero-Builtin & Container Microservice** mo
 | `GetMetadata` | Provider slug, version, capabilities, `config_schema` JSON, declared secrets | `AnalyzerService.GetMetadata` |
 | `Check` | Verifies tenant config & credentials; returns `account_id` (D70 B6) & `accepted_fields` (D87) | `DetailedChecker.CheckDetailed` |
 | `CreateIssue` | Opens an issue using pre-resolved `project`, `finding_url`, `idempotency_label`, and typed `custom_fields` | `domain.Tracker.CreateIssue` |
-| `FindIssueByLabel` | Idempotent lookup during retries after transient failures (D70 B2) | `domain.Tracker.FindIssueByLabel` |
+| `FindIssueByLabel` | Idempotent lookup during retries after transient failures (D70 B2). `places` are the projects that were chosen for teams and applications: the ticket can be there | `domain.Tracker.FindIssueByLabel` |
 | `Comment` | Posts updates on an existing ticket | `domain.Tracker.Comment` |
 | `Close` | Closes a ticket when finding resolves / attestation renews | `domain.Tracker.Close` |
 | `Reopen` | Opens a closed ticket again when its finding comes back (D281). A container without it gets a new ticket to make | `domain.TicketReopener` |
+| `Describe` | The screen of the platform: what can be mapped, with its title and help, where tickets go, and whether a ticket can be shown before it is opened (D282). A container without it has no screen and works as before | `domain.ScreenTracker` |
+| `Lookup` | What can be chosen on the platform for one kind of mapping: people, projects, priorities, each with the id it wants back. `exact` marks what is certain | `domain.ScreenTracker` |
+| `Preview` | The ticket of an issue as the platform would get it. Nothing is opened | `domain.ScreenTracker` |
+| `Show` | What is on a page that only this container has, which `Describe` named in `pages` (D282) | `domain.ScreenTracker` |
+| `Act` | Does what a button of such a page says | `domain.ScreenTracker` |
 | `ParseWebhook` | Verifies vendor HMAC signature and translates vendor payload into canonical decision event | `InboundWebhookHandler` |
 | `PollStates` | Optional status sync for trackers without webhook support | `syncInterval` polling |
+
+### How a container adds a feature to Rampart
+
+`examples/jira-tracker/pages.go` is the example. Nothing in Rampart or its web app changes for it.
+
+1. `Describe` names a page: an `id`, a `title` and a `help` of one sentence. It becomes a tab. At most 8 are shown.
+2. `Show` answers with blocks. A block holds a text, facts (name and value), a table, or more than one of them. A cell can have a link and a tone: `good`, `warning` or `bad`.
+3. `Show` also names the buttons. One with `on_row` belongs to the rows that name it. `confirm` is asked first. `fields` are a small form.
+4. `Act` gets the page, the button, the row and the values by name, and answers with one sentence and a link. The page is read again after it.
+
+| Field | Is | Sends |
+|---|---|---|
+| `text`, `long_text`, `number` | An input | The text |
+| `yes_no` | A box to tick | `true` or `false` |
+| `choice` | One of `choices` | Its id |
+| `lookup` | Searched with `Lookup`, kind `lookup_kind` | The id that `Lookup` gave |
+
+Ids and names are small letters, digits, `-` and `_`, at most 40. All text is shown as text, and links only when they are `http` or `https`. The container checks what it gets, and touches only what belongs to Rampart. `places` holds the projects that were chosen for teams and applications.
 
 ### Core-Side Guardrails Preserved Across the Boundary
 * **Error Classification & Sanitization**: Containers return structured `TrackerCallError` (`http_status`, `fatal`, `sanitized_message`) so core continues to apply `domain.IsFatalTrackerError` (4xx flips binding `Connected=False`; 5xx retries) and `SanitizeTrackerError` without exposing secrets or raw vulnerability bodies.

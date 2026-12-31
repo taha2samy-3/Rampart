@@ -167,10 +167,10 @@ func (c *Client) CreateIssue(ctx context.Context, target *trackerv1.TargetContex
 }
 
 // FindIssueByLabel searches for an existing ticket matching Rampart's idempotency label.
-func (c *Client) FindIssueByLabel(ctx context.Context, target *trackerv1.TargetContext, label string) (*trackerv1.FindIssueByLabelResponse, error) {
+func (c *Client) FindIssueByLabel(ctx context.Context, target *trackerv1.TargetContext, label string, places []string) (*trackerv1.FindIssueByLabelResponse, error) {
 	cctx, cancel := c.callCtx(ctx)
 	defer cancel()
-	return c.client.FindIssueByLabel(cctx, &trackerv1.FindIssueByLabelRequest{Target: target, Label: label})
+	return c.client.FindIssueByLabel(cctx, &trackerv1.FindIssueByLabelRequest{Target: target, Label: label, Places: places})
 }
 
 // Comment adds a comment to an upstream ticket.
@@ -214,4 +214,39 @@ func (c *Client) PollStates(ctx context.Context, target *trackerv1.TargetContext
 		Target:     target,
 		TicketRefs: refs,
 	})
+}
+
+// Describe asks what the screen of the platform holds (D282).
+func (c *Client) Describe(ctx context.Context, target *trackerv1.TargetContext) (*trackerv1.DescribeResponse, error) {
+	cctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	return c.client.Describe(cctx, &trackerv1.DescribeRequest{Target: target})
+}
+
+// Lookup lists what can be chosen on the platform.
+func (c *Client) Lookup(ctx context.Context, req *trackerv1.LookupRequest) (*trackerv1.LookupResponse, error) {
+	cctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	return c.client.Lookup(cctx, req)
+}
+
+// Preview asks for the ticket as it would be made.
+func (c *Client) Preview(ctx context.Context, target *trackerv1.TargetContext, issue *trackerv1.IssuePayload) (*trackerv1.PreviewResponse, error) {
+	cctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	return c.client.Preview(cctx, &trackerv1.PreviewRequest{Target: target, Issue: issue})
+}
+
+// Show asks for what is on a page of the container's own.
+func (c *Client) Show(ctx context.Context, req *trackerv1.ShowRequest) (*trackerv1.ShowResponse, error) {
+	cctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	return c.client.Show(cctx, req)
+}
+
+// Act does what a button of such a page says.
+func (c *Client) Act(ctx context.Context, req *trackerv1.ActRequest) (*trackerv1.ActResponse, error) {
+	cctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	return c.client.Act(cctx, req)
 }

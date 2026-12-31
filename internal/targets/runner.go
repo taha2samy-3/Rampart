@@ -403,6 +403,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	queryAPI.SetSSRFAllowlist(allowlist) // the connector dry-run validation applies the same scoped allowlist (D77, D82)
 	queryAPI.SetGateway(gw)
 	queryAPI.SetPublicURL(r.cfg.Server.PublicURL)
+	queryAPI.SetTrackerOpener(trackerResolver)
 	queryAPI.SetPlatformLimits(query.PlatformLimits{
 		UploadsPerHour: int64(r.cfg.Limits.IngestPerHour), ReportBytes: r.cfg.Ingest.MaxReportBytes, RequestsPerSecond: r.cfg.Limits.APIPerSecond,
 	})

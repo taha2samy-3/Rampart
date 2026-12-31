@@ -676,7 +676,7 @@ spec:
 A named set of SPDX licence ids, with `basis` for where the grouping comes from. A component is in the group when every way to comply with its expression involves a licence of the group: for `A OR B` both have to be in it, for `A AND B` one is enough (D158). Example: [examples/license-groups.yaml](examples/license-groups.yaml).
 
 ### `ExternalTracker` / `ClusterExternalTracker`, and `TicketTracker`
-The first two name a container that talks to one ticket platform, over gRPC or HTTP; a tenant's own has to be a `service`, never an `endpoint`. `TicketTracker` binds a tenant to one: its credentials, the project, which findings get a ticket (`ticketing.onCritical`, `minBand`, `maxPerHour`) and whether the platform's changes come back (`twoWaySync`). Full account: [49-containerized-ticketing-architecture.md](49-containerized-ticketing-architecture.md) (D152).
+The first two name a container that talks to one ticket platform, over gRPC or HTTP; a tenant's own has to be a `service`, never an `endpoint`. `TicketTracker` binds a tenant to one: its credentials, the project, which findings get a ticket (`ticketing.onCritical`, `minBand`, `maxPerHour`) and whether the platform's changes come back (`twoWaySync`). `mappings` names the account of a person, the project of a team and the priority of a severity on the platform; what it names is locked on the screen of the tracker (D282). Full account: [49-containerized-ticketing-architecture.md](49-containerized-ticketing-architecture.md) (D152).
 
 ### Dependency-Track
 Removed (D129, D156). Its work is done by the analyzers above.

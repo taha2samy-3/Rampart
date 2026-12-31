@@ -63,8 +63,9 @@ type API struct {
 	router        workflow.Router
 	gw            *ingest.Gateway
 	live          *LiveHub
-	analyzerProbe AnalyzerProbe      // how an external analyzer is tested; nil dials it over gRPC
-	trackerProbe  TrackerProbe       // how an external tracker container is tested; nil dials it over gRPC
+	analyzerProbe AnalyzerProbe // how an external analyzer is tested; nil dials it over gRPC
+	trackerProbe  TrackerProbe  // how an external tracker container is tested; nil dials it over gRPC
+	trackerOpener domain.TrackerOpener
 	analysis      AnalysisDispatcher // queues the analysis of SBOMs; nil when analysis is switched off
 	maxInFlight   int                // max in-flight analyses across all tenants (docs/39 Slice D)
 	// inFlight counts the analyses in flight across every tenant; it must be the system store: on the application role,
@@ -298,6 +299,14 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	routes.HandleFunc("GET /api/v1/ticket-trackers", a.handleListTicketTrackers)
 	routes.HandleFunc("POST /api/v1/ticket-trackers/retry", a.handleRetryTicketTracker)
 	routes.HandleFunc("POST /api/v1/ticket-trackers/held", a.handleDecideHeldTickets)
+	routes.HandleFunc("GET /api/v1/ticket-trackers/{name}/screen", a.handleTrackerScreen)
+	routes.HandleFunc("GET /api/v1/ticket-trackers/{name}/lookup", a.handleTrackerLookup)
+	routes.HandleFunc("GET /api/v1/ticket-trackers/{name}/pages/{page}", a.handleTrackerPage)
+	routes.HandleFunc("POST /api/v1/ticket-trackers/{name}/pages/{page}/actions/{action}", a.handleTrackerAction)
+	routes.HandleFunc("POST /api/v1/ticket-trackers/{name}/suggestions", a.handleTrackerSuggestions)
+	routes.HandleFunc("PUT /api/v1/ticket-trackers/{name}/mappings", a.handleSetTrackerMapping)
+	routes.HandleFunc("POST /api/v1/ticket-trackers/{name}/preview", a.handleTrackerPreview)
+	routes.HandleFunc("POST /api/v1/ticket-trackers/{name}/test-ticket", a.handleTestTicket)
 	routes.HandleFunc("GET /api/v1/tickets", a.handleListTickets)
 	routes.HandleFunc("POST /api/v1/tickets/{id}/retry", a.handleRetryTicket)
 	routes.HandleFunc("GET /api/v1/registries", a.handleListRegistries)

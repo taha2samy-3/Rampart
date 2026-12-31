@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary, SavedView, TicketSummary, TrackerState, VEXImportReport } from '@/api/types';
+import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary, SavedView, TicketSummary, MappingKind, PageContent, PageResult, TestTicket, TicketPreview, TrackerChoice, TrackerScreen, TrackerState, TrackerSuggestion, VEXImportReport } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -163,6 +163,17 @@ export interface Scenario {
   trackerStates?: TrackerState[];
   /** What the two POST routes about trackers answer: 403 or 500 fail them. */
   trackerDecision?: 403 | 500;
+  /** The screen of a tracker (D282). A saved choice changes the rows, as on the server. `fail` answers one of the calls with 502. */
+  trackerScreen?: {
+    screen: TrackerScreen;
+    suggestions?: Record<string, Partial<TrackerSuggestion>>;
+    choices?: (search: string) => { choices: TrackerChoice[]; more: boolean };
+    preview?: TicketPreview;
+    testTicket?: TestTicket;
+    page?: PageContent;
+    acted?: PageResult;
+    fail?: 'screen' | 'lookup' | 'suggestions' | 'mappings' | 'preview' | 'test-ticket' | 'page' | 'action';
+  };
   registries?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; ecosystem: string; url?: string; cacheValidity?: string; rateLimitPerMinute?: number }; error?: string }>;
   automationPolicies?: AutomationPolicyItem[];
   dedup?: Partial<DedupPolicies> | 'error';
@@ -697,6 +708,22 @@ export function mockFetch(sc: Scenario): Calls {
         items: sc.ticketTrackers ?? [],
         states: sc.trackerStates ?? [],
       });
+    }
+    const part = /^\/api\/v1\/ticket-trackers\/[^/]+\/(screen|lookup|suggestions|mappings|preview|test-ticket|pages\/[^/]+(?:\/actions\/[^/]+)?)$/.exec(path)?.[1]?.replace(/^pages.*\/actions.*/, 'action').replace(/^pages.*/, 'page');
+    if (part && sc.trackerScreen) {
+      const ts = sc.trackerScreen;
+      if (ts.fail === part) return json({ title: 'Bad gateway', detail: `the tracker did not answer (${part})`, status: 502 }, 502);
+      if (part === 'screen') return json(ts.screen);
+      if (part === 'lookup') return json(ts.choices?.(new URL(url, 'http://x').searchParams.get('search') ?? '') ?? { choices: [], more: false });
+      if (part === 'preview') return json(ts.preview);
+      if (part === 'page') return json(ts.page ?? { blocks: [], actions: [] });
+      if (part === 'action') return json(ts.acted ?? { message: '' });
+      if (part === 'test-ticket') return json(ts.testTicket);
+      const body = JSON.parse(String(init?.body)) as { kind: string; values: string[]; source: string; target: string | null; target_name?: string };
+      if (part === 'suggestions') return json({ items: body.values.map((source) => ({ source, choices: [], more: false, ...ts.suggestions?.[source] })) });
+      const row = ts.screen.kinds.find((k) => k.kind === body.kind)?.rows.find((r) => r.source === body.source);
+      if (row) row.mapping = body.target === null ? undefined : { kind: body.kind as MappingKind, source: body.source, target: body.target, target_name: body.target_name, origin: 'screen', by: 'user:admin@example.com', at: '2026-12-31T10:00:00Z' };
+      return new Response(null, { status: 204 });
     }
     if (path.startsWith('/api/v1/ticket-trackers/') && init?.method === 'POST') {
       if (sc.trackerDecision) return json({ title: 'Refused', detail: 'The decision was not stored', status: sc.trackerDecision }, sc.trackerDecision);

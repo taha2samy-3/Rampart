@@ -29,6 +29,11 @@ const (
 	TrackerService_Reopen_FullMethodName           = "/rampart.tracker.v1.TrackerService/Reopen"
 	TrackerService_ParseWebhook_FullMethodName     = "/rampart.tracker.v1.TrackerService/ParseWebhook"
 	TrackerService_PollStates_FullMethodName       = "/rampart.tracker.v1.TrackerService/PollStates"
+	TrackerService_Describe_FullMethodName         = "/rampart.tracker.v1.TrackerService/Describe"
+	TrackerService_Lookup_FullMethodName           = "/rampart.tracker.v1.TrackerService/Lookup"
+	TrackerService_Preview_FullMethodName          = "/rampart.tracker.v1.TrackerService/Preview"
+	TrackerService_Show_FullMethodName             = "/rampart.tracker.v1.TrackerService/Show"
+	TrackerService_Act_FullMethodName              = "/rampart.tracker.v1.TrackerService/Act"
 )
 
 // TrackerServiceClient is the client API for TrackerService service.
@@ -62,6 +67,18 @@ type TrackerServiceClient interface {
 	ParseWebhook(ctx context.Context, in *ParseWebhookRequest, opts ...grpc.CallOption) (*ParseWebhookResponse, error)
 	// PollStates fetches current ticket states for trackers that poll instead of using webhooks.
 	PollStates(ctx context.Context, in *PollStatesRequest, opts ...grpc.CallOption) (*PollStatesResponse, error)
+	// Describe tells what the screen of this platform holds. It is data and never a page: Rampart draws it, and Rampart alone stores what is
+	// chosen on it. A container that answers UNIMPLEMENTED has no screen and works as before (D282).
+	Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error)
+	// Lookup lists what can be chosen on the platform for one kind of mapping: people, projects, priorities.
+	Lookup(ctx context.Context, in *LookupRequest, opts ...grpc.CallOption) (*LookupResponse, error)
+	// Preview gives the ticket as CreateIssue would make it, and opens nothing.
+	Preview(ctx context.Context, in *PreviewRequest, opts ...grpc.CallOption) (*PreviewResponse, error)
+	// Show gives what is on one page of the container's own, which Describe named. This is how a container adds something that Rampart does not
+	// know: Rampart draws the blocks and the buttons, and reads no meaning into them.
+	Show(ctx context.Context, in *ShowRequest, opts ...grpc.CallOption) (*ShowResponse, error)
+	// Act does what one button of such a page says. The container checks the values: Rampart only limits their size.
+	Act(ctx context.Context, in *ActRequest, opts ...grpc.CallOption) (*ActResponse, error)
 }
 
 type trackerServiceClient struct {
@@ -172,6 +189,56 @@ func (c *trackerServiceClient) PollStates(ctx context.Context, in *PollStatesReq
 	return out, nil
 }
 
+func (c *trackerServiceClient) Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DescribeResponse)
+	err := c.cc.Invoke(ctx, TrackerService_Describe_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *trackerServiceClient) Lookup(ctx context.Context, in *LookupRequest, opts ...grpc.CallOption) (*LookupResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LookupResponse)
+	err := c.cc.Invoke(ctx, TrackerService_Lookup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *trackerServiceClient) Preview(ctx context.Context, in *PreviewRequest, opts ...grpc.CallOption) (*PreviewResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PreviewResponse)
+	err := c.cc.Invoke(ctx, TrackerService_Preview_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *trackerServiceClient) Show(ctx context.Context, in *ShowRequest, opts ...grpc.CallOption) (*ShowResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ShowResponse)
+	err := c.cc.Invoke(ctx, TrackerService_Show_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *trackerServiceClient) Act(ctx context.Context, in *ActRequest, opts ...grpc.CallOption) (*ActResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ActResponse)
+	err := c.cc.Invoke(ctx, TrackerService_Act_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // TrackerServiceServer is the server API for TrackerService service.
 // All implementations must embed UnimplementedTrackerServiceServer
 // for forward compatibility.
@@ -203,6 +270,18 @@ type TrackerServiceServer interface {
 	ParseWebhook(context.Context, *ParseWebhookRequest) (*ParseWebhookResponse, error)
 	// PollStates fetches current ticket states for trackers that poll instead of using webhooks.
 	PollStates(context.Context, *PollStatesRequest) (*PollStatesResponse, error)
+	// Describe tells what the screen of this platform holds. It is data and never a page: Rampart draws it, and Rampart alone stores what is
+	// chosen on it. A container that answers UNIMPLEMENTED has no screen and works as before (D282).
+	Describe(context.Context, *DescribeRequest) (*DescribeResponse, error)
+	// Lookup lists what can be chosen on the platform for one kind of mapping: people, projects, priorities.
+	Lookup(context.Context, *LookupRequest) (*LookupResponse, error)
+	// Preview gives the ticket as CreateIssue would make it, and opens nothing.
+	Preview(context.Context, *PreviewRequest) (*PreviewResponse, error)
+	// Show gives what is on one page of the container's own, which Describe named. This is how a container adds something that Rampart does not
+	// know: Rampart draws the blocks and the buttons, and reads no meaning into them.
+	Show(context.Context, *ShowRequest) (*ShowResponse, error)
+	// Act does what one button of such a page says. The container checks the values: Rampart only limits their size.
+	Act(context.Context, *ActRequest) (*ActResponse, error)
 	mustEmbedUnimplementedTrackerServiceServer()
 }
 
@@ -242,6 +321,21 @@ func (UnimplementedTrackerServiceServer) ParseWebhook(context.Context, *ParseWeb
 }
 func (UnimplementedTrackerServiceServer) PollStates(context.Context, *PollStatesRequest) (*PollStatesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PollStates not implemented")
+}
+func (UnimplementedTrackerServiceServer) Describe(context.Context, *DescribeRequest) (*DescribeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Describe not implemented")
+}
+func (UnimplementedTrackerServiceServer) Lookup(context.Context, *LookupRequest) (*LookupResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Lookup not implemented")
+}
+func (UnimplementedTrackerServiceServer) Preview(context.Context, *PreviewRequest) (*PreviewResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Preview not implemented")
+}
+func (UnimplementedTrackerServiceServer) Show(context.Context, *ShowRequest) (*ShowResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Show not implemented")
+}
+func (UnimplementedTrackerServiceServer) Act(context.Context, *ActRequest) (*ActResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Act not implemented")
 }
 func (UnimplementedTrackerServiceServer) mustEmbedUnimplementedTrackerServiceServer() {}
 func (UnimplementedTrackerServiceServer) testEmbeddedByValue()                        {}
@@ -444,6 +538,96 @@ func _TrackerService_PollStates_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TrackerService_Describe_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DescribeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TrackerServiceServer).Describe(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TrackerService_Describe_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TrackerServiceServer).Describe(ctx, req.(*DescribeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TrackerService_Lookup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(LookupRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TrackerServiceServer).Lookup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TrackerService_Lookup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TrackerServiceServer).Lookup(ctx, req.(*LookupRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TrackerService_Preview_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PreviewRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TrackerServiceServer).Preview(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TrackerService_Preview_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TrackerServiceServer).Preview(ctx, req.(*PreviewRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TrackerService_Show_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ShowRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TrackerServiceServer).Show(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TrackerService_Show_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TrackerServiceServer).Show(ctx, req.(*ShowRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TrackerService_Act_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ActRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TrackerServiceServer).Act(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TrackerService_Act_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TrackerServiceServer).Act(ctx, req.(*ActRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // TrackerService_ServiceDesc is the grpc.ServiceDesc for TrackerService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -490,6 +674,26 @@ var TrackerService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PollStates",
 			Handler:    _TrackerService_PollStates_Handler,
+		},
+		{
+			MethodName: "Describe",
+			Handler:    _TrackerService_Describe_Handler,
+		},
+		{
+			MethodName: "Lookup",
+			Handler:    _TrackerService_Lookup_Handler,
+		},
+		{
+			MethodName: "Preview",
+			Handler:    _TrackerService_Preview_Handler,
+		},
+		{
+			MethodName: "Show",
+			Handler:    _TrackerService_Show_Handler,
+		},
+		{
+			MethodName: "Act",
+			Handler:    _TrackerService_Act_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
