@@ -264,6 +264,31 @@ func (s *Scorer) Explain(ctx context.Context, tenantID uuid.UUID, f *domain.Find
 	return Breakdown(f, app, feeds, s.policy.RiskPolicy(ctx, tenantID), s.policy.SLAPolicy(ctx, tenantID))
 }
 
+// Breakdowns explains the scores of many findings at once, by finding: Explain with one look at the intelligence for all of them.
+func (s *Scorer) Breakdowns(ctx context.Context, tenantID uuid.UUID, fs []*domain.Finding) (map[uuid.UUID]risk.ScoreBreakdown, error) {
+	feeds := enrich.NewFeedStore()
+	var ids []string
+	for _, f := range fs {
+		if f.VulnerabilityID != nil && *f.VulnerabilityID != "" {
+			ids = append(ids, *f.VulnerabilityID)
+		}
+	}
+	if s.intel != nil && len(ids) > 0 {
+		got, err := s.intel.Lookup(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		feeds = got
+	}
+	apps, out := map[uuid.UUID]*domain.Application{}, make(map[uuid.UUID]risk.ScoreBreakdown, len(fs))
+	for _, f := range fs {
+		if _, ok := out[f.ID]; !ok {
+			out[f.ID] = s.Explain(ctx, tenantID, f, feeds, apps)
+		}
+	}
+	return out, nil
+}
+
 // Apply scores one finding in place from its application, the intelligence in feeds, the risk policy and the
 // SLA policy.
 func Apply(f *domain.Finding, app *domain.Application, feeds *enrich.FeedStore, rp *risk.Policy, policy risk.SLA) {

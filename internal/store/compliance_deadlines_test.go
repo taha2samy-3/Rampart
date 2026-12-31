@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"maps"
 	"testing"
 	"time"
 
@@ -165,5 +166,97 @@ func TestControlBreaks_GoAndSQLAgree_OnPostgreSQL(t *testing.T) {
 	}
 	if (compliance.Control{ID: "m", Manual: true, CWEs: []int{79}}).Breaks(compliance.FindingFacts{CWEs: []int{79}}) {
 		t.Error("a manual control is broken by no finding")
+	}
+}
+
+// ControlsByApplication (a security report) reads for many applications at once what ControlCounts and ControlDeadlines (the pages) read for
+// one. The three must agree, or the report and the page of an application say different things.
+func TestControlsByApplication_AgreesWithThePages_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	appStore, sys := setupStores(t, ctx)
+	soon, late := time.Now().Add(72*time.Hour).UTC().Truncate(time.Second), time.Now().Add(-48*time.Hour).UTC().Truncate(time.Second)
+	// seed makes a tenant with two applications, shop and till. Each finding is there n times, so that some look the same to a control.
+	seed := func(slug string) (tenant uuid.UUID, apps []uuid.UUID) {
+		tenant = newTenant(t, ctx, sys, slug)
+		for _, name := range []string{"shop", "till"} {
+			app := &domain.Application{ID: uuid.New(), TenantID: tenant, Slug: name, Name: name, CreatedAt: time.Now()}
+			asset := &domain.Asset{ID: uuid.New(), TenantID: tenant, ApplicationID: &app.ID, Type: domain.AssetRepository, Key: "github.com/acme/" + name, Active: true, FirstSeen: time.Now(), LastSeen: time.Now()}
+			if err := appStore.CreateApplication(ctx, app); err != nil {
+				t.Fatal(err)
+			}
+			if err := appStore.CreateAsset(ctx, asset); err != nil {
+				t.Fatal(err)
+			}
+			apps = append(apps, app.ID)
+			var fs []*domain.Finding
+			add := func(n int, cat domain.FindingCategory, family, rule string, band domain.Severity, state domain.FindingState, due *time.Time, cwes ...int) {
+				for range n {
+					fs = append(fs, &domain.Finding{ID: uuid.New(), TenantID: tenant, FindingKey: uuid.NewString(), DedupScope: name + ":main", AssetID: asset.ID, ApplicationID: app.ID, Track: "main",
+						RuleScannerFamily: family, RuleID: rule, Title: rule, Category: cat, Severity: band, ToolSeverity: string(band), RiskBand: band, CWEs: cwes, State: state, SLADue: due,
+						FirstSeen: time.Now(), LastSeen: time.Now(), OccurrenceCount: 1, Version: 1, CreatedAt: time.Now(), UpdatedAt: time.Now()})
+				}
+			}
+			add(3, domain.CategorySAST, "semgrep", "xss", domain.SeverityHigh, domain.StateOpen, &soon, 79)
+			add(1, domain.CategorySAST, "semgrep", "xss", domain.SeverityHigh, domain.StateAffected, nil, 79)
+			add(2, domain.CategorySAST, "semgrep", "xss", domain.SeverityLow, domain.StateUnderInvestigation, &late, 79)
+			add(1, domain.CategorySAST, "semgrep", "xss", "", domain.StateOpen, nil, 79) // not scored yet
+			add(2, domain.CategorySAST, "semgrep", "xss", domain.SeverityHigh, domain.StateRiskAccepted, &late, 79)
+			add(4, domain.CategorySAST, "semgrep", "xss", domain.SeverityHigh, domain.StateFixed, &late, 79)
+			if name == "till" {
+				add(5, domain.CategorySAST, "semgrep", "sqli", domain.SeverityCritical, domain.StateOpen, &late, 89, 79) // both CWEs, counted once
+				add(1, domain.CategoryIaC, "checkov", "CKV_K8S_20", domain.SeverityMedium, domain.StateOpen, &soon)
+				add(1, domain.CategorySecret, "gitleaks", "aws-key", domain.SeverityHigh, domain.StateRiskAccepted, nil)
+			}
+			if err := appStore.UpsertFindings(ctx, tenant, fs); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return tenant, apps
+	}
+	tenant, apps := seed("by-app")
+	other, others := seed("by-app-other")
+
+	controls := []store.ControlMatch{{ID: "xss", CWEs: []int{79, 89}}, {ID: "xss-high", CWEs: []int{79}, MinSeverity: "high"}, {ID: "secret", Categories: []string{"secret"}},
+		{ID: "rule", Rules: []store.RuleMatch{{ScannerFamily: "checkov", RuleID: "CKV_*"}}}, {ID: "nothing", CWEs: []int{1}}}
+	got, err := appStore.ControlsByApplication(ctx, tenant, apps, controls)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%d applications, %v", len(got), err)
+	}
+	for i, app := range apps {
+		counts, err := appStore.ControlCounts(ctx, tenant, []uuid.UUID{app}, controls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deadlines, err := appStore.ControlDeadlines(ctx, tenant, []uuid.UUID{app}, controls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range controls {
+			r, page, due := got[app][c.ID], counts[c.ID], deadlines[c.ID]
+			if !maps.Equal(r.Count.Open, page.Open) || r.Count.Accepted != page.Accepted {
+				t.Errorf("application %d, %s: %+v, and the page has %+v", i, c.ID, r.Count, page)
+			}
+			if d := r.Deadline; d.Open != due.Open || d.Overdue != due.Overdue || d.NoDeadline != due.NoDeadline || (d.Earliest == nil) != (due.Earliest == nil) || d.Earliest != nil && !d.Earliest.Equal(*due.Earliest) {
+				t.Errorf("application %d, %s: deadlines %+v, and the page has %+v", i, c.ID, d, due)
+			}
+		}
+	}
+	// They could agree and both be wrong.
+	if r := got[apps[0]]["xss"]; r.Count.Open["high"] != 4 || r.Count.Open["low"] != 3 || r.Count.Accepted != 2 || r.Deadline.Open != 7 || r.Deadline.Overdue != 2 || r.Deadline.NoDeadline != 2 || !r.Deadline.Earliest.Equal(late) {
+		t.Errorf("shop %+v", r)
+	}
+	if r := got[apps[1]]["xss"]; r.Count.Open["critical"] != 5 || r.Deadline.Open != 12 {
+		t.Errorf("till %+v", r)
+	}
+	if _, ok := got[apps[0]]["nothing"]; ok || len(got[apps[0]]) != 2 {
+		t.Errorf("controls that nothing bears on: %+v", got[apps[0]])
+	}
+	// One tenant never sees what another has, also not by the id of its application.
+	if got, err := appStore.ControlsByApplication(ctx, tenant, others, controls); err != nil || len(got) != 0 {
+		t.Errorf("the applications of another tenant: %+v, %v", got, err)
+	}
+	if got, err := appStore.ControlsByApplication(ctx, other, others[:1], controls); err != nil || len(got) != 1 {
+		t.Errorf("one of the other's: %d applications, %v", len(got), err)
 	}
 }

@@ -275,7 +275,7 @@ export const en = {
     noMatchBody: 'Try another search, or leave out the KEV filter.',
   },
   reports: {
-    subtitle: 'What is open, what changed and what is late, as a PDF for people who do not use Rampart every day.',
+    subtitle: 'A PDF for people who do not use Rampart every day: what is open, what changed and what is late, how every score was worked out, and which tools looked at each application and when.',
     loadFailed: 'The reports could not be loaded',
     now: 'Make one now',
     application: 'Application',

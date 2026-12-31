@@ -18863,6 +18863,9 @@
           "to": {
             "format": "date-time",
             "type": "string"
+          },
+          "reference": {
+            "type": "string"
           }
         },
         "required": [
@@ -18871,6 +18874,7 @@
           "due_at",
           "from",
           "id",
+          "reference",
           "size",
           "source",
           "title",

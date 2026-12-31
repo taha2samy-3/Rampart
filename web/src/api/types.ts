@@ -1927,6 +1927,8 @@ export interface ReportSchedule {
 /** A report that was made on its schedule. Without a size it could not be made; the error says why. */
 export interface KeptReport {
   id: string;
+  /** What the report calls itself on its first page (D284). */
+  reference: string;
   source: string;
   title: string;
   due_at: string;

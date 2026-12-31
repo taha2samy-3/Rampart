@@ -800,7 +800,7 @@ spec:
   # suspend: true
 ```
 
-A PDF about what is open, what changed and what is late (D241). What is wrong with a spec is said in `Ready`. An application or a connector that is not there is said on the Reports page, because it may come or go after the resource was applied.
+A PDF about what is open, what changed and what is late, how each score was worked out, and which tools looked at each application and when (D241, D284). What is in it is in [60](60-security-report.md). What is wrong with a spec is said in `Ready`. An application or a connector that is not there is said on the Reports page, because it may come or go after the resource was applied.
 
 ## 6. Status and summaries: what may be written back
 

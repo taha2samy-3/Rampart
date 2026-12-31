@@ -226,6 +226,52 @@ func (a *API) evaluate(ctx context.Context, tenantID uuid.UUID, fw compliance.Fr
 			}
 		}
 	}
+	matches := matchesOf(fw)
+	var facts controlFacts
+	var err error
+	if facts.counts, err = rd.ControlCounts(ctx, tenantID, apps, matches); err != nil {
+		return nil, err
+	}
+	if dl, ok := a.store.(store.ComplianceDeadlines); ok {
+		if facts.deadlines, err = dl.ControlDeadlines(ctx, tenantID, apps, matches); err != nil {
+			return nil, err
+		}
+		if facts.deadlines == nil {
+			facts.deadlines = map[string]store.ControlDeadline{}
+		}
+		if t, terr := dl.DistinctFindings(ctx, tenantID, apps, matches); terr != nil {
+			return nil, terr
+		} else {
+			facts.totals = &t
+		}
+	}
+	window := fw.Window()
+	if facts.scans, err = rd.RecentScans(ctx, tenantID, apps, now.AddDate(0, 0, -window)); err != nil {
+		return nil, err
+	}
+	fromFindings, err := rd.FamilyFindingCategories(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	facts.extra = a.familyCategories(ctx, tenantID, fromFindings)
+	if hasBuildLevels(fw) {
+		if br, ok := a.store.(buildLevelReader); ok {
+			if facts.levels, err = br.LatestBuildLevels(ctx, tenantID, apps, now.AddDate(0, 0, -window)); err != nil {
+				return nil, err
+			}
+			facts.levelsKept = true
+		}
+	}
+	if hasManual(fw) {
+		if facts.atts, err = rd.Attestations(ctx, tenantID, fw.ID); err != nil {
+			return nil, err
+		}
+	}
+	return readFramework(fw, app, apps, &facts, now), nil
+}
+
+// matchesOf is what the controls of a framework look for in findings. One that a person attests or build provenance decides looks for nothing.
+func matchesOf(fw compliance.Framework) []store.ControlMatch {
 	matches := make([]store.ControlMatch, 0, len(fw.Controls))
 	for _, c := range fw.Controls {
 		if c.Manual || c.BuildLevel > 0 {
@@ -237,45 +283,35 @@ func (a *API) evaluate(ctx context.Context, tenantID uuid.UUID, fw compliance.Fr
 		}
 		matches = append(matches, m)
 	}
-	counts, err := rd.ControlCounts(ctx, tenantID, apps, matches)
-	if err != nil {
-		return nil, err
-	}
-	var deadlines map[string]store.ControlDeadline
-	var totals *store.FindingTotals
-	if dl, ok := a.store.(store.ComplianceDeadlines); ok {
-		if deadlines, err = dl.ControlDeadlines(ctx, tenantID, apps, matches); err != nil {
-			return nil, err
-		}
-		if deadlines == nil {
-			deadlines = map[string]store.ControlDeadline{}
-		}
-		if t, terr := dl.DistinctFindings(ctx, tenantID, apps, matches); terr != nil {
-			return nil, terr
-		} else {
-			totals = &t
-		}
-	}
+	return matches
+}
+
+// controlFacts are what a framework is read from.
+type controlFacts struct {
+	counts    map[string]store.ControlCount
+	deadlines map[string]store.ControlDeadline // nil: the store cannot tell
+	totals    *store.FindingTotals
+	scans     []store.ScanEvidence // in the window of the framework
+	extra     map[string][]string
+	levels    map[uuid.UUID]store.AppBuildLevel
+	// levelsKept is false when the store keeps no build provenance.
+	levelsKept bool
+	atts       []store.Attestation
+}
+
+// readFramework says where each control stands. It asks nobody anything, so the pages and the security report (D284) read a framework alike.
+func readFramework(fw compliance.Framework, app *uuid.UUID, apps []uuid.UUID, facts *controlFacts, now time.Time) *TaxonomyStatus {
 	window := fw.Window()
-	scans, err := rd.RecentScans(ctx, tenantID, apps, now.AddDate(0, 0, -window))
-	if err != nil {
-		return nil, err
-	}
-	fromFindings, err := rd.FamilyFindingCategories(ctx, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	extra := a.familyCategories(ctx, tenantID, fromFindings)
 	scanned := map[uuid.UUID]map[string]bool{} // app -> category
 	families := map[uuid.UUID]map[string]bool{}
 	byCat := map[string][]string{}
-	for _, s := range scans {
+	for _, s := range facts.scans {
 		if scanned[s.App] == nil {
 			scanned[s.App], families[s.App] = map[string]bool{}, map[string]bool{}
 		}
 		families[s.App][s.Family] = true
 		families[s.App][compliance.CanonicalFamily(s.Family)] = true // rules name the tool, a clean run its parser (D192)
-		for _, cat := range compliance.CategoriesOf(s.Family, extra) {
+		for _, cat := range compliance.CategoriesOf(s.Family, facts.extra) {
 			scanned[s.App][cat] = true
 			if !containsStr(byCat[cat], s.Family) {
 				byCat[cat] = append(byCat[cat], s.Family)
@@ -288,53 +324,38 @@ func (a *API) evaluate(ctx context.Context, tenantID uuid.UUID, fw compliance.Fr
 			appSet = append(appSet, id)
 		}
 	}
-	var levels map[uuid.UUID]store.AppBuildLevel
-	levelsKept := false
-	if hasBuildLevels(fw) {
-		if br, ok := a.store.(buildLevelReader); ok {
-			if levels, err = br.LatestBuildLevels(ctx, tenantID, apps, now.AddDate(0, 0, -window)); err != nil {
-				return nil, err
+	if apps == nil { // the ones with provenance too
+		for id := range facts.levels {
+			if !containsUUID(appSet, id) {
+				appSet = append(appSet, id)
 			}
-			levelsKept = true
-			if apps == nil { // the store cannot list applications: read the ones with provenance too
-				for id := range levels {
-					if !containsUUID(appSet, id) {
-						appSet = append(appSet, id)
-					}
-				}
-			}
-		}
-	}
-	var atts []store.Attestation
-	if hasManual(fw) {
-		if atts, err = rd.Attestations(ctx, tenantID, fw.ID); err != nil {
-			return nil, err
 		}
 	}
 
-	res := &TaxonomyStatus{TaxonomyInfo: infoOf(fw), Application: app, EvaluatedAt: now, Controls: make([]ControlStatus, 0, len(fw.Controls)), totals: totals, Model: complianceModel}
+	res := &TaxonomyStatus{TaxonomyInfo: infoOf(fw), Application: app, EvaluatedAt: now, Controls: make([]ControlStatus, 0, len(fw.Controls)), totals: facts.totals, Model: complianceModel}
 	for _, c := range fw.Controls {
 		cs := ControlStatus{ID: c.ID, Name: c.Name, Description: c.Description, Rank: c.Rank, Manual: c.Manual, Bands: map[string]int{}, TotalApps: len(appSet)}
 		if c.Manual {
-			cs.Attestation = attestationFor(atts, c.ID, app, time.Now())
+			cs.Attestation = attestationFor(facts.atts, c.ID, app, time.Now())
 			readManual(&cs, now)
 			res.Controls = append(res.Controls, cs)
 			continue
 		}
 		if c.BuildLevel > 0 {
-			readBuildLevel(&cs, c.BuildLevel, appSet, levels, levelsKept, window, app != nil)
+			readBuildLevel(&cs, c.BuildLevel, appSet, facts.levels, facts.levelsKept, window, app != nil)
 			res.Controls = append(res.Controls, cs)
 			continue
 		}
-		cc := counts[c.ID]
+		cc := facts.counts[c.ID]
 		for _, b := range domain.Bands {
 			cs.Bands[b] = cc.Open[b]
 			cs.Open += cc.Open[b]
 		}
 		cs.Accepted = cc.Accepted
-		if deadlines != nil {
+		if facts.deadlines != nil {
+			d := facts.deadlines[c.ID]
 			cs.deadlines = true
-			cs.Overdue, cs.EarliestDue, cs.noDeadline = deadlines[c.ID].Overdue, deadlines[c.ID].Earliest, deadlines[c.ID].NoDeadline
+			cs.Overdue, cs.EarliestDue, cs.noDeadline = d.Overdue, d.Earliest, d.NoDeadline
 		}
 		cs.Query, cs.QueryExact = c.Query()
 		cs.Needs = c.EvidenceCategories()
@@ -361,7 +382,7 @@ func (a *API) evaluate(ctx context.Context, tenantID uuid.UUID, fw compliance.Fr
 		readMatched(&cs, c, window, app != nil)
 		res.Controls = append(res.Controls, cs)
 	}
-	return res, nil
+	return res
 }
 
 // complianceModel is the rule a reading's statuses are made by. Raise it when the meaning of a status changes, so a kept

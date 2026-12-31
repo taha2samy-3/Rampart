@@ -1297,11 +1297,12 @@ func (s *PostgresStore) UpdateIngestRun(ctx context.Context, run *domain.IngestR
 	return s.withTenantTx(ctx, run.TenantID, func(tx pgx.Tx) error {
 		query := `
 			UPDATE ingest_run
-			SET status = $1, stats = $2, finished_at = $3, error = $4, holds_secrets = holds_secrets OR $7
+			SET status = $1, stats = $2, finished_at = $3, error = $4, holds_secrets = holds_secrets OR $7,
+			    scanner_version = coalesce(nullif($8, ''), scanner_version)
 			WHERE tenant_id = $5 AND id = $6`
 
 		statsJSON, _ := json.Marshal(run.Stats)
-		_, err := tx.Exec(ctx, query, string(run.Status), statsJSON, run.FinishedAt, run.Error, run.TenantID, run.ID, run.HoldsSecrets)
+		_, err := tx.Exec(ctx, query, string(run.Status), statsJSON, run.FinishedAt, run.Error, run.TenantID, run.ID, run.HoldsSecrets, run.ScannerVersion)
 		return err
 	})
 }

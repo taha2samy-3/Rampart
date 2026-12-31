@@ -2,6 +2,18 @@ package risk
 
 import "rampart/internal/domain"
 
+// PostureWeights are the points that one open finding of each band takes off, shared among the assets. The report prints them, with the
+// limits below (D284).
+var PostureWeights = map[string]int{"critical": 250, "high": 100, "medium": 30, "low": 5}
+
+// The most that each part can take off, and what one application without a scan does.
+const (
+	MaxOpenLoss       = 750
+	MaxDeadlineLoss   = 150
+	MaxNotScannedLoss = 100
+	NotScannedLoss    = 20
+)
+
 // CalculatePostureScore is the 0-1000 posture score (higher is better) of docs/06 section 2: what is left of 1000 points
 // after those PostureLoss takes off.
 func CalculatePostureScore(open map[string]int, assetCount int, slaAdherence *float64, coverageGaps int) int {
@@ -15,11 +27,13 @@ func PostureLoss(open map[string]int, assetCount int, slaAdherence *float64, cov
 	if open["critical"]+open["high"]+open["medium"]+open["low"] == 0 {
 		return domain.PostureLoss{}
 	}
-	// Weighted open risk points, per asset: critical 250, high 100, medium 30, low 5.
-	weighted := open["critical"]*250 + open["high"]*100 + open["medium"]*30 + open["low"]*5
-	l := domain.PostureLoss{OpenFindings: min(750, weighted/max(1, assetCount)), NotScanned: min(100, coverageGaps*20)}
+	weighted := 0
+	for band, points := range PostureWeights {
+		weighted += open[band] * points
+	}
+	l := domain.PostureLoss{OpenFindings: min(MaxOpenLoss, weighted/max(1, assetCount)), NotScanned: min(MaxNotScannedLoss, coverageGaps*NotScannedLoss)}
 	if slaAdherence != nil && *slaAdherence < 1 {
-		l.Deadlines = int((1 - *slaAdherence) * 150)
+		l.Deadlines = int((1 - *slaAdherence) * MaxDeadlineLoss)
 	}
 	return l
 }

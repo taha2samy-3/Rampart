@@ -223,12 +223,14 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	}
 	reader := bufio.NewReaderSize(scrubNUL(io.LimitReader(rc, p.maxReport+1)), 256<<10)
 	var parseErr error
+	var version toolVersion
 	for raw, perr := range pp.Parser.Parse(ctx, reader, parseCtx) {
 		if perr != nil {
 			parseErr = perr
 			break
 		}
 		stats.Parsed++
+		version.saw(raw)
 		if raw.Category == domain.CategorySecret {
 			run.HoldsSecrets = true // its raw report names the secret, so it is kept for less time (D53)
 		}
@@ -256,6 +258,7 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	if parseErr != nil {
 		return Result{Stats: stats}, &jobs.PermanentError{Code: ErrCodeParse, Err: parseErr}
 	}
+	run.ScannerVersion = firstNonEmpty(version.one(), run.ScannerVersion)
 	// A tool that found nothing is in the report all the same: its scope closes what it reported before (D226).
 	for _, family := range *named {
 		if _, err := getFam(firstNonEmpty(pp.ScannerOverride, family)); err != nil {
@@ -1059,12 +1062,14 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 	}
 	reader := bufio.NewReaderSize(io.LimitReader(rc, p.maxReport+1), 256<<10)
 	var parseErr error
+	var version toolVersion
 	for raw, perr := range pp.Parser.Parse(ctx, reader, parseCtx) {
 		if perr != nil {
 			parseErr = perr
 			break
 		}
 		stats.Parsed++
+		version.saw(raw)
 		if raw.Category == domain.CategorySecret {
 			run.HoldsSecrets = true
 		}
@@ -1097,6 +1102,7 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 	if parseErr != nil {
 		return Result{Stats: stats}, &jobs.PermanentError{Code: ErrCodeParse, Err: parseErr}
 	}
+	run.ScannerVersion = firstNonEmpty(version.one(), run.ScannerVersion)
 	if err := flush(); err != nil {
 		return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)
 	}
@@ -1191,4 +1197,26 @@ func parserFamily(parserID string) string {
 		return parserID[i+1:]
 	}
 	return parserID
+}
+
+// toolVersion is the version of the tool that made a report, from what its parser says about each finding.
+type toolVersion struct {
+	seen, several bool
+	value, family string
+}
+
+func (v *toolVersion) saw(f domain.RawFinding) {
+	if !v.seen {
+		v.seen, v.value, v.family = true, f.ScannerVersion, f.ScannerFamily
+	}
+	v.several = v.several || f.ScannerFamily != v.family || f.ScannerVersion != "" && v.value != "" && f.ScannerVersion != v.value
+	v.value = firstNonEmpty(v.value, f.ScannerVersion)
+}
+
+// one is empty when the report holds the results of several tools: a run has room for one version, and it would be told of all of them.
+func (v *toolVersion) one() string {
+	if v.several || len(v.value) > 100 {
+		return ""
+	}
+	return v.value
 }

@@ -51,7 +51,7 @@ func (s *PostgresStore) TenantCharts(ctx context.Context, tenantID uuid.UUID, da
 func riskHistory(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, appID *uuid.UUID, days int) (*domain.RiskHistory, error) {
 	h := &domain.RiskHistory{Days: max(7, min(days, 180))}
 	var err error
-	if h.Points, err = bandTrend(ctx, tx, tenantID, appID, h.Days, time.Now()); err != nil {
+	if h.Points, err = bandTrend(ctx, tx, tenantID, only(appID), h.Days, time.Now()); err != nil {
 		return nil, err
 	}
 	a, d := &h.Aging, &h.Due
@@ -75,19 +75,19 @@ func riskHistory(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, appID *uuid
 // once: what arrived and what left per day, added up from the day before the first. A finding is counted in the band it
 // has now, because bands are not stored per day: a finding that was scored again takes its whole history with it, and
 // the charts say so.
-func bandTrend(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, appID *uuid.UUID, days int, now time.Time) ([]domain.BandTrendPoint, error) {
+func bandTrend(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, apps []uuid.UUID, days int, now time.Time) ([]domain.BandTrendPoint, error) {
 	start := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1-days)
 	rows, err := tx.Query(ctx, `
 		WITH f AS (
 			SELECT coalesce(nullif(risk_band, ''), 'low') AS band, first_seen, CASE WHEN resolved_at IS NOT NULL THEN greatest(resolved_at, first_seen) END AS left_at,
 			       resolution IS NOT DISTINCT FROM 'fixed' AS fixed
-			FROM finding WHERE tenant_id = $1 AND ($2::uuid IS NULL OR application_id = $2)
+			FROM finding WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR application_id = ANY($2))
 			  AND (resolved_at IS NULL OR resolved_at >= $3::timestamptz OR first_seen >= $3::timestamptz)
 		)
 		SELECT greatest(-1, floor(extract(epoch FROM first_seen - $3::timestamptz) / 86400))::int, band, count(*), 0, 0 FROM f GROUP BY 1, 2
 		UNION ALL
 		SELECT floor(extract(epoch FROM left_at - $3::timestamptz) / 86400)::int, band, 0, count(*), count(*) FILTER (WHERE fixed)
-		FROM f WHERE left_at IS NOT NULL GROUP BY 1, 2`, tenantID, appID, start)
+		FROM f WHERE left_at IS NOT NULL GROUP BY 1, 2`, tenantID, apps, start)
 	if err != nil {
 		return nil, err
 	}
@@ -125,10 +125,10 @@ func bandTrend(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, appID *uuid.U
 
 // meanTimeToFix is the mean of the days from first seen to fixed over the last 90 days, the worst band first, only the
 // bands that had a fix.
-func meanTimeToFix(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, appID *uuid.UUID) ([]domain.MTTR, error) {
+func meanTimeToFix(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, apps []uuid.UUID) ([]domain.MTTR, error) {
 	rows, err := tx.Query(ctx, `SELECT coalesce(nullif(risk_band, ''), 'low'), avg(extract(epoch FROM (resolved_at - first_seen)) / 86400)::float8, count(*)
-		FROM finding WHERE tenant_id = $1 AND ($2::uuid IS NULL OR application_id = $2) AND resolution = 'fixed' AND resolved_at >= now() - interval '90 days'
-		GROUP BY 1`, tenantID, appID)
+		FROM finding WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR application_id = ANY($2)) AND resolution = 'fixed' AND resolved_at >= now() - interval '90 days'
+		GROUP BY 1`, tenantID, apps)
 	if err != nil {
 		return nil, err
 	}
@@ -148,6 +148,14 @@ func meanTimeToFix(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, appID *uu
 		}
 	}
 	return out, rows.Err()
+}
+
+// only is the list with one application, or none for all of them.
+func only(appID *uuid.UUID) []uuid.UUID {
+	if appID == nil {
+		return nil
+	}
+	return []uuid.UUID{*appID}
 }
 
 // late lists the groups with open findings past their deadline, those with the most first. columns are the id, the slug

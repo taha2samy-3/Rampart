@@ -534,7 +534,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		scheduled = append(scheduled, schedule.Acceptances, schedule.Exceptions, schedule.Dedup)
 		// The reports that a ScheduledReport asks for, within a minute of their time (D241).
 		if rst, ok := storeBackend.(workflow.ReportStore); ok {
-			go workflow.RunReports(ctx, workflow.NewReports(rst, notifRouter, r.cfg.Server.PublicURL, r.logger), sys, sysPool, time.Minute, r.logger)
+			go workflow.RunReports(ctx, workflow.NewReports(rst, notifRouter, scorer, queryAPI, r.cfg.Server.PublicURL, r.logger), sys, sysPool, time.Minute, r.logger)
 			scheduled = append(scheduled, schedule.Reports)
 		}
 	}

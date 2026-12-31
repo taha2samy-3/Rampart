@@ -20,7 +20,7 @@ spec:
   days: 30
   connectors: [ciso-mail]`;
 
-/** The security report as a PDF (D241): one about now, and those that are made at set times. A schedule is changed through its resource. */
+/** The security report as a PDF (D241, D284): one about now, and those that are made at set times. A schedule is changed through its resource. */
 export function ReportsRoute() {
   const { t } = useTranslation();
   useEffect(() => { document.title = `${t('nav.reports')} · Rampart`; }, [t]);
@@ -153,6 +153,7 @@ function Kept({ items }: { items: KeptReport[] }) {
                 <Tr key={r.id}>
                   <Td className="py-1.5">
                     <span className="block truncate" title={r.title}>{r.title}</span>
+                    {r.size > 0 && <span className="block font-mono text-14 text-ink-2">{r.reference}</span>}
                     {r.error && <span className="block whitespace-normal break-words text-14 text-critical">{r.error}</span>}
                   </Td>
                   <Td>{t('reports.span', { from: absoluteDate(r.from), to: absoluteDate(r.to) })}</Td>
