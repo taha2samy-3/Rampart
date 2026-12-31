@@ -32,9 +32,16 @@ type TrackerResolver interface {
 type TrackerError struct {
 	Status  int
 	Message string
+	// Scope says what the error is about, when the tracker knows: "tracker" (every ticket would fail) or "ticket" (D281).
+	Scope string
+	// RetryAfter is how long the platform asked to wait.
+	RetryAfter time.Duration
 }
 
 func (e *TrackerError) Error() string {
+	if e.Status == 0 {
+		return e.Message
+	}
 	return fmt.Sprintf("tracker HTTP %d: %s", e.Status, e.Message)
 }
 

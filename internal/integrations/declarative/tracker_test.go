@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
@@ -46,6 +47,13 @@ type script struct {
 type answer struct {
 	status int
 	body   string
+}
+
+// waiting is a platform that asks to be left alone, in the words of its Retry-After.
+type waiting string
+
+func (w waiting) Do(*http.Request) ([]byte, int, http.Header, error) {
+	return []byte(`{}`), http.StatusTooManyRequests, http.Header{"Retry-After": {string(w)}}, nil
 }
 
 type sent struct {
@@ -275,6 +283,53 @@ func TestDeclarativeTrackerRefusesBeforeSending(t *testing.T) {
 	}
 }
 
+// D281: a package may declare how a closed ticket is opened again, and Retry-After reaches the ticket loop.
+func TestDeclarativeTrackerReopens(t *testing.T) {
+	ctx := context.Background()
+	raw := strings.Replace(redmine, `"check":{`, `"reopen":{"request":{"method":"PUT","url":"{{ config.url }}/issues/{{ ref.key }}.json","headers":{"X-Redmine-API-Key":"{{ secrets.apiKey }}"},
+    "json":{"issue":{"status_id":"1"}}}},
+  "check":{`, 1)
+	make := func(d Doer) *Tracker {
+		t.Helper()
+		spec, err := Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := spec.ValidateConfig([]byte(`{"url":"https://redmine.acme.example","projectId":7,"closedStatusId":5}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr, err := NewTracker("redmine-sec", spec, cfg, map[string]string{"apiKey": "k-123"}, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tr
+	}
+	d := &script{answers: []answer{{204, ``}, {404, `{}`}}}
+	tr := make(d)
+	if err := tr.Reopen(ctx, "4/2"); err != nil {
+		t.Fatal(err)
+	}
+	if s := d.sent[0]; s.method != "PUT" || s.url != "https://redmine.acme.example/issues/4%2F2.json" || s.body != `{"issue":{"status_id":"1"}}` {
+		t.Fatalf("reopen request: %+v", s)
+	}
+	var te *domain.TrackerError
+	if err := tr.Reopen(ctx, "43"); !errors.As(err, &te) || te.Status != 404 {
+		t.Fatalf("a ticket that is not there: %v", err)
+	}
+	for in, want := range map[string]time.Duration{"120": 2 * time.Minute, " 5 ": 5 * time.Second, "-3": 0, "soon": 0, "Wed, 21 Oct 2026 07:28:00 GMT": 0, "": 0} {
+		te = nil
+		if err := make(waiting(in)).Reopen(ctx, "42"); !errors.As(err, &te) || te.Status != 429 || te.RetryAfter != want {
+			t.Fatalf("Retry-After %q: %+v", in, te)
+		}
+	}
+
+	bad := strings.Replace(raw, `"json":{"issue":{"status_id":"1"}}`, `"json":{"issue":{"status_id":"{{ comment.text }}"}}`, 1)
+	if _, err := Parse([]byte(bad)); err == nil {
+		t.Fatal("reopen may only read the ticket")
+	}
+}
+
 // An operation the package does not declare says so; find without a request finds nothing (the outbox then relies on
 // its own record).
 func TestDeclarativeTrackerUndeclaredOperations(t *testing.T) {
@@ -295,6 +350,9 @@ func TestDeclarativeTrackerUndeclaredOperations(t *testing.T) {
 	}
 	if err := tr.Close(ctx, "1"); !errors.Is(err, ErrNotDeclared) {
 		t.Fatalf("close: %v", err)
+	}
+	if err := tr.Reopen(ctx, "1"); !errors.Is(err, ErrNotDeclared) || !errors.Is(err, domain.ErrTrackerCannot) {
+		t.Fatalf("reopen: %v", err)
 	}
 	if err := tr.Check(ctx); !errors.Is(err, ErrNotDeclared) {
 		t.Fatalf("check: %v", err)

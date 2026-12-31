@@ -202,3 +202,93 @@ func TestTrackersAPI_ListTestEventsAndTickets(t *testing.T) {
 		t.Fatalf("GET /api/v1/ticket-trackers failed: code=%d body=%v", code, ttBody)
 	}
 }
+
+// queryStoreWithTrackerStates also knows how the trackers do (D281).
+type queryStoreWithTrackerStates struct {
+	*queryStoreWithTrackers
+	states  []domain.TrackerState
+	retried []string
+	decided map[string]bool
+	tenant  uuid.UUID
+}
+
+func (s *queryStoreWithTrackerStates) ListTrackerStates(_ context.Context, tenant uuid.UUID) ([]domain.TrackerState, error) {
+	s.tenant = tenant
+	return s.states, nil
+}
+
+func (s *queryStoreWithTrackerStates) RetryTracker(_ context.Context, tenant uuid.UUID, connector string, _ time.Time) (bool, error) {
+	s.tenant = tenant
+	for _, x := range s.states {
+		if x.Connector == connector {
+			s.retried = append(s.retried, connector)
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *queryStoreWithTrackerStates) DecideHeldTickets(_ context.Context, tenant uuid.UUID, connector string, follow bool) (int, error) {
+	s.tenant = tenant
+	s.decided[connector] = follow
+	return 3, nil
+}
+
+// D281: the page shows how each tracker does, and an administrator can have it tried again and decide about the older tickets.
+func TestAPI_HowTrackersDo(t *testing.T) {
+	tenantID := domain.NewID()
+	s := &queryStoreWithTrackerStates{queryStoreWithTrackers: &queryStoreWithTrackers{MemoryStore: ingest.NewMemoryStore(), trackers: apply.NewMemoryConfigStore()}, decided: map[string]bool{},
+		states: []domain.TrackerState{
+			{Connector: "jira", Active: true, Band: "critical", Health: domain.TrackerHealth{State: domain.TrackerPaused, Message: "401"}, Held: 3, Before: 12},
+			{Connector: "", Health: domain.TrackerHealth{State: domain.TrackerWorking}},
+		}}
+	authn := auth.NewAuthenticatorWithStore(s)
+	admin, viewer := auth.FormatToken(tenantID, "admin_tok_states"), auth.FormatToken(tenantID, "viewer_tok_states")
+	authn.RegisterToken(admin, &auth.TokenRecord{ID: domain.NewID(), TenantID: tenantID, Subject: "ada", Role: auth.RoleAdmin, CreatedAt: time.Now().UTC()})
+	authn.RegisterToken(viewer, &auth.TokenRecord{ID: domain.NewID(), TenantID: tenantID, Subject: "vera", Role: auth.RoleViewer, CreatedAt: time.Now().UTC()})
+	mux := http.NewServeMux()
+	query.NewAPIWithAuth(s, enrich.NewFeedStore(), authn).RegisterRoutes(mux)
+	rig := &analyzerRig{t: t, mux: mux}
+
+	code, body := rig.call(viewer, http.MethodGet, "/api/v1/ticket-trackers", "")
+	states, _ := body["states"].([]any)
+	if code != http.StatusOK || len(states) != 1 || s.tenant != tenantID {
+		t.Fatalf("a row without a name that has no trouble is left out: %d %v", code, body)
+	}
+	one := states[0].(map[string]any)
+	if one["connector"] != "jira" || one["held"] != 3.0 || one["before"] != 12.0 || one["health"].(map[string]any)["state"] != "paused" {
+		t.Fatalf("state: %v", one)
+	}
+	s.states[1].Health = domain.TrackerHealth{State: domain.TrackerPaused, Message: "a secret is missing"}
+	if _, body = rig.call(viewer, http.MethodGet, "/api/v1/ticket-trackers", ""); len(body["states"].([]any)) != 2 {
+		t.Fatalf("a tracker that cannot be set up is shown: %v", body)
+	}
+
+	for _, c := range []struct {
+		tok, path, body string
+		want            int
+	}{
+		{viewer, "retry", `{"connector":"jira"}`, http.StatusForbidden},
+		{viewer, "held", `{"connector":"jira","follow":true}`, http.StatusForbidden},
+		{admin, "retry", `jira`, http.StatusBadRequest},
+		{admin, "retry", `{"connector":"nobody"}`, http.StatusNotFound},
+		{admin, "held", `{"connector":"jira"}`, http.StatusBadRequest},
+		{admin, "held", `{"follow":true}`, http.StatusBadRequest},
+	} {
+		if code, b := rig.call(c.tok, http.MethodPost, "/api/v1/ticket-trackers/"+c.path, c.body); code != c.want {
+			t.Errorf("%s %s: %d %v, expected %d", c.path, c.body, code, b, c.want)
+		}
+	}
+	if len(s.retried) != 0 || len(s.decided) != 0 {
+		t.Fatalf("a refused request changes nothing: %v %v", s.retried, s.decided)
+	}
+	for _, name := range []string{"jira", ""} {
+		if code, b := rig.call(admin, http.MethodPost, "/api/v1/ticket-trackers/retry", `{"connector":"`+name+`"}`); code != http.StatusAccepted {
+			t.Fatalf("retry %q: %d %v", name, code, b)
+		}
+	}
+	code, body = rig.call(admin, http.MethodPost, "/api/v1/ticket-trackers/held", `{"connector":"jira","follow":false}`)
+	if follow, asked := s.decided["jira"]; code != http.StatusOK || body["tickets"] != 3.0 || !asked || follow || len(s.retried) != 2 {
+		t.Fatalf("held: %d %v %v", code, body, s.decided)
+	}
+}

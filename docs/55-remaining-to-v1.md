@@ -11,7 +11,7 @@ Sources: the roadmap [09](09-roadmap.md) (Phase 4 and the v1.0 line), the featur
 | Area | Left | Section |
 |---|---|---|
 | Open pull requests | none (#1–#5 merged) | 2 |
-| Ticketing | — (all 6 slices of docs/49 done) | 3 |
+| Ticketing | the plan of [58](58-plan-ticketing.md), pull requests 2 to 7 | 3 |
 | Dependency-Track parity | W1, W3, W5 and W8 are done (D216, D222, D202, D221); W2 lacks a few extras; releases and tags are modelled (D173) | 4 |
 | Before Phase 4 | UI pass (E1 is done, D216; G6 is done, D209) | 5 |
 | P1 features (v1.0 exit) | of 20: all done (H13 on 2026-12-23, when its drill passed in CI) | 6 |
@@ -27,7 +27,9 @@ Merged one at a time, each rebased on `main` after the one before it, CI green f
 | #4 | W6: licence groups, the first new CRD of the plan (D158). Migrations renumbered 00066 and 00067, schema 67 | merged |
 | #5 | W7: component identity and internal packages (D160), plus `Rampart-Aspm/sbom-parsers` reader contract v2 pinned in `.github/parser-modules.env`. Migration renumbered 00068, schema 68 | merged |
 
-## 3. Ticketing (docs/49): built in part
+## 3. Ticketing: built in part
+
+The slices of [49](49-containerized-ticketing-architecture.md) below are there, and were called done too early: a ticket was opened, and nothing happened to it afterwards. The review of 2026-12-31 and the plan are in [58](58-plan-ticketing.md). Its first pull request (D281) closes tickets, opens them again and pauses a tracker that refuses. What a person changes on the platform still does not reach Rampart, and no real account was used.
 
 | Slice | Built | Left |
 |---|---|---|

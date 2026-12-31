@@ -2,10 +2,15 @@ package connectors
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"rampart/internal/domain"
 	trackerclient "rampart/internal/tracker/client"
@@ -104,14 +109,18 @@ func (g *GrpcTracker) targetContext() *trackerv1.TargetContext {
 	}
 }
 
-func (g *GrpcTracker) findingLink(f *domain.Finding) string {
-	if g.publicURL == "" || g.tenantSlug == "" || f == nil {
-		return ""
-	}
-	if f.Notice != "" {
-		return fmt.Sprintf("%s/t/%s/compliance", g.publicURL, g.tenantSlug)
-	}
-	return fmt.Sprintf("%s/t/%s/findings/%s", g.publicURL, g.tenantSlug, f.ID.String())
+// TicketingPolicy is the policy of the binding.
+func (g *GrpcTracker) TicketingPolicy() domain.ConnectorTicketingPolicy { return g.policy }
+
+// Fingerprint changes when the settings or the secrets of the tracker do. It is kept in memory only: a paused tracker is tried again at once
+// when somebody changed what it was refused for.
+func (g *GrpcTracker) Fingerprint() string {
+	h := sha256.New()
+	enc := json.NewEncoder(h) // the keys of a map are sorted
+	_ = enc.Encode(g.cfg)
+	_ = enc.Encode(g.policy)
+	_ = enc.Encode(g.secrets)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (g *GrpcTracker) resolveProject(appName string) string {
@@ -126,16 +135,12 @@ func (g *GrpcTracker) resolveProject(appName string) string {
 	return strings.TrimSpace(g.cfg.DefaultProject)
 }
 
-func (g *GrpcTracker) issuePayload(f *domain.Finding, appName string) *trackerv1.IssuePayload {
+func (g *GrpcTracker) issuePayload(f *domain.Finding, appName, label string) *trackerv1.IssuePayload {
 	if f == nil {
 		return &trackerv1.IssuePayload{AppName: appName, Project: g.resolveProject(appName)}
 	}
-	kind := "finding"
-	if f.Notice == "attestation-renewal" {
-		kind = "attestation"
-	} else if f.RuleID == "" && strings.Contains(f.Title, " findings)") {
-		kind = "group"
-	}
+	f = ticketText(f)
+	kind := ticketKind(f)
 	vulnID := ""
 	if f.VulnerabilityID != nil {
 		vulnID = *f.VulnerabilityID
@@ -188,8 +193,8 @@ func (g *GrpcTracker) issuePayload(f *domain.Finding, appName string) *trackerv1
 		Purl:             purl,
 		AppName:          appName,
 		Project:          g.resolveProject(appName),
-		FindingUrl:       g.findingLink(f),
-		IdempotencyLabel: FindingLabel(f.ID),
+		FindingUrl:       findingLink(g.publicURL, g.tenantSlug, f),
+		IdempotencyLabel: label,
 		CustomFields:     customFields,
 		OccurrenceCount:  int32(f.OccurrenceCount),
 	}
@@ -227,7 +232,16 @@ func (g *GrpcTracker) CheckDetailed(ctx context.Context) (domain.ConnectorCheckI
 
 // CreateIssue creates an upstream ticket for finding f and returns its external reference and URL.
 func (g *GrpcTracker) CreateIssue(ctx context.Context, f *domain.Finding, appName string) (string, string, error) {
-	resp, err := g.client.CreateIssue(ctx, g.targetContext(), g.issuePayload(f, appName))
+	label := ""
+	if f != nil {
+		label = FindingLabel(f.ID)
+	}
+	return g.CreateIssueAs(ctx, f, appName, label)
+}
+
+// CreateIssueAs creates an upstream ticket under a label of the caller's choice.
+func (g *GrpcTracker) CreateIssueAs(ctx context.Context, f *domain.Finding, appName, label string) (string, string, error) {
+	resp, err := g.client.CreateIssue(ctx, g.targetContext(), g.issuePayload(f, appName, label))
 	if err != nil {
 		return "", "", SanitizeError(err)
 	}
@@ -267,6 +281,18 @@ func (g *GrpcTracker) Comment(ctx context.Context, ticketRef, comment string) er
 // Close closes an upstream ticket.
 func (g *GrpcTracker) Close(ctx context.Context, ticketRef string) error {
 	resp, err := g.client.CloseIssue(ctx, g.targetContext(), ticketRef, "resolved in Rampart")
+	if err != nil {
+		return SanitizeError(err)
+	}
+	return trackerclient.MapError(resp.GetError())
+}
+
+// Reopen opens a closed upstream ticket again. A container of before D281 has no such call.
+func (g *GrpcTracker) Reopen(ctx context.Context, ticketRef string) error {
+	resp, err := g.client.Reopen(ctx, g.targetContext(), ticketRef)
+	if status.Code(err) == codes.Unimplemented {
+		return fmt.Errorf("reopen: %w", domain.ErrTrackerCannot)
+	}
 	if err != nil {
 		return SanitizeError(err)
 	}

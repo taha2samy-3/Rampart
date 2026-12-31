@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"rampart/internal/domain"
+	"rampart/internal/store"
 	trackerclient "rampart/internal/tracker/client"
 )
 
@@ -452,30 +453,97 @@ func (a *API) handleRetryTicket(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// handleListTicketTrackers handles GET /api/v1/ticket-trackers: returns TicketTracker bindings for the caller's tenant.
+// handleListTicketTrackers handles GET /api/v1/ticket-trackers: returns TicketTracker bindings for the caller's tenant, and how each tracker of
+// the tenant does (D281).
 func (a *API) handleListTicketTrackers(w http.ResponseWriter, r *http.Request) {
 	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
 	if !ok {
 		return
 	}
+	items, states := []domain.TicketTracker{}, []domain.TrackerState{}
 	ts, ok := a.store.(domain.TicketTrackerStore)
-	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"items":      []domain.TicketTracker{},
-			"configured": false,
-		})
-		return
+	if ok {
+		found, err := ts.ListTicketTrackers(r.Context(), tenantID)
+		if err != nil {
+			problem(w, http.StatusInternalServerError, "internal", "Could not list ticket trackers")
+			return
+		}
+		items = append(items, found...)
 	}
-	items, err := ts.ListTicketTrackers(r.Context(), tenantID)
-	if err != nil {
-		problem(w, http.StatusInternalServerError, "internal", "Could not list ticket trackers")
-		return
-	}
-	if items == nil {
-		items = []domain.TicketTracker{}
+	if st, ok := a.store.(store.TrackerStates); ok {
+		found, err := st.ListTrackerStates(r.Context(), tenantID)
+		if err != nil {
+			problem(w, http.StatusInternalServerError, "internal", "Could not read how the trackers do")
+			return
+		}
+		for _, s := range found {
+			if s.Connector != "" || !s.Health.Works() { // the row without a name is only about a tracker that cannot be set up
+				states = append(states, s)
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":      items,
-		"configured": true,
+		"states":     states,
+		"configured": ok,
 	})
+}
+
+// trackerDecision names a tracker of the tenant. The name is empty for one that cannot be set up.
+type trackerDecision struct {
+	Connector string `json:"connector"`
+	Follow    *bool  `json:"follow"`
+}
+
+// decideTracker reads a request about a tracker of the caller's tenant.
+func (a *API) decideTracker(w http.ResponseWriter, r *http.Request) (st store.TrackerStates, tenantID uuid.UUID, req trackerDecision, ok bool) {
+	tenantID, _, ok = a.requireRole(w, r, domain.PermManageIntegrations)
+	if !ok {
+		return nil, tenantID, req, false
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil {
+		problem(w, http.StatusBadRequest, "invalid-request", "The body must be JSON with the name of the connector")
+		return nil, tenantID, req, false
+	}
+	if st, ok = a.store.(store.TrackerStates); !ok {
+		problem(w, http.StatusNotImplemented, "unsupported", "Tickets need PostgreSQL")
+	}
+	return st, tenantID, req, ok
+}
+
+// handleRetryTicketTracker handles POST /api/v1/ticket-trackers/retry (Admin): the tracker is tried in the next pass, and what was given up too.
+func (a *API) handleRetryTicketTracker(w http.ResponseWriter, r *http.Request) {
+	st, tenantID, req, ok := a.decideTracker(w, r)
+	if !ok {
+		return
+	}
+	found, err := st.RetryTracker(r.Context(), tenantID, req.Connector, time.Now().UTC())
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "The tracker could not be tried again")
+		return
+	}
+	if !found {
+		problem(w, http.StatusNotFound, "not-found", "Rampart has not used a tracker with this name")
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// handleDecideHeldTickets handles POST /api/v1/ticket-trackers/held (Admin): tickets that were left behind before Rampart followed them are
+// followed from now on, or left as they are.
+func (a *API) handleDecideHeldTickets(w http.ResponseWriter, r *http.Request) {
+	st, tenantID, req, ok := a.decideTracker(w, r)
+	if !ok {
+		return
+	}
+	if req.Follow == nil || req.Connector == "" {
+		problem(w, http.StatusBadRequest, "invalid-request", "connector and follow (true or false) are required")
+		return
+	}
+	n, err := st.DecideHeldTickets(r.Context(), tenantID, req.Connector, *req.Follow)
+	if err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "The decision was not stored")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tickets": n})
 }

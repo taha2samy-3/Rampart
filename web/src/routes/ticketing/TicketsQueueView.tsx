@@ -118,7 +118,7 @@ export function TicketsQueueView() {
           <p className="m-0 text-15 text-ink-2">{t('ticketing.openedEmpty')}</p>
         ) : (
           <Table stack aria-label={t('ticketing.openedTable')}>
-            <colgroup><col /><col /><col className="w-[137px]" /><col className="w-[92px]" /><col className="w-[194px]" /></colgroup>
+            <colgroup><col /><col /><col className="w-[260px]" /><col className="w-[92px]" /><col className="w-[194px]" /></colgroup>
             <THead>
               <Tr>
                 <Th>{t('ticketing.colTicket')}</Th>
@@ -143,7 +143,11 @@ export function TicketsQueueView() {
                     )}
                   </Td>
                   <Td>{row.connector}</Td>
-                  <Td className="text-14 text-ink-2">{row.state}</Td>
+                  <Td className="whitespace-normal py-1.5 text-14 text-ink-2">
+                    {t(`ticketing.ticket.${row.wanted ? (row.given_up ? 'stuck' : 'changing') : 'is'}_${row.wanted || row.state}`, { defaultValue: row.state })}
+                    {row.error && <span className={`block break-words ${row.given_up ? 'text-critical' : ''}`}>{row.error}</span>}
+                    {row.held && <span className="block">{t('ticketing.ticket.held')}</span>}
+                  </Td>
                   <Td align="end">{row.finding_count}</Td>
                   <Td className="text-14 text-ink-2">{absoluteDateTime(row.updated_at)}</Td>
                 </Tr>

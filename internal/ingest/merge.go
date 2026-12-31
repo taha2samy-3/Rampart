@@ -439,13 +439,13 @@ func (e *Engine) mergeBatch(
 	}
 	outcome.Fresh = afterPolicies(outcome.Fresh, items, policies, accepted)
 
-	// Ticket-on-critical automation (docs/09, docs/16 D25, D29, D66):
-	// A critical finding reserves ticket creation in action_ledger so duplicate tickets are prevented.
-	for _, f := range findingsToUpsert {
-		if e := workflow.RequestTicket(ctx, st, scope.TenantID, f, f.LastSeen); e != nil {
-			events = append(events, e)
-		}
+	// Tickets (docs/09, docs/16 D25, D29, D66, D281): a finding in the band of the tracker's policy reserves its ticket in action_ledger, so
+	// that no second one is opened.
+	asked, err := workflow.RequestTickets(ctx, st, scope.TenantID, findingsToUpsert, time.Time{})
+	if err != nil {
+		return outcome, fmt.Errorf("ingest: %w", err)
 	}
+	events = append(events, asked...)
 
 	if err := st.RecordFindingEvents(ctx, scope.TenantID, events); err != nil {
 		return outcome, fmt.Errorf("ingest: recording finding events failed: %w", err)
@@ -2637,6 +2637,10 @@ func (m *MemoryStore) ReserveAction(ctx context.Context, tenantID, policyID, fin
 
 func (m *MemoryStore) ListPendingTickets(ctx context.Context, now time.Time, limit int) ([]store.PendingTicket, error) {
 	return nil, nil
+}
+
+func (m *MemoryStore) MarkTicketCalled(ctx context.Context, tenantID, findingID uuid.UUID, at time.Time) error {
+	return nil
 }
 
 func (m *MemoryStore) CompleteTicket(ctx context.Context, tenantID, findingID uuid.UUID, connector, ticketRef, url string) error {

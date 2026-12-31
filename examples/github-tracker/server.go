@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -90,7 +91,44 @@ func (s *Server) doJSON(ctx context.Context, method, rawURL, authHeader string, 
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if n := waitSeconds(resp.StatusCode, resp.Header, time.Now()); n > 0 {
+		return 0, nil, &waitError{seconds: n, msg: fmt.Sprintf("github returned %d and asks to wait %d seconds", resp.StatusCode, n)}
+	}
 	return resp.StatusCode, b, nil
+}
+
+// waitSeconds says how long GitHub wants to be left alone: Retry-After, or the end of the hour's limit when nothing of it is left. It answers
+// 403 or 429 for both, and 403 for a missing right as well, which is no reason to wait.
+func waitSeconds(status int, h http.Header, now time.Time) int {
+	if status != http.StatusForbidden && status != http.StatusTooManyRequests {
+		return 0
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(h.Get("Retry-After"))); err == nil && n > 0 {
+		return n
+	}
+	if h.Get("X-RateLimit-Remaining") == "0" {
+		if at, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			return max(int(at-now.Unix()), 1)
+		}
+	}
+	return 0
+}
+
+// waitError is an answer that asks to come back later, with how long the platform wants to be left alone.
+type waitError struct {
+	seconds int
+	msg     string
+}
+
+func (e *waitError) Error() string { return e.msg }
+
+// callErr is an answer that never came, or one that asks to wait.
+func callErr(err error) *trackerv1.TrackerCallError {
+	var w *waitError
+	if errors.As(err, &w) {
+		return &trackerv1.TrackerCallError{HttpStatus: 429, Message: w.msg, RetryAfterSeconds: int32(w.seconds)}
+	}
+	return &trackerv1.TrackerCallError{Message: err.Error()}
 }
 
 func ghFatalErr(status int, msg string) *trackerv1.TrackerCallError {
@@ -114,7 +152,7 @@ func (s *Server) GetMetadata(context.Context, *trackerv1.GetMetadataRequest) (*t
 		DisplayName:      "GitHub Issues",
 		Version:          "1.0.0",
 		Description:      "Containerized GitHub Issues tracker implementing Rampart TrackerService.",
-		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "two_way_webhook"},
+		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "reopen", "two_way_webhook"},
 		ConfigSchemaJson: `{"type":"object","required":["owner","repo"],"properties":{"owner":{"type":"string"},"repo":{"type":"string"},"apiBaseUrl":{"type":"string"}}}`,
 		DeclaredSecrets: []*trackerv1.SecretDeclaration{
 			{Name: "token", Holds: "GitHub PAT or installation token with issues:write", Purpose: "authenticates GitHub REST API calls", Required: true},
@@ -131,7 +169,7 @@ func (s *Server) Check(ctx context.Context, req *trackerv1.CheckRequest) (*track
 	u := fmt.Sprintf("%s/repos/%s/%s", cfg.APIBaseURL, url.PathEscape(cfg.Owner), url.PathEscape(cfg.Repo))
 	code, body, err := s.doJSON(ctx, http.MethodGet, u, auth, nil)
 	if err != nil {
-		return &trackerv1.CheckResponse{Ok: false, Error: &trackerv1.TrackerCallError{Message: err.Error()}}, nil
+		return &trackerv1.CheckResponse{Ok: false, Error: callErr(err)}, nil
 	}
 	if code < 200 || code >= 300 {
 		return &trackerv1.CheckResponse{Ok: false, Error: ghFatalErr(code, fmt.Sprintf("github repo check returned %d: %s", code, string(body)))}, nil
@@ -158,7 +196,7 @@ func (s *Server) CreateIssue(ctx context.Context, req *trackerv1.CreateIssueRequ
 		"labels": labels,
 	})
 	if err != nil {
-		return &trackerv1.CreateIssueResponse{Error: &trackerv1.TrackerCallError{Message: err.Error()}}, nil
+		return &trackerv1.CreateIssueResponse{Error: callErr(err)}, nil
 	}
 	if code < 200 || code >= 300 {
 		return &trackerv1.CreateIssueResponse{Error: ghFatalErr(code, fmt.Sprintf("github create issue returned %d: %s", code, string(body)))}, nil
@@ -185,7 +223,7 @@ func (s *Server) FindIssueByLabel(ctx context.Context, req *trackerv1.FindIssueB
 		cfg.APIBaseURL, url.PathEscape(cfg.Owner), url.PathEscape(cfg.Repo), url.QueryEscape(req.GetLabel()))
 	code, body, err := s.doJSON(ctx, http.MethodGet, u, auth, nil)
 	if err != nil {
-		return &trackerv1.FindIssueByLabelResponse{Error: &trackerv1.TrackerCallError{Message: err.Error()}}, nil
+		return &trackerv1.FindIssueByLabelResponse{Error: callErr(err)}, nil
 	}
 	if code < 200 || code >= 300 {
 		return &trackerv1.FindIssueByLabelResponse{Error: ghFatalErr(code, fmt.Sprintf("github list issues returned %d: %s", code, string(body)))}, nil
@@ -214,7 +252,7 @@ func (s *Server) Comment(ctx context.Context, req *trackerv1.CommentRequest) (*t
 		cfg.APIBaseURL, url.PathEscape(cfg.Owner), url.PathEscape(cfg.Repo), url.PathEscape(req.GetTicketRef()))
 	code, body, err := s.doJSON(ctx, http.MethodPost, u, auth, map[string]string{"body": req.GetBody()})
 	if err != nil {
-		return &trackerv1.CommentResponse{Error: &trackerv1.TrackerCallError{Message: err.Error()}}, nil
+		return &trackerv1.CommentResponse{Error: callErr(err)}, nil
 	}
 	if code < 200 || code >= 300 {
 		return &trackerv1.CommentResponse{Error: ghFatalErr(code, fmt.Sprintf("github comment returned %d: %s", code, string(body)))}, nil
@@ -231,12 +269,30 @@ func (s *Server) Close(ctx context.Context, req *trackerv1.CloseRequest) (*track
 		cfg.APIBaseURL, url.PathEscape(cfg.Owner), url.PathEscape(cfg.Repo), url.PathEscape(req.GetTicketRef()))
 	code, body, err := s.doJSON(ctx, http.MethodPatch, u, auth, map[string]string{"state": "closed"})
 	if err != nil {
-		return &trackerv1.CloseResponse{Error: &trackerv1.TrackerCallError{Message: err.Error()}}, nil
+		return &trackerv1.CloseResponse{Error: callErr(err)}, nil
 	}
 	if code < 200 || code >= 300 {
 		return &trackerv1.CloseResponse{Error: ghFatalErr(code, fmt.Sprintf("github close returned %d: %s", code, string(body)))}, nil
 	}
 	return &trackerv1.CloseResponse{}, nil
+}
+
+// Reopen opens a closed issue again.
+func (s *Server) Reopen(ctx context.Context, req *trackerv1.ReopenRequest) (*trackerv1.ReopenResponse, error) {
+	cfg, auth, err := parseGitHubTarget(req.GetTarget())
+	if err != nil {
+		return &trackerv1.ReopenResponse{Error: ghFatalErr(400, err.Error())}, nil
+	}
+	u := fmt.Sprintf("%s/repos/%s/%s/issues/%s",
+		cfg.APIBaseURL, url.PathEscape(cfg.Owner), url.PathEscape(cfg.Repo), url.PathEscape(req.GetTicketRef()))
+	code, body, err := s.doJSON(ctx, http.MethodPatch, u, auth, map[string]string{"state": "open", "state_reason": "reopened"})
+	if err != nil {
+		return &trackerv1.ReopenResponse{Error: callErr(err)}, nil
+	}
+	if code < 200 || code >= 300 {
+		return &trackerv1.ReopenResponse{Error: ghFatalErr(code, fmt.Sprintf("github reopen returned %d: %s", code, string(body)))}, nil
+	}
+	return &trackerv1.ReopenResponse{}, nil
 }
 
 func (s *Server) ParseWebhook(_ context.Context, req *trackerv1.ParseWebhookRequest) (*trackerv1.ParseWebhookResponse, error) {

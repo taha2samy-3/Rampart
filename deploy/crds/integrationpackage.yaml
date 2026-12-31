@@ -69,7 +69,7 @@ spec:
                 send:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true
-                # A tracker (kind tracker, runtime declarative, D189): create, and optionally find, comment, close and check,
+                # A tracker (kind tracker, runtime declarative, D189): create, and optionally find, comment, close, reopen and check,
                 # each a templated request; checked by the operator, so the schema here stays open.
                 tracker:
                   type: object
@@ -181,7 +181,7 @@ spec:
                 send:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true
-                # A tracker (kind tracker, runtime declarative, D189): create, and optionally find, comment, close and check,
+                # A tracker (kind tracker, runtime declarative, D189): create, and optionally find, comment, close, reopen and check,
                 # each a templated request; checked by the operator, so the schema here stays open.
                 tracker:
                   type: object

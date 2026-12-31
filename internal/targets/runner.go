@@ -445,6 +445,11 @@ func (r *Runner) Run(ctx context.Context) error {
 		if sysStore != nil {
 			go connectors.RunTicketSweeper(ctx, sysStore, trackerResolver, sysStore.Pool(), time.Minute, r.logger)
 			scheduled = append(scheduled, schedule.Tickets)
+			stopObserving, err := telemetry.ObserveTickets(sysStore.TicketBacklog)
+			if err != nil {
+				return fmt.Errorf("setting up the metric of the tickets: %w", err)
+			}
+			defer stopObserving()
 		} else {
 			r.logger.Warn("tickets: the ticket sweeper needs the system database role (database.systemUrl); critical findings are reserved but no ticket will be opened")
 		}

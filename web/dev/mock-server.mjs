@@ -32,6 +32,7 @@ function withFeedRound(body) {
 
 const PORT = Number(process.env.MOCK_PORT ?? 8099);
 let scenario = process.env.MOCK_SCENARIO ?? 'populated';
+let trackerTried = false, ticketsDecided = false; // what somebody decided on the Ticketing page
 const ended = new Set(); // sessions and tokens that somebody ended
 let dataMode = scenario === 'loggedout' ? 'populated' : scenario;
 let tenantSlug = 'acme';
@@ -1391,6 +1392,8 @@ const server = http.createServer((req, res) => {
         configured: true,
         tickets: [
           { id: 't-1', connector: 'jira-container-binding', external_ref: 'SEC-104', url: 'https://jira.example.com/browse/SEC-104', state: 'open', finding_count: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 't-2', connector: 'payments-tickets', external_ref: 'SEC-98', url: 'https://jira.example.com/browse/SEC-98', state: 'open', wanted: 'closed', given_up: true, error: 'no Jira transition leads from here to "Done"', finding_count: 2, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 't-3', connector: 'payments-tickets', external_ref: 'SEC-91', url: 'https://jira.example.com/browse/SEC-91', state: 'closed', finding_count: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
         ],
         outbox: [],
       });
@@ -1660,6 +1663,8 @@ const server = http.createServer((req, res) => {
       req.on('close', () => clearInterval(beat));
       return;
     }
+    if (p === '/api/v1/ticket-trackers/retry' && req.method === 'POST') { trackerTried = true; res.writeHead(202); res.end(); return; }
+    if (p === '/api/v1/ticket-trackers/held' && req.method === 'POST') { ticketsDecided = true; return json(res, { tickets: 14 }); }
     if (/^\/api\/v1\/groups\/[^/]+\/ticket$/.test(p) && req.method === 'POST') return json(res, { ticket: { status: 'reserved' } }, 202);
     if (p === '/api/v1/held-closes') return json(res, { items: HELD_CLOSES });
     if (p === '/api/v1/groups' && req.method === 'POST') return json(res, GROUPS[0], 201);
@@ -1686,6 +1691,8 @@ const server = http.createServer((req, res) => {
       if (/^\/api\/v1\/(applications|findings)\/[^/]+\/running$/.test(p)) return json(res, scenario === 'populated' ? { items: p.includes('/findings/') ? RUNNING.slice(0, 1) : RUNNING, configured: true } : { items: [], configured: false });
       if (p === '/api/v1/ticket-trackers') return json(res, { configured: true, items: scenario === 'populated' ? [
         { name: 'payments-tickets', namespace: 'payments', spec: { trackerRef: { scope: 'cluster', name: 'jira-tracker' }, defaultProject: 'SEC' }, status: { conditions: [{ type: 'Ready', status: 'True', message: 'Project SEC accepts tickets' }] } },
+      ] : [], states: scenario === 'populated' ? [
+        { connector: 'payments-tickets', active: true, band: 'critical', started_at: new Date(Date.now() - 9 * 86400000).toISOString(), held: ticketsDecided ? 0 : 14, before: 212, health: trackerTried ? { state: 'working' } : { state: 'paused', message: 'jira create issue returned 401: the token has ended', since: new Date(Date.now() - 3 * 3600000).toISOString(), tries: 4, next_try_at: new Date(Date.now() + 22 * 60000).toISOString() } },
       ] : [] });
       if (p === '/api/v1/report-ingests') return json(res, { items: scenario === 'populated' ? REPORT_INGESTS() : [] });
       if (p === '/api/v1/cluster-sources') return json(res, { items: scenario === 'populated' ? CLUSTER_SOURCES : [], configured: true });

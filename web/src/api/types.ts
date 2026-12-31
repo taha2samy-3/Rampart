@@ -1629,6 +1629,22 @@ export interface TicketSummary {
   finding_count: number;
   created_at: string;
   updated_at: string;
+  /** What Rampart is trying to make of the ticket. Absent while it is as it should be. */
+  wanted?: string;
+  error?: string;
+  given_up?: boolean;
+  held?: boolean;
+}
+
+/** How a tracker of the tenant does (D281). connector is empty for one that cannot be set up. */
+export interface TrackerState {
+  connector: string;
+  active: boolean;
+  band?: string;
+  started_at?: string;
+  health: { state: string; message?: string; since?: string; tries?: number; next_try_at?: string };
+  held: number;
+  before: number;
 }
 
 export interface TicketOutboxItem {

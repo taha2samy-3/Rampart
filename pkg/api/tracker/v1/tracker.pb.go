@@ -455,13 +455,18 @@ func (x *TargetContext) GetAcceptedFields() []string {
 }
 
 type TrackerCallError struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	HttpStatus    int32                  `protobuf:"varint,1,opt,name=http_status,json=httpStatus,proto3" json:"http_status,omitempty"`
-	Fatal         bool                   `protobuf:"varint,2,opt,name=fatal,proto3" json:"fatal,omitempty"`
-	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
-	Code          string                 `protobuf:"bytes,4,opt,name=code,proto3" json:"code,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	HttpStatus int32                  `protobuf:"varint,1,opt,name=http_status,json=httpStatus,proto3" json:"http_status,omitempty"`
+	Fatal      bool                   `protobuf:"varint,2,opt,name=fatal,proto3" json:"fatal,omitempty"`
+	Message    string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	Code       string                 `protobuf:"bytes,4,opt,name=code,proto3" json:"code,omitempty"`
+	// What the error is about. "tracker": every ticket would fail the same way (a refused token, an unknown project), so
+	// Rampart pauses the tracker. "ticket": only this one. Empty: Rampart finds out with Check (D281).
+	Scope string `protobuf:"bytes,5,opt,name=scope,proto3" json:"scope,omitempty"`
+	// How long the platform asked to wait, from its Retry-After. 0 when it did not say.
+	RetryAfterSeconds int32 `protobuf:"varint,6,opt,name=retry_after_seconds,json=retryAfterSeconds,proto3" json:"retry_after_seconds,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *TrackerCallError) Reset() {
@@ -520,6 +525,20 @@ func (x *TrackerCallError) GetCode() string {
 		return x.Code
 	}
 	return ""
+}
+
+func (x *TrackerCallError) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *TrackerCallError) GetRetryAfterSeconds() int32 {
+	if x != nil {
+		return x.RetryAfterSeconds
+	}
+	return 0
 }
 
 type CheckRequest struct {
@@ -1338,6 +1357,102 @@ func (x *CloseResponse) GetError() *TrackerCallError {
 	return nil
 }
 
+type ReopenRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	TicketRef     string                 `protobuf:"bytes,2,opt,name=ticket_ref,json=ticketRef,proto3" json:"ticket_ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReopenRequest) Reset() {
+	*x = ReopenRequest{}
+	mi := &file_tracker_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReopenRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReopenRequest) ProtoMessage() {}
+
+func (x *ReopenRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReopenRequest.ProtoReflect.Descriptor instead.
+func (*ReopenRequest) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ReopenRequest) GetTarget() *TargetContext {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *ReopenRequest) GetTicketRef() string {
+	if x != nil {
+		return x.TicketRef
+	}
+	return ""
+}
+
+type ReopenResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Error         *TrackerCallError      `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReopenResponse) Reset() {
+	*x = ReopenResponse{}
+	mi := &file_tracker_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReopenResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReopenResponse) ProtoMessage() {}
+
+func (x *ReopenResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_tracker_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReopenResponse.ProtoReflect.Descriptor instead.
+func (*ReopenResponse) Descriptor() ([]byte, []int) {
+	return file_tracker_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ReopenResponse) GetError() *TrackerCallError {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
 type ParseWebhookRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
@@ -1350,7 +1465,7 @@ type ParseWebhookRequest struct {
 
 func (x *ParseWebhookRequest) Reset() {
 	*x = ParseWebhookRequest{}
-	mi := &file_tracker_proto_msgTypes[19]
+	mi := &file_tracker_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1362,7 +1477,7 @@ func (x *ParseWebhookRequest) String() string {
 func (*ParseWebhookRequest) ProtoMessage() {}
 
 func (x *ParseWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[19]
+	mi := &file_tracker_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1375,7 +1490,7 @@ func (x *ParseWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParseWebhookRequest.ProtoReflect.Descriptor instead.
 func (*ParseWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{19}
+	return file_tracker_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ParseWebhookRequest) GetTarget() *TargetContext {
@@ -1424,7 +1539,7 @@ type ParseWebhookResponse struct {
 
 func (x *ParseWebhookResponse) Reset() {
 	*x = ParseWebhookResponse{}
-	mi := &file_tracker_proto_msgTypes[20]
+	mi := &file_tracker_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1436,7 +1551,7 @@ func (x *ParseWebhookResponse) String() string {
 func (*ParseWebhookResponse) ProtoMessage() {}
 
 func (x *ParseWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[20]
+	mi := &file_tracker_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1449,7 +1564,7 @@ func (x *ParseWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParseWebhookResponse.ProtoReflect.Descriptor instead.
 func (*ParseWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{20}
+	return file_tracker_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ParseWebhookResponse) GetVerified() bool {
@@ -1532,7 +1647,7 @@ type PollStatesRequest struct {
 
 func (x *PollStatesRequest) Reset() {
 	*x = PollStatesRequest{}
-	mi := &file_tracker_proto_msgTypes[21]
+	mi := &file_tracker_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1544,7 +1659,7 @@ func (x *PollStatesRequest) String() string {
 func (*PollStatesRequest) ProtoMessage() {}
 
 func (x *PollStatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[21]
+	mi := &file_tracker_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1557,7 +1672,7 @@ func (x *PollStatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollStatesRequest.ProtoReflect.Descriptor instead.
 func (*PollStatesRequest) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{21}
+	return file_tracker_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PollStatesRequest) GetTarget() *TargetContext {
@@ -1587,7 +1702,7 @@ type PolledTicketState struct {
 
 func (x *PolledTicketState) Reset() {
 	*x = PolledTicketState{}
-	mi := &file_tracker_proto_msgTypes[22]
+	mi := &file_tracker_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1599,7 +1714,7 @@ func (x *PolledTicketState) String() string {
 func (*PolledTicketState) ProtoMessage() {}
 
 func (x *PolledTicketState) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[22]
+	mi := &file_tracker_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1612,7 +1727,7 @@ func (x *PolledTicketState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PolledTicketState.ProtoReflect.Descriptor instead.
 func (*PolledTicketState) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{22}
+	return file_tracker_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PolledTicketState) GetTicketRef() string {
@@ -1660,7 +1775,7 @@ type PollStatesResponse struct {
 
 func (x *PollStatesResponse) Reset() {
 	*x = PollStatesResponse{}
-	mi := &file_tracker_proto_msgTypes[23]
+	mi := &file_tracker_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1672,7 +1787,7 @@ func (x *PollStatesResponse) String() string {
 func (*PollStatesResponse) ProtoMessage() {}
 
 func (x *PollStatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_tracker_proto_msgTypes[23]
+	mi := &file_tracker_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1685,7 +1800,7 @@ func (x *PollStatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollStatesResponse.ProtoReflect.Descriptor instead.
 func (*PollStatesResponse) Descriptor() ([]byte, []int) {
-	return file_tracker_proto_rawDescGZIP(), []int{23}
+	return file_tracker_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *PollStatesResponse) GetStates() []*PolledTicketState {
@@ -1744,13 +1859,15 @@ const file_tracker_proto_rawDesc = "" +
 	"\x0faccepted_fields\x18\a \x03(\tR\x0eacceptedFields\x1a:\n" +
 	"\fSecretsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"w\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbd\x01\n" +
 	"\x10TrackerCallError\x12\x1f\n" +
 	"\vhttp_status\x18\x01 \x01(\x05R\n" +
 	"httpStatus\x12\x14\n" +
 	"\x05fatal\x18\x02 \x01(\bR\x05fatal\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12\x12\n" +
-	"\x04code\x18\x04 \x01(\tR\x04code\"I\n" +
+	"\x04code\x18\x04 \x01(\tR\x04code\x12\x14\n" +
+	"\x05scope\x18\x05 \x01(\tR\x05scope\x12.\n" +
+	"\x13retry_after_seconds\x18\x06 \x01(\x05R\x11retryAfterSeconds\"I\n" +
 	"\fCheckRequest\x129\n" +
 	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\"\xa3\x01\n" +
 	"\rCheckResponse\x12\x0e\n" +
@@ -1819,6 +1936,12 @@ const file_tracker_proto_rawDesc = "" +
 	"ticket_ref\x18\x02 \x01(\tR\tticketRef\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\"K\n" +
 	"\rCloseResponse\x12:\n" +
+	"\x05error\x18\x01 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"i\n" +
+	"\rReopenRequest\x129\n" +
+	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x12\x1d\n" +
+	"\n" +
+	"ticket_ref\x18\x02 \x01(\tR\tticketRef\"L\n" +
+	"\x0eReopenResponse\x12:\n" +
 	"\x05error\x18\x01 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"\x97\x02\n" +
 	"\x13ParseWebhookRequest\x129\n" +
 	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x12N\n" +
@@ -1858,7 +1981,7 @@ const file_tracker_proto_rawDesc = "" +
 	"\x12updated_at_rfc3339\x18\x05 \x01(\tR\x10updatedAtRfc3339\"\x8f\x01\n" +
 	"\x12PollStatesResponse\x12=\n" +
 	"\x06states\x18\x01 \x03(\v2%.rampart.tracker.v1.PolledTicketStateR\x06states\x12:\n" +
-	"\x05error\x18\x02 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error2\xcf\x06\n" +
+	"\x05error\x18\x02 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error2\xa0\a\n" +
 	"\x0eTrackerService\x12^\n" +
 	"\vHealthCheck\x12&.rampart.tracker.v1.HealthCheckRequest\x1a'.rampart.tracker.v1.HealthCheckResponse\x12^\n" +
 	"\vGetMetadata\x12&.rampart.tracker.v1.GetMetadataRequest\x1a'.rampart.tracker.v1.GetMetadataResponse\x12L\n" +
@@ -1866,7 +1989,8 @@ const file_tracker_proto_rawDesc = "" +
 	"\vCreateIssue\x12&.rampart.tracker.v1.CreateIssueRequest\x1a'.rampart.tracker.v1.CreateIssueResponse\x12m\n" +
 	"\x10FindIssueByLabel\x12+.rampart.tracker.v1.FindIssueByLabelRequest\x1a,.rampart.tracker.v1.FindIssueByLabelResponse\x12R\n" +
 	"\aComment\x12\".rampart.tracker.v1.CommentRequest\x1a#.rampart.tracker.v1.CommentResponse\x12L\n" +
-	"\x05Close\x12 .rampart.tracker.v1.CloseRequest\x1a!.rampart.tracker.v1.CloseResponse\x12a\n" +
+	"\x05Close\x12 .rampart.tracker.v1.CloseRequest\x1a!.rampart.tracker.v1.CloseResponse\x12O\n" +
+	"\x06Reopen\x12!.rampart.tracker.v1.ReopenRequest\x1a\".rampart.tracker.v1.ReopenResponse\x12a\n" +
 	"\fParseWebhook\x12'.rampart.tracker.v1.ParseWebhookRequest\x1a(.rampart.tracker.v1.ParseWebhookResponse\x12[\n" +
 	"\n" +
 	"PollStates\x12%.rampart.tracker.v1.PollStatesRequest\x1a&.rampart.tracker.v1.PollStatesResponseB&Z$rampart/pkg/api/tracker/v1;trackerv1b\x06proto3"
@@ -1884,7 +2008,7 @@ func file_tracker_proto_rawDescGZIP() []byte {
 }
 
 var file_tracker_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_tracker_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_tracker_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_tracker_proto_goTypes = []any{
 	(HealthCheckResponse_ServingStatus)(0), // 0: rampart.tracker.v1.HealthCheckResponse.ServingStatus
 	(*HealthCheckRequest)(nil),             // 1: rampart.tracker.v1.HealthCheckRequest
@@ -1906,18 +2030,20 @@ var file_tracker_proto_goTypes = []any{
 	(*CommentResponse)(nil),                // 17: rampart.tracker.v1.CommentResponse
 	(*CloseRequest)(nil),                   // 18: rampart.tracker.v1.CloseRequest
 	(*CloseResponse)(nil),                  // 19: rampart.tracker.v1.CloseResponse
-	(*ParseWebhookRequest)(nil),            // 20: rampart.tracker.v1.ParseWebhookRequest
-	(*ParseWebhookResponse)(nil),           // 21: rampart.tracker.v1.ParseWebhookResponse
-	(*PollStatesRequest)(nil),              // 22: rampart.tracker.v1.PollStatesRequest
-	(*PolledTicketState)(nil),              // 23: rampart.tracker.v1.PolledTicketState
-	(*PollStatesResponse)(nil),             // 24: rampart.tracker.v1.PollStatesResponse
-	nil,                                    // 25: rampart.tracker.v1.TargetContext.SecretsEntry
-	nil,                                    // 26: rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
+	(*ReopenRequest)(nil),                  // 20: rampart.tracker.v1.ReopenRequest
+	(*ReopenResponse)(nil),                 // 21: rampart.tracker.v1.ReopenResponse
+	(*ParseWebhookRequest)(nil),            // 22: rampart.tracker.v1.ParseWebhookRequest
+	(*ParseWebhookResponse)(nil),           // 23: rampart.tracker.v1.ParseWebhookResponse
+	(*PollStatesRequest)(nil),              // 24: rampart.tracker.v1.PollStatesRequest
+	(*PolledTicketState)(nil),              // 25: rampart.tracker.v1.PolledTicketState
+	(*PollStatesResponse)(nil),             // 26: rampart.tracker.v1.PollStatesResponse
+	nil,                                    // 27: rampart.tracker.v1.TargetContext.SecretsEntry
+	nil,                                    // 28: rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
 }
 var file_tracker_proto_depIdxs = []int32{
 	0,  // 0: rampart.tracker.v1.HealthCheckResponse.status:type_name -> rampart.tracker.v1.HealthCheckResponse.ServingStatus
 	3,  // 1: rampart.tracker.v1.GetMetadataResponse.declared_secrets:type_name -> rampart.tracker.v1.SecretDeclaration
-	25, // 2: rampart.tracker.v1.TargetContext.secrets:type_name -> rampart.tracker.v1.TargetContext.SecretsEntry
+	27, // 2: rampart.tracker.v1.TargetContext.secrets:type_name -> rampart.tracker.v1.TargetContext.SecretsEntry
 	6,  // 3: rampart.tracker.v1.CheckRequest.target:type_name -> rampart.tracker.v1.TargetContext
 	7,  // 4: rampart.tracker.v1.CheckResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
 	10, // 5: rampart.tracker.v1.IssuePayload.custom_fields:type_name -> rampart.tracker.v1.CustomFieldValue
@@ -1930,34 +2056,38 @@ var file_tracker_proto_depIdxs = []int32{
 	7,  // 12: rampart.tracker.v1.CommentResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
 	6,  // 13: rampart.tracker.v1.CloseRequest.target:type_name -> rampart.tracker.v1.TargetContext
 	7,  // 14: rampart.tracker.v1.CloseResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 15: rampart.tracker.v1.ParseWebhookRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	26, // 16: rampart.tracker.v1.ParseWebhookRequest.headers:type_name -> rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
-	6,  // 17: rampart.tracker.v1.PollStatesRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	23, // 18: rampart.tracker.v1.PollStatesResponse.states:type_name -> rampart.tracker.v1.PolledTicketState
-	7,  // 19: rampart.tracker.v1.PollStatesResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	1,  // 20: rampart.tracker.v1.TrackerService.HealthCheck:input_type -> rampart.tracker.v1.HealthCheckRequest
-	4,  // 21: rampart.tracker.v1.TrackerService.GetMetadata:input_type -> rampart.tracker.v1.GetMetadataRequest
-	8,  // 22: rampart.tracker.v1.TrackerService.Check:input_type -> rampart.tracker.v1.CheckRequest
-	12, // 23: rampart.tracker.v1.TrackerService.CreateIssue:input_type -> rampart.tracker.v1.CreateIssueRequest
-	14, // 24: rampart.tracker.v1.TrackerService.FindIssueByLabel:input_type -> rampart.tracker.v1.FindIssueByLabelRequest
-	16, // 25: rampart.tracker.v1.TrackerService.Comment:input_type -> rampart.tracker.v1.CommentRequest
-	18, // 26: rampart.tracker.v1.TrackerService.Close:input_type -> rampart.tracker.v1.CloseRequest
-	20, // 27: rampart.tracker.v1.TrackerService.ParseWebhook:input_type -> rampart.tracker.v1.ParseWebhookRequest
-	22, // 28: rampart.tracker.v1.TrackerService.PollStates:input_type -> rampart.tracker.v1.PollStatesRequest
-	2,  // 29: rampart.tracker.v1.TrackerService.HealthCheck:output_type -> rampart.tracker.v1.HealthCheckResponse
-	5,  // 30: rampart.tracker.v1.TrackerService.GetMetadata:output_type -> rampart.tracker.v1.GetMetadataResponse
-	9,  // 31: rampart.tracker.v1.TrackerService.Check:output_type -> rampart.tracker.v1.CheckResponse
-	13, // 32: rampart.tracker.v1.TrackerService.CreateIssue:output_type -> rampart.tracker.v1.CreateIssueResponse
-	15, // 33: rampart.tracker.v1.TrackerService.FindIssueByLabel:output_type -> rampart.tracker.v1.FindIssueByLabelResponse
-	17, // 34: rampart.tracker.v1.TrackerService.Comment:output_type -> rampart.tracker.v1.CommentResponse
-	19, // 35: rampart.tracker.v1.TrackerService.Close:output_type -> rampart.tracker.v1.CloseResponse
-	21, // 36: rampart.tracker.v1.TrackerService.ParseWebhook:output_type -> rampart.tracker.v1.ParseWebhookResponse
-	24, // 37: rampart.tracker.v1.TrackerService.PollStates:output_type -> rampart.tracker.v1.PollStatesResponse
-	29, // [29:38] is the sub-list for method output_type
-	20, // [20:29] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	6,  // 15: rampart.tracker.v1.ReopenRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	7,  // 16: rampart.tracker.v1.ReopenResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 17: rampart.tracker.v1.ParseWebhookRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	28, // 18: rampart.tracker.v1.ParseWebhookRequest.headers:type_name -> rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
+	6,  // 19: rampart.tracker.v1.PollStatesRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	25, // 20: rampart.tracker.v1.PollStatesResponse.states:type_name -> rampart.tracker.v1.PolledTicketState
+	7,  // 21: rampart.tracker.v1.PollStatesResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	1,  // 22: rampart.tracker.v1.TrackerService.HealthCheck:input_type -> rampart.tracker.v1.HealthCheckRequest
+	4,  // 23: rampart.tracker.v1.TrackerService.GetMetadata:input_type -> rampart.tracker.v1.GetMetadataRequest
+	8,  // 24: rampart.tracker.v1.TrackerService.Check:input_type -> rampart.tracker.v1.CheckRequest
+	12, // 25: rampart.tracker.v1.TrackerService.CreateIssue:input_type -> rampart.tracker.v1.CreateIssueRequest
+	14, // 26: rampart.tracker.v1.TrackerService.FindIssueByLabel:input_type -> rampart.tracker.v1.FindIssueByLabelRequest
+	16, // 27: rampart.tracker.v1.TrackerService.Comment:input_type -> rampart.tracker.v1.CommentRequest
+	18, // 28: rampart.tracker.v1.TrackerService.Close:input_type -> rampart.tracker.v1.CloseRequest
+	20, // 29: rampart.tracker.v1.TrackerService.Reopen:input_type -> rampart.tracker.v1.ReopenRequest
+	22, // 30: rampart.tracker.v1.TrackerService.ParseWebhook:input_type -> rampart.tracker.v1.ParseWebhookRequest
+	24, // 31: rampart.tracker.v1.TrackerService.PollStates:input_type -> rampart.tracker.v1.PollStatesRequest
+	2,  // 32: rampart.tracker.v1.TrackerService.HealthCheck:output_type -> rampart.tracker.v1.HealthCheckResponse
+	5,  // 33: rampart.tracker.v1.TrackerService.GetMetadata:output_type -> rampart.tracker.v1.GetMetadataResponse
+	9,  // 34: rampart.tracker.v1.TrackerService.Check:output_type -> rampart.tracker.v1.CheckResponse
+	13, // 35: rampart.tracker.v1.TrackerService.CreateIssue:output_type -> rampart.tracker.v1.CreateIssueResponse
+	15, // 36: rampart.tracker.v1.TrackerService.FindIssueByLabel:output_type -> rampart.tracker.v1.FindIssueByLabelResponse
+	17, // 37: rampart.tracker.v1.TrackerService.Comment:output_type -> rampart.tracker.v1.CommentResponse
+	19, // 38: rampart.tracker.v1.TrackerService.Close:output_type -> rampart.tracker.v1.CloseResponse
+	21, // 39: rampart.tracker.v1.TrackerService.Reopen:output_type -> rampart.tracker.v1.ReopenResponse
+	23, // 40: rampart.tracker.v1.TrackerService.ParseWebhook:output_type -> rampart.tracker.v1.ParseWebhookResponse
+	26, // 41: rampart.tracker.v1.TrackerService.PollStates:output_type -> rampart.tracker.v1.PollStatesResponse
+	32, // [32:42] is the sub-list for method output_type
+	22, // [22:32] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_tracker_proto_init() }
@@ -1971,7 +2101,7 @@ func file_tracker_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tracker_proto_rawDesc), len(file_tracker_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   26,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -76,21 +76,23 @@ type PluginTracker struct {
 // MaxPerHour is the ticketing policy's hourly cap, 0 for none.
 func (p *PluginTracker) MaxPerHour() int { return p.policy.MaxPerHour }
 
+// TicketingPolicy is the policy of the connector.
+func (p *PluginTracker) TicketingPolicy() domain.ConnectorTicketingPolicy { return p.policy }
+
 // CreateIssue opens a ticket for a finding with the link, label and project filled in.
 func (p *PluginTracker) CreateIssue(ctx context.Context, f *domain.Finding, appName string) (string, string, error) {
+	label := ""
+	if f != nil {
+		label = FindingLabel(f.ID)
+	}
+	return p.CreateIssueAs(ctx, f, appName, label)
+}
+
+// CreateIssueAs opens a ticket under a label of the caller's choice.
+func (p *PluginTracker) CreateIssueAs(ctx context.Context, f *domain.Finding, appName, label string) (string, string, error) {
 	project := strings.TrimSpace(p.policy.Project)
 	if q := strings.TrimSpace(p.policy.Projects[appName]); appName != "" && q != "" {
 		project = q
 	}
-	link, label := "", ""
-	if f != nil {
-		label = FindingLabel(f.ID)
-		if p.publicURL != "" && p.tenantSlug != "" {
-			link = fmt.Sprintf("%s/t/%s/findings/%s", p.publicURL, p.tenantSlug, f.ID)
-			if f.Notice != "" {
-				link = fmt.Sprintf("%s/t/%s/compliance", p.publicURL, p.tenantSlug)
-			}
-		}
-	}
-	return p.CreateWith(ctx, declarative.IssueValues(f, appName, project, link, label))
+	return p.CreateWith(ctx, declarative.IssueValues(ticketText(f), appName, project, findingLink(p.publicURL, p.tenantSlug, f), label))
 }

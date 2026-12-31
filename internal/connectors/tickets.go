@@ -3,6 +3,7 @@ package connectors
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"rampart/internal/domain"
 	"rampart/internal/schedule"
 	"rampart/internal/store"
+	"rampart/internal/telemetry"
 )
 
 // Ticket outbox policy (docs/16 D70).
@@ -45,156 +47,155 @@ func ticketBackoff(attempts int) time.Duration {
 // ProcessTickets opens the tickets that are due. A reservation is made in the merge transaction; this is the
 // other half, outside any transaction: it calls the tracker once per attempt, records the ticket on success, and
 // on failure schedules another attempt. It returns how many tickets were opened and how many attempts failed.
+// A failure that belongs to the tracker and not to the ticket counts for neither (D281).
 func ProcessTickets(ctx context.Context, st TicketStore, tr domain.TrackerResolver, now time.Time, log *slog.Logger) (opened, failed int) {
+	p := NewTicketing(st, tr, log).newPass(now)
+	defer p.finish(ctx)
+	return p.openTickets(ctx, st)
+}
+
+func (p *ticketPass) openTickets(ctx context.Context, st TicketStore) (opened, failed int) {
+	now, log := p.now, p.log
 	pending, err := st.ListPendingTickets(ctx, now, ticketBatch)
 	if err != nil {
 		log.Warn("tickets: listing the pending ones failed", "error", err)
 		schedule.Fail(ctx, err)
 		return 0, 0
 	}
-
-	// Fair order across tenants (D70 B3): group by tenant and round-robin
-	pendingByTenant := make(map[uuid.UUID][]pendingTicket)
-	var tenants []uuid.UUID
-	for _, p := range pending {
-		if _, ok := pendingByTenant[p.TenantID]; !ok {
-			tenants = append(tenants, p.TenantID)
-		}
-		pendingByTenant[p.TenantID] = append(pendingByTenant[p.TenantID], p)
-	}
-
-	var fairPending []pendingTicket
-	maxLen := 0
-	for _, list := range pendingByTenant {
-		if len(list) > maxLen {
-			maxLen = len(list)
-		}
-	}
-	for i := 0; i < maxLen; i++ {
-		for _, tid := range tenants {
-			list := pendingByTenant[tid]
-			if i < len(list) {
-				fairPending = append(fairPending, list[i])
-			}
-		}
-	}
-
-	for _, p := range fairPending {
+	for _, w := range fairly(pending) {
 		if ctx.Err() != nil {
 			return
 		}
-		f, _, err := st.GetFinding(ctx, p.TenantID, p.FindingID)
-		if err != nil || f == nil {
-			_ = st.SkipTicket(ctx, p.TenantID, p.FindingID, "the finding is gone")
+		f, _, err := st.GetFinding(ctx, w.TenantID, w.FindingID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			log.Warn("tickets: reading the finding failed; the ticket waits", "finding", w.FindingID, "error", err)
 			continue
 		}
-		if !f.State.IsActive() { // fixed, accepted or decided since: nobody needs a ticket for it
-			_ = st.SkipTicket(ctx, p.TenantID, p.FindingID, "the finding is no longer open")
-			_ = CloseTicketsForFinding(ctx, st, tr, p.TenantID, p.FindingID, string(f.State), log)
+		s := p.session(ctx, w.TenantID)
+		if f == nil || !f.State.IsActive() { // gone, fixed, accepted or decided since: nobody needs a ticket for it
+			if w.Called && s.tracker != nil {
+				// The answer to an earlier call may have been lost, and then there is a ticket. It is recorded, and the loop closes it.
+				if s.stopped {
+					continue
+				}
+				ref, url, ferr := s.tracker.FindIssueByLabel(ctx, FindingLabel(w.FindingID))
+				if ferr != nil { // letting go now could leave a ticket open that nobody knows of
+					if s.blame(ctx, ferr) {
+						_ = st.RetryTicket(ctx, w.TenantID, w.FindingID, SanitizeTrackerError(ferr), now.Add(ticketBackoff(w.Attempts+1)), false)
+					}
+					continue
+				}
+				if ref != "" && f == nil { // nothing is left that the ticket could be recorded for
+					if cerr := s.tracker.Close(ctx, ref); cerr != nil && !errors.Is(cerr, domain.ErrTrackerCannot) {
+						if s.blame(ctx, cerr) {
+							_ = st.RetryTicket(ctx, w.TenantID, w.FindingID, SanitizeTrackerError(cerr), now.Add(ticketBackoff(w.Attempts+1)), w.Attempts+1 >= MaxTicketAttempts)
+						}
+						log.Warn("tickets: the ticket of a deleted finding could not be closed", "tenant", w.TenantID, "ticket", ref, "error", SanitizeTrackerError(cerr))
+						continue
+					}
+				}
+				if ref != "" && f != nil {
+					if cerr := st.CompleteTicket(ctx, w.TenantID, w.FindingID, s.name, ref, url); cerr != nil {
+						log.Error("tickets: a ticket was found but could not be recorded", "tenant", w.TenantID, "finding", w.FindingID, "ticket", ref, "error", cerr)
+					}
+					continue
+				}
+			}
+			_ = st.SkipTicket(ctx, w.TenantID, w.FindingID, domain.TicketSkipNotOpen)
 			continue
 		}
-		tracker, err := tr.ResolveTracker(ctx, p.TenantID)
-		if err != nil {
-			failed++
-			giveUpOrRetryTicket(ctx, st, p, now, log, fmt.Errorf("the tracker could not be resolved: %w", err), f, "")
-			continue
+		if s.stopped {
+			continue // the ticket waits with the tracker and loses no attempt
 		}
-		if tracker == nil {
-			if now.Sub(p.Reserved) > TicketGrace {
-				_ = st.SkipTicket(ctx, p.TenantID, p.FindingID, "no tracker was configured")
+		if s.tracker == nil {
+			if now.Sub(w.Reserved) > TicketGrace {
+				_ = st.SkipTicket(ctx, w.TenantID, w.FindingID, "no tracker was configured")
 			} else {
-				_ = st.DeferTicket(ctx, p.TenantID, p.FindingID, now.Add(10*time.Minute))
+				_ = st.DeferTicket(ctx, w.TenantID, w.FindingID, now.Add(10*time.Minute))
 			}
 			continue
 		}
-
-		connName := "tracker"
-		if n := tracker.Name(); n != "" {
-			connName = n
+		record := func(ref, url, status, note string) {
+			s.worked(ctx, status == "created")
+			if err := st.CompleteTicket(ctx, w.TenantID, w.FindingID, s.name, ref, url); err != nil {
+				// The ticket exists and its record could not be written: say so loudly. The next attempt finds it by its label.
+				log.Error("tickets: the ticket is there but could not be recorded", "tenant", w.TenantID, "finding", w.FindingID, "ticket", ref, "error", err)
+				return
+			}
+			opened++
+			to, _ := json.Marshal(map[string]string{"action": "create_ticket", "status": status, "ticket_id": ref, "url": url, "connector": s.name})
+			_ = st.RecordFindingEvents(ctx, w.TenantID, []*domain.FindingEvent{{
+				ID: domain.NewID(), FindingID: w.FindingID, At: now, Actor: "system:policy", Type: "ticket_created", Note: note, To: to,
+			}})
 		}
 
-		// D70 B2: Before any attempt after the first, search for an existing issue by label
-		if p.Attempts > 0 {
-			existingRef, existingURL, findErr := tracker.FindIssueByLabel(ctx, FindingLabel(f.ID))
-			if findErr != nil {
-				failed++
-				log.Warn("tickets: finding existing issue by label failed during retry", "tenant", p.TenantID, "finding", p.FindingID, "error", findErr)
-				giveUpOrRetryTicket(ctx, st, p, now, log, fmt.Errorf("checking for existing issue failed: %w", findErr), f, connName)
-				continue
-			}
-			if existingRef != "" {
-				if err := st.CompleteTicket(ctx, p.TenantID, p.FindingID, connName, existingRef, existingURL); err != nil {
-					log.Error("tickets: existing ticket found but recording failed", "tenant", p.TenantID, "finding", p.FindingID, "ticket", existingRef, "error", err)
-					continue
+		// D70 B2: before a second call, search for the ticket by its label: the first may have made it.
+		if w.Called {
+			ref, url, ferr := s.tracker.FindIssueByLabel(ctx, FindingLabel(f.ID))
+			if ferr != nil {
+				if s.blame(ctx, ferr) {
+					failed++
+					s.retryTicket(ctx, st, w, fmt.Errorf("checking for existing issue failed: %w", ferr), f)
 				}
-				opened++
-				to, _ := json.Marshal(map[string]string{"action": "create_ticket", "status": "linked_existing", "ticket_id": existingRef, "url": existingURL, "connector": connName})
-				_ = st.RecordFindingEvents(ctx, p.TenantID, []*domain.FindingEvent{{
-					ID: domain.NewID(), FindingID: p.FindingID, At: now, Actor: "system:policy", Type: "ticket_created",
-					Note: fmt.Sprintf("Existing ticket %s linked for this finding", existingRef), To: to,
-				}})
+				continue
+			}
+			if ref != "" {
+				record(ref, url, "linked_existing", fmt.Sprintf("Existing ticket %s linked for this finding", ref))
 				continue
 			}
 		}
 
-		// D70 B3: Rate cap per connector and per hour (count from ticket.created_at)
-		if tc, ok := st.(interface {
-			CountTicketsCreatedSince(ctx context.Context, tenantID uuid.UUID, connector string, since time.Time) (int, error)
-		}); ok {
-			count, _ := tc.CountTicketsCreatedSince(ctx, p.TenantID, connName, now.Add(-1*time.Hour))
-			maxPerHour := 100
-			if pt, ok := tracker.(interface{ MaxPerHour() int }); ok {
-				if m := pt.MaxPerHour(); m > 0 {
-					maxPerHour = m
-				}
-			}
-			if count >= maxPerHour {
-				_ = st.DeferTicket(ctx, p.TenantID, p.FindingID, now.Add(1*time.Hour))
-				continue
-			}
-		}
-
-		// D90: one ticket per correlation group. Another finding with the same correlation key in the same
-		// application already has an open ticket on this tracker: link this finding to it instead of opening a second.
+		// D90: one ticket per correlation group. A group this finding is in, or another finding with the same correlation key in the same
+		// application, already has an open ticket on this tracker: link this finding to it instead of opening a second.
 		if co, ok := st.(store.GroupTicketOutbox); ok { // the store reads the key itself: GetFinding does not load it
-			if ref, url, cerr := co.CorrelatedTicket(ctx, p.TenantID, p.FindingID, connName); cerr == nil && ref != "" {
-				if err := st.CompleteTicket(ctx, p.TenantID, p.FindingID, connName, ref, url); err != nil {
-					log.Error("tickets: linking to the correlation group's ticket failed", "tenant", p.TenantID, "finding", p.FindingID, "ticket", ref, "error", err)
-					continue
-				}
-				opened++
-				to, _ := json.Marshal(map[string]string{"action": "create_ticket", "status": "linked_correlated", "ticket_id": ref, "url": url, "connector": connName})
-				_ = st.RecordFindingEvents(ctx, p.TenantID, []*domain.FindingEvent{{
-					ID: domain.NewID(), FindingID: p.FindingID, At: now, Actor: "system:policy", Type: "ticket_created",
-					Note: fmt.Sprintf("Linked to ticket %s, which tracks the same issue reported by another tool", ref), To: to,
-				}})
+			if ref, url, cerr := co.CorrelatedTicket(ctx, w.TenantID, w.FindingID, s.name); cerr == nil && ref != "" {
+				record(ref, url, "linked_correlated", fmt.Sprintf("Linked to ticket %s, which covers the same issue", ref))
 				continue
 			}
 		}
-
-		appName := f.ApplicationID.String()
-		if app, aerr := st.GetApplication(ctx, p.TenantID, f.ApplicationID); aerr == nil && app != nil && app.Name != "" {
-			appName = app.Name
+		if s.capReached(ctx) {
+			_ = st.DeferTicket(ctx, w.TenantID, w.FindingID, now.Add(1*time.Hour))
+			continue
 		}
-		ref, url, err := tracker.CreateIssue(ctx, f, appName)
+		if err := st.MarkTicketCalled(ctx, w.TenantID, w.FindingID, now); err != nil {
+			log.Warn("tickets: recording the call failed; it is made later", "finding", w.FindingID, "error", err)
+			continue
+		}
+		ref, url, err := s.tracker.CreateIssue(ctx, f, p.appName(ctx, w.TenantID, f.ApplicationID))
 		if err != nil {
-			failed++
-			giveUpOrRetryTicket(ctx, st, p, now, log, err, f, connName)
+			telemetry.RecordTicketDispatch(ctx, s.name, "failed")
+			if s.blameCreate(ctx, err) {
+				failed++
+				s.retryTicket(ctx, st, w, err, f)
+			}
 			continue
 		}
-		if err := st.CompleteTicket(ctx, p.TenantID, p.FindingID, connName, ref, url); err != nil {
-			// The ticket exists and its record could not be written: say so loudly, a second ticket would be the next step.
-			log.Error("tickets: the ticket was opened but could not be recorded", "tenant", p.TenantID, "finding", p.FindingID, "ticket", ref, "error", err)
-			continue
-		}
-		opened++
-		to, _ := json.Marshal(map[string]string{"action": "create_ticket", "status": "created", "ticket_id": ref, "url": url, "connector": connName})
-		_ = st.RecordFindingEvents(ctx, p.TenantID, []*domain.FindingEvent{{
-			ID: domain.NewID(), FindingID: p.FindingID, At: now, Actor: "system:policy", Type: "ticket_created",
-			Note: fmt.Sprintf("Ticket %s opened for this critical finding", ref), To: to,
-		}})
+		telemetry.RecordTicketDispatch(ctx, s.name, "opened")
+		s.created++
+		record(ref, url, "created", fmt.Sprintf("Ticket %s opened for this finding", ref))
 	}
 	return
+}
+
+// fairly puts the tickets in an order in which every tenant gets its turn (D70 B3).
+func fairly(pending []store.PendingTicket) []store.PendingTicket {
+	byTenant := map[uuid.UUID][]store.PendingTicket{}
+	var tenants []uuid.UUID
+	for _, p := range pending {
+		if _, ok := byTenant[p.TenantID]; !ok {
+			tenants = append(tenants, p.TenantID)
+		}
+		byTenant[p.TenantID] = append(byTenant[p.TenantID], p)
+	}
+	out := make([]store.PendingTicket, 0, len(pending))
+	for i := 0; len(out) < len(pending); i++ {
+		for _, t := range tenants {
+			if i < len(byTenant[t]) {
+				out = append(out, byTenant[t][i])
+			}
+		}
+	}
+	return out
 }
 
 // SanitizeTrackerError keeps what is useful of a tracker error and none of what may be a secret or a finding's text.
@@ -205,85 +206,34 @@ func SanitizeTrackerError(err error) string {
 	return truncateRunes(err.Error(), 300)
 }
 
-type pendingTicket = store.PendingTicket
-
-func giveUpOrRetryTicket(ctx context.Context, st TicketStore, p pendingTicket, now time.Time, log *slog.Logger, err error, f *domain.Finding, connName string) {
-	isFatal, statusCode := domain.IsFatalTrackerError(err)
-	giveUp := isFatal || (p.Attempts+1 >= MaxTicketAttempts)
-	next := now.Add(ticketBackoff(p.Attempts + 1))
+// retryTicket schedules another attempt of a ticket whose failure is its own, or gives it up.
+func (s *ticketSession) retryTicket(ctx context.Context, st TicketStore, w store.PendingTicket, err error, f *domain.Finding) {
+	fatal := final(err)
+	giveUp := fatal || w.Attempts+1 >= MaxTicketAttempts
 	msg := SanitizeTrackerError(err)
-
-	if serr := st.RetryTicket(ctx, p.TenantID, p.FindingID, msg, next, giveUp); serr != nil {
-		log.Warn("tickets: recording the failure failed", "error", serr)
+	if serr := st.RetryTicket(ctx, w.TenantID, w.FindingID, msg, s.p.now.Add(ticketBackoff(w.Attempts+1)), giveUp); serr != nil {
+		s.p.log.Warn("tickets: recording the failure failed", "error", serr)
 		return
 	}
-	if giveUp {
-		log.Warn("tickets: giving up", "tenant", p.TenantID, "finding", p.FindingID, "fatal", isFatal, "status", statusCode, "error", msg)
-		to, _ := json.Marshal(map[string]string{"action": "create_ticket", "status": "failed", "fatal": fmt.Sprintf("%t", isFatal)})
-		_ = st.RecordFindingEvents(ctx, p.TenantID, []*domain.FindingEvent{{
-			ID: domain.NewID(), FindingID: p.FindingID, At: now, Actor: "system:policy", Type: "ticket_failed",
-			Note: fmt.Sprintf("A ticket could not be opened: %s", msg), To: to,
-		}})
-		if n, ok := st.(interface {
-			CreateNotification(ctx context.Context, tenantID uuid.UUID, n *domain.Notification) error
-		}); ok {
-			title := "A ticket could not be opened"
-			if isFatal {
-				title = fmt.Sprintf("Tracker error HTTP %d (fatal)", statusCode)
-			}
-			_ = n.CreateNotification(ctx, p.TenantID, &domain.Notification{
-				Kind: "ticket_failed", Title: title,
-				Body: truncateRunes(fmt.Sprintf("%s: %s", f.Title, msg), 300), Link: "/findings?sel=" + p.FindingID.String(), CreatedAt: now,
-			})
-		}
-		// If fatal error, update connector Connected condition to False (D70 B4)
-		if isFatal {
-			if cu, ok := st.(interface {
-				GetConnector(ctx context.Context, tenantID uuid.UUID, name string) (*domain.Connector, error)
-				ListConnectors(ctx context.Context, tenantID uuid.UUID, connType ...domain.ConnectorType) ([]domain.Connector, error)
-				UpdateConnectorStatus(ctx context.Context, tenantID uuid.UUID, name string, status domain.ConnectorStatus) error
-			}); ok {
-				reason := "ConfigurationError"
-				if statusCode == 401 || statusCode == 403 {
-					reason = "AuthFailed"
-				}
-				if connName != "" && connName != "tracker" {
-					if conn, err := cu.GetConnector(ctx, p.TenantID, connName); err == nil && conn != nil {
-						connCopy := *conn
-						connCopy.SetCondition("Connected", "False", reason, msg)
-						_ = cu.UpdateConnectorStatus(ctx, p.TenantID, conn.Name, connCopy.Status)
-					}
-				} else {
-					conns, _ := cu.ListConnectors(ctx, p.TenantID)
-					for _, conn := range conns {
-						if conn.Type == domain.ConnectorTypeJira || conn.Type == domain.ConnectorTypeGitHub {
-							connCopy := conn
-							connCopy.SetCondition("Connected", "False", reason, msg)
-							_ = cu.UpdateConnectorStatus(ctx, p.TenantID, conn.Name, connCopy.Status)
-						}
-					}
-				}
-			}
-		}
+	if !giveUp {
+		return
 	}
+	s.p.log.Warn("tickets: giving up", "tenant", w.TenantID, "finding", w.FindingID, "fatal", fatal, "error", msg)
+	to, _ := json.Marshal(map[string]string{"action": "create_ticket", "status": "failed", "fatal": fmt.Sprintf("%t", fatal)})
+	_ = st.RecordFindingEvents(ctx, w.TenantID, []*domain.FindingEvent{{
+		ID: domain.NewID(), FindingID: w.FindingID, At: s.p.now, Actor: "system:policy", Type: "ticket_failed",
+		Note: fmt.Sprintf("A ticket could not be opened: %s", msg), To: to,
+	}})
+	s.gaveUp = append(s.gaveUp, gaveUpTicket{title: f.Title, link: "/findings?sel=" + w.FindingID.String(), why: msg})
 }
 
-// RunTicketSweeper opens due tickets every interval. One replica works at a time (an advisory lock).
+// RunTicketSweeper opens due tickets and keeps the opened ones as they should be, every interval. One replica works at a time (an advisory lock).
 func RunTicketSweeper(ctx context.Context, st TicketStore, tr domain.TrackerResolver, pool *pgxpool.Pool, interval time.Duration, log *slog.Logger) {
+	k := NewTicketing(st, tr, log)
 	t := schedule.Task{ID: schedule.Tickets, Lock: 0x52414d50_5449434b, Every: interval, Pool: pool, Log: log} // "RAMPTICK"
 	t.Loop(ctx, func(ctx context.Context) {
-		if o, f := ProcessTickets(ctx, st, tr, time.Now().UTC(), log); o+f > 0 {
-			log.Info("tickets processed", "opened", o, "failed", f)
-		}
-		if gs, ok := st.(GroupTicketStore); ok {
-			if o, f := ProcessGroupTickets(ctx, gs, tr, time.Now().UTC(), log); o+f > 0 {
-				log.Info("group tickets processed", "opened", o, "failed", f)
-			}
-		}
-		if as, ok := st.(AttestationTicketStore); ok {
-			if o, c, f := ProcessAttestationTickets(ctx, as, tr, time.Now().UTC(), log); o+c+f > 0 {
-				log.Info("attestation tickets processed", "opened", o, "closed", c, "failed", f)
-			}
+		if r := k.Pass(ctx, time.Now().UTC()); r != (PassResult{}) {
+			log.Info("tickets processed", "opened", r.Opened, "closed", r.Closed, "reopened", r.Reopened, "failed", r.Failed)
 		}
 	})
 }
@@ -298,48 +248,4 @@ type StoreTenantNotifier struct{ S notificationCreator }
 // NotifyTenant implements TenantNotifier.
 func (n StoreTenantNotifier) NotifyTenant(ctx context.Context, tenantID uuid.UUID, title, body, link string) error {
 	return n.S.CreateNotification(ctx, tenantID, &domain.Notification{Kind: "ticket_resolved", Title: title, Body: body, Link: link, CreatedAt: time.Now().UTC()})
-}
-
-// CloseTicketsForFinding closes any open tickets associated with a finding that has been fixed or marked not affected (docs/21 §2.3).
-func CloseTicketsForFinding(ctx context.Context, st TicketStore, tr domain.TrackerResolver, tenantID, findingID uuid.UUID, reason string, log *slog.Logger) error {
-	ticketGetter, ok := st.(interface {
-		TicketsOfFinding(ctx context.Context, tenantID, findingID uuid.UUID) ([]*domain.Ticket, error)
-		SetTicketState(ctx context.Context, tenantID, id uuid.UUID, state string) error
-	})
-	if !ok {
-		return nil
-	}
-
-	tickets, err := ticketGetter.TicketsOfFinding(ctx, tenantID, findingID)
-	if err != nil {
-		return err
-	}
-
-	tracker, err := tr.ResolveTracker(ctx, tenantID)
-	if err != nil || tracker == nil {
-		return err
-	}
-
-	for _, t := range tickets {
-		if t.State == "closed" {
-			continue
-		}
-		comment := fmt.Sprintf("Finding resolved in Rampart: %s", reason)
-		if cerr := tracker.Comment(ctx, t.ExternalRef, comment); cerr != nil {
-			log.Warn("tickets: comment on closing ticket failed", "ticket", t.ExternalRef, "error", cerr)
-		}
-		if cerr := tracker.Close(ctx, t.ExternalRef); cerr != nil {
-			log.Warn("tickets: closing ticket failed", "ticket", t.ExternalRef, "error", cerr)
-			continue
-		}
-		if serr := ticketGetter.SetTicketState(ctx, tenantID, t.ID, "closed"); serr != nil {
-			log.Warn("tickets: setting ticket state to closed failed", "ticket", t.ExternalRef, "error", serr)
-		}
-		to, _ := json.Marshal(map[string]string{"action": "close_ticket", "status": "closed", "ticket_id": t.ExternalRef, "reason": reason})
-		_ = st.RecordFindingEvents(ctx, tenantID, []*domain.FindingEvent{{
-			ID: domain.NewID(), FindingID: findingID, At: time.Now().UTC(), Actor: "system:policy", Type: "ticket_closed",
-			Note: fmt.Sprintf("Ticket %s closed in external tracker: %s", t.ExternalRef, reason), To: to,
-		}})
-	}
-	return nil
 }

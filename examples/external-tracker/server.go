@@ -50,7 +50,7 @@ func (s *Server) GetMetadata(context.Context, *trackerv1.GetMetadataRequest) (*t
 		DisplayName:      "Reference Issue Tracker Container",
 		Version:          "1.0.0",
 		Description:      "Standalone gRPC TrackerService reference implementation.",
-		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "two_way_webhook"},
+		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "reopen", "two_way_webhook"},
 		ConfigSchemaJson: `{"type":"object","properties":{"defaultProject":{"type":"string"}}}`,
 		DeclaredSecrets: []*trackerv1.SecretDeclaration{
 			{Name: "token", Holds: "API token for the upstream issue tracker", Purpose: "authenticates API writes", Required: true},
@@ -125,6 +125,17 @@ func (s *Server) Close(_ context.Context, req *trackerv1.CloseRequest) (*tracker
 	defer s.mu.Unlock()
 	s.states[req.GetTicketRef()] = "Closed"
 	return &trackerv1.CloseResponse{}, nil
+}
+
+// Reopen opens a closed issue again. A tracker that cannot leaves this method out: Rampart then opens another ticket that goes on from it.
+func (s *Server) Reopen(_ context.Context, req *trackerv1.ReopenRequest) (*trackerv1.ReopenResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.states[req.GetTicketRef()] == "" {
+		return &trackerv1.ReopenResponse{Error: &trackerv1.TrackerCallError{HttpStatus: 404, Fatal: true, Code: "no_such_issue", Message: "there is no issue " + req.GetTicketRef()}}, nil
+	}
+	s.states[req.GetTicketRef()] = "Open"
+	return &trackerv1.ReopenResponse{}, nil
 }
 
 func (s *Server) ParseWebhook(_ context.Context, req *trackerv1.ParseWebhookRequest) (*trackerv1.ParseWebhookResponse, error) {

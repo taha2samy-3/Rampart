@@ -1,5 +1,7 @@
 # 49. Containerized Ticketing Architecture & Standalone `/ticketing` Workspace
 
+> **What happens to a ticket after it is opened** is in [58](58-plan-ticketing.md) and D281, not here.
+>
 > **Checked 2026-12-04 (docs/51 step 4.5).** Built: the contract, the gRPC client and `GrpcTracker`, the two tracker CRDs (migration 57), the test endpoint, inbound webhooks handed to the container, and the `/ticketing` page. Not built: the `TicketTracker` CRD and `ticket_tracker` table, outbox retry actions, and slice 6 (Jira and GitHub as containers; the built-in trackers are still in the core). Since D152: TLS by default, `caSecretRef`/`auth.secretRef` refused, a namespaced tracker names a Service only in its own namespace, one cached connection per tracker; since migration 63 the queue follows the live stream. The contract's return (against D96) is recorded in D152.
 
 Date: 2026-11-26  
@@ -33,6 +35,7 @@ This architecture follows Rampart's **Zero-Builtin & Container Microservice** mo
 | `FindIssueByLabel` | Idempotent lookup during retries after transient failures (D70 B2) | `domain.Tracker.FindIssueByLabel` |
 | `Comment` | Posts updates on an existing ticket | `domain.Tracker.Comment` |
 | `Close` | Closes a ticket when finding resolves / attestation renews | `domain.Tracker.Close` |
+| `Reopen` | Opens a closed ticket again when its finding comes back (D281). A container without it gets a new ticket to make | `domain.TicketReopener` |
 | `ParseWebhook` | Verifies vendor HMAC signature and translates vendor payload into canonical decision event | `InboundWebhookHandler` |
 | `PollStates` | Optional status sync for trackers without webhook support | `syncInterval` polling |
 

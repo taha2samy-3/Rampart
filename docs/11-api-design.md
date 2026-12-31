@@ -303,7 +303,9 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `GET /taxonomies/{id}/logo` | The mark the framework's resource names, read once by the server and served from here, so the page's security policy stays closed to other hosts and the viewer's address is not sent to a third party |
 | `GET /taxonomies/{id}/status` | Status and compliance coverage for a specific taxonomy |
 | `GET /teams` | The names of teams on findings and applications, those with the most open findings first (viewer) |
-| `GET /ticket-trackers` | Returns TicketTracker bindings for the caller's tenant |
+| `GET /ticket-trackers` | Returns TicketTracker bindings for the caller's tenant, and how each tracker does |
+| `POST /ticket-trackers/held` | Follow the tickets that were left behind before Rampart followed them, or leave them as they are (administrator) |
+| `POST /ticket-trackers/retry` | Try a paused tracker and its failed tickets again in the next pass (administrator) |
 | `GET /tickets` | Returns opened tickets and pending/failed outbox entries |
 | `POST /tickets/{id}/retry` | Put a failed ticket outbox entry back to reserved (administrator) |
 | `GET /tokens` | The API tokens that are good now: your own, or everybody's for an administrator (D268). Never the token or its hash |

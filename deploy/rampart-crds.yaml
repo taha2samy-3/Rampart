@@ -3484,10 +3484,10 @@ spec:
                   properties:
                     onCritical:
                       type: boolean
-                      description: Automatically open a ticket when a critical finding is ingested.
+                      description: A ticket is opened for a finding that is open and in minBand. Without it this tracker opens none by itself. Findings that were open before get none.
                     minBand:
                       type: string
-                      description: Minimum risk band required to open a ticket.
+                      description: From which band on, by severity or by risk score. Critical when it is left out. A lower band counts from then on, not for findings that are open already.
                     project:
                       type: string
                       description: Default project key.
@@ -4528,7 +4528,7 @@ spec:
                 send:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true
-                # A tracker (kind tracker, runtime declarative, D189): create, and optionally find, comment, close and check,
+                # A tracker (kind tracker, runtime declarative, D189): create, and optionally find, comment, close, reopen and check,
                 # each a templated request; checked by the operator, so the schema here stays open.
                 tracker:
                   type: object
@@ -4640,7 +4640,7 @@ spec:
                 send:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true
-                # A tracker (kind tracker, runtime declarative, D189): create, and optionally find, comment, close and check,
+                # A tracker (kind tracker, runtime declarative, D189): create, and optionally find, comment, close, reopen and check,
                 # each a templated request; checked by the operator, so the schema here stays open.
                 tracker:
                   type: object
@@ -6514,9 +6514,11 @@ spec:
                     onCritical:
                       type: boolean
                       default: false
+                      description: A ticket is opened for a finding that is open and in minBand. Without it this tracker opens none by itself. Findings that were open before get none.
                     minBand:
                       type: string
                       enum: [low, medium, high, critical]
+                      description: From which band on, by severity or by risk score. Critical when it is left out. A lower band counts from then on, not for findings that are open already.
                     project:
                       type: string
                     projects:

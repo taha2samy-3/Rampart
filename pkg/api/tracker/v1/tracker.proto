@@ -32,6 +32,9 @@ service TrackerService {
   // Close closes an existing ticket in the upstream tracker.
   rpc Close(CloseRequest) returns (CloseResponse);
 
+  // Reopen opens a closed ticket again. A container that answers UNIMPLEMENTED gets a new ticket instead (D281).
+  rpc Reopen(ReopenRequest) returns (ReopenResponse);
+
   // ParseWebhook verifies vendor webhook signatures and normalizes inbound payloads.
   rpc ParseWebhook(ParseWebhookRequest) returns (ParseWebhookResponse);
 
@@ -86,6 +89,11 @@ message TrackerCallError {
   bool fatal = 2;
   string message = 3;
   string code = 4;
+  // What the error is about. "tracker": every ticket would fail the same way (a refused token, an unknown project), so
+  // Rampart pauses the tracker. "ticket": only this one. Empty: Rampart finds out with Check (D281).
+  string scope = 5;
+  // How long the platform asked to wait, from its Retry-After. 0 when it did not say.
+  int32 retry_after_seconds = 6;
 }
 
 message CheckRequest {
@@ -169,6 +177,15 @@ message CloseRequest {
 }
 
 message CloseResponse {
+  TrackerCallError error = 1;
+}
+
+message ReopenRequest {
+  TargetContext target = 1;
+  string ticket_ref = 2;
+}
+
+message ReopenResponse {
   TrackerCallError error = 1;
 }
 
