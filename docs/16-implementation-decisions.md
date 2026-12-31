@@ -6343,7 +6343,7 @@ Code: `pkg/api/tracker/v1/tracker.proto`, `internal/connectors/tracker_screen.go
 - **What an asset should be tested for is ours**: code for its own faults, its packages and secrets; an image for its packages; an address by a test from outside; a cloud resource for its settings; an SBOM for its packages. Any other asset needs some scan. No standard gives such a list.
 - Of a framework the first 15 broken controls are listed, of an application the first 20 assets. The others are counted.
 - The page of an application still shows every framework that reads it. Only the report leaves out the ones that the application did not ask for.
-- **The version of a tool was never stored**, although the table of runs had a column for it. It is stored now, from `scanner_version` of the findings. The parsers of [the parsers' repository](https://github.com/Rampart-Aspm/parsers) do not give it yet, so until they do the report has no version.
+- **The version of a tool was never stored**, although the table of runs had a column for it. It is stored now, from `scanner_version` of the findings. Of [the parsers](https://github.com/Rampart-Aspm/parsers) only SARIF, Semgrep, GitLab and Trivy Operator give it, and only in a finding: a report without findings has no version, nor has one that names its version after the results.
 - No standard that was read gives a layout for such a report. The order, the charts and the review lines are ours.
 - A day in the chart is counted with the band that a finding has now, as on the overview.
 - The report is in English. Names in other languages are written as they are.
