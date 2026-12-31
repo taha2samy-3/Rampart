@@ -7600,6 +7600,41 @@
           }
         },
         "x-schema-from": "handleListTickets"
+      },
+      "post": {
+        "summary": "Ask for the tickets of findings, by id or by a filter, whatever the policy of the tracker says about them (D291)",
+        "tags": [
+          "tickets"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskForTicketsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "What became of each finding. The tickets are opened within minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskForTicketsResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The tenant uses no tracker"
+          },
+          "422": {
+            "description": "More findings than one request may ask for"
+          }
+        },
+        "x-schema-from": "handleAskForTickets"
       }
     },
     "/api/v1/tickets/{id}/retry": {
@@ -10242,6 +10277,21 @@
         "required": [
           "patch"
         ]
+      },
+      "AskForTicketsRequest": {
+        "type": "object",
+        "description": "Either ids or q",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "q": {
+            "type": "string"
+          }
+        }
       },
       "GateRequest": {
         "type": "object",
@@ -21011,13 +21061,50 @@
           },
           "waiting": {
             "$ref": "#/components/schemas/TicketOutboxItem"
+          },
+          "before": {
+            "type": "boolean"
+          },
+          "connection": {
+            "type": "string"
           }
         },
         "required": [
           "tickets"
         ],
         "type": "object",
-        "x-schema-from": "rampart/internal/query.FindingTickets"
+        "x-schema-from": "rampart/internal/domain.FindingTickets"
+      },
+      "AskForTicketsResponse": {
+        "properties": {
+          "asked": {
+            "type": "integer"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/BulkFailure"
+            },
+            "type": "array"
+          },
+          "has_ticket": {
+            "type": "integer"
+          },
+          "matched": {
+            "type": "integer"
+          },
+          "not_open": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asked",
+          "failed",
+          "has_ticket",
+          "matched",
+          "not_open"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.AskForTicketsResponse"
       }
     }
   }

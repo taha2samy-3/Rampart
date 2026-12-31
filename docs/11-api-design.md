@@ -315,6 +315,7 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `POST /ticket-trackers/{name}/suggestions` | What the platform has for up to 25 values of Rampart; changes nothing (administrator) |
 | `POST /ticket-trackers/{name}/test-ticket` | Open a ticket marked as a test for a finding, and close it (administrator) |
 | `GET /tickets` | Returns opened tickets and pending/failed outbox entries |
+| `POST /tickets` | Ask for the tickets of findings, by id or by a filter, whatever the policy of the tracker says about them (D291) |
 | `POST /tickets/{id}/retry` | Put a failed ticket outbox entry back to reserved (administrator) |
 | `GET /tokens` | The API tokens that are good now: your own, or everybody's for an administrator (D268). Never the token or its hash |
 | `DELETE /tokens/current` | End the token that makes this request; `rampart logout` calls it |
@@ -354,7 +355,7 @@ The first design had these. They are not in the server, and what takes their pla
 | `/saved-views` | `/views` |
 | `/sla/summary`, `/sla/breaches` | `/dashboards/overview`, and `sla:` in the filter of the findings |
 | `/assets`, `/components` | `/inventory`, `/inventory/components` |
-| `/findings/{id}/occurrences`, `/notes`, `/tickets`, `/merge` | The finding itself has its evidence; a note is part of `PATCH /findings/{id}`; tickets come from the policy of the tracker (D152); findings of several tools are grouped by a `DedupPolicy` (D237) |
+| `/findings/{id}/occurrences`, `/notes`, `/tickets`, `/merge` | The finding itself has its evidence; a note is part of `PATCH /findings/{id}`; tickets come from the policy of the tracker (D152), or are asked for with `POST /tickets` (D291); findings of several tools are grouped by a `DedupPolicy` (D237) |
 | `/operations/{id}` | A bulk change answers at once, for up to 1,000 findings (D38) |
 | `/hooks/gitlab`, `/hooks/generic`, `/hooks/dependency-track` | GitLab's tracker is a container (D152); findings are uploaded as files (D98); Dependency-Track is not connected (D129) |
 | `/compat/defectdojo` | Dropped (D229) |

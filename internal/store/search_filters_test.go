@@ -169,13 +169,8 @@ func TestSearchFilters_OnPostgreSQL(t *testing.T) {
 
 	// The shapes the builder writes are served by the indexes of migration 00081 (seq scans off, so the plan shows
 	// whether an index can serve the expression at all).
-	plan := func(sql string, args ...any) string {
+	explain := func(tx pgx.Tx, sql string, args ...any) string {
 		t.Helper()
-		tx, err := pool.Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = tx.Rollback(ctx) }()
 		if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
 			t.Fatal(err)
 		}
@@ -194,17 +189,45 @@ func TestSearchFilters_OnPostgreSQL(t *testing.T) {
 		}
 		return b.String()
 	}
+	plan := func(sql string, args ...any) string {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		return explain(tx, sql, args...)
+	}
 	if p := plan(`SELECT id FROM finding WHERE tenant_id = $1 AND rule_id = $2`, tenant.ID, "X"); !strings.Contains(p, "idx_finding_list_rule") {
 		t.Errorf("rule: does not use its index:\n%s", p)
+	}
+	// The vulnerabilities belong to no tenant, and how many there are depends on the tests that ran before. They get their thousands too, in
+	// a transaction that is taken back, so that no other test meets them.
+	fill, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = fill.Rollback(ctx) }()
+	for _, sql := range []string{
+		`INSERT INTO vulnerability (id) SELECT 'PAD-2098-' || g FROM generate_series(1, 3000) g`,
+		`INSERT INTO vulnerability_alias (alias, vulnerability_id) SELECT 'PAD-ALIAS-' || g, 'PAD-2098-' || g FROM generate_series(1, 3000) g`,
+		`ANALYZE vulnerability, vulnerability_alias`,
+	} {
+		if _, err := fill.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, c := range []struct{ index, sql string }{
 		{"idx_vulnerability_id_upper", `SELECT id FROM vulnerability WHERE upper(id) = $1`},
 		{"idx_vulnerability_alias_upper", `SELECT vulnerability_id FROM vulnerability_alias WHERE upper(alias) = $1`},
 		{"idx_vulnerability_alias_vuln_upper", `SELECT alias FROM vulnerability_alias WHERE upper(vulnerability_id) = $1`},
 	} {
-		if p := plan(c.sql, "X"); !strings.Contains(p, c.index) {
+		if p := explain(fill, c.sql, "X"); !strings.Contains(p, c.index) {
 			t.Errorf("%s does not use %s:\n%s", c.sql, c.index, p)
 		}
+	}
+	if err := fill.Rollback(ctx); err != nil {
+		t.Fatal(err)
 	}
 
 	// The query the server sends, as the role it sends it with. The name of an index in a plan is not enough: under

@@ -6524,3 +6524,25 @@ The pictures of the run showed four small faults, which are corrected too: the n
 **Limits.** A ticket for a whole group that is still to be opened is not shown at its findings. It is there once it is opened.
 
 No migration.
+
+## D291: a person asks for a ticket (2026-12-31)
+
+**Context.** The policy of a tracker says which findings get a ticket, and a new tracker opens none for what was open before (D281). So there were findings that somebody wanted a ticket for and could not get one, except through a group. This is the first half of part 5 of [58](58-plan-ticketing.md).
+
+| Decision | Why |
+|---|---|
+| `POST /api/v1/tickets` asks for the tickets of findings, by id or by a filter. The page of a finding has a button, and so has the bar of selected findings. | One finding and many are the same operation, for the web app and for a program. |
+| It needs the right to decide on the finding, in its application. | Who may close a finding may say that somebody has to work on it. An administrator is not needed. |
+| It is put in the outbox that the policy uses. | The pause of a tracker, the limit per hour, the search after a lost answer and one ticket for the same issue hold for it too. |
+| The request is remembered with who asked, on the reservation and on the timeline. A policy that wants fewer tickets, or another tracker that starts, does not drop it. | The policy drops what the policy asked for. A person decided this one. |
+| Any open finding can get a ticket, also a small one. One that has a ticket, waits for one, or is not open is left out, and the answer counts them. | A second ticket for the same finding helps nobody, and one for a fixed finding would be closed at once. |
+| A ticket that failed is asked for again with the same button. One that is missing on the platform does not count as a ticket. | Only a person has a ticket opened again that somebody deleted (D287), and this is the person. |
+| At most 200 at once. | A tracker that gets a thousand tickets in an hour is read by nobody. |
+| Without a tracker the answer is 409, and the buttons are not there. | A request that nobody will ever answer must not be taken. |
+| The page of a finding says why it has none when it is older than the tracker, to those who can ask for one. | It is the first question, and the answer is not a fault. |
+
+**Limits.**
+- The ticket is opened in the next pass of the tickets, within a minute, not while the person waits.
+- Findings of a filter are counted when the request comes. One that appears later is not in it.
+
+No migration.

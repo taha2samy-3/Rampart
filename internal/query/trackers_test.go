@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,9 @@ type queryStoreWithTrackers struct {
 	outbox         []domain.TicketOutboxItem
 	ticketTrackers []domain.TicketTracker
 	ticketsErr     error
+	askedBy        string
+	askedFor       []uuid.UUID
+	hasTicket      uuid.UUID
 }
 
 func (s *queryStoreWithTrackers) ListTrackers(ctx context.Context, tenantID uuid.UUID) ([]domain.StoredTrackerObject, error) {
@@ -55,16 +59,28 @@ func (s *queryStoreWithTrackers) ListTicketOutbox(_ context.Context, _ uuid.UUID
 	return s.outbox, nil
 }
 
-func (s *queryStoreWithTrackers) FindingTicketQueue(_ context.Context, _ uuid.UUID, findingID uuid.UUID) ([]domain.TicketSummary, *domain.TicketOutboxItem, error) {
+func (s *queryStoreWithTrackers) FindingTicketQueue(_ context.Context, _ uuid.UUID, findingID uuid.UUID) (domain.FindingTickets, error) {
+	out := domain.FindingTickets{Tickets: []domain.TicketSummary{}, Connection: "jira"}
 	if s.ticketsErr != nil {
-		return nil, nil, s.ticketsErr
+		return out, s.ticketsErr
 	}
 	for i := range s.outbox {
 		if s.outbox[i].FindingID == findingID {
-			return nil, &s.outbox[i], nil
+			out.Waiting = &s.outbox[i]
+			return out, nil
 		}
 	}
-	return s.tickets, nil, nil
+	out.Tickets = append(out.Tickets, s.tickets...)
+	return out, nil
+}
+
+func (s *queryStoreWithTrackers) AskForTickets(_ context.Context, _ uuid.UUID, findings []uuid.UUID, by string) ([]uuid.UUID, error) {
+	if s.ticketsErr != nil {
+		return nil, s.ticketsErr
+	}
+	s.askedBy = by
+	s.askedFor = slices.Clone(findings)
+	return slices.DeleteFunc(slices.Clone(findings), func(id uuid.UUID) bool { return id == s.hasTicket }), nil
 }
 
 func (s *queryStoreWithTrackers) SaveTicketTracker(_ context.Context, _ domain.TicketTracker) error {
@@ -409,5 +425,124 @@ func TestTheTicketsOfAFinding(t *testing.T) {
 		if code, body := get(one.String()); code != http.StatusInternalServerError || strings.Contains(fmt.Sprint(body), "hunter2") {
 			t.Fatalf("a broken database: %d %v", code, body)
 		}
+	}
+}
+
+// A person asks for tickets. Whoever may decide on a finding may ask for its ticket, and hears what became of each one (D291).
+func TestAskingForTickets(t *testing.T) {
+	mem := ingest.NewMemoryStore()
+	ctx := context.Background()
+	tenantID, other := domain.NewID(), domain.NewID()
+	shop, web := domain.NewID(), domain.NewID()
+	put := func(tenant, app uuid.UUID, title string, state domain.FindingState) uuid.UUID {
+		t.Helper()
+		id := domain.NewID()
+		if err := mem.UpsertFindings(ctx, tenant, []*domain.Finding{{ID: id, TenantID: tenant, ApplicationID: app, FindingKey: id.String(), Title: title, Severity: domain.SeverityLow, State: state}}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	one, two, has := put(tenantID, shop, "one", domain.StateOpen), put(tenantID, web, "two", domain.StateAffected), put(tenantID, shop, "has", domain.StateOpen)
+	fixed, foreign := put(tenantID, shop, "fixed", domain.StateFixed), put(other, shop, "foreign", domain.StateOpen)
+
+	s := &queryStoreWithTrackers{MemoryStore: mem, trackers: apply.NewMemoryConfigStore(), hasTicket: has}
+	authn := auth.NewAuthenticatorWithStore(s)
+	token := func(name string, role auth.Role) string {
+		tok := auth.FormatToken(tenantID, name+"_tok_ask_for_tickets")
+		authn.RegisterToken(tok, &auth.TokenRecord{ID: domain.NewID(), TenantID: tenantID, Subject: name, Role: role, CreatedAt: time.Now().UTC()})
+		return tok
+	}
+	viewer, triager := token("vera", auth.RoleViewer), token("tess", auth.RoleTriager)
+	mux := http.NewServeMux()
+	query.NewAPIWithAuth(s, enrich.NewFeedStore(), authn).RegisterRoutes(mux)
+	rig := &analyzerRig{t: t, mux: mux}
+	ask := func(tok, body string) (int, map[string]any) {
+		t.Helper()
+		s.askedFor, s.askedBy = nil, ""
+		return rig.call(tok, http.MethodPost, "/api/v1/tickets", body)
+	}
+	named := func(ids ...uuid.UUID) string {
+		q := make([]string, len(ids))
+		for i, id := range ids {
+			q[i] = `"` + id.String() + `"`
+		}
+		return `{"ids":[` + strings.Join(q, ",") + `]}`
+	}
+
+	unknown := domain.NewID()
+	code, body := ask(triager, named(one, one, two, has, fixed, foreign, unknown))
+	if code != http.StatusAccepted || body["matched"] != 6.0 || body["asked"] != 2.0 || body["has_ticket"] != 1.0 || body["not_open"] != 1.0 || len(body["failed"].([]any)) != 2 {
+		t.Fatalf("each finding is counted once: %d %v", code, body)
+	}
+	if !slices.Equal(s.askedFor, []uuid.UUID{one, two, has}) || s.askedBy != "user:tess" {
+		t.Fatalf("asked for %v by %q", s.askedFor, s.askedBy)
+	}
+	told := func(id uuid.UUID) (n int) {
+		t.Helper()
+		evs, err := mem.GetFindingEvents(ctx, tenantID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range evs {
+			if e.Type == "ticket_requested" {
+				if e.Actor != "user:tess" && e.Actor != "user:pam" {
+					t.Fatalf("who asked: %+v", e)
+				}
+				n++
+			}
+		}
+		return n
+	}
+	if told(one) != 1 || told(two) != 1 || told(has) != 0 || told(fixed) != 0 {
+		t.Fatalf("the timeline: %d %d %d %d", told(one), told(two), told(has), told(fixed))
+	}
+
+	code, body = ask(triager, `{"q":"severity:low"}`)
+	if code != http.StatusAccepted || body["matched"] != 4.0 || body["asked"] != 2.0 || body["has_ticket"] != 1.0 || body["not_open"] != 1.0 {
+		t.Fatalf("by a filter: %d %v", code, body)
+	}
+
+	// Somebody who may decide in one application asks for the tickets of that one.
+	partly := token("pam", auth.RoleViewer)
+	if err := mem.UpsertAccessBinding(ctx, tenantID, &domain.AccessBinding{ID: domain.NewID(), Subject: "pam", Role: "triager", ApplicationID: web}); err != nil {
+		t.Fatal(err)
+	}
+	code, body = ask(partly, named(one, two))
+	if code != http.StatusAccepted || body["asked"] != 1.0 || !slices.Equal(s.askedFor, []uuid.UUID{two}) || !strings.Contains(fmt.Sprint(body["failed"]), "your role does not allow this") {
+		t.Fatalf("a triager of one application: %d %v, asked for %v", code, body, s.askedFor)
+	}
+
+	many := make([]uuid.UUID, 201)
+	for i := range many {
+		many[i] = domain.NewID()
+	}
+	for name, c := range map[string]struct {
+		tok, body string
+		want      int
+	}{
+		"nobody":               {"", named(one), http.StatusUnauthorized},
+		"a viewer":             {viewer, named(one), http.StatusForbidden},
+		"neither ids nor q":    {triager, `{}`, http.StatusBadRequest},
+		"both":                 {triager, `{"ids":["` + one.String() + `"],"q":"is:open"}`, http.StatusBadRequest},
+		"no id":                {triager, `{"ids":["one"]}`, http.StatusBadRequest},
+		"no JSON":              {triager, `{`, http.StatusBadRequest},
+		"a filter with a typo": {triager, `{"q":"badfield:test"}`, http.StatusBadRequest},
+		"more than fits":       {triager, named(many...), http.StatusUnprocessableEntity},
+	} {
+		if code, body := ask(c.tok, c.body); code != c.want || s.askedFor != nil {
+			t.Fatalf("%s: %d %v, asked for %v", name, code, body, s.askedFor)
+		}
+	}
+
+	s.ticketsErr = domain.ErrNoSuchTracker
+	if code, body := ask(triager, named(one)); code != http.StatusConflict || !strings.Contains(fmt.Sprint(body), "no tracker") {
+		t.Fatalf("without a tracker: %d %v", code, body)
+	}
+	s.ticketsErr = errors.New("password=hunter2")
+	if code, body := ask(triager, named(one)); code != http.StatusInternalServerError || strings.Contains(fmt.Sprint(body), "hunter2") {
+		t.Fatalf("a broken database: %d %v", code, body)
+	}
+	if told(one) != 2 { // the first request and the filter; the refused ones leave nothing
+		t.Fatalf("a refused request is on the timeline: %d", told(one))
 	}
 }

@@ -121,7 +121,7 @@ function Page({ row, tab }: { row: FindingDetail; tab: FindingTab }) {
             )}
           </div>
           <div className="min-w-0">
-            <TicketsOfFinding findingId={f.id} version={f.version} />
+            <TicketsOfFinding findingId={f.id} version={f.version} canAsk={open && mayTriage} />
             <CampaignsOfFinding findingId={f.id} />
             <RunsIn findingId={f.id} />
             <ReportedBy findingId={f.id} version={f.version} />

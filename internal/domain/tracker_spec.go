@@ -258,8 +258,20 @@ type TicketOutboxItem struct {
 type TicketQueueReader interface {
 	ListTickets(ctx context.Context, tenantID uuid.UUID, limit int) ([]TicketSummary, error)
 	ListTicketOutbox(ctx context.Context, tenantID uuid.UUID, limit int) ([]TicketOutboxItem, error)
-	// FindingTicketQueue gives the tickets of one finding, the newest first, and the one that is still to be opened, if any.
-	FindingTicketQueue(ctx context.Context, tenantID, findingID uuid.UUID) ([]TicketSummary, *TicketOutboxItem, error)
+	FindingTicketQueue(ctx context.Context, tenantID, findingID uuid.UUID) (FindingTickets, error)
+	// AskForTickets has tickets opened for these findings because a person wants them, whatever the policy of the tracker says about them. It gives
+	// those that will get one: a finding that is not open, has a ticket or waits for one is left out. ErrNoSuchTracker: the tenant uses no tracker.
+	AskForTickets(ctx context.Context, tenantID uuid.UUID, findings []uuid.UUID, by string) ([]uuid.UUID, error)
+}
+
+// FindingTickets is what is known about the ticket of one finding.
+type FindingTickets struct {
+	Tickets []TicketSummary   `json:"tickets"` // the newest first
+	Waiting *TicketOutboxItem `json:"waiting,omitempty"`
+	// Connection is the tracker the tenant uses. Without one no ticket can be asked for.
+	Connection string `json:"connection,omitempty"`
+	// Before: it has no ticket because it was open before tickets were asked for.
+	Before bool `json:"before,omitempty"`
 }
 
 // TicketRetrier puts a failed finding-ticket outbox entry back to reserved so the next sweep retries it.

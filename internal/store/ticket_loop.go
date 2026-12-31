@@ -155,7 +155,7 @@ func (s *PostgresStore) StartTracker(ctx context.Context, tenantID uuid.UUID, co
 				}
 				held = int(tag.RowsAffected())
 			} else if _, err := tx.Exec(ctx, `UPDATE action_ledger SET status = 'skipped', last_error = $3, updated_at = NOW()
-				WHERE tenant_id = $1 AND action = $2 AND status = 'reserved' AND attempts = 0 AND called_at IS NULL`,
+				WHERE tenant_id = $1 AND action = $2 AND status = 'reserved' AND attempts = 0 AND called_at IS NULL AND NOT result ? 'asked_by'`,
 				tenantID, ticketAction, domain.TicketSkipBefore); err != nil {
 				return err
 			}
@@ -172,7 +172,7 @@ func (s *PostgresStore) StartTracker(ctx context.Context, tenantID uuid.UUID, co
 		} else if band.Rank() > domain.TicketBandOf(was).Rank() {
 			// Fewer findings get a ticket now. What nobody asked the tracker for yet is not asked for, and may ask again when it gets worse.
 			if _, err := tx.Exec(ctx, `DELETE FROM action_ledger a USING finding f WHERE a.tenant_id = $1 AND a.action = $2 AND a.status = 'reserved'
-				AND a.attempts = 0 AND a.called_at IS NULL AND f.tenant_id = a.tenant_id AND f.id = a.finding_id
+				AND a.attempts = 0 AND a.called_at IS NULL AND NOT a.result ? 'asked_by' AND f.tenant_id = a.tenant_id AND f.id = a.finding_id
 				AND NOT (f.severity = ANY($3) OR f.risk_band = ANY($3))`, tenantID, ticketAction, bands); err != nil {
 				return err
 			}

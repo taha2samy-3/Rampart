@@ -7426,7 +7426,45 @@ export interface paths {
             };
         };
         put?: never;
-        post?: never;
+        /** Ask for the tickets of findings, by id or by a filter, whatever the policy of the tracker says about them (D291) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AskForTicketsRequest"];
+                };
+            };
+            responses: {
+                /** @description What became of each finding. The tickets are opened within minutes */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AskForTicketsResponse"];
+                    };
+                };
+                /** @description The tenant uses no tracker */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description More findings than one request may ask for */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -9958,6 +9996,11 @@ export interface components {
             ids?: string[];
             q?: string;
             patch: components["schemas"]["PatchFindingRequest"];
+        };
+        /** @description Either ids or q */
+        AskForTicketsRequest: {
+            ids?: string[];
+            q?: string;
         };
         GateRequest: {
             source?: string;
@@ -12976,6 +13019,15 @@ export interface components {
         FindingTickets: {
             tickets: components["schemas"]["TicketSummary"][];
             waiting?: components["schemas"]["TicketOutboxItem"];
+            before?: boolean;
+            connection?: string;
+        };
+        AskForTicketsResponse: {
+            asked: number;
+            failed: components["schemas"]["BulkFailure"][];
+            has_ticket: number;
+            matched: number;
+            not_open: number;
         };
     };
     responses: never;

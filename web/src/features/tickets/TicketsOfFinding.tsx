@@ -1,20 +1,25 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { getFindingTickets, qk, toProblem } from '@/api';
-import { ProblemMessage } from '@/components';
+import { askForTickets, getFindingTickets, qk, toProblem } from '@/api';
+import { Button, ProblemMessage } from '@/components';
 import { Stands, There, TicketLink } from './ticket';
 
-/** The tickets of one finding and how each one is, or the one that is still to be opened. Nothing for a finding that has none. */
-export function TicketsOfFinding({ findingId, version }: { findingId: string; version?: number }) {
+/**
+ * The tickets of one finding and how each one is, or the one that is still to be opened. Whoever may decide on an open finding (canAsk) has one
+ * opened here when the policy of the tracker left it out (D291). Nothing for anybody else when it has none.
+ */
+export function TicketsOfFinding({ findingId, version, canAsk = false }: { findingId: string; version?: number; canAsk?: boolean }) {
   const { t } = useTranslation();
   const q = useQuery({ queryKey: [...qk.tickets.ofFinding(findingId), version], queryFn: ({ signal }) => getFindingTickets(findingId, signal), retry: false });
   if (q.isError) return <ProblemMessage problem={toProblem(q.error)} title={t('ticketing.ticketsFailed')} onRetry={() => void q.refetch()} className="mt-5" />;
-  const { tickets = [], waiting } = q.data ?? {};
-  if (!tickets.length && !waiting) return null;
+  const { tickets = [], waiting, connection, before } = q.data ?? {};
+  const has = tickets.some((x) => x.state !== 'missing');
+  const mayAsk = canAsk && !!connection && !has && (!waiting || waiting.status === 'failed');
+  if (!tickets.length && !waiting && !mayAsk) return null;
   return (
     <section className="mt-5" aria-labelledby="its-tickets">
-      <h3 id="its-tickets" className="m-0 mb-1 text-15 font-semibold">{t('ticketing.ofFinding.title', { count: tickets.length + (waiting ? 1 : 0) })}</h3>
+      <h3 id="its-tickets" className="m-0 mb-1 text-15 font-semibold">{t('ticketing.ofFinding.title', { count: tickets.length + (waiting ? 1 : 0) || 1 })}</h3>
       <ul className="m-0 list-none p-0 text-15">
         {waiting && (
           <li className="border-b border-rule py-1.5">
@@ -37,6 +42,27 @@ export function TicketsOfFinding({ findingId, version }: { findingId: string; ve
           </li>
         ))}
       </ul>
+      {mayAsk && <Ask findingId={findingId} label={t(waiting ? 'ticketing.ofFinding.again' : 'ticketing.ofFinding.open')}>
+        {waiting ? '' : tickets.length ? t('ticketing.ofFinding.gone') : before ? t('ticketing.ofFinding.before', { connection }) : t('ticketing.ofFinding.none')}
+      </Ask>}
     </section>
+  );
+}
+
+function Ask({ findingId, label, children }: { findingId: string; label: string; children: string }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const ask = useMutation({
+    mutationFn: () => askForTickets({ ids: [findingId] }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: qk.tickets.all() }), qc.invalidateQueries({ queryKey: qk.findings.events(findingId) })]),
+  });
+  const refused = ask.data?.failed?.[0]?.error;
+  return (
+    <div className="mt-1 text-15">
+      {children && <p className="m-0 mb-1.5 text-ink-2">{children}</p>}
+      <Button onClick={() => ask.mutate()} loading={ask.isPending}>{label}</Button>
+      {ask.isError && <ProblemMessage problem={toProblem(ask.error)} title={t('ticketing.ofFinding.askFailed')} className="mt-2" />}
+      {refused && <p role="alert" className="m-0 mt-1.5 text-14 text-critical">{refused}</p>}
+    </div>
   );
 }
