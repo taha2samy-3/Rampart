@@ -1,9 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { app, mockFetch, renderApp } from '@/test/helpers';
-import { cardGoesUp } from './SummaryCards';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -93,54 +92,54 @@ describe('applications by business unit (D244)', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('shows floating summary cards on hover in both Business unit table and Applications table', async () => {
+  it('keeps the unit in the panel while the pointer goes to the panel', async () => {
     mockFetch({ loggedIn: true, apps: [app(1)], hierarchy });
-    const { container } = renderApp('/applications?group=unit');
-    const table = await screen.findByRole('table', { name: 'Business units' });
-    await userEvent.hover(within(table).getByText('Data lake').closest('tr')!);
-    const unitSummary = await screen.findByRole('complementary', { name: 'Unit summary' });
-    expect(within(unitSummary).getByRole('heading', { name: 'Data lake' })).toBeInTheDocument();
-    expect(within(unitSummary).getByRole('link', { name: 'View open findings' })).toBeInTheDocument();
-    expect(await axe(container)).toHaveNoViolations();
-
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Group by' }), 'Nothing');
-    const grid = await screen.findByRole('grid', { name: 'Applications' });
-    await userEvent.hover(within(grid).getByText('Application 1').closest('tr')!);
-    const appSummary = await screen.findByRole('complementary', { name: 'Application summary' });
-    expect(within(appSummary).getByRole('heading', { name: 'Application 1' })).toBeInTheDocument();
-    expect(within(appSummary).getByRole('link', { name: 'Open application' })).toBeInTheDocument();
-    expect(within(appSummary).getByRole('link', { name: 'View open findings' })).toBeInTheDocument();
+    renderApp('/applications?group=unit&view=tree');
+    const tree = await screen.findByRole('region', { name: 'Business units tree' });
+    const summary = screen.getByRole('complementary', { name: 'Unit summary' });
+    const [fin, lake] = [within(tree).getByRole('button', { name: /^Financial services/ }), within(tree).getByRole('button', { name: /^Data lake/ })];
+    await userEvent.hover(fin);
+    await userEvent.unhover(fin);
+    expect(within(summary).getByRole('heading', { name: 'Financial services' })).toBeInTheDocument(); // it was gone, and its link with it
+    await userEvent.hover(lake);
+    expect(within(summary).getByRole('heading', { name: 'Data lake' })).toBeInTheDocument();
+    await userEvent.click(fin);
+    await userEvent.hover(lake); // on the way to the panel
+    expect(within(summary).getByRole('heading', { name: 'Financial services' })).toBeInTheDocument();
+    await userEvent.click(lake);
+    expect(within(summary).getByRole('heading', { name: 'Data lake' })).toBeInTheDocument();
   });
 });
 
 describe('the summary of a row', () => {
-  it('closes with Escape, and does not come back by itself', async () => {
+  const box = () => document.querySelector<HTMLElement>('[data-radix-popper-content-wrapper]');
+
+  it('opens from the name of a unit, and only from the name', async () => {
     mockFetch({ loggedIn: true, apps: [app(1)], hierarchy });
     renderApp('/applications?group=unit');
     const table = await screen.findByRole('table', { name: 'Business units' });
-    await userEvent.hover(within(table).getByText('Data lake'));
-    expect(screen.getByRole('complementary', { name: 'Unit summary' })).toBeInTheDocument();
+    const row = within(table).getByText('Data lake').closest('tr')!;
+    await userEvent.hover(within(row).getAllByRole('cell').at(-1)!);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(box()).toBeNull();
+    await userEvent.hover(within(table).getByRole('link', { name: 'Data lake' }));
+    expect(await screen.findByRole('heading', { name: 'Data lake' })).toBeInTheDocument();
+    expect(within(box()!).getByRole('link', { name: 'View open findings' })).toHaveAttribute('href', expect.stringContaining('hierarchy'));
     await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('complementary', { name: 'Unit summary' })).toBeNull();
-    await userEvent.hover(within(table).getByText('Ops'));
-    expect(within(screen.getByRole('complementary', { name: 'Unit summary' })).getByRole('heading', { name: 'Ops' })).toBeInTheDocument();
+    expect(box()).toBeNull();
   });
 
-  it('calls the number of critical and high findings by its name', async () => {
+  it('opens from the name of an application, also with the keyboard, and a press in it does not open the row', async () => {
     mockFetch({ loggedIn: true, apps: [app(1)] });
-    renderApp('/applications');
-    await userEvent.hover((await screen.findAllByRole('row')).at(-1)!);
-    const card = await screen.findByRole('complementary', { name: 'Application summary' });
-    expect(within(card).getByText('Critical and high')).toBeInTheDocument();
-    expect(within(card).queryByText('Exposure')).toBeNull();
-  });
-
-  it('goes to the top of the window when it would cover its own row', () => {
-    const row = (top: number) => ({ top, bottom: top + 53 });
-    expect(cardGoesUp(row(200), 400, 900)).toBe(false); // free: the card starts at 484
-    expect(cardGoesUp(row(431), 400, 900)).toBe(false); // it ends at 484
-    expect(cardGoesUp(row(600), 400, 900)).toBe(true);
-    expect(cardGoesUp(row(850), 400, 900)).toBe(true);
-    expect([cardGoesUp(row(150), 400, 500), cardGoesUp(row(400), 400, 500)]).toEqual([false, true]); // it fits nowhere
+    const { history } = renderApp('/applications');
+    const name = await screen.findByRole('link', { name: 'Application 1' });
+    act(() => name.focus());
+    const heading = await screen.findByRole('heading', { name: 'Application 1' });
+    expect(within(box()!).getByText('Critical and high')).toBeInTheDocument();
+    expect(name).toHaveAccessibleDescription(/^Critical and high: \d+/);
+    fireEvent.click(heading);
+    expect(history.location.pathname).toBe('/applications');
+    fireEvent.click(within(box()!).getByRole('link', { name: 'View open findings' }));
+    await waitFor(() => expect(history.location.pathname).toBe('/findings'));
   });
 });

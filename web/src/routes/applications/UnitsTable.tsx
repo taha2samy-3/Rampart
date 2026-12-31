@@ -6,13 +6,12 @@ import type { HierarchyUnit } from '@/api/types';
 import { BandMixBar, BandShape, BAND_TEXT_CLASS, EmptyState, ProblemMessage, ScoreBar, Skeleton, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { openText, worstBand } from '@/lib/apps';
 import { cn } from '@/lib/cn';
-import { FloatingSummaryCard, UnitSummaryCard, useHoverCard } from './SummaryCards';
+import { UnitSummaryCard, WithSummary } from './SummaryCards';
 
 /** The units of the organisation as a tree, each with the open findings of everything under it (docs/06 section 2, D244). */
 export function UnitsTable() {
   const { t } = useTranslation();
   const q = useQuery({ queryKey: qk.hierarchy(), queryFn: ({ signal }) => listHierarchy(signal) });
-  const card = useHoverCard();
 
   if (q.isPending) {
     return (
@@ -28,57 +27,51 @@ export function UnitsTable() {
   // The server sorts by path, so a unit comes right after its parent. The bars share one scale: that of the largest root.
   const units = q.data;
   const max = Math.max(1, ...units.map((u) => u.open.critical + u.open.high + u.open.medium + u.open.low));
-  const hovered = card.id === null ? undefined : units.find((u) => u.id === card.id);
   return (
-    <>
-      <Table aria-label={t('units.tableLabel')}>
-        <colgroup>
-          <col />
-          <col className="w-[126px] @max-[594px]/list:hidden" />
-          <col className="w-[274px] @max-[800px]/list:hidden" />
-          <col className="w-[194px]" />
-          <col className="w-[126px] @max-[594px]/list:hidden" />
-        </colgroup>
-        <THead className="sticky top-0 z-10">
-          <tr>
-            <Th>{t('units.colUnit')}</Th>
-            <Th align="end" className="@max-[594px]/list:hidden">{t('units.colApps')}</Th>
-            <Th className="@max-[800px]/list:hidden">{t('apps.colOpen')}</Th>
-            <Th>{t('apps.colRisk')}</Th>
-            <Th align="end" className="@max-[594px]/list:hidden">{t('apps.colBreached')}</Th>
-          </tr>
-        </THead>
-        <TBody>
-          {units.map((u) => (
-            <UnitRow key={u.id} unit={u} max={max} onHover={(row) => card.show(u.id, row)} onLeave={card.hideSoon} />
-          ))}
-        </TBody>
-      </Table>
-      {hovered && (
-        <FloatingSummaryCard label={t('units.summaryLabel')} card={card}>
-          <UnitSummaryCard unit={hovered} maxOpen={max} />
-        </FloatingSummaryCard>
-      )}
-    </>
+    <Table aria-label={t('units.tableLabel')}>
+      <colgroup>
+        <col />
+        <col className="w-[126px] @max-[594px]/list:hidden" />
+        <col className="w-[274px] @max-[800px]/list:hidden" />
+        <col className="w-[194px]" />
+        <col className="w-[126px] @max-[594px]/list:hidden" />
+      </colgroup>
+      <THead className="sticky top-0 z-10">
+        <tr>
+          <Th>{t('units.colUnit')}</Th>
+          <Th align="end" className="@max-[594px]/list:hidden">{t('units.colApps')}</Th>
+          <Th className="@max-[800px]/list:hidden">{t('apps.colOpen')}</Th>
+          <Th>{t('apps.colRisk')}</Th>
+          <Th align="end" className="@max-[594px]/list:hidden">{t('apps.colBreached')}</Th>
+        </tr>
+      </THead>
+      <TBody>
+        {units.map((u) => (
+          <UnitRow key={u.id} unit={u} max={max} />
+        ))}
+      </TBody>
+    </Table>
   );
 }
 
-function UnitRow({ unit: u, max, onHover, onLeave }: { unit: HierarchyUnit; max: number; onHover: (row: HTMLElement) => void; onLeave: () => void }) {
+function UnitRow({ unit: u, max }: { unit: HierarchyUnit; max: number }) {
   const { t } = useTranslation();
   const depth = u.path.split('.').length - 1;
   const text = openText(u.open, t);
   const band = worstBand(u.open);
   return (
-    <Tr className="h-[53px] align-middle" onMouseEnter={(e) => onHover(e.currentTarget)} onMouseLeave={onLeave} onFocus={(e) => onHover(e.currentTarget)} onBlur={onLeave}>
+    <Tr className="h-[53px] align-middle">
       <Td className="py-0">
         <div style={{ paddingInlineStart: `${Math.min(depth, 8) * 20}px` }}>
-          <Link
-            to="/findings"
-            search={{ q: `hierarchy:${u.path} state:open,under_investigation,affected` }}
-            className="block truncate font-medium text-ink no-underline hover:underline"
-          >
-            {u.name}
-          </Link>
+          <WithSummary spoken={`${t('units.subUnits')}: ${u.children_count}, ${t('units.declaredBy')}: ${u.resource || t('units.implicitNode')}`} summary={<UnitSummaryCard unit={u} maxOpen={max} />}>
+            <Link
+              to="/findings"
+              search={{ q: `hierarchy:${u.path} state:open,under_investigation,affected` }}
+              className="block w-fit max-w-full truncate font-medium text-ink no-underline hover:underline"
+            >
+              {u.name}
+            </Link>
+          </WithSummary>
           <span className="block truncate text-13 leading-4 text-ink-2">
             <span className="font-mono">{u.path}</span>
             {u.tags && u.tags.length > 0 ? `, ${u.tags.join(', ')}` : ''}

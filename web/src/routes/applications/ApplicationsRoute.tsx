@@ -9,7 +9,7 @@ import { BandMixBar, BandShape, BAND_TEXT_CLASS, EmptyState, ProblemMessage, Sco
 import { groupByRepository, openText, whereText, worstBand } from '@/lib/apps';
 import { cn } from '@/lib/cn';
 import { absoluteDate, shortAge } from '@/lib/format';
-import { AppSummaryCard, FloatingSummaryCard, useHoverCard } from './SummaryCards';
+import { AppSummaryCard, WithSummary } from './SummaryCards';
 import { UnitsTable } from './UnitsTable';
 import { UnitsTree } from './UnitsTree';
 
@@ -31,11 +31,9 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
   }, [t]);
   const q = useQuery({ queryKey: qk.applications.list(), queryFn: ({ signal }) => listApplications(signal) });
   const rows = q.data ?? [];
-  const card = useHoverCard();
   // one scale for every row, so the bars compare across applications (D93)
   const grouped = search.group === 'repository';
   const maxOpen = Math.max(1, ...rows.map((a) => a.open.critical + a.open.high + a.open.medium + a.open.low));
-  const hoveredApp = search.group !== 'unit' && card.id !== null ? rows.find((a) => a.id === card.id) : undefined;
 
   const open = (id: string) => void navigate({ to: '/applications/$id', params: { id } });
 
@@ -89,14 +87,14 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
                 </th>
               </tr>
               {g.apps.map((a) => (
-                <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} onHover={(row) => card.show(a.id, row)} onLeave={card.hideSoon} />
+                <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} />
               ))}
             </TBody>
           ))
         ) : (
           <TBody>
             {rows.map((a) => (
-              <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} onHover={(row) => card.show(a.id, row)} onLeave={card.hideSoon} />
+              <AppRow key={a.id} app={a} maxOpen={maxOpen} onOpen={() => open(a.id)} />
             ))}
           </TBody>
         )}
@@ -146,16 +144,11 @@ export function ApplicationsRoute({ search }: { search: ApplicationsSearch }) {
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">{body}</div>
-      {hoveredApp && (
-        <FloatingSummaryCard label={t('apps.summaryLabel')} card={card}>
-          <AppSummaryCard app={hoveredApp} maxOpen={maxOpen} />
-        </FloatingSummaryCard>
-      )}
     </div>
   );
 }
 
-function AppRow({ app, maxOpen, onOpen, onHover, onLeave }: { app: AppSummary; maxOpen: number; onOpen: () => void; onHover: (row: HTMLElement) => void; onLeave: () => void }) {
+function AppRow({ app, maxOpen, onOpen }: { app: AppSummary; maxOpen: number; onOpen: () => void }) {
   const { t } = useTranslation();
   const text = openText(app.open, t);
   const where = whereText(app, t);
@@ -163,19 +156,17 @@ function AppRow({ app, maxOpen, onOpen, onHover, onLeave }: { app: AppSummary; m
     <Tr
       tabIndex={0}
       onClick={onOpen}
-      onMouseEnter={(e) => onHover(e.currentTarget)}
-      onMouseLeave={onLeave}
-      onFocus={(e) => onHover(e.currentTarget)}
-      onBlur={onLeave}
       onKeyDown={(e) => {
         if (e.key === 'Enter') onOpen();
       }}
       className="h-[53px] cursor-pointer align-middle focus-visible:outline-offset-[-2px]"
     >
       <Td className="py-0">
-        <Link to="/applications/$id" params={{ id: app.id }} className="block truncate font-medium text-ink no-underline hover:underline" onClick={(e) => e.stopPropagation()}>
-          {app.name}
-        </Link>
+        <WithSummary spoken={[`${t('apps.criticalHigh')}: ${app.exposure_count}`, ...(app.tags ?? [])].join(', ')} summary={<AppSummaryCard app={app} maxOpen={maxOpen} />}>
+          <Link to="/applications/$id" params={{ id: app.id }} className="block w-fit max-w-full truncate font-medium text-ink no-underline hover:underline" onClick={(e) => e.stopPropagation()}>
+            {app.name}
+          </Link>
+        </WithSummary>
         <span className="block truncate text-13 leading-4 text-ink-2" title={where || undefined}>
           {where ? `${where}. ` : ''}
           {t('apps.criticality', { level: app.business_criticality })}

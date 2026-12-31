@@ -44,21 +44,40 @@ test('a chosen package is named above the table when the chart is off', async ({
   await expect(page.getByRole('table', { name: 'By package' }).getByRole('row')).toHaveCount(7);
 });
 
-test('the summary of an application does not cover its row, and Escape closes it', async ({ page, consoleErrors }) => {
+// The summary stood in the corner of the window and closed when the pointer left the row: its links could not be reached.
+test('the summary of an application is beside its name, and the pointer can go into it', async ({ page, consoleErrors }) => {
   void consoleErrors;
   await page.goto('/applications');
   const rows = page.locator('tbody tr');
   await expect(rows.nth(3)).toBeVisible({ timeout: 15_000 });
-  const card = page.getByRole('complementary', { name: 'Application summary' });
+  const box = page.locator('[data-radix-popper-content-wrapper]');
   const count = await rows.count();
   for (const i of [0, Math.floor(count / 2), count - 1]) {
-    const row = rows.nth(i);
-    await row.scrollIntoViewIfNeeded();
-    await row.hover({ position: { x: 300, y: 10 } });
-    await expect(card).toBeVisible();
-    const [r, c] = [await row.boundingBox(), await card.boundingBox()];
-    expect(r!.y + r!.height <= c!.y || c!.y + c!.height <= r!.y, `row ${i}: ${JSON.stringify([r, c])}`).toBe(true);
+    const name = rows.nth(i).getByRole('link');
+    await name.scrollIntoViewIfNeeded();
+    await name.hover();
+    await expect(box.getByRole('heading', { name: await name.innerText(), exact: true })).toBeVisible();
+    const [n, b] = [(await name.boundingBox())!, (await box.boundingBox())!];
+    expect(b.x - (n.x + n.width), 'it is beside the name').toBeLessThan(12);
+    expect(b.x).toBeGreaterThanOrEqual(n.x + n.width);
+    const link = box.getByRole('link', { name: 'View open findings' });
+    const l = (await link.boundingBox())!;
+    await page.mouse.move(l.x + l.width / 2, l.y + l.height / 2, { steps: 25 }); // over other rows, like a hand does
+    await page.waitForTimeout(500);
+    await expect(link).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(box).toHaveCount(0);
+    await page.mouse.move(5, 400);
   }
-  await page.keyboard.press('Escape');
-  await expect(card).toHaveCount(0);
+  await rows.nth(0).getByRole('link').hover();
+  await box.getByRole('link', { name: 'View open findings' }).click();
+  await expect(page).toHaveURL(/\/findings\?q=app/);
+});
+
+test('pointing at the rest of a row opens nothing', async ({ page, consoleErrors }) => {
+  void consoleErrors;
+  await page.goto('/applications');
+  await page.locator('tbody tr').nth(1).locator('td').nth(2).hover();
+  await page.waitForTimeout(700);
+  await expect(page.locator('[data-radix-popper-content-wrapper]')).toHaveCount(0);
 });
