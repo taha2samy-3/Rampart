@@ -123,7 +123,7 @@ func (s *PostgresStore) ApplicationDetail(ctx context.Context, tenantID, appID u
 		if d.SLA, err = slaStanding(ctx, tx, tenantID, &appID); err != nil {
 			return err
 		}
-		if d.MTTR, err = meanTimeToFix(ctx, tx, tenantID, &appID); err != nil {
+		if d.MTTR, err = meanTimeToFix(ctx, tx, tenantID, only(&appID)); err != nil {
 			return err
 		}
 		byCat, err := tx.Query(ctx, `SELECT f.category, coalesce(nullif(f.risk_band, ''), 'low'), count(*), count(*) FILTER (WHERE f.category = 'sca' AND a.type = 'image')

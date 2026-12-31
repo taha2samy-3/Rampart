@@ -145,7 +145,11 @@ func (a *API) handleMakeReport(w http.ResponseWriter, r *http.Request) {
 		names = []string{app.Name}
 	}
 	now := time.Now().UTC()
-	pdf, err := workflow.MakeReport(r.Context(), st, tenantID, "", names, days, a.publicURL, now)
+	var sc workflow.ReportScorer
+	if a.scorer != nil { // a nil *Scorer in the interface would not be nil
+		sc = a.scorer
+	}
+	pdf, err := workflow.MakeReport(r.Context(), st, sc, a, tenantID, workflow.ReportRequest{ID: domain.NewID(), Names: names, Days: days, Link: a.publicURL}, now)
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "internal", "Could not make the report")
 		return

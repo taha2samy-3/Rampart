@@ -78,7 +78,7 @@ func TestReports_OnASchedule(t *testing.T) {
 	h.connector("jira", domain.ConnectorSpec{Type: domain.ConnectorTypeJira, Jira: &domain.JiraConnectorConfig{}})
 	h.scheduledReport("monthly", `{"title":"Monthly report","schedule":"0 7 1 * *","connectors":["mail","jira","gone"]}`)
 	var out posted
-	rs := workflow.NewReports(h.store, &out, "https://rampart.example.com", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	rs := workflow.NewReports(h.store, &out, nil, h.api, "https://rampart.example.com", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	run := func(at time.Time) bool {
 		t.Helper()
 		s := h.mine("team/monthly")
@@ -213,7 +213,7 @@ func TestReports_AnApplicationIsMissing(t *testing.T) {
 	}
 	h.scheduledReport("one", `{"schedule":"@daily","applications":["`+apps[0].Name+`","nowhere"],"connectors":["mail"]}`)
 	var out posted
-	rs := workflow.NewReports(h.store, &out, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	rs := workflow.NewReports(h.store, &out, nil, h.api, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	now := time.Now().UTC()
 	for i := range 2 {
 		if _, err := rs.Run(ctx, *h.mine("team/one"), now.AddDate(0, 0, i)); err != nil {
@@ -237,6 +237,8 @@ func TestReports_AnApplicationIsMissing(t *testing.T) {
 		t.Errorf("nobody was told: %+v", list)
 	}
 }
+
+func onDay(p domain.BandTrendPoint) int { return p.Critical + p.High + p.Medium + p.Low }
 
 // The numbers of a report are those of the findings, for all the applications and for one of them.
 func TestReports_Facts(t *testing.T) {
@@ -288,7 +290,7 @@ func TestReports_Facts(t *testing.T) {
 		if len(f.Top) != 2 || f.Top[0].ID != ids["rule.a"] || f.Top[0].Score != 990 || f.Top[0].Application == "" {
 			t.Errorf("%s: top %+v", c.name, f.Top)
 		}
-		if len(f.Trend) != 30 || f.Trend[29].Open != 2 || f.Trend[0].Open != 2 || f.Trend[29].Day.UTC().Format(time.DateOnly) != now.Format(time.DateOnly) {
+		if len(f.Trend) != 30 || onDay(f.Trend[29]) != 2 || onDay(f.Trend[0]) != 2 || f.Trend[29].Day != now.Format(time.DateOnly) {
 			t.Errorf("%s: trend %+v", c.name, f.Trend)
 		}
 		if len(f.Applications) != c.n || f.NotScanned != c.n-1 {

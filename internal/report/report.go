@@ -14,6 +14,7 @@ import (
 
 	"rampart/internal/cron"
 	"rampart/internal/domain"
+	"rampart/internal/risk"
 )
 
 // Kind is the stored kind of a ScheduledReport.
@@ -139,6 +140,12 @@ type Data struct {
 	From, To     time.Time
 	// Link is the address of the web app, without a slash at the end. Empty: the report has no links.
 	Link string
+	// Reference names this one report, so that a decision can point to it. Version is the version of Rampart that made it.
+	Reference, Version string
+	// Risk and SLA are the policies in force, which the pages about the method are written from. Customised: somebody changed the risk policy.
+	Risk       risk.Description
+	SLAPolicy  domain.SLAPolicy
+	Customised bool
 
 	domain.ReportFacts
 }

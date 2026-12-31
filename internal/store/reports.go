@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,8 +15,16 @@ import (
 )
 
 const (
-	// reportLines is how many findings a list of a report names.
+	// reportLines is how many findings a list of what comes first names.
 	reportLines = 10
+	// reportApps is how many applications a report describes, and reportFindings how many findings it lists of all of them together. Each
+	// application has at least reportLines of them. More would be a book: what is left out is counted in the report, and is in Rampart.
+	reportApps     = 100
+	reportFindings = 1000
+	// reportAcceptances is how many accepted risks it lists, those that end first.
+	reportAcceptances = 100
+	// reportGaps is how many assets that lack a test are named for an application.
+	reportGaps = 20
 	// keepReports is how many reports of one schedule are kept: two years of a monthly one.
 	keepReports = 24
 )
@@ -52,19 +61,15 @@ func (s *PostgresStore) ReportFacts(ctx context.Context, tenantID uuid.UUID, app
 			a := float64(r.SLA.Within) / float64(total)
 			r.SLA.Adherence = &a
 		}
-		rows, err := tx.Query(ctx, `
-			WITH days AS (
-				SELECT generate_series(date_trunc('day', $3::timestamptz, 'UTC') + interval '1 day', date_trunc('day', $4::timestamptz, 'UTC'), interval '1 day') AS d
-			)
-			SELECT d.d, (SELECT count(*) FROM finding f WHERE f.tenant_id = $1`+ofApps+` AND f.first_seen < d.d + interval '1 day'
-				AND (f.resolved_at IS NULL OR f.resolved_at >= d.d + interval '1 day'))
-			FROM days d ORDER BY d.d`, tenantID, apps, from, now)
-		if err != nil {
+		days := max(1, int(math.Round(now.Sub(from).Hours()/24)))
+		var err error
+		if r.Trend, err = bandTrend(ctx, tx, tenantID, apps, days, now); err != nil {
 			return err
 		}
-		if r.Trend, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (p domain.TrendPoint, err error) {
-			return p, row.Scan(&p.Day, &p.Open)
-		}); err != nil {
+		if r.MTTR, err = meanTimeToFix(ctx, tx, tenantID, apps); err != nil {
+			return err
+		}
+		if err := ages(ctx, tx, tenantID, apps, now, &r.Ages); err != nil {
 			return err
 		}
 
@@ -78,22 +83,18 @@ func (s *PostgresStore) ReportFacts(ctx context.Context, tenantID uuid.UUID, app
 		for _, l := range []struct {
 			into         *[]domain.ReportFinding
 			where, order string
+			limit        int
 		}{
-			{&r.Exploited, exploited, `f.risk_score DESC, f.sla_due_date NULLS LAST, f.id`},
-			{&r.Overdue, late, `f.sla_due_date, f.risk_score DESC, f.id`},
-			{&r.Top, active, `f.risk_score DESC, f.sla_due_date NULLS LAST, f.id`},
+			{&r.Exploited, exploited, `f.risk_score DESC, f.sla_due_date NULLS LAST, f.id`, reportLines},
+			{&r.Overdue, late, `f.sla_due_date, f.risk_score DESC, f.id`, reportLines},
+			// Those of the two lists above are not said twice, so there are ten others among these.
+			{&r.Top, active, `f.risk_score DESC, f.sla_due_date NULLS LAST, f.id`, 3 * reportLines},
 		} {
-			rows, err := tx.Query(ctx, `SELECT f.id, f.title, coalesce(nullif(f.risk_band, ''), 'low'), coalesce(f.risk_score, 0), coalesce(a.name, ''), f.sla_due_date
-				FROM finding f LEFT JOIN application a ON a.tenant_id = f.tenant_id AND a.id = f.application_id
-				WHERE f.tenant_id = $1`+ofApps+` AND $3::timestamptz IS NOT NULL AND `+l.where+` ORDER BY `+l.order+` LIMIT $4`, tenantID, apps, now, reportLines)
+			fs, err := reportRows(ctx, tx, tenantID, apps, l.where, l.order, l.limit, now)
 			if err != nil {
 				return err
 			}
-			if *l.into, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (f domain.ReportFinding, err error) {
-				return f, row.Scan(&f.ID, &f.Title, &f.Band, &f.Score, &f.Application, &f.Due)
-			}); err != nil {
-				return err
-			}
+			*l.into = fs
 		}
 
 		sums, err := tx.Query(ctx, `SELECT `+summaryCols+`
@@ -104,15 +105,21 @@ func (s *PostgresStore) ReportFacts(ctx context.Context, tenantID uuid.UUID, app
 		if err != nil {
 			return err
 		}
-		r.Applications, err = pgx.CollectRows(sums, func(row pgx.CollectableRow) (domain.AppSummary, error) { return scanSummary(row) })
+		r.Applications, err = pgx.CollectRows(sums, func(row pgx.CollectableRow) (a domain.ReportApplication, err error) {
+			a.AppSummary, err = scanSummary(row)
+			return a, err
+		})
+		if err != nil {
+			return err
+		}
+		r.Accepted, err = reportAccepted(ctx, tx, tenantID, apps, now)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	assets := 0
 	for _, a := range r.Applications {
-		assets += a.AssetCount
+		r.Assets += a.AssetCount
 		for b, n := range a.Open {
 			r.Open[b] += n
 		}
@@ -120,7 +127,29 @@ func (s *PostgresStore) ReportFacts(ctx context.Context, tenantID uuid.UUID, app
 			r.NotScanned++
 		}
 	}
-	r.Posture = risk.CalculatePostureScore(r.Open, assets, r.SLA.Adherence, r.NotScanned)
+	r.Posture = risk.CalculatePostureScore(r.Open, r.Assets, r.SLA.Adherence, r.NotScanned)
+	r.Loss = risk.PostureLoss(r.Open, r.Assets, r.SLA.Adherence, r.NotScanned)
+	if err := s.reportApplications(ctx, tenantID, r, from, now); err != nil {
+		return nil, err
+	}
+	if err := s.reportFixes(ctx, r); err != nil {
+		return nil, err
+	}
+	feeds, err := s.ListFeedStates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range feeds {
+		if f.LastSync == nil && f.Status != "error" {
+			continue // it is not in use
+		}
+		row := domain.ReportFeed{Records: f.Records, Synced: f.LastSync}
+		row.Name, row.Gives = report.FeedName(f.Feed)
+		if f.Status == "error" && f.Error != nil {
+			row.Error = *f.Error
+		}
+		r.Feeds = append(r.Feeds, row)
+	}
 	// A campaign of one application is of that one; one of the whole tenant is in the reports about all of it.
 	r.Campaigns, err = s.findingGroups(ctx, tenantID, `g.due_on IS NOT NULL AND g.closed_at IS NULL AND ($2::uuid[] IS NULL OR g.application_id = ANY($2)) ORDER BY g.due_on, g.name LIMIT 20`, apps)
 	return r, err
@@ -193,7 +222,9 @@ func (s *PostgresStore) SaveReport(ctx context.Context, tenantID uuid.UUID, r *d
 const reportCols = `id, source, title, due_at, period_from, period_to, applications, connectors, coalesce(length(pdf), 0), coalesce(error, ''), created_at`
 
 func scanReport(row pgx.CollectableRow) (r domain.Report, err error) {
-	return r, row.Scan(&r.ID, &r.Source, &r.Title, &r.DueAt, &r.From, &r.To, &r.Applications, &r.Connectors, &r.Size, &r.Error, &r.CreatedAt)
+	err = row.Scan(&r.ID, &r.Source, &r.Title, &r.DueAt, &r.From, &r.To, &r.Applications, &r.Connectors, &r.Size, &r.Error, &r.CreatedAt)
+	r.Reference = domain.ReportReference(r.ID, r.To)
+	return r, err
 }
 
 // ListReports lists the reports that are kept, the newest first.
@@ -221,5 +252,6 @@ func (s *PostgresStore) ReportFile(ctx context.Context, tenantID, id uuid.UUID) 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, ErrNotFound
 	}
+	r.Reference = domain.ReportReference(r.ID, r.To)
 	return &r, pdf, err
 }

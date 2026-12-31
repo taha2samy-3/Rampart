@@ -32,6 +32,7 @@ type fwStore struct {
 	retried   []uuid.UUID
 	snapshot  []byte // what ComplianceSnapshot returns
 	canRetry  bool
+	passes    int // over the findings
 }
 
 func (s *fwStore) ControlDeadlines(_ context.Context, _ uuid.UUID, _ []uuid.UUID, cs []store.ControlMatch) (map[string]store.ControlDeadline, error) {
@@ -67,6 +68,20 @@ func (s *fwStore) ControlCounts(_ context.Context, _ uuid.UUID, _ []uuid.UUID, c
 	out := map[string]store.ControlCount{}
 	for _, c := range cs {
 		out[c.ID] = store.ControlCount{Open: map[string]int{"high": s.open[c.ID]}}
+	}
+	return out, nil
+}
+func (s *fwStore) ControlsByApplication(_ context.Context, _ uuid.UUID, apps []uuid.UUID, cs []store.ControlMatch) (map[uuid.UUID]map[string]store.ControlReading, error) {
+	s.passes++
+	out := map[uuid.UUID]map[string]store.ControlReading{}
+	for _, a := range apps {
+		out[a] = map[string]store.ControlReading{}
+		for _, c := range cs {
+			_, id, _ := strings.Cut(c.ID, "\x00")
+			if n := s.open[id]; n > 0 { // as the database: what nothing bears on is not there
+				out[a][c.ID] = store.ControlReading{Count: store.ControlCount{Open: map[string]int{"high": n}}, Deadline: s.deadlines[id]}
+			}
+		}
 	}
 	return out, nil
 }

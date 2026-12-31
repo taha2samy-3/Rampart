@@ -11,7 +11,7 @@ const schedule = (over: Partial<ReportSchedule> = {}): ReportSchedule => ({
   namespace: 'acme', name: 'monthly', title: 'Monthly report', schedule: '0 7 1 * *', days: 30, connectors: ['mail'], next: '2027-01-01T07:00:00Z', ...over,
 });
 const kept = (over: Partial<KeptReport> = {}): KeptReport => ({
-  id: 'r-1', source: 'acme/monthly', title: 'Monthly report', due_at: '2026-12-01T07:00:00Z', from: '2026-11-01T07:00:00Z', to: '2026-12-01T07:00:00Z',
+  id: 'r-1', reference: 'SR-2026-12-01-0000000A', source: 'acme/monthly', title: 'Monthly report', due_at: '2026-12-01T07:00:00Z', from: '2026-11-01T07:00:00Z', to: '2026-12-01T07:00:00Z',
   connectors: ['mail'], size: 57464, created_at: '2026-12-01T07:00:10Z', ...over,
 });
 
@@ -53,16 +53,19 @@ describe('the reports page', () => {
   });
 
   it('gives back what was sent, and says why one was not made', async () => {
-    mockFetch({ loggedIn: true, reports: { items: [kept(), kept({ id: 'r-2', title: 'Weekly', size: 0, error: 'there is no application Shop' })] } });
+    mockFetch({ loggedIn: true, reports: { items: [kept(), kept({ id: 'r-2', reference: 'SR-2026-12-01-0000000B', title: 'Weekly', size: 0, error: 'there is no application Shop' })] } });
     const { container } = renderApp('/reports');
     const table = await screen.findByRole('table', { name: 'Sent before' });
     const links = within(table).getAllByRole('link');
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute('href', '/api/v1/reports/r-1/pdf');
     expect(links[0]).toHaveAccessibleName(/Monthly report.*2026/);
+    // The report calls itself this, and somebody who has it on paper looks for it here.
+    expect(within(table).getByRole('row', { name: /Monthly report/ })).toHaveTextContent('SR-2026-12-01-0000000A');
     const failed = within(table).getByRole('row', { name: /Weekly/ });
     expect(failed).toHaveTextContent('there is no application Shop');
     expect(failed).toHaveTextContent('Not made');
+    expect(failed).not.toHaveTextContent('SR-');
     expect(await axe(container)).toHaveNoViolations();
   });
 

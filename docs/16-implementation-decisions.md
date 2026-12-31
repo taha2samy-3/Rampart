@@ -5235,6 +5235,8 @@ docs/04 promised `quotas` on the `Tenant` resource and D79 wrote down the rule t
 
 ## D241: security reports as a PDF, on a schedule and on request (2026-12-24)
 
+> D284 replaced what the report says and how it looks. When it is made, who gets it and what is kept is still as written here.
+
 **Context.** docs/01 plans a PDF export (G4) and scheduled reports by mail (G5). They are for people who do not open Rampart: a manager, an auditor, a customer. docs/08 left open how the PDF is made, and docs/11 planned a `/report-jobs` API. GitLab can export its security dashboard as a PDF, when somebody presses the button.
 
 **Decision.**
@@ -6311,3 +6313,42 @@ Code: `pkg/api/tracker/v1/tracker.proto`, `internal/connectors/tracker_screen.go
 - A GitHub App and GitHub Enterprise Server are tested against a stand-in only.
 - What a person does on GitHub does not reach Rampart yet: part 2 of [58](58-plan-ticketing.md).
 - The charts of the two analyzers let `analyzer.scope: namespace` name another namespace than the one they are installed in. Rampart refuses that. With both the same it works. To be corrected in their repositories.
+
+## D284: the security report says where its numbers come from (2026-12-31)
+
+**Context.** The owner looked at the PDF of D241 and rejected it: words were cut off, tables broke when a text was long, there was one plain chart, and nothing said how a score is worked out, which tool or parser gave the data, or when it last ran. The owner also asked what standards such as ISO want in a report like this.
+
+| Decision | Why |
+|---|---|
+| Nothing is cut. A row is as high as its longest text, a long word is broken where a person would break it, and the header of a table comes again on each page. Only a text that is a whole log ends early, and says so: a title after 400 characters, any other after 900. | A finding that cannot be read cannot be acted on. A row that is higher than a page cannot be drawn. |
+| Seven parts, in the order in which people stop reading: summary, where the risk is, what comes first, each application, plan and accepted risks, how the numbers are made, what standards ask for. | A manager reads the first page, an engineer the fourth part, an auditor the last two. |
+| Each finding shows its score as a bar and as a sum, such as `400 high severity + 100 on the internet = 500`. | "How is it counted" is answered where the number stands. |
+| A sum that does not add up to the stored score is left out. | A score is worked out again when something becomes known. Until then a wrong sum would be worse than none. |
+| The points and the deadlines are written from the policies in force, not from a text. | A tenant can change both. The report must not describe the policy that Rampart came with. |
+| Each application has a table of its tools: version, what it looks for, the parser that read the report, the scan source, when it ran, how many times in the period, what it has open, and how old that is. A later report that could not be read is told there, with the reason. | An old scan or a broken one looks like a clean application otherwise. |
+| When the upload does not say when the tool ran, the time of arrival is shown and called that. | It is the only time that is known, and it is not the same thing. |
+| Each application has the polygon of its page (D258), with the same four states. | "Nothing open" and "not tested" must not look alike on paper either. |
+| What belongs to the tenant is written once: the posture score and how it is made up are on the first page only. | The owner asked for it. A number that is repeated is a number that can differ. |
+| Each application says where it stands against the frameworks that it has to answer to: controls met, at risk, not met and not known; why each broken one is broken; and what is missing to know the others. It is read with the rule of its page. | The owner asked for it. "Not known" is told apart from "met", as it is where an audit goes wrong. |
+| **Which frameworks: the `complianceScope` of the Application decides** (D102). One with that scope is taken. When none was installed for a scope, the built-in one that it names is: `pci-dss` is `pci-dss-4.0.1-req6`, `iso-27001` is `iso27001-2022-a8`. A framework that somebody installed without a scope is for every application. An application that lists nothing gets all that are for everybody, and the report says that it does not say. | The owner pointed to it: the application already says what it wants. The built-in frameworks have no scope, so without the names an application that asks for `pci-dss` would get all nine or none. |
+| A scope that no framework here has is named, in red. | Somebody believes that it is watched, and it is not. |
+| Each application lists its assets that lack a test: those that nothing ever looked at first, then those that were not tested for all that they should be in the last 30 days. | A control can be met while an asset was never looked at. |
+| The same problem in many places is one row with its places. | Sixteen rows of one lint rule hide the seventeenth finding. |
+| A report has a reference, `SR-<day>-<end of its id>`, on each page and on the Reports page. It has lines for who reviewed and approved it. | A decision, a ticket or an auditor can point to it. |
+| Standards are named with the clause and with what they ask. Words of a standard are quoted only where its publisher lets everybody read them. | See the limits. |
+
+**Limits.**
+- At most 100 applications are described and 1000 findings are listed, at least ten for each application. Each list says how many more there are. The others of the applications have their numbers.
+- **The text of ISO/IEC 27001 was not read.** ISO sells it. Clauses 7.5 and 9.1 and Annex A 8.8 are named and described in our words, and the report says so. PCI DSS and the law of the EU could not be read from the publisher either, and are not in it.
+- **What an asset should be tested for is ours**: code for its own faults, its packages and secrets; an image for its packages; an address by a test from outside; a cloud resource for its settings; an SBOM for its packages. Any other asset needs some scan. No standard gives such a list.
+- Of a framework the first 15 broken controls are listed, of an application the first 20 assets. The others are counted.
+- The page of an application still shows every framework that reads it. Only the report leaves out the ones that the application did not ask for.
+- No standard that was read gives a layout for such a report. The order, the charts and the review lines are ours.
+- A day in the chart is counted with the band that a finding has now, as on the overview.
+- The report is in English. Names in other languages are written as they are.
+
+No migration. `Report` in the API has a new field, `reference`.
+
+Code: `internal/report/{pages,charts,table,method,points,tools,frameworks,pdf}.go`, `internal/store/{reports,report_details,compliance}.go`, `internal/query/report_frameworks.go`, `internal/compliance/scope.go`, `internal/workflow/reports.go`, `internal/scoring/scoring.go` (`Breakdowns`), `internal/compliance/coverage.go` (moved from the API, so that the report and the page of an application count alike). Tests: `internal/report/report_test.go` reads the finished PDF and fails when a text is cut, leaves the page or lies on another; `internal/store/report_details_test.go` and `compliance_deadlines_test.go` on PostgreSQL, which compare the report with the pages; `internal/query/report_frameworks_test.go`; `internal/compliance/scope_test.go`; `internal/workflow/reports_test.go`.
+
+**Sources.** NIST SP 800-115 section 8.2, NIST SP 800-53 revision 5 control RA-5, NIST SP 800-40 revision 4 (metrics), FIRST CVSS v4.0 User Guide.

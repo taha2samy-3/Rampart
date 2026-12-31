@@ -296,6 +296,63 @@ type ControlDeadline struct {
 	Earliest   *time.Time // the soonest SLA due date among them (nil when none has one)
 }
 
+// ControlReading is what bears on one control in one application.
+type ControlReading struct {
+	Count    ControlCount
+	Deadline ControlDeadline
+}
+
+// ControlsByApplication is ControlCounts and ControlDeadlines for each of many applications, in one pass. A control that nothing bears on is
+// not there. Findings that look the same to every control are joined first: ten thousand findings come from some hundred rules.
+func (s *PostgresStore) ControlsByApplication(ctx context.Context, tenantID uuid.UUID, apps []uuid.UUID, controls []ControlMatch) (map[uuid.UUID]map[string]ControlReading, error) {
+	out := map[uuid.UUID]map[string]ControlReading{}
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			WITH c AS (SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(id text, cwes int[], cats text[], rules jsonb, min int)),
+			f AS (SELECT application_id, cwes, category, rule_scanner_family, rule_id, risk_band, state = 'risk_accepted' AS accepted, count(*) AS n,
+			             count(*) FILTER (WHERE sla_due_date < NOW()) AS overdue, count(*) FILTER (WHERE sla_due_date IS NULL) AS endless, min(sla_due_date) AS due
+			      FROM finding WHERE tenant_id = $1 AND application_id = ANY($3) AND (state IN `+activeStates+` OR state = 'risk_accepted')
+			      GROUP BY 1, 2, 3, 4, 5, 6, 7)
+			SELECT f.application_id, c.id, coalesce(nullif(f.risk_band, ''), 'low'), f.accepted, sum(f.n)::int, sum(f.overdue)::int, sum(f.endless)::int, min(f.due)
+			FROM c JOIN f ON `+controlBreaksSQL+`
+			GROUP BY 1, 2, 3, 4`, tenantID, deadlineControls(controls), apps)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var app uuid.UUID
+			var id, band string
+			var accepted bool
+			var n, overdue, endless int
+			var due *time.Time
+			if err := rows.Scan(&app, &id, &band, &accepted, &n, &overdue, &endless, &due); err != nil {
+				return err
+			}
+			if out[app] == nil {
+				out[app] = map[string]ControlReading{}
+			}
+			r, ok := out[app][id]
+			if !ok {
+				r.Count.Open = map[string]int{}
+			}
+			if accepted {
+				r.Count.Accepted += n
+			} else {
+				r.Count.Open[band] += n
+				d := &r.Deadline
+				d.Open, d.Overdue, d.NoDeadline = d.Open+n, d.Overdue+overdue, d.NoDeadline+endless
+				if due != nil && (d.Earliest == nil || due.Before(*d.Earliest)) {
+					d.Earliest = due
+				}
+			}
+			out[app][id] = r
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // FindingTotals counts findings once, however many controls each bears on.
 type FindingTotals struct{ Open, Overdue int }
 

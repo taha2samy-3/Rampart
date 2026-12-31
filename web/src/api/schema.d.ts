@@ -12359,6 +12359,7 @@ export interface components {
             title: string;
             /** Format: date-time */
             to: string;
+            reference: string;
         };
         ReportSchedule: {
             applications?: string[];
