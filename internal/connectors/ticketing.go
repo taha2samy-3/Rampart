@@ -268,6 +268,9 @@ func (s *ticketSession) blameCreate(ctx context.Context, err error) (ticket bool
 		}); ok {
 			many = len(t.TicketingPolicy().Projects) > 0
 		}
+		if t, ok := s.tracker.(interface{ ManyPlaces() bool }); ok {
+			many = many || t.ManyPlaces()
+		}
 		c := *te
 		switch {
 		case te.Status == 401, te.Status == 403 && te.Scope == "" && !many:

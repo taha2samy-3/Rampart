@@ -57,7 +57,7 @@ func TestReferenceTrackerContainer(t *testing.T) {
 		t.Fatalf("CreateIssue failed: %+v err=%v", created, err)
 	}
 
-	found, err := cli.FindIssueByLabel(ctx, target, "rampart-f-123")
+	found, err := cli.FindIssueByLabel(ctx, target, "rampart-f-123", nil)
 	if err != nil || !found.GetFound() || found.GetTicketId() != "SEC-1" {
 		t.Fatalf("FindIssueByLabel failed: %+v err=%v", found, err)
 	}

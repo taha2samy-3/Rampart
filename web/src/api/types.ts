@@ -1647,6 +1647,127 @@ export interface TrackerState {
   before: number;
 }
 
+/** What of Rampart can have a counterpart on a platform (D282). */
+export type MappingKind = 'person' | 'team' | 'application' | 'severity';
+
+export interface TrackerMapping {
+  kind: MappingKind;
+  source: string;
+  /** Empty: somebody chose none. */
+  target: string;
+  target_name?: string;
+  origin: 'resource' | 'screen';
+  by?: string;
+  at?: string;
+}
+
+export interface TrackerScreenKind {
+  kind: MappingKind;
+  title: string;
+  help?: string;
+  when_empty?: string;
+  /** What the platform is certain about is taken without anybody choosing it. */
+  automatic: boolean;
+  rows: { source: string; open: number; mapping?: TrackerMapping }[];
+  more: boolean;
+}
+
+/** The screen that the container of a tracker describes. Rampart draws it. */
+export interface TrackerScreen {
+  name: string;
+  supported: boolean;
+  place?: string;
+  preview: boolean;
+  kinds: TrackerScreenKind[];
+  /** Pages that only this container has. */
+  pages: ScreenPage[];
+}
+
+export interface ScreenPage {
+  id: string;
+  title: string;
+  help?: string;
+}
+
+export interface PageContent {
+  blocks: PageBlock[];
+  actions: PageAction[];
+}
+
+export interface PageBlock {
+  title?: string;
+  text?: string;
+  facts?: TicketPreview['fields'];
+  table?: { columns: string[]; rows: PageRow[]; empty?: string; more: boolean };
+}
+
+export interface PageRow {
+  id: string;
+  cells: PageCell[];
+  /** The actions that this row has. */
+  actions?: string[];
+}
+
+export interface PageCell {
+  text: string;
+  link?: string;
+  tone?: 'good' | 'warning' | 'bad';
+}
+
+export interface PageAction {
+  id: string;
+  title: string;
+  help?: string;
+  confirm?: string;
+  on_row: boolean;
+  fields: ActionField[];
+}
+
+export interface ActionField {
+  name: string;
+  title: string;
+  help?: string;
+  kind: 'text' | 'long_text' | 'number' | 'yes_no' | 'choice' | 'lookup';
+  required: boolean;
+  value?: string;
+  choices?: TrackerChoice[];
+  /** What is searched on the platform. */
+  lookup?: string;
+}
+
+export interface PageResult {
+  message: string;
+  link?: string;
+}
+
+export interface TrackerChoice {
+  id: string;
+  name: string;
+  hint?: string;
+  exact: boolean;
+}
+
+export interface TrackerSuggestion {
+  source: string;
+  choices: TrackerChoice[];
+  more: boolean;
+  error?: string;
+}
+
+export interface TicketPreview {
+  title: string;
+  body: string;
+  fields: { name: string; value: string; because?: string }[];
+  notes: string[];
+}
+
+export interface TestTicket {
+  ref: string;
+  url?: string;
+  closed: boolean;
+  close_error?: string;
+}
+
 export interface TicketOutboxItem {
   finding_id: string;
   finding_title?: string;

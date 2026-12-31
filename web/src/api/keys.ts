@@ -139,6 +139,12 @@ export const qk = {
     all: () => ['tickets'] as const,
     list: () => ['tickets', 'list'] as const,
     trackers: () => ['tickets', 'trackers'] as const,
+    screen: (name: string) => ['tickets', 'screen', name] as const,
+    suggestions: (name: string, kind: string, values: string[]) => ['tickets', 'screen', name, 'suggestions', kind, ...values] as const,
+    lookup: (name: string, kind: string, search: string) => ['tickets', 'screen', name, 'lookup', kind, search] as const,
+    page: (name: string, page: string) => ['tickets', 'screen', name, 'page', page] as const,
+    previews: (name: string) => ['tickets', 'screen', name, 'preview'] as const,
+    preview: (name: string, findingId: string) => ['tickets', 'screen', name, 'preview', findingId] as const,
   },
   clusterSources: {
     list: () => ['cluster-sources', 'list'] as const,

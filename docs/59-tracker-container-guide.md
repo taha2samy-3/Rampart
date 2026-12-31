@@ -1,0 +1,333 @@
+# 59. How to write a tracker container: the whole API and what it can do
+
+This is for whoever writes a container that connects Rampart to a ticket platform, and for whoever wants to know what such a container can do. It describes what is built. The reasons are in
+D281 and D282 of [16](16-implementation-decisions.md), the plan for the rest in [58](58-plan-ticketing.md), and the older design in [49](49-containerized-ticketing-architecture.md).
+
+The contract is one file: [`pkg/api/tracker/v1/tracker.proto`](../pkg/api/tracker/v1/tracker.proto). When this guide and that file disagree, the file is right.
+
+| Container | Where | What it shows |
+|---|---|---|
+| GitHub | [Rampart-Aspm/github-tracker](https://github.com/Rampart-Aspm/github-tracker) | A complete one, in a repository of its own, with an image, a chart and a test on the real GitHub. **Copy this one.** |
+| Jira Cloud | `examples/jira-tracker` | A screen, a preview, and two pages of its own |
+| In memory | `examples/external-tracker` | The smallest one that works, without a screen |
+
+## 1. Who does what
+
+| | Rampart | The container |
+|---|---|---|
+| The database | Reads and writes it, alone | Has no access. It stores nothing |
+| When a ticket is opened, closed, opened again | Decides | Does it when it is told |
+| Trying again, limits per hour, waiting | Does all of it | Says what went wrong, and how long the platform wants to be left alone |
+| Who may do what, and the audit log | Checks and writes | Knows nothing about the user |
+| The platform: its addresses, fields, errors, accounts | Knows nothing | Knows all of it |
+| The screen | Draws it | Describes it, as data and never as HTML |
+
+A container is called with everything it needs in each call: the settings, the secrets, and the ticket. So one container serves many tenants, and more than one copy of it can run.
+
+## 2. What a container can do
+
+| It can | With | Without it |
+|---|---|---|
+| Say that it is alive, and what it is | `HealthCheck`, `GetMetadata` | It is shown as not ready |
+| Say whether the settings and the token are right | `Check` | Rampart looks for a ticket that does not exist instead |
+| Open a ticket | `CreateIssue` | It is no tracker |
+| Find a ticket again after a lost answer | `FindIssueByLabel` | A second ticket can be opened |
+| Write a comment on a ticket | `Comment` | The ticket is closed or opened again without a word |
+| Close a ticket | `Close` | Tickets stay open |
+| Open a closed ticket again | `Reopen` | A new ticket is opened that names the old one |
+| Say what has a counterpart on the platform: people, teams, applications, severities | `Describe` | It has no screen |
+| List what can be chosen, live | `Lookup` | |
+| Show a ticket before it is opened | `Preview` | |
+| **Add pages of its own to Rampart**, with texts, facts and tables | `Show` | |
+| **Add buttons of its own**, with a question or a form | `Act` | |
+| Read a message that the platform sends | `ParseWebhook` | |
+| Say how tickets are now | `PollStates` | |
+
+A container that does not have a call answers `UNIMPLEMENTED`. In Go, embed `UnimplementedTrackerServiceServer` and that is done for you. A container that was written before the screen keeps
+working.
+
+**Not used yet:** Rampart does not call `ParseWebhook` for a `TicketTracker`, only for an older `Connector`, and does not call `PollStates` at all. What a person changes on the platform does not
+reach Rampart. That is the next part of [58](58-plan-ticketing.md). Write both calls all the same.
+
+It **cannot** send HTML or JavaScript, read findings, change the state of a finding, or write to Rampart's database.
+
+## 3. What comes with every call: `TargetContext`
+
+| Field | Holds |
+|---|---|
+| `config_json` | `spec.config` of the `TicketTracker`, as JSON. Only the container knows what is in it. When it is empty and `defaultProject` is set, it is `{"defaultProject": …}` |
+| `secrets` | `credentials` (from `credentialsSecretRef`), `webhook` (from `webhookSecretRef`), and one for each name under `spec.secrets` |
+| `binding_name` | The name of the `TicketTracker` |
+| `tenant_slug`, `public_url` | Which tenant asks, and the address of Rampart |
+| `account_id`, `accepted_fields` | What `Check` answered, where it was kept |
+
+Check `config_json` in every call, and answer in words for the person who wrote it: `spec.config.repository is required, as owner/name`.
+
+Never log a secret, and never put one in an error: Rampart shows errors to people.
+
+## 4. The calls
+
+### `HealthCheck`, `GetMetadata`
+
+`HealthCheck` answers `SERVING`. It must not ask the platform: it is about the container. Register the standard gRPC health service too, for the probes of Kubernetes.
+
+`GetMetadata` gives `provider`, `display_name`, `version`, `description`, `capabilities`, `config_schema_json` (a JSON Schema of `spec.config`), `declared_secrets` and `example_yaml`. They are
+shown on the Ticketing page.
+
+### `Check`
+
+Signs in and looks whether tickets could be opened. Answer `ok: true`, or an `error`. `account_id` is the account behind the token: Rampart leaves out what this account did itself when the
+platform reports it. Rampart also calls it when a ticket failed, to learn whether it is the ticket's fault or the connection's, so it must be cheap and must not be kept from an earlier answer.
+
+### `CreateIssue`
+
+| Field of `issue` | Holds |
+|---|---|
+| `title`, `description` | The title is one line. The description is a text from a scanner: treat it as untrusted |
+| `severity`, `risk_score`, `risk_band` | |
+| `vulnerability_id`, `notice`, `rule_id`, `scanner_family`, `location_path`, `purl` | What is known. Empty when it is not |
+| `app_name`, `team`, `owner_email` | |
+| `finding_url` | The page in Rampart |
+| `kind` | `finding`, `group` or `attestation` |
+| `occurrence_count` | |
+| `project` | `ticketing.projects`, `ticketing.project` or `defaultProject` |
+| `custom_fields` | Of an older `Connector` only |
+| `idempotency_label` | See section 5 |
+| `mapped` | What was chosen on the platform, by kind: the id that `Lookup` gave |
+
+`mapped` has three cases:
+
+| `mapped["person"]` | Means |
+|---|---|
+| is not there | Nobody decided. The container may look for the account itself, and take it **only when it is certain** |
+| is there and empty | Somebody chose nobody. Assign nobody |
+| has a value | Use it |
+
+The place of a ticket is the first of: `mapped["application"]`, `mapped["team"]`, `project`, the container's own default.
+
+Answer `ticket_id` and `ticket_url`. `ticket_id` comes back in every later call as `ticket_ref`, so it must be enough to find the ticket alone: `SEC-104`, or `owner/name#12` and not `12`.
+
+A ticket without its assignee is better than no ticket. When the platform refuses only the assignee or the priority, leave it out and name the owner in the text.
+
+### `Comment`, `Close`, `Reopen`
+
+They get `ticket_ref`. `Close` has a `reason` in words. Closing a ticket that is closed already must be a success.
+
+### `Describe`
+
+| Field | |
+|---|---|
+| `mappings` | Up to four, of kind `person`, `team`, `application`, `severity`. Another kind is left out. `title` is what it is on the platform (`Project`), `help` is one sentence, `when_empty` says what happens to a ticket when nothing is chosen. `automatic`: what `Lookup` marks as `exact` is taken without anybody choosing it |
+| `place` | Where tickets go, in words |
+| `preview` | `Preview` works |
+| `pages` | Pages of the container's own (section 6) |
+
+It must not ask the platform: the screen must open when the platform is down.
+
+### `Lookup`
+
+| Field | |
+|---|---|
+| `kind` | A kind of mapping, or what a field of an action names in `lookup_kind` |
+| `search` | What a person typed. Empty: the first ones |
+| `for_value` | The value in Rampart that a counterpart is looked for, as an e-mail address |
+| `limit` | How many are wanted |
+
+Each item has the `id` that the platform wants back, a `name`, a `hint` that tells two with one name apart, and `exact`. **`exact` means certain, not likely.** For a person, a certain account gets
+tickets without anybody looking. A name that resembles an address is not certain. Set `more` when there are more than were sent.
+
+### `Preview`
+
+Gets the same `issue` as `CreateIssue` and opens nothing. `fields` say where each value comes from (`because`), and `notes` what a person should know. Use one function for both calls, or the
+preview will one day show something else than what is sent.
+
+### `ParseWebhook`
+
+Gets the `headers` (names in small letters), the `body` as it came, and `webhook_secret`. Check the signature first: `verified: false` with a `reject_reason` when it is wrong, **and when there is
+no secret**. `event_action` is `closed`, `reopened`, `commented`, `risk_accept_requested` or `ignored`. `external_ref` is written exactly as `ticket_id` was. `resolution` is the platform's word.
+Leave `target_state` empty unless the message itself names a state of a finding.
+
+### `PollStates`
+
+One answer for each ticket: `external_status`, `closed`, `resolution`, `updated_at_rfc3339`. A ticket that is gone has the status `missing` and is not `closed`.
+
+## 5. One ticket, once
+
+Rampart writes down that it is about to call before it calls. When the answer is lost, it asks `FindIssueByLabel` with the same `label` before it opens another ticket.
+
+- Keep `idempotency_label` on the ticket, where the platform finds it at once. Many platforms know a new ticket only some seconds later, their search later still, so read the newest tickets first. Rampart asks again after one minute at the soonest.
+- The ticket can be in any project that was chosen. They are in `places`.
+- An answer that did not come is an **error**, never `found: false`. A false "no" opens a second ticket.
+- A label for each ticket fills the platform's list of labels where labels are shared, as on GitHub. A line in the text does the same job there.
+
+The label has letters, digits and `-`, and at most 50 characters today: `rampart-f-` and 32 characters for a finding, `rampart-test-` and a UUID for a test.
+
+## 6. A page of the container's own
+
+This is how a container adds a feature that Rampart does not know. Neither Rampart nor its web app is changed for it.
+
+1. `Describe` names the page: `id`, `title`, and a `help` of one sentence. It becomes a tab.
+2. `Show` answers with **blocks**. A block holds a text, facts, a table, or more than one of them.
+3. `Show` also names the **buttons**. One with `on_row` belongs to the rows that name it in `actions`.
+4. `Act` gets the page, the button, the row and the values, and answers with one sentence and a link. The page is read again after it.
+
+```go
+func (s *server) Show(ctx context.Context, req *trackerv1.ShowRequest) (*trackerv1.ShowResponse, error) {
+	return &trackerv1.ShowResponse{
+		Blocks: []*trackerv1.PageBlock{{Table: &trackerv1.PageTable{
+			Columns: []string{"Run", "Result"},
+			Rows: []*trackerv1.PageRow{{Id: "12", Actions: []string{"rerun"}, Cells: []*trackerv1.PageCell{
+				{Text: "CI #12", Link: "https://ci.example.com/12"}, {Text: "Failed", Tone: "bad"}}}},
+			Empty: "Nothing has run yet.",
+		}}},
+		Actions: []*trackerv1.PageAction{{Id: "rerun", Title: "Run again", OnRow: true, Confirm: "Run every job again?"}},
+	}, nil
+}
+
+func (s *server) Act(ctx context.Context, req *trackerv1.ActRequest) (*trackerv1.ActResponse, error) {
+	if req.GetAction() != "rerun" || !s.isOurs(req.GetRow()) {
+		return &trackerv1.ActResponse{Error: &trackerv1.TrackerCallError{HttpStatus: 400, Fatal: true, Message: "this run is not ours"}}, nil
+	}
+	return &trackerv1.ActResponse{Message: "The run starts again."}, nil
+}
+```
+
+**A button** has a `title` that says what it does, a `help`, a `confirm` that is asked first, and `fields` that are a small form:
+
+| `kind` of a field | Is | Sends |
+|---|---|---|
+| `text`, `long_text`, `number` | An input | The text |
+| `yes_no` | A box to tick | `true` or `false` |
+| `choice` | One of `choices` | Its id |
+| `lookup` | Searched with `Lookup`, kind `lookup_kind` | The id that `Lookup` gave |
+
+`required` and `value` (what stands in it at first) work for each. A cell has a `tone`: `good`, `warning`, `bad` or nothing.
+
+**Check everything in `Act` again.** What comes from a browser may be old, or not come from your page. Touch only what belongs to Rampart: the projects in `places` and your own default, and tickets
+that Rampart opened. Rampart checks who may press a button, limits the size, and writes each press to the audit log, with the names of the values and not the values.
+
+### Limits
+
+| | At most | What happens to more |
+|---|---|---|
+| Ids of pages, buttons, fields, kinds of lookup | 40: small letters, digits, `-`, `_` | It is left out |
+| Pages | 8 | Cut |
+| Blocks on a page, facts in a block | 20, 40 | Cut |
+| Columns, rows | 10, 200 | Cut, and the page says that there are more rows |
+| Buttons of a page | 20 | Cut |
+| Fields of a button | 20 | The button is left out. So is one with a field that Rampart cannot draw |
+| A title, help, fact or cell | 400 characters, one line | Cut |
+| A text of a block | 4,000 characters, lines are kept | Cut |
+| Items of a `Lookup` | 100, each id up to 320 | Cut |
+| Text of a preview | 20,000 characters, 60 fields, 60 notes | Cut |
+| Values sent to `Act` | 40, each 4,000 characters | Refused |
+| A row's id | 320 | Refused when its button is pressed |
+| A link | `http` or `https` | It is shown without the link |
+| Time for a screen, a page or a button | 25 seconds, whatever `timeoutSeconds` says | An error. For a button it says that it may have been done |
+
+## 7. Errors
+
+Do not answer with a gRPC error for something the platform said. Answer normally, with `error` set:
+
+| Field | |
+|---|---|
+| `http_status` | The platform's |
+| `message` | For a person: what was refused and why. No secret, no HTML page |
+| `scope` | `tracker`: every ticket would fail in the same way. `ticket`: only this one. Empty: you do not know |
+| `retry_after_seconds` | How long the platform asked to wait |
+| `fatal` | Trying again cannot help. It counts only when `http_status` is empty |
+
+What Rampart does with it:
+
+| Answer | What happens |
+|---|---|
+| 429, or `retry_after_seconds` | The whole tracker waits that long, at most a day. No ticket loses a try |
+| `scope: tracker` | The tracker is paused, and a person is told. It is tried again after 5 minutes, then less and less often, at least every hour. No ticket loses a try. A change of the settings or the secret tries it at once |
+| `scope: ticket`, 400, 422 | This ticket failed. With 400, 401, 403, 404 or 422 it is given up |
+| No scope | Rampart calls `Check`. When that works, it is the ticket's fault |
+| 5xx, or no answer | The ticket is tried again later, up to 8 times, the wait doubling up to 6 hours. When `Check` fails too, the tracker waits and no ticket loses a try |
+
+Where each team or application has its own project, a project that is refused is about its own tickets: say `ticket`. A refused token is always `tracker`.
+
+## 8. Installing one
+
+```yaml
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterExternalTracker          # for every tenant. ExternalTracker: for one, in its namespace
+metadata:
+  name: github
+spec:
+  protocol: grpc                      # http is refused
+  service: {name: github-tracker, namespace: tools, port: 50051}
+  timeoutSeconds: 30                  # at most 300
+  tls: {insecure: true}               # the service speaks plain gRPC. Left out, Rampart uses TLS
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: TicketTracker
+metadata:
+  name: tickets
+  namespace: acme
+spec:
+  trackerRef: {scope: cluster, name: github}
+  config:                             # the container's own settings
+    repository: acme/security
+  credentialsSecretRef: {name: github, key: token}
+  secrets:                            # more secrets, by the name the container knows
+    privateKey: {name: github-app, key: private-key.pem}
+  ticketing:
+    onCritical: true
+    minBand: high
+    projects: {shop: acme/shop}       # an application to a place. It counts before the screen
+  mappings:                           # these count before the screen too, and are locked there
+    people: {robin@example.com: robin}
+    teams: {payments: acme/payments}
+    severities: {critical: "severity: critical"}
+```
+
+- **TLS is the default for a tracker**, because the token goes through this connection. A service without TLS needs `insecure: true`, and should then stay inside the cluster behind a network
+  policy. A private certificate authority (`caSecretRef`) and `auth.secretRef` are refused: they are not built.
+- An `ExternalTracker` may name only a Service in its **own namespace**. Only a `ClusterExternalTracker` may use `endpoint`.
+- A message may have 64 MiB.
+
+## 9. The same from outside: the REST API
+
+The web app uses these. All of them need the permission `integrations.manage`. The full description is in the OpenAPI file that the server gives (`internal/query/openapi.json`).
+
+| Call | Does | Body |
+|---|---|---|
+| `GET /api/v1/ticket-trackers` | The trackers of the tenant, and how each does | |
+| `POST /api/v1/ticket-trackers/retry` | Tries a paused tracker now | `{"connector": "tickets"}` |
+| `GET /api/v1/ticket-trackers/{name}/screen` | What the container describes, with Rampart's values and what was chosen. `supported: false`: it has no screen | |
+| `GET /api/v1/ticket-trackers/{name}/lookup?kind=&search=` | What can be chosen, live | |
+| `POST /api/v1/ticket-trackers/{name}/suggestions` | What fits up to 25 values. It changes nothing; it is a POST because addresses do not belong in a log | `{"kind": "person", "values": ["robin@example.com"]}` |
+| `PUT /api/v1/ticket-trackers/{name}/mappings` | Stores a choice. `target: ""` chooses nobody, `target: null` takes the decision back. 409: the resource names it | `{"kind", "source", "target", "target_name"}` |
+| `POST /api/v1/ticket-trackers/{name}/preview` | The ticket of a finding, without opening it | `{"finding_id"}` |
+| `POST /api/v1/ticket-trackers/{name}/test-ticket` | Opens a ticket that says it is a test, and closes it | `{"finding_id"}` |
+| `GET /api/v1/ticket-trackers/{name}/pages/{page}` | A page of the container's own | |
+| `POST /api/v1/ticket-trackers/{name}/pages/{page}/actions/{action}` | Presses a button | `{"row", "values": {"name": "value"}}` |
+
+| Status | Means |
+|---|---|
+| 404 | No tracker of this tenant has this name |
+| 501 | The container does not have this call |
+| 502 | The platform or the container refused. The text says why |
+| 504 | No answer in time. After a button: look before you press it again |
+
+A choice, a test ticket and a button are written to the audit log.
+
+## 10. Before you publish one
+
+Test it against a stand-in for the platform that keeps tickets, and look at what is there afterwards rather than at what was sent. These went wrong in real containers:
+
+- [ ] A lost answer, then `FindIssueByLabel` a minute later: one ticket and not two. Try it on the real platform: a stand-in knows a ticket at once.
+- [ ] A platform that does not answer `FindIssueByLabel`: an error, not `found: false`.
+- [ ] 401, 403, 404, 429 with and without a time, 500, and no answer: the right `scope` and wait.
+- [ ] A redirect. Go turns a redirected `PATCH` into a `GET`: a success that closes nothing. The token must not follow to another host.
+- [ ] An address with no account, two accounts, or a hidden one: nobody is assigned by a guess.
+- [ ] `@name` in a scanner's text: on some platforms it writes to a stranger.
+- [ ] A title of 300 characters, a description of 100,000, control characters.
+- [ ] A project that others can read: vulnerabilities do not belong in public.
+- [ ] `Act` with a row, a project or a ticket that is not yours: refused, and nothing is sent.
+- [ ] A webhook without a signature, with a wrong one, and without a secret in Rampart: refused.
+- [ ] A `TicketTracker` that the CRD accepts: a key it does not know is dropped without a word.
+- [ ] Once with a real account.

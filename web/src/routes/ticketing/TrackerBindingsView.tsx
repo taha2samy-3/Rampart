@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { listConnectors, listTicketTrackers, qk, toProblem } from '@/api';
 import type { ConnectorSummary } from '@/api/types';
+import { useAccess } from '@/app/useAccess';
 import { Button, EmptyState, ProblemMessage, Spinner, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { ConnectorCatalogueDialog } from '@/features/connectors/ConnectorCatalogueDialog';
 
@@ -22,9 +24,22 @@ function bindingTarget(t: TFunction, c: ConnectorSummary): string {
   return c.type === 'externalTracker' && ext?.trackerRef?.name ? target(t, ext.trackerRef.name, ext.defaultProject) : c.type;
 }
 
+/** The way to the screen of the tracker, for those who may set it up. */
+function TrackerName({ name, link }: { name: string; link: boolean }) {
+  const { t } = useTranslation();
+  if (!link) return <>{name}</>;
+  return (
+    <>
+      <span className="block break-words">{name}</span>
+      <Link to="/ticketing/$name" params={{ name }} className="text-14 font-normal" aria-label={t('ticketing.screen.openFor', { name })}>{t('ticketing.screen.go')}</Link>
+    </>
+  );
+}
+
 export function TrackerBindingsView() {
   const { t } = useTranslation();
   const [showCatalogue, setShowCatalogue] = useState(false);
+  const mayManage = useAccess().can(undefined, 'integrations.manage');
 
   const ttQuery = useQuery({
     queryKey: qk.tickets.trackers(),
@@ -93,7 +108,7 @@ export function TrackerBindingsView() {
               const msg = ready?.message;
               return (
                 <Tr key={`tt:${tt.namespace ?? ''}:${tt.name}`}>
-                  <Td className="font-medium text-ink">{tt.name}</Td>
+                  <Td className="font-medium text-ink"><TrackerName name={tt.name} link={mayManage} /></Td>
                   <Td>{target(t, tt.spec.trackerRef.name, tt.spec.defaultProject)}</Td>
                   <Td className="text-14 text-ink-2">{t('ticketing.direction.outbound')}</Td>
                   <Td className="text-14">
@@ -115,7 +130,7 @@ export function TrackerBindingsView() {
               const connMsg = cond?.message;
               return (
                 <Tr key={c.name}>
-                  <Td className="font-medium text-ink">{c.name}</Td>
+                  <Td className="font-medium text-ink"><TrackerName name={c.name} link={mayManage && c.type === 'externalTracker'} /></Td>
                   <Td>{bindingTarget(t, c)}</Td>
                   <Td className="text-14 text-ink-2">{t(`ticketing.direction.${c.direction}`, { defaultValue: c.direction })}</Td>
                   <Td className="text-14">

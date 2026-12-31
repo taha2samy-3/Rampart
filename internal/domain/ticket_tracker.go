@@ -31,6 +31,7 @@ type TicketTrackerSpec struct {
 	Config               json.RawMessage           `json:"config,omitempty"`
 	Ticketing            *ConnectorTicketingPolicy `json:"ticketing,omitempty"`
 	TwoWaySync           *TicketTrackerTwoWaySync  `json:"twoWaySync,omitempty"`
+	Mappings             *TicketMappings           `json:"mappings,omitempty"`
 }
 
 // TicketTracker is a persisted tenant TicketTracker resource.
@@ -87,6 +88,15 @@ func ParseTicketTrackerSpec(raw []byte, namespace string) (TicketTrackerSpec, er
 	if s.Ticketing != nil {
 		if err := validateTicketingPolicy(s.Ticketing); err != nil {
 			return s, err
+		}
+	}
+	if m := s.Mappings; m != nil {
+		for kind, values := range map[string]map[string]string{MapPerson: m.People, MapTeam: m.Teams, MapSeverity: m.Severities} {
+			for source, target := range values {
+				if err := CheckMapping(TrackerMapping{Kind: kind, Source: MappingKey(kind, source), Target: target}); err != nil {
+					return s, fmt.Errorf("mappings: %s %q: %w", kind, source, err)
+				}
+			}
 		}
 	}
 	if s.TwoWaySync != nil && strings.TrimSpace(s.TwoWaySync.WebhookURL) != "" {

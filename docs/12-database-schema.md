@@ -118,6 +118,7 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | Backfill `location.package.purl_base` in `occurrence` and `finding`, and populate `finding.purl_base` from `location.package.purl` (114) | D269 |
 > | `package_latest.latest_commit`; `package_version_published.resolved_tag`, `compare_status`, `behind_by`, `compared_against` for GitHub Action commit SHA resolution (115) | D270 |
 > | `tracker_state`: how each tracker of a tenant does, and which one opens tickets; `ticket.sync_for`, `sync_attempts`, `sync_next_at`, `sync_error`, `sync_told`, `sync_called`, `sync_given_up`, `held`: what Rampart is trying to do to a ticket; `action_ledger.called_at`, `finding_group.ticket_called_at` (116) | D281 |
+> | `tracker_mapping`: what on a platform stands for a person, a team, an application or a severity, as it was chosen on the screen of a tracker (117) | D282 |
 >
 > From schema version 6 on, each decision in 16 names its migration; `internal/store/migrations` is the DDL.
 

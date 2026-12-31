@@ -28,7 +28,9 @@ type GrpcTracker struct {
 	publicURL      string
 	tenantSlug     string
 	acceptedFields []string
-	shared         bool // client is kept by a TrackerConnections cache, which closes it
+	mappings       map[string]map[string]string // by kind and value of Rampart: what was chosen on the platform (D282)
+	named          []domain.TrackerMapping      // those of the resource
+	shared         bool                         // client is kept by a TrackerConnections cache, which closes it
 }
 
 // NewGrpcTracker constructs a GrpcTracker wrapping an already dialed gRPC client.
@@ -119,6 +121,7 @@ func (g *GrpcTracker) Fingerprint() string {
 	enc := json.NewEncoder(h) // the keys of a map are sorted
 	_ = enc.Encode(g.cfg)
 	_ = enc.Encode(g.policy)
+	_ = enc.Encode(g.mappings)
 	_ = enc.Encode(g.secrets)
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -197,6 +200,9 @@ func (g *GrpcTracker) issuePayload(f *domain.Finding, appName, label string) *tr
 		IdempotencyLabel: label,
 		CustomFields:     customFields,
 		OccurrenceCount:  int32(f.OccurrenceCount),
+		Mapped:           g.mapped(f, appName),
+		OwnerEmail:       ownerEmail(f.Owner),
+		Team:             f.Team,
 	}
 }
 
@@ -256,7 +262,7 @@ func (g *GrpcTracker) CreateIssueAs(ctx context.Context, f *domain.Finding, appN
 
 // FindIssueByLabel queries the upstream tracker for an existing issue carrying Rampart's idempotency label.
 func (g *GrpcTracker) FindIssueByLabel(ctx context.Context, label string) (string, string, error) {
-	resp, err := g.client.FindIssueByLabel(ctx, g.targetContext(), label)
+	resp, err := g.client.FindIssueByLabel(ctx, g.targetContext(), label, g.places())
 	if err != nil {
 		return "", "", SanitizeError(err)
 	}

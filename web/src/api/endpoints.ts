@@ -1,6 +1,6 @@
-import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
+import { del, get, patch, post, put, ProblemError, setCsrfToken } from './client';
 import type { AccessTokens, SignIns, GateVerdict, Ownership, TeamCount, RiskHistory, TenantCharts, AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, CatalogInfo, Codeowners, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TriageBody, TriageResult, BulkBody, BulkResult, Person, VulnerabilitySummary, VulnerabilityMatrix, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
-  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, PackageVersions, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, TrackerState, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList, VEXImportReport,
+  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, PackageVersions, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, TrackerState, TrackerScreen, TrackerChoice, TrackerSuggestion, MappingKind, TicketPreview, TestTicket, PageContent, PageResult, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList, VEXImportReport,
 } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
@@ -474,6 +474,26 @@ export const retryTicketTracker = (connector: string) => post<void>('/api/v1/tic
 
 /** Tickets that were left behind before Rampart followed them: follow them from now on, or leave them as they are. */
 export const decideHeldTickets = (connector: string, follow: boolean) => post<{ tickets: number }>('/api/v1/ticket-trackers/held', { connector, follow });
+
+// --- The screen of a tracker (D282) ---
+const trackerPath = (name: string, what: string) => `/api/v1/ticket-trackers/${encodeURIComponent(name)}/${what}`;
+export const getTrackerScreen = (name: string, signal?: AbortSignal) => get<TrackerScreen>(trackerPath(name, 'screen'), { signal });
+/** What can be chosen on the platform, asked live. */
+export const lookupTrackerChoices = (name: string, kind: string, search: string, signal?: AbortSignal) =>
+  get<{ choices: TrackerChoice[]; more: boolean }>(trackerPath(name, 'lookup'), { query: { kind, search: search || undefined }, signal });
+/** What the platform has for up to 25 values. It changes nothing. */
+export const suggestTrackerChoices = (name: string, kind: MappingKind, values: string[]) =>
+  post<{ items: TrackerSuggestion[] }>(trackerPath(name, 'suggestions'), { kind, values }).then((r) => r.items);
+/** `target` null takes the choice back, and empty chooses none. */
+export const setTrackerMapping = (name: string, m: { kind: MappingKind; source: string; target: string | null; target_name?: string }) =>
+  put<void>(trackerPath(name, 'mappings'), m);
+export const previewTicket = (name: string, findingId: string) => post<TicketPreview>(trackerPath(name, 'preview'), { finding_id: findingId });
+/** A page that only this container has, as it is now. */
+export const getTrackerPage = (name: string, page: string, signal?: AbortSignal) =>
+  get<PageContent>(`/api/v1/ticket-trackers/${encodeURIComponent(name)}/pages/${encodeURIComponent(page)}`, { signal });
+export const pressTrackerAction = (name: string, page: string, action: string, body: { row?: string; values: Record<string, string> }) =>
+  post<PageResult>(`/api/v1/ticket-trackers/${encodeURIComponent(name)}/pages/${encodeURIComponent(page)}/actions/${encodeURIComponent(action)}`, body);
+export const sendTestTicket = (name: string, findingId: string) => post<TestTicket>(trackerPath(name, 'test-ticket'), { finding_id: findingId });
 
 /** Connectors as resources (D82), each with the catalogue's kind (docs/50). No fallback list: what is shown exists. */
 export const listConnectors = (signal?: AbortSignal) =>

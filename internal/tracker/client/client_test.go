@@ -149,7 +149,7 @@ func TestTrackerClient_FullContractAndProbe(t *testing.T) {
 		t.Fatalf("CreateIssue: %+v err=%v", cr, err)
 	}
 
-	found, err := c.FindIssueByLabel(ctx, target, "rampart-finding-f-1")
+	found, err := c.FindIssueByLabel(ctx, target, "rampart-finding-f-1", nil)
 	if err != nil || !found.GetFound() || found.GetTicketId() != "SEC-42" {
 		t.Fatalf("FindIssueByLabel: %+v err=%v", found, err)
 	}

@@ -306,6 +306,14 @@ This table is written by `hack/docs-index.py` from `internal/query/openapi.json`
 | `GET /ticket-trackers` | Returns TicketTracker bindings for the caller's tenant, and how each tracker does |
 | `POST /ticket-trackers/held` | Follow the tickets that were left behind before Rampart followed them, or leave them as they are (administrator) |
 | `POST /ticket-trackers/retry` | Try a paused tracker and its failed tickets again in the next pass (administrator) |
+| `GET /ticket-trackers/{name}/lookup` | What can be chosen on the platform for one kind of mapping, asked live (administrator) |
+| `PUT /ticket-trackers/{name}/mappings` | Choose the counterpart of a value of Rampart on the platform, choose none with an empty target, or take the choice back with null (administrator) |
+| `GET /ticket-trackers/{name}/pages/{page}` | A page that only this container has, as it describes it now (administrator) |
+| `POST /ticket-trackers/{name}/pages/{page}/actions/{action}` | Do what a button of such a page says; it is written to the audit log (administrator) |
+| `POST /ticket-trackers/{name}/preview` | The ticket of a finding as the platform would get it; nothing is opened (administrator) |
+| `GET /ticket-trackers/{name}/screen` | The screen that the container of a tracker describes, with what was chosen on it (administrator) |
+| `POST /ticket-trackers/{name}/suggestions` | What the platform has for up to 25 values of Rampart; changes nothing (administrator) |
+| `POST /ticket-trackers/{name}/test-ticket` | Open a ticket marked as a test for a finding, and close it (administrator) |
 | `GET /tickets` | Returns opened tickets and pending/failed outbox entries |
 | `POST /tickets/{id}/retry` | Put a failed ticket outbox entry back to reserved (administrator) |
 | `GET /tokens` | The API tokens that are good now: your own, or everybody's for an administrator (D268). Never the token or its hash |

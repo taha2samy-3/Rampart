@@ -1,6 +1,6 @@
 # 49. Containerized Ticketing Architecture & Standalone `/ticketing` Workspace
 
-> **What happens to a ticket after it is opened** is in [58](58-plan-ticketing.md) and D281, not here.
+> **What happens to a ticket after it is opened** is in [58](58-plan-ticketing.md) and D281, not here. **How to write a container** is in [59](59-tracker-container-guide.md).
 >
 > **Checked 2026-12-04 (docs/51 step 4.5).** Built: the contract, the gRPC client and `GrpcTracker`, the two tracker CRDs (migration 57), the test endpoint, inbound webhooks handed to the container, and the `/ticketing` page. Not built: the `TicketTracker` CRD and `ticket_tracker` table, outbox retry actions, and slice 6 (Jira and GitHub as containers; the built-in trackers are still in the core). Since D152: TLS by default, `caSecretRef`/`auth.secretRef` refused, a namespaced tracker names a Service only in its own namespace, one cached connection per tracker; since migration 63 the queue follows the live stream. The contract's return (against D96) is recorded in D152.
 
@@ -32,12 +32,19 @@ This architecture follows Rampart's **Zero-Builtin & Container Microservice** mo
 | `GetMetadata` | Provider slug, version, capabilities, `config_schema` JSON, declared secrets | `AnalyzerService.GetMetadata` |
 | `Check` | Verifies tenant config & credentials; returns `account_id` (D70 B6) & `accepted_fields` (D87) | `DetailedChecker.CheckDetailed` |
 | `CreateIssue` | Opens an issue using pre-resolved `project`, `finding_url`, `idempotency_label`, and typed `custom_fields` | `domain.Tracker.CreateIssue` |
-| `FindIssueByLabel` | Idempotent lookup during retries after transient failures (D70 B2) | `domain.Tracker.FindIssueByLabel` |
+| `FindIssueByLabel` | Idempotent lookup during retries after transient failures (D70 B2). `places` are the projects that were chosen for teams and applications: the ticket can be there | `domain.Tracker.FindIssueByLabel` |
 | `Comment` | Posts updates on an existing ticket | `domain.Tracker.Comment` |
 | `Close` | Closes a ticket when finding resolves / attestation renews | `domain.Tracker.Close` |
 | `Reopen` | Opens a closed ticket again when its finding comes back (D281). A container without it gets a new ticket to make | `domain.TicketReopener` |
+| `Describe` | The screen of the platform: what can be mapped, with its title and help, where tickets go, and whether a ticket can be shown before it is opened (D282). A container without it has no screen and works as before | `domain.ScreenTracker` |
+| `Lookup` | What can be chosen on the platform for one kind of mapping: people, projects, priorities, each with the id it wants back. `exact` marks what is certain | `domain.ScreenTracker` |
+| `Preview` | The ticket of an issue as the platform would get it. Nothing is opened | `domain.ScreenTracker` |
+| `Show` | What is on a page that only this container has, which `Describe` named in `pages` (D282) | `domain.ScreenTracker` |
+| `Act` | Does what a button of such a page says | `domain.ScreenTracker` |
 | `ParseWebhook` | Verifies vendor HMAC signature and translates vendor payload into canonical decision event | `InboundWebhookHandler` |
 | `PollStates` | Optional status sync for trackers without webhook support | `syncInterval` polling |
+
+How to write a container, with every field, limit and error, is in [59](59-tracker-container-guide.md).
 
 ### Core-Side Guardrails Preserved Across the Boundary
 * **Error Classification & Sanitization**: Containers return structured `TrackerCallError` (`http_status`, `fatal`, `sanitized_message`) so core continues to apply `domain.IsFatalTrackerError` (4xx flips binding `Connected=False`; 5xx retries) and `SanitizeTrackerError` without exposing secrets or raw vulnerability bodies.

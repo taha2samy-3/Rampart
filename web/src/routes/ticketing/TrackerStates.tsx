@@ -7,10 +7,10 @@ import { Button } from '@/components';
 import { IconPause, IconWarning } from '@/components/icons';
 import { absoluteDateTime } from '@/lib/format';
 
-/** What needs a person before tickets go on: a tracker that does not work, and older tickets that somebody has to decide about (D281). */
-export function TrackerStates() {
+/** What needs a person before tickets go on: a tracker that does not work, and older tickets that somebody has to decide about (D281). `only`: of one tracker. */
+export function TrackerStates({ only }: { only?: string }) {
   const q = useQuery({ queryKey: qk.tickets.trackers(), queryFn: ({ signal }) => listTicketTrackers(signal) });
-  const states = q.data?.states ?? [];
+  const states = (q.data?.states ?? []).filter((s) => only === undefined || s.connector === only);
   const troubled = states.filter((s) => s.health.state !== 'working');
   const held = states.filter((s) => s.held > 0);
   if (troubled.length + held.length === 0) return null;

@@ -120,14 +120,7 @@ func (r *DefaultTrackerResolver) ResolveTracker(ctx context.Context, tenantID uu
 		return nil, nil
 	}
 
-	slug := ""
-	if ts, ok := r.store.(interface {
-		GetTenant(ctx context.Context, id uuid.UUID) (*domain.Tenant, error)
-	}); ok {
-		if t, terr := ts.GetTenant(ctx, tenantID); terr == nil && t != nil {
-			slug = t.Slug
-		}
-	}
+	slug := r.tenantSlug(ctx, tenantID)
 
 	if tts, ok := r.store.(domain.TicketTrackerStore); ok {
 		if ttList, err := tts.ListTicketTrackers(ctx, tenantID); err == nil {
@@ -215,6 +208,18 @@ func (r *DefaultTrackerResolver) ResolveTracker(ctx context.Context, tenantID uu
 	return nil, nil
 }
 
+// tenantSlug is the name of the tenant in links, or empty.
+func (r *DefaultTrackerResolver) tenantSlug(ctx context.Context, tenantID uuid.UUID) string {
+	if ts, ok := r.store.(interface {
+		GetTenant(ctx context.Context, id uuid.UUID) (*domain.Tenant, error)
+	}); ok {
+		if t, err := ts.GetTenant(ctx, tenantID); err == nil && t != nil {
+			return t.Slug
+		}
+	}
+	return ""
+}
+
 func (r *DefaultTrackerResolver) resolveTicketTracker(ctx context.Context, tenantID uuid.UUID, slug string, tt domain.TicketTracker) (Tracker, error) {
 	cfg := domain.ExternalTrackerConnectorConfig{
 		TrackerRef:       tt.Spec.TrackerRef,
@@ -252,7 +257,7 @@ func (r *DefaultTrackerResolver) resolveTicketTracker(ctx context.Context, tenan
 			return nil, err
 		}
 	}
-	return r.dialExternalTracker(ctx, tenantID, slug, "ticketTracker", tt.Name, cfg, secrets, tt.Status.AcceptedFields, tt.Spec.Ticketing)
+	return r.dialExternalTracker(ctx, tenantID, slug, "ticketTracker", tt.Name, cfg, secrets, tt.Status.AcceptedFields, tt.Spec.Ticketing, tt.Spec.Mappings)
 }
 
 func (r *DefaultTrackerResolver) resolveExternalTracker(ctx context.Context, tenantID uuid.UUID, slug string, conn domain.Connector) (Tracker, error) {
@@ -271,7 +276,7 @@ func (r *DefaultTrackerResolver) resolveExternalTracker(ctx context.Context, ten
 		}
 		secrets[secName] = string(b)
 	}
-	return r.dialExternalTracker(ctx, tenantID, slug, "connector", conn.Name, cfg, secrets, conn.Status.AcceptedFields, conn.Spec.Ticketing)
+	return r.dialExternalTracker(ctx, tenantID, slug, "connector", conn.Name, cfg, secrets, conn.Status.AcceptedFields, conn.Spec.Ticketing, nil)
 }
 
 func (r *DefaultTrackerResolver) dialExternalTracker(
@@ -282,6 +287,7 @@ func (r *DefaultTrackerResolver) dialExternalTracker(
 	secrets map[string]string,
 	acceptedFields []string,
 	ticketing *domain.ConnectorTicketingPolicy,
+	named *domain.TicketMappings,
 ) (Tracker, error) {
 	ts, ok := r.store.(domain.TrackerStore)
 	if !ok {
@@ -332,5 +338,13 @@ func (r *DefaultTrackerResolver) dialExternalTracker(
 	if ticketing != nil {
 		t.SetTicketingPolicy(*ticketing)
 	}
+	var chosen []domain.TrackerMapping
+	if ms, ok := r.store.(domain.TrackerMappings); ok {
+		// Without them a ticket could go to the wrong project or person, so the tracker is not used until they can be read.
+		if chosen, err = ms.ListTrackerMappings(ctx, tenantID, name); err != nil {
+			return nil, fmt.Errorf("%s %q: reading what was chosen on its screen: %w", kindLabel, name, err)
+		}
+	}
+	t.setMappings(named, chosen)
 	return t, nil
 }

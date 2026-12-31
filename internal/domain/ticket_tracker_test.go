@@ -46,3 +46,20 @@ func TestParseTicketTrackerSpec(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTicketTrackerSpec_Mappings(t *testing.T) {
+	parse := func(m string) error {
+		_, err := ParseTicketTrackerSpec([]byte(`{"trackerRef":{"name":"jira"},"mappings":`+m+`}`), "acme-ns")
+		return err
+	}
+	for _, ok := range []string{`{}`, `{"people":{"Sam@acme.example":"acc"},"teams":{"payments":"PAY"},"severities":{"CRITICAL":"1","low":"4"}}`, `{"people":{"sam@acme.example":""}}`} {
+		if err := parse(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`{"severities":{"urgent":"1"}}`, `{"severities":{"info":"1"}}`, `{"teams":{" ":"PAY"}}`, `{"teams":{"a":"x\ny"}}`} {
+		if err := parse(bad); err == nil {
+			t.Errorf("%s is accepted", bad)
+		}
+	}
+}

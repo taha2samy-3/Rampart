@@ -23,6 +23,7 @@ import { useApp } from './session';
 import { Shell } from './Shell';
 import { FINDING_TABS, type FindingTab } from '@/routes/findings/tabs';
 import { VULNERABILITY_TABS, type VulnerabilityTab } from '@/routes/vulnerabilities/tabs';
+import type { TrackerSearch } from '@/routes/ticketing/TrackerRoute';
 
 const ApplicationRoute = lazy(() => import('@/routes/applications/ApplicationRoute').then((m) => ({ default: m.ApplicationRoute })));
 const ApplicationsRoute = lazy(() => import('@/routes/applications/ApplicationsRoute').then((m) => ({ default: m.ApplicationsRoute })));
@@ -32,6 +33,7 @@ const IngestionRoute = lazy(() => import('@/routes/ingestion/IngestionRoute').th
 const AboutRoute = lazy(() => import('@/routes/about/AboutRoute').then((m) => ({ default: m.AboutRoute })));
 const FeedsRoute = lazy(() => import('@/routes/feeds/FeedsRoute').then((m) => ({ default: m.FeedsRoute })));
 const JobsRoute = lazy(() => import('@/routes/jobs/JobsRoute').then((m) => ({ default: m.JobsRoute })));
+const TrackerRoute = lazy(() => import('@/routes/ticketing/TrackerRoute').then((m) => ({ default: m.TrackerRoute })));
 const TicketingRoute = lazy(() => import('@/routes/ticketing/TicketingRoute').then((m) => ({ default: m.TicketingRoute })));
 const NotifiersRoute = lazy(() => import('@/routes/notifiers/NotifiersRoute').then((m) => ({ default: m.NotifiersRoute })));
 const InventoryRoute = lazy(() => import('@/routes/inventory/InventoryRoute').then((m) => ({ default: m.InventoryRoute })));
@@ -243,6 +245,19 @@ const ticketingRoute = createRoute({
     return <TicketingRoute search={ticketingRoute.useSearch()} />;
   },
 });
+const trackerRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/ticketing/$name',
+  validateSearch: (s: Record<string, unknown>): TrackerSearch => ({
+    tab: s.tab === 'try' ? 'try' : undefined,
+    kind: ['person', 'team', 'application', 'severity'].includes(s.kind as string) ? (s.kind as TrackerSearch['kind']) : undefined,
+    page: typeof s.page === 'string' ? s.page : undefined,
+  }),
+  component: function Tracker() {
+    const { name } = trackerRoute.useParams();
+    return <TrackerRoute key={name} name={name} search={trackerRoute.useSearch()} />;
+  },
+});
 const notifiersRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifiers', component: NotifiersRoute });
 const identityProvidersRoute = createRoute({ getParentRoute: () => appRoute, path: '/identity-providers', component: IdentityProvidersRoute });
 // /integrations was retired (docs/50): its notifiers moved to /notifiers, its parser packages to /parsers and its
@@ -299,6 +314,7 @@ const routeTree = rootRoute.addChildren([
     feedsRoute,
     jobsRoute,
     ticketingRoute,
+    trackerRoute,
     notifiersRoute,
     identityProvidersRoute,
     integrationsRedirect,

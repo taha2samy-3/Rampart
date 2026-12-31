@@ -146,7 +146,7 @@ func (s *Server) GetMetadata(context.Context, *trackerv1.GetMetadataRequest) (*t
 		DisplayName:      "Jira Cloud / Data Center",
 		Version:          "1.0.0",
 		Description:      "Containerized Jira issue tracker implementing Rampart TrackerService.",
-		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "reopen", "two_way_webhook"},
+		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "reopen", "two_way_webhook", "screen"},
 		ConfigSchemaJson: `{"type":"object","required":["url","defaultProject"],"properties":{"url":{"type":"string"},"defaultProject":{"type":"string"},"issueType":{"type":"string"},"closeStatus":{"type":"string"}}}`,
 		DeclaredSecrets: []*trackerv1.SecretDeclaration{
 			{Name: "token", Holds: "Jira API token (email:token for Basic or PAT for Bearer)", Purpose: "authenticates Jira REST API calls", Required: true},
@@ -180,41 +180,14 @@ func (s *Server) CreateIssue(ctx context.Context, req *trackerv1.CreateIssueRequ
 		return &trackerv1.CreateIssueResponse{Error: fatalErr(400, err.Error())}, nil
 	}
 	iss := req.GetIssue()
-	project := iss.GetProject()
-	if project == "" {
-		project = cfg.DefaultProject
+	d, err := s.plan(ctx, cfg, auth, iss, false)
+	if err != nil {
+		return &trackerv1.CreateIssueResponse{Error: errOf(err)}, nil
 	}
-	var labels []string
-	if iss.GetIdempotencyLabel() != "" {
-		labels = append(labels, iss.GetIdempotencyLabel())
+	code, body, err := s.doJSON(ctx, http.MethodPost, cfg.URL+"/rest/api/3/issue", auth, map[string]any{"fields": d.fields(cfg, iss)})
+	if err == nil && d.without(code, body, iss) {
+		code, body, err = s.doJSON(ctx, http.MethodPost, cfg.URL+"/rest/api/3/issue", auth, map[string]any{"fields": d.fields(cfg, iss)})
 	}
-	fields := map[string]any{
-		"project":   map[string]string{"key": project},
-		"summary":   iss.GetTitle(),
-		"issuetype": map[string]string{"name": cfg.IssueType},
-		"labels":    labels,
-		"description": map[string]any{
-			"type": "doc", "version": 1,
-			"content": []any{map[string]any{
-				"type": "paragraph",
-				"content": []any{map[string]any{
-					"type": "text",
-					"text": fmt.Sprintf("%s\nSeverity: %s | Score: %.0f (%s)\n%s", iss.GetDescription(), iss.GetSeverity(), iss.GetRiskScore(), iss.GetRiskBand(), iss.GetFindingUrl()),
-				}},
-			}},
-		},
-	}
-	for _, cf := range iss.GetCustomFields() {
-		switch cf.GetKind() {
-		case "number":
-			fields[cf.GetName()] = cf.GetNumberValue()
-		case "bool":
-			fields[cf.GetName()] = cf.GetBoolValue()
-		default:
-			fields[cf.GetName()] = cf.GetStringValue()
-		}
-	}
-	code, body, err := s.doJSON(ctx, http.MethodPost, cfg.URL+"/rest/api/3/issue", auth, map[string]any{"fields": fields})
 	if err != nil {
 		return &trackerv1.CreateIssueResponse{Error: callErr(err)}, nil
 	}
@@ -271,15 +244,7 @@ func (s *Server) Comment(ctx context.Context, req *trackerv1.CommentRequest) (*t
 	if err != nil {
 		return &trackerv1.CommentResponse{Error: fatalErr(400, err.Error())}, nil
 	}
-	payload := map[string]any{
-		"body": map[string]any{
-			"type": "doc", "version": 1,
-			"content": []any{map[string]any{
-				"type":    "paragraph",
-				"content": []any{map[string]any{"type": "text", "text": req.GetBody()}},
-			}},
-		},
-	}
+	payload := map[string]any{"body": document(req.GetBody())}
 	code, body, err := s.doJSON(ctx, http.MethodPost, cfg.URL+"/rest/api/3/issue/"+url.PathEscape(req.GetTicketRef())+"/comment", auth, payload)
 	if err != nil {
 		return &trackerv1.CommentResponse{Error: callErr(err)}, nil

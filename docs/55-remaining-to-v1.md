@@ -38,7 +38,7 @@ The slices of [49](49-containerized-ticketing-architecture.md) below are there, 
 | 3. CRDs, migration, operator | `ClusterExternalTracker`, `ExternalTracker`, `TicketTracker` CRD, migrations 00057 and 00069 (`ticket_tracker`), TLS by default, own-namespace Service only (D152) | — |
 | 4. APIs and webhooks | `GET /api/v1/trackers`, `/trackers/events`, `POST /trackers/test`, `GET /api/v1/tickets`, `POST /api/v1/tickets/{id}/retry`; inbound webhooks handed to the container | — |
 | 5. `/ticketing` page | three tabs (containers, bindings, queue), live through the stream (migration 00063), Retry button on failed outbox rows | — |
-| 6. Containers and removal | `examples/external-tracker/`, `examples/jira-tracker/`, `examples/github-tracker/` with Dockerfiles, K8s manifests, and `bufconn` parity tests; `JiraTracker` and `GitHubTracker` removed from core | — |
+| 6. Containers and removal | `examples/external-tracker/`, `examples/jira-tracker/` with Dockerfiles, K8s manifests, and `bufconn` parity tests; `JiraTracker` and `GitHubTracker` removed from core. GitHub is a container in its own repository, `Rampart-Aspm/github-tracker` (D283) | — |
 
 ## 4. Dependency-Track parity (docs/54)
 
