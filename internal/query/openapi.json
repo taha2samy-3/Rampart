@@ -1413,6 +1413,38 @@
         "x-schema-from": "handleFindingRunning"
       }
     },
+    "/api/v1/findings/{id}/tickets": {
+      "get": {
+        "summary": "The tickets of a finding, and the one that is still to be opened (D290)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its tickets, the newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingTickets"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "x-schema-from": "handleFindingTickets"
+      }
+    },
     "/api/v1/dedup-policies": {
       "get": {
         "summary": "List the dedup policies of the tenant and of the cluster, which one is used, and how many findings are set aside because another tool reports the same issue (D237)",
@@ -20968,6 +21000,24 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/domain.ScreenPage"
+      },
+      "FindingTickets": {
+        "properties": {
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/TicketSummary"
+            },
+            "type": "array"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/TicketOutboxItem"
+          }
+        },
+        "required": [
+          "tickets"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/query.FindingTickets"
       }
     }
   }

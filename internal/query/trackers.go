@@ -425,6 +425,39 @@ func (a *API) handleListTickets(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleFindingTickets handles GET /api/v1/findings/{id}/tickets: the tickets of one finding and the one still to be opened (D290).
+func (a *API) handleFindingTickets(w http.ResponseWriter, r *http.Request) {
+	tenantID, _, ok := a.requireRole(w, r, domain.PermRead)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		notFound(w, err, "Finding not found")
+		return
+	}
+	if f, _, err := a.store.GetFinding(r.Context(), tenantID, id); err != nil || f == nil {
+		notFound(w, err, "Finding not found")
+		return
+	}
+	res := FindingTickets{Tickets: []domain.TicketSummary{}}
+	if qr, ok := a.store.(domain.TicketQueueReader); ok {
+		tickets, waiting, err := qr.FindingTicketQueue(r.Context(), tenantID, id)
+		if err != nil {
+			problem(w, http.StatusInternalServerError, "internal", "The tickets of the finding could not be read")
+			return
+		}
+		res.Tickets, res.Waiting = append(res.Tickets, tickets...), waiting
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// FindingTickets is the answer of GET /api/v1/findings/{id}/tickets.
+type FindingTickets struct {
+	Tickets []domain.TicketSummary   `json:"tickets"`
+	Waiting *domain.TicketOutboxItem `json:"waiting,omitempty"`
+}
+
 // handleRetryTicket handles POST /api/v1/tickets/{id}/retry (Admin): puts a failed ticket outbox entry back to reserved.
 func (a *API) handleRetryTicket(w http.ResponseWriter, r *http.Request) {
 	tenantID, _, ok := a.requireRole(w, r, domain.PermManageIntegrations)

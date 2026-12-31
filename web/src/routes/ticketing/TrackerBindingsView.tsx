@@ -131,7 +131,9 @@ export function TrackerBindingsView() {
                   <Td>{target(t, tt.spec.trackerRef.name, tt.spec.defaultProject)}</Td>
                   <Td className="text-14 text-ink-2">{t(`ticketing.direction.${direction(tt.name)}`)}</Td>
                   <Td className="text-14">
-                    {statusVal === 'True' ? (
+                    {!tt.enabled ? (
+                      <span className="text-ink-2">{t('ticketing.off')}</span>
+                    ) : statusVal === 'True' ? (
                       t('ticketing.status_ready')
                     ) : statusVal === 'False' ? (
                       <span className="font-medium text-critical">{t('ticketing.notConnected', { reason: ready?.reason || t('ticketing.unknownReason') })}</span>
@@ -153,7 +155,9 @@ export function TrackerBindingsView() {
                   <Td>{bindingTarget(t, c)}</Td>
                   <Td className="text-14 text-ink-2">{t(`ticketing.direction.${direction(c.name, c.direction)}`, { defaultValue: c.direction })}</Td>
                   <Td className="text-14">
-                    {connStatus === 'True' ? (
+                    {!c.enabled ? (
+                      <span className="text-ink-2">{t('ticketing.off')}</span>
+                    ) : connStatus === 'True' ? (
                       t('ticketing.connected')
                     ) : connStatus === 'False' ? (
                       <span className="font-medium text-critical">{t('ticketing.notConnected', { reason: cond?.reason || t('ticketing.unknownReason') })}</span>

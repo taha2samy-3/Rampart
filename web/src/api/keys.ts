@@ -138,6 +138,7 @@ export const qk = {
   tickets: {
     all: () => ['tickets'] as const,
     list: () => ['tickets', 'list'] as const,
+    ofFinding: (id: string) => ['tickets', 'finding', id] as const,
     trackers: () => ['tickets', 'trackers'] as const,
     screen: (name: string) => ['tickets', 'screen', name] as const,
     suggestions: (name: string, kind: string, values: string[]) => ['tickets', 'screen', name, 'suggestions', kind, ...values] as const,

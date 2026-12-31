@@ -137,3 +137,6 @@ export function formatBytes(n: number): string {
 export function workloadText(w: { cluster: string; namespace?: string; kind: string; name: string }): string {
   return [w.cluster, w.namespace, w.kind, w.name].filter(Boolean).join('/');
 }
+
+/** Who did something, as a name: a person by e-mail, and what a tracker of tickets asked for by the name of its connection. */
+export const actorName = (actor: string) => actor.replace(/^user:/, '').replace(/^tracker:(.+)$/, 'Ticketing ($1)');

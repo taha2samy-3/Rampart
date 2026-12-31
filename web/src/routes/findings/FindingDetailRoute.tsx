@@ -9,6 +9,7 @@ import { IconCompliance, IconFile, IconHistory, IconOverview, IconParsers, IconS
 import { useAccess } from '@/app/useAccess';
 import { AcceptanceDialog } from '@/features/acceptance/AcceptanceDialog';
 import { CampaignsOfFinding } from '@/features/campaigns/CampaignsOfFinding';
+import { TicketsOfFinding } from '@/features/tickets/TicketsOfFinding';
 import { ComplianceSection } from '@/features/finding-inspector/ComplianceSection';
 import { DecisionLine } from '@/features/finding-inspector/DecisionLine';
 import { DuplicateLine } from '@/features/finding-inspector/DuplicateLine';
@@ -120,6 +121,7 @@ function Page({ row, tab }: { row: FindingDetail; tab: FindingTab }) {
             )}
           </div>
           <div className="min-w-0">
+            <TicketsOfFinding findingId={f.id} version={f.version} />
             <CampaignsOfFinding findingId={f.id} />
             <RunsIn findingId={f.id} />
             <ReportedBy findingId={f.id} version={f.version} />
