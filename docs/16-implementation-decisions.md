@@ -6178,3 +6178,41 @@ Code: `internal/query/vex.go`, `internal/ingest/processor.go`, `internal/store/a
 - `limits.timeoutSeconds` of a WASM parser for reports is still not read. Its memory limit is.
 
 Code: `internal/clientip/`, `internal/integrations/lua/limits.go`, `internal/query/{missing,groups_views,held_closes,connectors}.go`, `internal/auth/handlers.go`, `internal/risk/policy.go`, `hack/e2e/lib.sh`. Tests: `TestLocalLoginGoesByTheClientBehindAProxy`, `internal/query/small_faults_test.go`, `internal/integrations/lua/limits_test.go`, `TestUnknownEPSSIsNotZero`, `SavedViewsBar.test.tsx`.
+
+## D279: a CVSS vector says what its codes mean (2026-12-31)
+
+**Context.** The page of a finding showed `CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H` and nothing else. Only the Severity tab of a vulnerability had the words. NVD shows them in a box when the vector is pointed at, and the owner asked for the same.
+
+| Decision | Why |
+|---|---|
+| A box beside the vector has the score with its rating, and each metric in words with its code. It opens by pointing, by keyboard focus and by a tap. The pointer can go into it, and Escape closes it. | Who reads the codes needs the words there, not on another page. These are the rules of WCAG 2.1, 1.4.13. |
+| It is on the page of a finding, on the page of a vulnerability, and on the CVSS number in the table of packages. The Severity tab has the same lines. | One component, so the words are the same everywhere. |
+| Version 3 also has the impact and the exploitability score. The browser computes them from the vector with the equations of the CVSS 3.1 specification (sections 7.1 and 7.4). Nothing is shown when a metric is missing or unknown. | NVD shows them, and the feeds do not store them. Version 4 has no such parts. |
+| Metrics with the value `X` (Not Defined) are left out of the vector on the screen. Raw JSON still has all of it. | NVD writes 21 of them after a vector of version 4. The specification reads a metric that is left out as Not Defined. |
+| The metrics of the threat (`E`, `RL`, `RC`) are in words too. Other codes are named under the list without words. | A code that is not explained must not look like it is not there. |
+| A vector that only the scanner gave is shown, without a score. | It was hidden when the feeds had no score. When they had one, it stood beside a vector that it does not belong to. |
+
+**Checked.** The two parts were computed for one page of the NVD API, 3437 published scores with 345 different vectors of version 3.0 and 3.1. All were the same as NVD's.
+
+**Limits.**
+- A vector of version 2 is shown as it is, without a box.
+- The grouped list of vulnerabilities has the number only: its answer does not hold the vector.
+- The words are ours where the names of the specification are long: "Confidentiality of other systems" is "Subsequent System Confidentiality Impact".
+
+Code: `web/src/lib/cvss.ts`, `web/src/components/{CvssVector,HoverBox}.tsx`. Tests: `cvss.test.ts`, `CvssVector.test.tsx`, `vulnerability.test.tsx`, `web/e2e/cvss.spec.ts`.
+
+## D280: the summary of an application or unit is attached to its name (2026-12-31)
+
+**Context.** Pointing anywhere at a row of the Applications list opened a card in the lower corner of the window. It closed 0.12 seconds after the pointer left the row, and on the way to it the pointer crossed other rows, which put their own summary in it. So the links in the card could not be pressed. The owner reported it.
+
+| Decision | Why |
+|---|---|
+| The box opens beside the name, after 0.4 seconds, and only from the name. | Pointing at a row is how a person reads a list. It must not open things. |
+| The pointer can go from the name into the box and press a link there. A press in the box does not open the row. | A control that is shown must be in reach. |
+| "Open application" is gone from it. "View open findings" stays. | The name beside it already opens the application. |
+| In the tree of units, a unit that was clicked stays in the side panel until another one is clicked. Without a clicked one, the last unit pointed at stays. | The panel had the same fault: it went back to the hint, or to another unit, on the way to its link. |
+| One component, `HoverBox`, makes this box and the one of D279. | One behaviour for opening, reaching and closing. |
+
+**Limits.** The keyboard opens the box from the name but does not go into it. Everything in it can also be reached on the page of the application. On a touch screen a tap on the name opens the application, and no box.
+
+Code: `web/src/components/HoverBox.tsx`, `web/src/routes/applications/{SummaryCards,ApplicationsRoute,UnitsTable,UnitsTree}.tsx`. Tests: `units.test.tsx`, `web/e2e/matrix.spec.ts`.

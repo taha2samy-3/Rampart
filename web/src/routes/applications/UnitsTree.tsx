@@ -127,7 +127,9 @@ export function UnitsTree() {
   const maxOpen = useMemo(() => Math.max(1, ...units.map((u) => u.open.critical + u.open.high + u.open.medium + u.open.low)), [units]);
 
   const activeUnit = useMemo(() => {
-    const id = hoveredId ?? selectedId;
+    // A unit that was clicked stays, also when the pointer crosses others on its way to the panel. Without one, the last
+    // unit that was pointed at stays, so that the link in the panel can be reached.
+    const id = selectedId ?? hoveredId;
     return id ? units.find((u) => u.id === id) ?? null : null;
   }, [hoveredId, selectedId, units]);
 
@@ -193,9 +195,7 @@ export function UnitsTree() {
                   type="button"
                   aria-pressed={pinned}
                   onMouseEnter={() => setHoveredId(u.id)}
-                  onMouseLeave={() => setHoveredId((cur) => (cur === u.id ? null : cur))}
                   onFocus={() => setHoveredId(u.id)}
-                  onBlur={() => setHoveredId((cur) => (cur === u.id ? null : cur))}
                   onClick={() => setSelectedId((cur) => (cur === u.id ? null : u.id))}
                   className={cn(
                     'flex min-w-0 flex-1 cursor-pointer flex-col justify-between gap-1 rounded border bg-surface px-2.5 py-2 text-start transition-colors focus-visible:outline-offset-[-2px]',
