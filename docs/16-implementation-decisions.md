@@ -6353,3 +6353,34 @@ No migration. `Report` in the API has a new field, `reference`.
 Code: `internal/report/{pages,charts,table,method,points,tools,frameworks,pdf}.go`, `internal/store/{reports,report_details,compliance}.go`, `internal/query/report_frameworks.go`, `internal/compliance/scope.go`, `internal/workflow/reports.go`, `internal/scoring/scoring.go` (`Breakdowns`), `internal/compliance/coverage.go` (moved from the API, so that the report and the page of an application count alike). Tests: `internal/report/report_test.go` reads the finished PDF and fails when a text is cut, leaves the page or lies on another; `internal/store/report_details_test.go` and `compliance_deadlines_test.go` on PostgreSQL, which compare the report with the pages; `internal/query/report_frameworks_test.go`; `internal/compliance/scope_test.go`; `internal/workflow/reports_test.go`.
 
 **Sources.** NIST SP 800-115 section 8.2, NIST SP 800-53 revision 5 control RA-5, NIST SP 800-40 revision 4 (metrics), FIRST CVSS v4.0 User Guide.
+
+## D285: a parser that hangs does not stop the server, and a server that stops does not lose the report (2026-12-31)
+
+**Context.** `limits.timeoutSeconds` of a WASM parser was accepted and not read (D278). Reading the code for it showed three faults that are worse.
+
+| Fault | What it did |
+|---|---|
+| A parser in a loop that never ends was not stopped by anything. | Go cannot collect its garbage while such a loop runs, so **the whole server stood still**, not only this report. Tried with a module of a few bytes: the process never came back. After a restart the queue gave the report to the next server. |
+| A server that was told to stop while it read a report took the broken reading for a broken report. | The job was given up for good, and the run stayed "merging" for ever. **Each update of Rampart could lose the reports that were being read.** |
+| `limits.maxMemoryMB` above 4096 made the runtime panic. A module that writes to its stderr without end filled the memory of the server. | One mistake in a resource stopped every job. |
+
+| Decision | Why |
+|---|---|
+| A parser is stopped where it calls the server: when it reads, writes or asks for the time. | It costs nothing. Every parser that is only slow, or that writes without end, does so. |
+| Only a report whose reading **ended with its server** is read with the check of the runtime, which looks at every turn of every loop. | The check makes a parser about five times slower: 855 KB of SARIF took 1.1 seconds without it and 5.3 to 6.7 with it, on one machine. All reports would pay for a fault that almost none has. |
+| So a hanging parser can stop a server once. The second reading ends with an error of the report, and the queue goes on. | Before, it stopped each server that got the job. |
+| An attempt that fails puts the run back to "queued". | A run that is still "parsing" or "merging" when it is taken up has lost its server. That is how the two are told apart. |
+| A server that is told to stop never makes an error of the report. The attempt counts, and another server reads it. | It says nothing about the report. |
+| The end of a run is recorded also when the time of the job is over, or when the client of a direct upload went away. | The run stayed open for ever. |
+| `limits.timeoutSeconds` counts the time in which the server waits for the parser, not the time to save what it found. Without it the limit is the job's, 30 minutes. In a careful reading it is five times as long. | As for a Lua script (D278). A limit of our own would refuse large reports that are read today. |
+| Without `limits.maxMemoryMB` a parser gets 1024 MB, and never more than 4095. | As the readers of SBOMs. |
+
+**Limits.**
+- The first reading of a parser that hangs still stops its server, until Kubernetes restarts it. The other jobs of that server start again. Only a parser in a process of its own would avoid that.
+- A large report whose server was lost for another reason is read slowly once, and fails when that takes more than 30 minutes.
+- A report that is sent directly, and not through the queue, has no second reading.
+- The readers of SBOMs always run with the check, so they are slower than they could be. That is not changed here.
+
+Code: `internal/integrations/wasm/{limits,parser}.go`, `internal/integrations/careful.go`, `internal/ingest/processor.go`. Tests: `internal/integrations/wasm/{limits,clock}_test.go`, with modules that are made byte by byte, and `internal/ingest/interrupted_test.go`.
+
+**Source.** The source of wazero v1.12.0: `RuntimeConfig.WithCloseOnContextDone`, and `internal/engine/wazevo/frontend/lower.go`, where each loop calls the check.

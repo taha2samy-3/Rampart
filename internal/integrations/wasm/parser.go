@@ -11,9 +11,11 @@ import (
 	"iter"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
+	"github.com/tetratelabs/wazero/sys"
 	"gopkg.in/yaml.v3"
 
 	"rampart/internal/domain"
@@ -60,7 +62,8 @@ type WasmParserSpec struct {
 	} `yaml:"source"`
 	Detect domain.DetectSpec `yaml:"detect"`
 	Limits struct {
-		MaxMemoryMB int `yaml:"maxMemoryMB"`
+		MaxMemoryMB    int `yaml:"maxMemoryMB"`
+		TimeoutSeconds int `yaml:"timeoutSeconds"`
 	} `yaml:"limits"`
 }
 
@@ -156,15 +159,17 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 			return
 		}
 
-		// Initialize wazero runtime with zero network, cached compilation, and sandboxed memory
-		cfg := compiled.Config(wazero.NewRuntimeConfig())
-		if p.spec.Limits.MaxMemoryMB > 0 {
-			// 1 WASM page = 64KB. Pages = MB * 1024 / 64 = MB * 16
-			cfg = cfg.WithMemoryLimitPages(uint32(p.spec.Limits.MaxMemoryMB * 16))
-		}
+		careful := integrations.IsCareful(ctx)
+		limits := limitsOf(p.spec.Limits.MaxMemoryMB, p.spec.Limits.TimeoutSeconds, careful)
+		ctx, clock := startClock(ctx, limits.time)
+		defer clock.stop()
 
+		// Initialize wazero runtime with zero network, cached compilation, and sandboxed memory
+		cfg := compiled.Config(wazero.NewRuntimeConfig().
+			WithCloseOnContextDone(careful).
+			WithMemoryLimitPages(uint32(limits.memoryMB) * 16)) // one page is 64 KiB
 		rt := wazero.NewRuntimeWithConfig(ctx, cfg)
-		defer func() { _ = rt.Close(ctx) }()
+		defer func() { _ = rt.Close(context.WithoutCancel(ctx)) }()
 
 		// Instantiate WASI snapshot preview 1
 		wasi_snapshot_preview1.MustInstantiate(ctx, rt)
@@ -175,18 +180,19 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 			yield(domain.RawFinding{}, fmt.Errorf("%w: compiling wasm module: %v", ErrWasmExecution, err))
 			return
 		}
-		defer func() { _ = module.Close(ctx) }()
+		defer func() { _ = module.Close(context.WithoutCancel(ctx)) }()
 
 		// Set up standard streaming IO:
 		// Stdin: Report input stream
 		// Stdout: Newline-delimited JSON findings stream
 		outReader, outWriter := io.Pipe()
-		var stderrBuf bytes.Buffer
+		var stderrBuf tail
 
 		modConfig := wazero.NewModuleConfig().
-			WithStdin(r).
-			WithStdout(outWriter).
-			WithStderr(&stderrBuf).
+			WithStdin(guarded{c: clock, r: r}).
+			WithStdout(guarded{c: clock, w: outWriter}).
+			WithStderr(guarded{c: clock, w: &stderrBuf}).
+			WithNanotime(clock.nanotime, sys.ClockResolution(time.Microsecond)).
 			WithArgs(p.spec.Name)
 		if pc.RecordError != nil {
 			// The guest reports a record it cannot read as a `{"__record_error": {...}}` line and goes on, instead of
@@ -198,11 +204,18 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 			modConfig = modConfig.WithEnv("RAMPART_SCANNERS", "1")
 		}
 
-		execErrCh := make(chan error, 1)
+		var modErr error
+		ended := make(chan struct{})
 		go func() {
+			defer close(ended)
 			defer func() { _ = outWriter.Close() }()
-			_, modErr := rt.InstantiateModule(ctx, module, modConfig)
-			execErrCh <- modErr
+			_, modErr = rt.InstantiateModule(ctx, module, modConfig)
+		}()
+		// Whatever the reason to leave, the module has ended when the runtime is closed. One that still writes, or works, is stopped.
+		defer func() {
+			clock.stop()
+			_ = outReader.Close()
+			<-ended
 		}()
 
 		// Read output stream line by line
@@ -213,7 +226,7 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 
 		lineNum := 0
 		foundCount := 0
-		for scanner.Scan() {
+		for clock.waits(scanner.Scan) {
 			lineNum++
 			line := scanner.Bytes()
 			if len(bytes.TrimSpace(line)) == 0 {
@@ -292,7 +305,6 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 
 			foundCount++
 			if !yield(rf, nil) {
-				_ = outReader.Close()
 				return
 			}
 		}
@@ -303,15 +315,20 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 		}
 
 		// Check module exit status
-		if modErr := <-execErrCh; modErr != nil {
+		<-ended // it closed the pipe, so it is over
+		if err := clock.over(); err != nil {
+			yield(domain.RawFinding{}, fmt.Errorf("%w: %w", ErrWasmExecution, err))
+			return
+		}
+		if modErr != nil {
 			// Ignore normal exit code 0
 			if !strings.Contains(modErr.Error(), "exit_code(0)") {
 				errMsg := modErr.Error()
 				if strings.Contains(errMsg, "memory limit") {
-					errMsg = fmt.Sprintf("memory limit of %d MB exceeded", p.spec.Limits.MaxMemoryMB)
+					errMsg = fmt.Sprintf("memory limit of %d MB exceeded", limits.memoryMB)
 				}
-				if stderrBuf.Len() > 0 {
-					errMsg += " | stderr: " + stderrBuf.String()
+				if said := stderrBuf.String(); said != "" {
+					errMsg += " | stderr: " + said
 				}
 				yield(domain.RawFinding{}, fmt.Errorf("%w: %s", ErrWasmExecution, errMsg))
 			}

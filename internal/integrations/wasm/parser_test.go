@@ -2,7 +2,6 @@ package wasm_test
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 
@@ -62,10 +61,7 @@ spec:
 }
 
 func TestWasmParserExecution(t *testing.T) {
-	wasmBytes, err := os.ReadFile("/tmp/wasmpkg/test.wasm")
-	if err != nil {
-		t.Skip("skipping wasm execution test; /tmp/wasmpkg/test.wasm not present")
-	}
+	wasmBytes := guest{fd: 1, text: `{"rule_id":"WASM-001","title":"WASM Finding","severity":"high"}` + "\n", times: 1}.code()
 
 	manifest := []byte(`
 apiVersion: rampart.aspm.dev/v1alpha1

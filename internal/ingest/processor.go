@@ -827,8 +827,14 @@ func (p *Processor) storeSBOM(ctx context.Context, run *domain.IngestRun, parser
 	return len(components), nil
 }
 
+// finishTimeout is how long recording the end of a run may take.
+const finishTimeout = 10 * time.Second
+
 // Finish records the final status of a run and its metrics.
 func (p *Processor) Finish(ctx context.Context, run *domain.IngestRun, status domain.IngestRunStatus, reason string) {
+	// Also when the job ran out of time or the client went away: a run without an end looks like one that still works.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
 	now := time.Now().UTC()
 	run.Status, run.Error, run.FinishedAt = status, reason, &now
 	if err := p.store.UpdateIngestRun(ctx, run); err != nil {
@@ -870,6 +876,9 @@ func (p *Processor) verifyUpload(ctx context.Context, u *domain.Upload) error {
 // HandleParse is the River worker body for a queued ingest run created by `complete` (D2).
 // It is idempotent: a run that already reached a final status is left alone, so a retry after a crash
 // in the last step does not repeat work.
+//
+// A server that stops while it reads a report cancels ctx, and the parser then fails. That says nothing about the report: another server
+// reads it again (docs/16 D285).
 func (p *Processor) HandleParse(ctx context.Context, args jobs.ParseJobArgs, attempt int) error {
 	run, err := p.store.GetIngestRun(ctx, args.TenantID, args.IngestRunID)
 	if err != nil {
@@ -879,11 +888,19 @@ func (p *Processor) HandleParse(ctx context.Context, args jobs.ParseJobArgs, att
 	case domain.RunCompleted, domain.RunCompletedWithErrors, domain.RunFailed, domain.RunStale:
 		return nil
 	}
+	// An attempt that fails puts the run back in the queue. One that is still being read has lost its server in the middle.
+	if run.Status == domain.RunParsing || run.Status == domain.RunMerging {
+		p.logger.Warn("a server ended while it read this report: it is read with every check now", "run", run.ID, "attempt", attempt)
+		ctx = integrations.Careful(ctx)
+	}
 	err = p.processUploadedRun(ctx, run)
 	if err == nil {
 		return nil
 	}
 	var perm *jobs.PermanentError
+	if errors.Is(ctx.Err(), context.Canceled) {
+		err = fmt.Errorf("the server stopped while it read the report: %v", err) // not %w: the queue would take a permanent error out of it
+	}
 	switch {
 	case errors.As(err, &perm):
 		p.Finish(ctx, run, domain.RunFailed, perm.Code)
@@ -892,6 +909,12 @@ func (p *Processor) HandleParse(ctx context.Context, args jobs.ParseJobArgs, att
 		return &jobs.PermanentError{Code: ErrCodeRetriesExhausted, Err: err}
 	default:
 		p.logger.Warn("ingest run will be retried", "run", run.ID, "attempt", attempt, "err", err)
+		run.Status = domain.RunQueued
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+		defer cancel()
+		if uerr := p.store.UpdateIngestRun(ctx, run); uerr != nil {
+			p.logger.Warn("putting an ingest run back in the queue", "run", run.ID, "err", uerr)
+		}
 	}
 	return err
 }
