@@ -236,12 +236,14 @@ func (l *loopTenant) scanned(f *domain.Finding, at time.Time, format string) {
 
 // The simulation of docs/58 section 7 with the real queries: tokens end, the platform goes down, answers are lost, findings are fixed and come
 // back. In the end each open finding has one open ticket, and no other ticket is open. The unit tests run many more seeds over a store in memory.
+// A seed does not give the same run each time here: the ids are new, and the database gives what is due in an order of its own. So the test
+// asks for nothing that depends on the order. A finding that was closed before its turn came, for example, never gets a ticket.
 func TestTicketsFollowTheirFindings_OnPostgreSQL(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	app, sys := setupStores(t, ctx)
 	for _, kind := range ticketsim.Kinds {
-		for _, seed := range []uint64{4, 8} { // both open every ticket, and in the first people make Rampart ask for an acceptance
+		for _, seed := range []uint64{4, 8} {
 			t.Run(fmt.Sprintf("%s %d", kind.Name, seed), func(t *testing.T) {
 				l := newLoopTenant(t, ctx, app, sys)
 				var fs []*domain.Finding
@@ -254,8 +256,8 @@ func TestTicketsFollowTheirFindings_OnPostgreSQL(t *testing.T) {
 				for _, x := range problems {
 					t.Error(x)
 				}
-				if len(p.Issues) < len(fs) {
-					t.Fatalf("%d findings and only %d tickets: the loop did not run", len(fs), len(p.Issues))
+				if p.Calls == 0 || len(p.Issues) == 0 {
+					t.Fatalf("%d calls and %d tickets: the loop did not run", p.Calls, len(p.Issues))
 				}
 			})
 		}
