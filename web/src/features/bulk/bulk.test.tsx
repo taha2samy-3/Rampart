@@ -86,4 +86,52 @@ describe('bulk changes and editing (docs/13 section 5, docs/16 D59)', () => {
     expect(JSON.parse(patchCall.body!)).toEqual({ owner: 'mona@acme.example', severity: 'critical', severityReason: 'reachable from the login page' });
     expect(patchCall.headers['If-Match']).toBe('"3"');
   });
+
+  // D291
+  const working = { connector: 'jira-dc', active: true, held: 0, before: 12, health: { state: 'working' as const } };
+  const pick = async () => {
+    const grid = await screen.findByRole('grid');
+    await userEvent.click(await within(grid).findByRole('checkbox', { name: 'Select Finding 1' }));
+    await userEvent.click(within(grid).getByRole('checkbox', { name: 'Select Finding 2' }));
+  };
+
+  it('opens tickets for the selected findings, and says what became of each', async () => {
+    const calls = mockFetch({ loggedIn: true, findings: [finding(1), finding(2), finding(3)], trackerStates: [working],
+      askTickets: { matched: 5, asked: 2, has_ticket: 1, not_open: 1, failed: [{ id: 'f-9-0000-0000', error: 'finding not found' }] } });
+    renderApp('/findings');
+    await pick();
+    await userEvent.click(await screen.findByRole('button', { name: 'Open tickets' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Open tickets for 2 findings' });
+    expect(within(dialog).getByText(/gets a ticket in jira-dc/)).toBeInTheDocument();
+    expect(await axe(dialog)).toHaveNoViolations();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open tickets' }));
+    const said = await within(dialog).findByRole('status');
+    expect(said).toHaveTextContent('2 tickets are being opened.');
+    expect(said).toHaveTextContent('1 has a ticket already.');
+    expect(said).toHaveTextContent('1 is not open any more.');
+    expect(within(dialog).getByText(/finding not found/)).toBeInTheDocument();
+    expect(bodyOf(calls, 'POST', '/api/v1/tickets')).toEqual({ ids: ['f-1', 'f-2'] });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByText('2 selected')).toBeNull();
+  });
+
+  it('opens tickets for what the filter matches, and says when that was refused', async () => {
+    const calls = mockFetch({ loggedIn: true, findings: [finding(1), finding(2), finding(3)], trackerStates: [working], askTickets: { status: 422, title: '900 findings match' } });
+    renderApp('/findings?q=severity%3Ahigh');
+    await pick();
+    await userEvent.click(screen.getByRole('button', { name: 'Select all 3 matching' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Open tickets' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Open tickets for every finding that matches the filter' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open tickets' }));
+    expect(await within(dialog).findByText('The tickets could not be asked for')).toBeInTheDocument();
+    expect(bodyOf(calls, 'POST', '/api/v1/tickets')).toEqual({ q: 'severity:high' });
+  });
+
+  it('offers no tickets without a tracker that is in use', async () => {
+    mockFetch({ loggedIn: true, findings: [finding(1), finding(2)], trackerStates: [{ ...working, active: false }] });
+    renderApp('/findings');
+    await pick();
+    expect(await screen.findByRole('button', { name: 'Change selected' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open tickets' })).toBeNull();
+  });
 });

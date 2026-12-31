@@ -345,7 +345,7 @@ The owner asked for the screen first, so 3 and 4 are built before 2. What of the
 | 2. The way back (built, D287) | Readings, webhook, the rules for people, Jira Cloud and Data Center, GitHub | A ticket closed on the platform reaches the finding, by webhook and without one |
 | 3. The contract of the screen | `Describe`, `Lookup`, `Preview`, `Act`, `tracker_mapping`, owner and team | Every case of the person and every mapping has a test |
 | 4. The screens | Section 8, after the pictures are agreed | Jira is set up without a key typed. Browser tests, dark, phone, keyboard |
-| 5. Tickets where people work | Finding, list, group, application: open, link, comment, assign, for many too | The same operations work from the finding, the list and the API |
+| 5. Tickets where people work (open: built, D291) | Finding, list, group, application: open, link, comment, assign, for many too | The same operations work from the finding, the list and the API |
 | 6. Any platform | The YAML package gets the same operations, a test any container can run, a GitLab container | GitLab gets its screen without a line changed in the web app |
 | 7. Real accounts | A free Jira Cloud site, and Rampart itself with a GitHub repository | What differs from the documentation is corrected |
 

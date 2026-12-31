@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import type { FindingRow } from '@/api/types';
 import { BAND_LABEL, EmptyState, PaneLoading } from '@/components';
 import { toBand } from '@/lib/band';
-import { deadline } from '@/lib/deadline';
+import { deadline, isOpen } from '@/lib/deadline';
 import { RunsIn } from '@/features/running/RunsIn';
 import { CampaignsOfFinding } from '@/features/campaigns/CampaignsOfFinding';
 import { TicketsOfFinding } from '@/features/tickets/TicketsOfFinding';
@@ -42,7 +42,7 @@ export function Inspector({ row, loading, onTriage, onAccept, onEdit }: { row: F
 
       <FindingFacts row={row} />
 
-      <TicketsOfFinding findingId={f.id} version={f.version} />
+      <TicketsOfFinding findingId={f.id} version={f.version} canAsk={!!onTriage && isOpen(f.state)} />
       <CampaignsOfFinding findingId={f.id} />
       <RunsIn findingId={f.id} />
 

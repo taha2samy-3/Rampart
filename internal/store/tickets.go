@@ -300,23 +300,64 @@ func ticketSummaries(ctx context.Context, tx pgx.Tx, where, order string, args .
 	return out, rows.Err()
 }
 
-// FindingTicketQueue gives the tickets of one finding, the newest first, and the one that is still to be opened (D290).
-func (s *PostgresStore) FindingTicketQueue(ctx context.Context, tenantID, findingID uuid.UUID) ([]domain.TicketSummary, *domain.TicketOutboxItem, error) {
-	var out []domain.TicketSummary
-	var waiting *domain.TicketOutboxItem
-	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) (err error) {
-		out, err = ticketSummaries(ctx, tx, `EXISTS (SELECT 1 FROM ticket_finding o WHERE o.tenant_id = t.tenant_id AND o.ticket_id = t.id AND o.finding_id = $3)`,
+// FindingTicketQueue gives what is known about the ticket of one finding (D290).
+func (s *PostgresStore) FindingTicketQueue(ctx context.Context, tenantID, findingID uuid.UUID) (domain.FindingTickets, error) {
+	out := domain.FindingTickets{Tickets: []domain.TicketSummary{}}
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		tickets, err := ticketSummaries(ctx, tx, `EXISTS (SELECT 1 FROM ticket_finding o WHERE o.tenant_id = t.tenant_id AND o.ticket_id = t.id AND o.finding_id = $3)`,
 			`t.created_at DESC, t.id DESC`, tenantID, 50, findingID)
 		if err != nil {
 			return err
 		}
+		out.Tickets = append(out.Tickets, tickets...)
 		items, err := ticketOutbox(ctx, tx, `a.finding_id = $4`, tenantID, ticketAction, 1, findingID)
-		if len(items) > 0 {
-			waiting = &items[0]
+		if err != nil {
+			return err
 		}
+		if len(items) > 0 {
+			out.Waiting = &items[0]
+		}
+		return tx.QueryRow(ctx, `SELECT COALESCE((SELECT connector FROM tracker_state WHERE tenant_id = $1 AND active), ''),
+			EXISTS (SELECT 1 FROM action_ledger WHERE tenant_id = $1 AND finding_id = $2 AND action = $3 AND status = 'skipped' AND last_error = $4)`,
+			tenantID, findingID, ticketAction, domain.TicketSkipBefore).Scan(&out.Connection, &out.Before)
+	})
+	return out, err
+}
+
+// AskForTickets reserves the tickets that a person asked for (D291). What was given up is tried again, and the tracker is then searched first,
+// because the ticket may be there. A ticket that is missing on the platform does not count: only a person has another one opened for it.
+func (s *PostgresStore) AskForTickets(ctx context.Context, tenantID uuid.UUID, findings []uuid.UUID, by string) ([]uuid.UUID, error) {
+	who, err := json.Marshal(map[string]string{"asked_by": by})
+	if err != nil {
+		return nil, err
+	}
+	var out []uuid.UUID
+	err = s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		// The row is held, so that a tracker that begins at this moment does not take these for older ones.
+		var name string
+		if err := tx.QueryRow(ctx, `SELECT connector FROM tracker_state WHERE tenant_id = $1 AND active FOR SHARE`, tenantID).Scan(&name); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domain.ErrNoSuchTracker
+			}
+			return err
+		}
+		rows, err := tx.Query(ctx, `INSERT INTO action_ledger (tenant_id, policy_id, finding_id, action, created_at, status, next_attempt_at, updated_at, result)
+			SELECT f.tenant_id, $2, f.id, $3, NOW(), 'reserved', NOW(), NOW(), $5 FROM finding f
+			WHERE f.tenant_id = $1 AND f.id = ANY($4) AND f.state IN `+activeStates+` AND NOT EXISTS (
+				SELECT 1 FROM ticket_finding tf JOIN ticket t ON t.tenant_id = tf.tenant_id AND t.id = tf.ticket_id
+				WHERE tf.tenant_id = f.tenant_id AND tf.finding_id = f.id AND t.state <> 'missing')
+			ON CONFLICT (tenant_id, policy_id, finding_id, action) DO UPDATE
+			SET called_at = CASE action_ledger.status WHEN 'failed' THEN COALESCE(action_ledger.called_at, action_ledger.updated_at) END,
+				status = 'reserved', attempts = 0, last_error = NULL, created_at = NOW(), next_attempt_at = NOW(), updated_at = NOW(), result = EXCLUDED.result
+			WHERE action_ledger.status <> 'reserved'
+			RETURNING finding_id`, tenantID, domain.PolicyTicketOnCriticalID, ticketAction, findings, who)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 		return err
 	})
-	return out, waiting, err
+	return out, err
 }
 
 // ListTicketOutbox returns reserved or failed ticket creation jobs from action_ledger for the Ticketing queue view.

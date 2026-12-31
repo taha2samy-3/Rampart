@@ -1801,6 +1801,19 @@ export interface TicketOutboxItem {
 export interface FindingTickets {
   tickets: TicketSummary[];
   waiting?: TicketOutboxItem;
+  /** The tracker the tenant uses. Without one no ticket can be asked for. */
+  connection?: string;
+  /** It has no ticket because it was open before the tracker was connected. */
+  before?: boolean;
+}
+
+/** What became of each finding a ticket was asked for (D291). */
+export interface AskedTickets {
+  matched: number;
+  asked: number;
+  has_ticket: number;
+  not_open: number;
+  failed: { id: string; error: string }[] | null;
 }
 
 export interface TicketQueueResponse {

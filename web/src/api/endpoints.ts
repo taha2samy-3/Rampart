@@ -1,6 +1,6 @@
 import { del, get, patch, post, put, ProblemError, setCsrfToken } from './client';
 import type { AccessTokens, SignIns, GateVerdict, Ownership, TeamCount, RiskHistory, TenantCharts, AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, CatalogInfo, Codeowners, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TriageBody, TriageResult, BulkBody, BulkResult, Person, VulnerabilitySummary, VulnerabilityMatrix, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
-  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, PackageVersions, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, FindingTickets, TicketTrackerItem, TrackerState, TrackerScreen, TrackerChoice, TrackerSuggestion, MappingKind, TicketPreview, TestTicket, PageContent, PageResult, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList, VEXImportReport,
+  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, PackageVersions, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, FindingTickets, AskedTickets, TicketTrackerItem, TrackerState, TrackerScreen, TrackerChoice, TrackerSuggestion, MappingKind, TicketPreview, TestTicket, PageContent, PageResult, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList, VEXImportReport,
 } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
@@ -464,6 +464,9 @@ export async function listTickets(signal?: AbortSignal): Promise<TicketQueueResp
 }
 
 export const getFindingTickets = (findingId: string, signal?: AbortSignal) => get<FindingTickets>(`/api/v1/findings/${encodeURIComponent(findingId)}/tickets`, { signal });
+
+/** Ask for the tickets of findings, whatever the policy of the tracker says about them (D291). */
+export const askForTickets = (body: { ids: string[] } | { q: string }) => post<AskedTickets>('/api/v1/tickets', body);
 
 export const retryTicket = (findingId: string) =>
   post<void>(`/api/v1/tickets/${encodeURIComponent(findingId)}/retry`, {});

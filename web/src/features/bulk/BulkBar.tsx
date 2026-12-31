@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { bulkTriage, qk, toProblem } from '@/api';
+import { bulkTriage, listTicketTrackers, qk, toProblem } from '@/api';
 import type { BulkResult, FindingState, TriageBody } from '@/api/types';
 import { Button, Dialog, DialogClose, DialogContent, Input, ProblemMessage, Select } from '@/components';
 import { CampaignForm } from '@/features/campaigns/CampaignForm';
+import { AskForTickets } from '@/features/tickets/AskForTickets';
 import { TeamInput } from '@/features/triage/TeamInput';
 import { splitTags } from '@/features/triage/EditDialog';
 import { JUSTIFICATIONS } from '@/lib/triage';
@@ -44,6 +45,9 @@ export function BulkBar({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const trackers = useQuery({ queryKey: qk.tickets.trackers(), queryFn: ({ signal }) => listTicketTrackers(signal), enabled: canTriage, retry: false });
+  const connection = trackers.data?.states.find((s) => s.active)?.connector;
   const count = all ? (total ?? ids.length) : ids.length;
   return (
     <div role="region" aria-label={t('bulk.action')} className="flex flex-wrap items-center gap-2 border-t border-rule bg-chrome px-3 py-2 text-15">
@@ -55,12 +59,24 @@ export function BulkBar({
       )}
       <span className="flex-1" />
       {canCampaign && <Button onClick={() => setStarting(true)}>{t('campaign.startOne')}</Button>}
+      {canTriage && connection && <Button onClick={() => setAsking(true)}>{t('ticketing.ask.action')}</Button>}
       {canTriage && <Button variant="primary" onClick={() => setOpen(true)}>{t('bulk.action')}</Button>}
       <Button onClick={onClear}>{t('bulk.clear')}</Button>
       <Dialog open={starting} onOpenChange={setStarting}>
         {starting && (
           <DialogContent title={t('campaign.startTitle')} description={all ? t('campaign.fromFilter') : t('campaign.fromPicked', { count })} closeLabel={t('common.close')}>
             <CampaignForm target={all ? { q } : { finding_ids: ids }} onCancel={() => setStarting(false)} onDone={(g) => { setStarting(false); onClear(); onCampaign?.(g.id); }} />
+          </DialogContent>
+        )}
+      </Dialog>
+      <Dialog open={asking} onOpenChange={setAsking}>
+        {asking && connection && (
+          <DialogContent
+            title={all ? t('ticketing.ask.titleAll') : t('ticketing.ask.title', { count })}
+            description={t('ticketing.ask.description', { connection })}
+            closeLabel={t('common.close')}
+          >
+            <AskForTickets target={all ? { q } : { ids }} count={count} onDone={() => { setAsking(false); onClear(); }} />
           </DialogContent>
         )}
       </Dialog>

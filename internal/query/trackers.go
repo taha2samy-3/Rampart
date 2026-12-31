@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -440,22 +441,96 @@ func (a *API) handleFindingTickets(w http.ResponseWriter, r *http.Request) {
 		notFound(w, err, "Finding not found")
 		return
 	}
-	res := FindingTickets{Tickets: []domain.TicketSummary{}}
+	res := domain.FindingTickets{Tickets: []domain.TicketSummary{}}
 	if qr, ok := a.store.(domain.TicketQueueReader); ok {
-		tickets, waiting, err := qr.FindingTicketQueue(r.Context(), tenantID, id)
-		if err != nil {
+		if res, err = qr.FindingTicketQueue(r.Context(), tenantID, id); err != nil {
 			problem(w, http.StatusInternalServerError, "internal", "The tickets of the finding could not be read")
 			return
 		}
-		res.Tickets, res.Waiting = append(res.Tickets, tickets...), waiting
 	}
 	writeJSON(w, http.StatusOK, res)
 }
 
-// FindingTickets is the answer of GET /api/v1/findings/{id}/tickets.
-type FindingTickets struct {
-	Tickets []domain.TicketSummary   `json:"tickets"`
-	Waiting *domain.TicketOutboxItem `json:"waiting,omitempty"`
+// maxTicketsAsked is how many tickets one request may ask for. A tracker with a thousand new tickets is read by nobody.
+const maxTicketsAsked = 200
+
+// AskForTicketsRequest is POST /api/v1/tickets: the findings by id, or by a filter.
+type AskForTicketsRequest struct {
+	IDs []string `json:"ids,omitempty"`
+	Q   string   `json:"q,omitempty"`
+}
+
+// AskForTicketsResponse says what became of each finding that was named.
+type AskForTicketsResponse struct {
+	Matched   int           `json:"matched"`
+	Asked     int           `json:"asked"`      // a ticket is opened for them within minutes
+	HasTicket int           `json:"has_ticket"` // they have one, or wait for one
+	NotOpen   int           `json:"not_open"`   // fixed or decided: nobody needs a ticket for them
+	Failed    []BulkFailure `json:"failed"`
+}
+
+// handleAskForTickets handles POST /api/v1/tickets: a person wants tickets for findings the policy of the tracker leaves out, for example those
+// that were open before it was connected (D291). Whoever may decide on a finding may ask for its ticket.
+func (a *API) handleAskForTickets(w http.ResponseWriter, r *http.Request) {
+	tenantID, user, scope, ok := a.requireAny(w, r, domain.PermTriage)
+	if !ok {
+		return
+	}
+	var req AskForTicketsRequest
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req) != nil {
+		problem(w, http.StatusBadRequest, "validation", "Invalid JSON payload")
+		return
+	}
+	ids, ok := a.namedFindings(w, r, tenantID, user, req.IDs, req.Q)
+	if !ok {
+		return
+	}
+	if len(ids) > maxTicketsAsked {
+		problem(w, http.StatusUnprocessableEntity, "validation", fmt.Sprintf("%d findings match, and at most %d tickets are asked for at once. Narrow the filter.", len(ids), maxTicketsAsked))
+		return
+	}
+	qr, ok := a.store.(domain.TicketQueueReader)
+	if !ok {
+		problem(w, http.StatusNotImplemented, "unsupported", "Tickets need PostgreSQL")
+		return
+	}
+	res := AskForTicketsResponse{Matched: len(ids), Failed: []BulkFailure{}}
+	allow, open := allowFor(scope, domain.PermTriage), []uuid.UUID{}
+	for _, id := range ids {
+		f, _, err := a.store.GetFinding(r.Context(), tenantID, id)
+		switch {
+		case err != nil || f == nil:
+			res.Failed = append(res.Failed, BulkFailure{ID: id.String(), Error: failureText(store.ErrNotFound)})
+		case !allow(f.ApplicationID):
+			res.Failed = append(res.Failed, BulkFailure{ID: id.String(), Error: failureText(errForbiddenApp)})
+		case !f.State.IsActive():
+			res.NotOpen++
+		default:
+			open = append(open, id)
+		}
+	}
+	actor := actorOf(user)
+	asked, err := qr.AskForTickets(r.Context(), tenantID, open, actor)
+	if errors.Is(err, domain.ErrNoSuchTracker) {
+		problem(w, http.StatusConflict, "conflict", "This tenant uses no tracker, so there is nobody to open a ticket. An administrator connects one.")
+		return
+	}
+	if err != nil {
+		internalProblem(w, r, "The tickets could not be asked for", err)
+		return
+	}
+	res.Asked, res.HasTicket = len(asked), len(open)-len(asked)
+	events := make([]*domain.FindingEvent, 0, len(asked))
+	for _, id := range asked {
+		events = append(events, &domain.FindingEvent{ID: domain.NewID(), FindingID: id, At: time.Now().UTC(), Actor: actor, Type: "ticket_requested",
+			Note: "Asked for by " + strings.TrimPrefix(actor, "user:"), To: json.RawMessage(`{"action":"create_ticket","rule":"by-hand","status":"reserved"}`)})
+	}
+	if len(events) > 0 {
+		if err := a.store.RecordFindingEvents(r.Context(), tenantID, events); err != nil { // the tickets are asked for all the same
+			slog.Warn("tickets: who asked could not be written on the timeline", "tenant", tenantID, "error", err)
+		}
+	}
+	writeJSON(w, http.StatusAccepted, res)
 }
 
 // handleRetryTicket handles POST /api/v1/tickets/{id}/retry (Admin): puts a failed ticket outbox entry back to reserved.

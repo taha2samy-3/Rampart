@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -316,36 +317,13 @@ func (a *API) handleBulkTriage(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "validation", "Invalid JSON payload")
 		return
 	}
-	if (len(req.IDs) == 0) == (req.Q == "") {
-		problem(w, http.StatusBadRequest, "validation", "Give either ids or q, not both and not neither")
-		return
-	}
 	if req.Patch.Version != nil {
 		problem(w, http.StatusBadRequest, "validation", "A bulk decision has no single version; leave version out")
 		return
 	}
-	var ids []uuid.UUID
-	if len(req.IDs) > 0 {
-		for _, s := range req.IDs {
-			id, err := uuid.Parse(s)
-			if err != nil {
-				problem(w, http.StatusBadRequest, "validation", "ids holds a value that is not a finding id")
-				return
-			}
-			ids = append(ids, id)
-		}
-	} else {
-		matched, err := a.matchIDs(r.Context(), tenantID, req.Q, meOf(user))
-		if err != nil {
-			var ge *grammarError
-			if errors.As(err, &ge) {
-				problem(w, http.StatusBadRequest, "validation", ge.Error())
-			} else {
-				problem(w, http.StatusInternalServerError, "internal", "Failed to match findings")
-			}
-			return
-		}
-		ids = matched
+	ids, ok := a.namedFindings(w, r, tenantID, user, req.IDs, req.Q)
+	if !ok {
+		return
 	}
 	if len(ids) > MaxBulk {
 		problem(w, http.StatusUnprocessableEntity, "validation", "More than "+strconv.Itoa(MaxBulk)+" findings match. Narrow the filter; larger bulk operations are not supported yet.")
@@ -372,6 +350,40 @@ func (a *API) handleBulkTriage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = httpjson.Encode(w, resp)
+}
+
+// namedFindings gives the findings a request names, each once, by id or by a filter, and answers a request that does neither or both.
+func (a *API) namedFindings(w http.ResponseWriter, r *http.Request, tenantID uuid.UUID, user *auth.ContextUser, named []string, q string) ([]uuid.UUID, bool) {
+	if (len(named) == 0) == (q == "") {
+		problem(w, http.StatusBadRequest, "validation", "Give either ids or q, not both and not neither")
+		return nil, false
+	}
+	var ids []uuid.UUID
+	if len(named) > 0 {
+		for _, s := range named {
+			id, err := uuid.Parse(s)
+			if err != nil {
+				problem(w, http.StatusBadRequest, "validation", "ids holds a value that is not a finding id")
+				return nil, false
+			}
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	} else {
+		matched, err := a.matchIDs(r.Context(), tenantID, q, meOf(user))
+		if err != nil {
+			var ge *grammarError
+			if errors.As(err, &ge) {
+				problem(w, http.StatusBadRequest, "validation", ge.Error())
+			} else {
+				problem(w, http.StatusInternalServerError, "internal", "Failed to match findings")
+			}
+			return nil, false
+		}
+		ids = matched
+	}
+	return ids, true
 }
 
 func failureText(err error) string {

@@ -32,6 +32,7 @@ function withFeedRound(body) {
 
 const PORT = Number(process.env.MOCK_PORT ?? 8099);
 let scenario = process.env.MOCK_SCENARIO ?? 'populated';
+const ticketsAsked = new Set();
 let trackerTried = false, ticketsDecided = false; // what somebody decided on the Ticketing page
 const ended = new Set(); // sessions and tokens that somebody ended
 let dataMode = scenario === 'loggedout' ? 'populated' : scenario;
@@ -1389,7 +1390,19 @@ const server = http.createServer((req, res) => {
     }
     if (/^\/api\/v1\/findings\/[^/]+\/tickets$/.test(p)) {
       const at = new Date(Date.now() - 26 * 3600e3).toISOString();
-      return json(res, { tickets: [{ id: 't-SEC-112', connector: 'payments-tickets', external_ref: 'SEC-112', url: 'https://jira.example.com/browse/SEC-112', state: 'open', finding_count: 1, created_at: at, updated_at: at, seen: 'doing', seen_status: 'In Review', assignee: 'Robin Park', seen_at: at }] });
+      const id = p.split('/')[4];
+      if (id.charCodeAt(id.length - 1) % 2) return json(res, { tickets: [], connection: 'payments-tickets', before: !ticketsAsked.has(id), waiting: ticketsAsked.has(id) ? { finding_id: id, status: 'reserved', attempts: 0, next_attempt_at: at, updated_at: at } : undefined });
+      return json(res, { connection: 'payments-tickets', tickets: [{ id: 't-SEC-112', connector: 'payments-tickets', external_ref: 'SEC-112', url: 'https://jira.example.com/browse/SEC-112', state: 'open', finding_count: 1, created_at: at, updated_at: at, seen: 'doing', seen_status: 'In Review', assignee: 'Robin Park', seen_at: at }] });
+    }
+    if (p === '/api/v1/tickets' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        const ids = JSON.parse(body || '{}').ids ?? [];
+        ids.forEach((id) => ticketsAsked.add(id));
+        json(res, { matched: ids.length, asked: ids.length, has_ticket: 0, not_open: 0, failed: [] }, 202);
+      });
+      return;
     }
     if (p === '/api/v1/tickets' && req.method === 'GET') {
       return json(res, {

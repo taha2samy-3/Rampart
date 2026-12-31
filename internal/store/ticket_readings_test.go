@@ -2,8 +2,10 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -449,9 +451,13 @@ func TestTheTicketsOfAFinding_OnPostgreSQL(t *testing.T) {
 	l.put(a, b, c)
 	of := func(f *domain.Finding) (refs []string, waiting string) {
 		t.Helper()
-		ts, w, err := l.app.FindingTicketQueue(l.ctx, l.id, f.ID)
+		all, err := l.app.FindingTicketQueue(l.ctx, l.id, f.ID)
 		l.must(err)
-		for _, x := range ts {
+		w := all.Waiting
+		if all.Connection != "sim" || all.Before {
+			t.Fatalf("the connection: %+v", all)
+		}
+		for _, x := range all.Tickets {
 			refs = append(refs, fmt.Sprintf("%s %s %d", x.ExternalRef, x.State, x.FindingCount))
 		}
 		if w != nil {
@@ -483,8 +489,136 @@ func TestTheTicketsOfAFinding_OnPostgreSQL(t *testing.T) {
 	want("asked for", c, "reserved")
 	want("not for this one", a, "", "SEC-2 open 2", "SEC-1 replaced 1")
 
-	ts, w, err := l.app.FindingTicketQueue(l.ctx, uuid.New(), a.ID)
-	if err != nil || len(ts) != 0 || w != nil {
-		t.Fatalf("another tenant sees %+v %+v, %v", ts, w, err)
+	seen, err := l.app.FindingTicketQueue(l.ctx, uuid.New(), a.ID)
+	if err != nil || len(seen.Tickets) != 0 || seen.Waiting != nil || seen.Connection != "" {
+		t.Fatalf("another tenant sees %+v, %v", seen, err)
+	}
+}
+
+// A person asks for tickets that the policy leaves out: of older findings, of small ones, and again for what was given up (D291).
+func TestAskingForTickets_OnPostgreSQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	app, sys := setupStores(t, ctx)
+	l := newLoopTenant(t, ctx, app, sys)
+	old, small, fixed := l.finding("old", domain.SeverityCritical), l.finding("small", domain.SeverityLow), l.finding("fixed", domain.SeverityCritical)
+	fixed.State = domain.StateFixed
+	l.put(old, small, fixed)
+
+	by := func(fs ...*domain.Finding) (titles []string) {
+		t.Helper()
+		ids := make([]uuid.UUID, len(fs))
+		for i, f := range fs {
+			ids[i] = f.ID
+		}
+		got, err := l.app.AskForTickets(ctx, l.id, ids, "user:ada")
+		l.must(err)
+		for _, f := range fs {
+			if slices.Contains(got, f.ID) {
+				titles = append(titles, f.Title)
+			}
+		}
+		return titles
+	}
+	want := func(when string, got []string, titles ...string) {
+		t.Helper()
+		if !slices.Equal(got, titles) {
+			t.Fatalf("%s: %q, expected %q", when, got, titles)
+		}
+	}
+	status := func(when string, f *domain.Finding, want string) {
+		t.Helper()
+		if s, why := l.ledger(f); s != want {
+			t.Fatalf("%s: %s is %q (%s), expected %q", when, f.Title, s, why, want)
+		}
+	}
+	before := func(f *domain.Finding) bool {
+		t.Helper()
+		x, err := l.app.FindingTicketQueue(ctx, l.id, f.ID)
+		l.must(err)
+		return x.Before
+	}
+
+	if _, err := l.app.AskForTickets(ctx, l.id, []uuid.UUID{old.ID}, "user:ada"); !errors.Is(err, domain.ErrNoSuchTracker) {
+		t.Fatalf("without a tracker: %v", err)
+	}
+	l.start("sim", domain.SeverityCritical)
+	if !before(old) || before(small) {
+		t.Fatal("the page says which finding was open before the tracker was there")
+	}
+	want("the policy leaves both out", l.ask(old, small))
+	want("a person asks", by(old, small, fixed), "old", "small")
+	if before(old) {
+		t.Fatal("it waits for its ticket now")
+	}
+	status("asked for", small, "reserved")
+	status("not open", fixed, "")
+	want("they wait already", by(old, small))
+	l.start("sim", domain.SeverityCritical)
+	status("the tracker is read again", small, "reserved")
+
+	// A policy that wants fewer tickets lets go of its own, and not of those a person asked for.
+	l.start("sim", domain.SeverityHigh)
+	auto := l.finding("auto", domain.SeverityHigh)
+	l.put(auto)
+	want("the policy asks", l.ask(auto), "auto")
+	l.start("sim", domain.SeverityCritical)
+	status("of the policy", auto, "")
+	status("of a person", small, "reserved")
+
+	// Another tracker that begins takes what a person asked for, and what is older stays out.
+	l.start("other", domain.SeverityCritical)
+	status("another tracker", small, "reserved")
+	l.start("sim", domain.SeverityCritical)
+
+	// One that has its ticket gets no second one, until a person finds the first one gone.
+	l.must(l.app.CompleteTicket(ctx, l.id, old.ID, "sim", "SEC-1", "https://sim.example/SEC-1"))
+	want("it has a ticket", by(old))
+	ts, err := l.app.TicketsOfFinding(ctx, l.id, old.ID)
+	l.must(err)
+	if len(ts) != 1 {
+		t.Fatalf("tickets: %+v", ts)
+	}
+	l.state(ts[0], domain.TicketMissing)
+	want("its ticket is gone", by(old), "old")
+	status("its ticket is gone", old, "reserved")
+
+	// What was given up is asked for again, and the tracker is searched first: the ticket may be there.
+	l.must(l.app.MarkTicketCalled(ctx, l.id, small.ID, l.now))
+	l.must(l.app.RetryTicket(ctx, l.id, small.ID, "refused", l.now, true))
+	status("given up", small, "failed")
+	want("again", by(small), "small")
+	ps, err := l.sys.ListPendingTickets(ctx, l.now.Add(time.Minute), 500)
+	l.must(err)
+	i := slices.IndexFunc(ps, func(p store.PendingTicket) bool { return p.FindingID == small.ID })
+	if i < 0 || !ps[i].Called || ps[i].Attempts != 0 {
+		t.Fatalf("tried again: %d %+v", i, ps)
+	}
+
+	// Two people press at the same moment: one ticket.
+	both := l.finding("both", domain.SeverityLow)
+	l.put(both)
+	var wg sync.WaitGroup
+	got := make([][]uuid.UUID, 8)
+	errs := make([]error, len(got))
+	for i := range got {
+		wg.Go(func() {
+			got[i], errs[i] = l.app.AskForTickets(ctx, l.id, []uuid.UUID{both.ID}, fmt.Sprintf("user:%d", i))
+		})
+	}
+	wg.Wait()
+	l.must(errors.Join(errs...))
+	if n := len(slices.Concat(got...)); n != 1 {
+		t.Fatalf("%d of them asked", n)
+	}
+
+	// A finding of another tenant is not there.
+	other := newLoopTenant(t, ctx, app, sys)
+	other.start("sim", domain.SeverityCritical)
+	theirs := other.finding("theirs", domain.SeverityCritical)
+	other.put(theirs)
+	want("of another tenant", by(theirs))
+	if s, _ := other.ledger(theirs); s != "" {
+		t.Fatalf("another tenant: %q", s)
 	}
 }

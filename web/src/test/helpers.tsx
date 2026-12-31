@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary, SavedView, FindingTickets, TicketSummary, MappingKind, PageContent, PageResult, TestTicket, TicketPreview, TrackerChoice, TrackerScreen, TrackerState, TrackerSuggestion, VEXImportReport } from '@/api/types';
+import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, AskedTickets, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary, SavedView, FindingTickets, TicketSummary, MappingKind, PageContent, PageResult, TestTicket, TicketPreview, TrackerChoice, TrackerScreen, TrackerState, TrackerSuggestion, VEXImportReport } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -158,6 +158,8 @@ export interface Scenario {
   tickets?: TicketSummary[];
   /** GET /api/v1/findings/{id}/tickets (default: the finding has none). */
   findingTickets?: FindingTickets | 'error';
+  /** What POST /api/v1/tickets answers (default: every finding gets one). A finding that asked waits for its ticket from then on. */
+  askTickets?: Partial<AskedTickets> | { status: number; title: string };
   ticketOutbox?: Array<{ finding_id: string; finding_title?: string; severity?: string; status: string; attempts: number; next_attempt_at: string; last_error?: string; updated_at: string }>;
   /** TicketTracker bindings returned by GET /api/v1/ticket-trackers. */
   ticketTrackers?: Array<{ id: string; namespace?: string; name: string; enabled: boolean; spec: { trackerRef: { scope?: string; namespace?: string; name: string }; defaultProject?: string; ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number } }; status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }>; webhookURL?: string } }>;
@@ -389,6 +391,13 @@ export function mockFetch(sc: Scenario): Calls {
     }
     if (/^\/api\/v1\/findings\/[^/]+\/tickets$/.test(path)) {
       return sc.findingTickets === 'error' ? json({ type: 'u', title: 'boom', status: 500 }, 500) : json(sc.findingTickets ?? { tickets: [] });
+    }
+    if (path === '/api/v1/tickets' && init?.method === 'POST') {
+      if (sc.askTickets && 'status' in sc.askTickets) return json({ type: 'u', ...sc.askTickets }, sc.askTickets.status);
+      const n = (JSON.parse(String(init.body)) as { ids?: string[] }).ids?.length ?? 3;
+      const answer = { matched: n, asked: n, has_ticket: 0, not_open: 0, failed: [], ...sc.askTickets };
+      if (answer.asked && typeof sc.findingTickets === 'object') sc.findingTickets = { ...sc.findingTickets, before: false, waiting: { finding_id: 'f-1', status: 'reserved', attempts: 0, next_attempt_at: '2026-12-31T10:00:00Z', updated_at: '2026-12-31T10:00:00Z' } };
+      return json(answer, 202);
     }
     if (path.startsWith('/api/v1/findings/') && path.endsWith('/events')) return json({ items: sc.events?.length ? sc.events : null });
     if (path === '/api/v1/vex' && init?.method === 'POST') {

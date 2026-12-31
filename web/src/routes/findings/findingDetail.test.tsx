@@ -131,6 +131,64 @@ describe('the page of one finding', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Finding 1' })).toBeInTheDocument(); // the rest of the page is there
   });
 
+  // D291: the policy leaves a finding out, and a person wants its ticket all the same.
+  const asks = (calls: ReturnType<typeof mockFetch>) => calls.filter((c) => c.method === 'POST' && c.url.startsWith('/api/v1/tickets')).map((c) => JSON.parse(c.body ?? 'null') as unknown);
+
+  it('opens a ticket for a finding that has none, and says why it had none', async () => {
+    const calls = mockFetch({ loggedIn: true, findings: [row()], findingTickets: { tickets: [], connection: 'jira-dc', before: true } });
+    const { container } = renderApp('/findings/f-1');
+    const its = await ticketsIn();
+    expect(its.getByRole('heading', { name: 'Ticket' })).toBeInTheDocument();
+    expect(its.getByText('It was open before jira-dc was connected, so it has no ticket.')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+    await userEvent.click(its.getByRole('button', { name: 'Open a ticket' }));
+    expect(await screen.findByText('A ticket is being opened.')).toBeInTheDocument();
+    expect(asks(calls)).toEqual([{ ids: ['f-1'] }]);
+    expect(screen.queryByRole('button', { name: 'Open a ticket' })).toBeNull();
+  });
+
+  it('asks again for a ticket that failed or is gone', async () => {
+    const waiting = { finding_id: 'f-1', status: 'failed', attempts: 8, last_error: 'project SEC does not exist', next_attempt_at: '2026-12-31T10:00:00Z', updated_at: '2026-12-31T10:00:00Z' };
+    const calls = mockFetch({ loggedIn: true, findings: [row()], findingTickets: { tickets: [], waiting, connection: 'jira-dc' } });
+    const first = renderApp('/findings/f-1');
+    await userEvent.click((await ticketsIn()).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('A ticket is being opened.')).toBeInTheDocument();
+    expect(asks(calls)).toHaveLength(1);
+    first.unmount();
+
+    mockFetch({ loggedIn: true, findings: [row()], findingTickets: { tickets: [{ ...ticket, state: 'missing' }], connection: 'jira-dc' } });
+    renderApp('/findings/f-1');
+    const its = await ticketsIn();
+    expect(its.getByText('Its ticket is not in the tracker any more.')).toBeInTheDocument();
+    expect(its.getByRole('button', { name: 'Open a ticket' })).toBeEnabled();
+  });
+
+  it.each<[string, Parameters<typeof mockFetch>[0]]>([
+    ['the tenant uses no tracker', { findings: [row()], findingTickets: { tickets: [] } }],
+    ['it has a ticket', { findings: [row()], findingTickets: { tickets: [ticket], connection: 'jira-dc' } }],
+    ['the caller may only read', { role: 'viewer', findings: [row()], findingTickets: { tickets: [], connection: 'jira-dc' } }],
+    ['it is fixed', { findings: [{ ...row(), finding: { ...row().finding, state: 'fixed' } }], findingTickets: { tickets: [], connection: 'jira-dc' } }],
+  ])('offers no ticket when %s', async (_, sc) => {
+    mockFetch({ loggedIn: true, ...sc });
+    renderApp('/findings/f-1');
+    expect(await screen.findByRole('heading', { name: 'Reported by' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryAllByLabelText('Loading')).toHaveLength(0));
+    expect(screen.queryByRole('button', { name: 'Open a ticket' })).toBeNull();
+  });
+
+  it('says why a ticket was not asked for', async () => {
+    mockFetch({ loggedIn: true, findings: [row()], findingTickets: { tickets: [], connection: 'jira-dc' }, askTickets: { status: 409, title: 'This tenant uses no tracker' } });
+    const first = renderApp('/findings/f-1');
+    await userEvent.click((await ticketsIn()).getByRole('button', { name: 'Open a ticket' }));
+    expect(await screen.findByText('The ticket could not be asked for')).toBeInTheDocument();
+    first.unmount();
+
+    mockFetch({ loggedIn: true, findings: [row()], findingTickets: { tickets: [], connection: 'jira-dc' }, askTickets: { asked: 0, failed: [{ id: 'f-1', error: 'your role does not allow this on its application' }] } });
+    renderApp('/findings/f-1');
+    await userEvent.click((await ticketsIn()).getByRole('button', { name: 'Open a ticket' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('your role does not allow this');
+  });
+
   it('gives a viewer no buttons, and copies the raw record', async () => {
     mockFetch({ loggedIn: true, role: 'viewer', findings: [row()] });
     const user = userEvent.setup();
