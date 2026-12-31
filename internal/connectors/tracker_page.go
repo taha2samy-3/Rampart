@@ -10,17 +10,7 @@ import (
 	trackerv1 "rampart/pkg/api/tracker/v1"
 )
 
-// Pages of a container's own (D282). Everything that a container sends for them is shown as text. More than this is cut.
-const (
-	maxPages       = 8
-	maxPageBlocks  = 20
-	maxPageFacts   = 40
-	maxPageColumns = 10
-	maxPageRows    = 200
-	maxPageActions = 20
-	maxPageFields  = 20
-	maxPageText    = 4000
-)
+// Pages of a container's own (D282). Everything that a container sends for them is shown as text, up to the limits of the domain.
 
 // places are the projects that a finding can go to: those chosen for teams and applications, and those of the policy. Each is there once.
 func (g *GrpcTracker) places() []string {
@@ -51,7 +41,7 @@ func (g *GrpcTracker) Show(ctx context.Context, page string) (domain.PageContent
 	out := domain.PageContent{Blocks: []domain.PageBlock{}, Actions: []domain.PageAction{}}
 	onRow := map[string]bool{}
 	for _, a := range res.GetActions() {
-		if len(out.Actions) == maxPageActions {
+		if len(out.Actions) == domain.MaxPageActions {
 			break
 		}
 		title := screenText(a.GetTitle())
@@ -66,12 +56,12 @@ func (g *GrpcTracker) Show(ctx context.Context, page string) (domain.PageContent
 		out.Actions = append(out.Actions, domain.PageAction{ID: a.GetId(), Title: title, Help: screenText(a.GetHelp()), Confirm: screenText(a.GetConfirm()), OnRow: a.GetOnRow(), Fields: fields})
 	}
 	for _, b := range res.GetBlocks() {
-		if len(out.Blocks) == maxPageBlocks {
+		if len(out.Blocks) == domain.MaxPageBlocks {
 			break
 		}
 		block := domain.PageBlock{Title: screenText(b.GetTitle()), Text: longText(b.GetText()), Table: pageTable(b.GetTable(), onRow)}
 		for i, f := range b.GetFacts() {
-			if i == maxPageFacts {
+			if i == domain.MaxPageFacts {
 				break
 			}
 			block.Facts = append(block.Facts, domain.TicketPreviewField{Name: screenText(f.GetName()), Value: screenText(f.GetValue()), Because: screenText(f.GetBecause())})
@@ -84,7 +74,7 @@ func (g *GrpcTracker) Show(ctx context.Context, page string) (domain.PageContent
 // actionFields reads the form of an action. False: it has a field that Rampart cannot draw.
 func actionFields(in []*trackerv1.ActionField) ([]domain.ActionField, bool) {
 	out := []domain.ActionField{}
-	if len(in) > maxPageFields {
+	if len(in) > domain.MaxActionFields {
 		return nil, false
 	}
 	for _, f := range in {
@@ -117,12 +107,12 @@ func pageTable(t *trackerv1.PageTable, onRow map[string]bool) *domain.PageTable 
 	if len(columns) == 0 {
 		return nil
 	}
-	columns = columns[:min(len(columns), maxPageColumns)]
-	out := &domain.PageTable{Columns: []string{}, Rows: []domain.PageRow{}, Empty: screenText(t.GetEmpty()), More: len(t.GetRows()) > maxPageRows}
+	columns = columns[:min(len(columns), domain.MaxPageColumns)]
+	out := &domain.PageTable{Columns: []string{}, Rows: []domain.PageRow{}, Empty: screenText(t.GetEmpty()), More: len(t.GetRows()) > domain.MaxPageRows}
 	for _, c := range columns {
 		out.Columns = append(out.Columns, screenText(c))
 	}
-	for _, r := range t.GetRows()[:min(len(t.GetRows()), maxPageRows)] {
+	for _, r := range t.GetRows()[:min(len(t.GetRows()), domain.MaxPageRows)] {
 		row := domain.PageRow{ID: r.GetId(), Cells: make([]domain.PageCell, len(columns))}
 		for i, c := range r.GetCells() {
 			if i == len(columns) {
@@ -154,5 +144,5 @@ func (g *GrpcTracker) Act(ctx context.Context, call domain.PageCall) (domain.Pag
 
 // longText keeps the lines of a text.
 func longText(s string) string {
-	return truncateRunes(strings.TrimSpace(strings.ToValidUTF8(s, "")), maxPageText)
+	return truncateRunes(strings.TrimSpace(strings.ToValidUTF8(s, "")), domain.MaxPageText)
 }

@@ -120,7 +120,7 @@ func (a *API) handleLinkTicket(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusConflict, "conflict", "This tenant uses no tracker, so there is no ticket to link. An administrator connects one.")
 		return
 	}
-	ctx, done := context.WithTimeout(r.Context(), trackerScreenTimeout)
+	ctx, done := context.WithTimeout(r.Context(), domain.TrackerScreenTimeout)
 	defer done()
 	t, err := a.trackerOpener.OpenForTickets(ctx, tenantID, connector)
 	if err != nil {
@@ -309,7 +309,7 @@ func (a *API) handleUnlinkTicket(w http.ResponseWriter, r *http.Request) {
 
 // openItsTracker opens the tracker that the ticket is in, which need not be the one that is used now.
 func (a *API) openItsTracker(w http.ResponseWriter, r *http.Request, h handOn) (context.Context, context.CancelFunc, domain.Tracker, bool) {
-	ctx, done := context.WithTimeout(r.Context(), trackerScreenTimeout)
+	ctx, done := context.WithTimeout(r.Context(), domain.TrackerScreenTimeout)
 	t, err := a.trackerOpener.OpenForTickets(ctx, h.tenant, h.ticket.Connector)
 	if err != nil {
 		done()

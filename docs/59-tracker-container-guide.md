@@ -9,7 +9,7 @@ The contract is one file: [`pkg/api/tracker/v1/tracker.proto`](../pkg/api/tracke
 |---|---|---|
 | GitHub | [Rampart-Aspm/github-tracker](https://github.com/Rampart-Aspm/github-tracker) | A complete one, in a repository of its own, with an image, a chart and a test on the real GitHub. **Copy this one.** |
 | Jira, Cloud and Data Center | [Rampart-Aspm/jira-tracker](https://github.com/Rampart-Aspm/jira-tracker) | Two kinds of one platform in one container, and a test on a real Jira Data Center that its CI starts |
-| In memory | `examples/external-tracker` | The smallest one that works, without a screen |
+| In memory | `examples/external-tracker` | The smallest one that works, without a screen. It takes one token only, `example-token`, which its `k8s-manifest.yaml` holds |
 
 ## 1. Who does what
 
@@ -379,7 +379,21 @@ A choice, a test ticket and a button are written to the audit log.
 
 ## 10. Before you publish one
 
-Test it against a stand-in for the platform that keeps tickets, and look at what is there afterwards rather than at what was sent. These went wrong in real containers:
+**Run the common test first (D293).** It talks to a container as Rampart does, and looks at what is there afterwards. From a checkout of Rampart:
+
+```sh
+go run ./hack/tracker-check -addr 127.0.0.1:50051
+go run ./hack/tracker-check -addr 127.0.0.1:50051 -config config.json -secret credentials=token.txt -write
+```
+
+The first line needs no platform: it looks at the health, the metadata, empty settings, and messages that nobody signed. With `-config`, which is `spec.config` as JSON, it signs in, also with a wrong token, and
+draws the screen and every page. It changes nothing without `-write`. With it, it presses buttons that have to be refused, opens one ticket, finds it, reads it, comments, assigns nobody, closes it, opens it again and closes it. A call that the container does not have is named and is no
+fault. `-places` gives the projects of teams, and `-help` the rest. An interrupt closes the ticket first; a second one ends the test at once. The containers for GitHub and Jira run it in their CI on the real platforms.
+
+The secrets travel to the container, so only an address of this machine is spoken to without TLS. For a container somewhere else, give the certificate that signed its own with `-ca ca.pem`, or leave it out
+when the certificate is one that this machine trusts. A container in a cluster without TLS is reached with `kubectl port-forward`.
+
+It does not know your platform, so the list below is still yours. Test it against a stand-in for the platform that keeps tickets, and look at what is there afterwards rather than at what was sent. These went wrong in real containers:
 
 - [ ] A lost answer, then `FindIssueByLabel` a minute later: one ticket and not two. Try it on the real platform: a stand-in knows a ticket at once.
 - [ ] A platform that does not answer `FindIssueByLabel`: an error, not `found: false`.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -95,6 +96,28 @@ type PageCall struct {
 type PageResult struct {
 	Message string `json:"message"`
 	Link    string `json:"link,omitempty"`
+}
+
+// What a container may send for its screen. More than this is cut (docs/59, section 6).
+const (
+	MaxPages         = 8
+	MaxPageBlocks    = 20
+	MaxPageFacts     = 40
+	MaxPageColumns   = 10
+	MaxPageRows      = 200
+	MaxPageActions   = 20
+	MaxActionFields  = 20 // an action with more is left out
+	MaxPageText      = 4000
+	MaxScreenText    = 400
+	MaxLookupChoices = 100
+)
+
+// TrackerScreenTimeout is how long a person waits for a container: for its screen, and for what is done with a ticket by hand.
+const TrackerScreenTimeout = 25 * time.Second
+
+// OneLine is a text of a container as Rampart shows it, before it is cut.
+func OneLine(s string) string {
+	return strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " ")
 }
 
 // The most that one press of a button may send.

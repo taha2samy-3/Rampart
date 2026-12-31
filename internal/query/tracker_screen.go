@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -21,10 +20,9 @@ import (
 // The screen of a tracker (docs/58, D282): the container describes it, the web app draws it, and what is chosen on it is stored here.
 
 const (
-	trackerScreenTimeout = 25 * time.Second
-	maxMappingRows       = 500
-	maxSuggestions       = 25 // values asked about in one call
-	suggestionsAtOnce    = 4  // calls to the platform at the same time
+	maxMappingRows    = 500
+	maxSuggestions    = 25 // values asked about in one call
+	suggestionsAtOnce = 4  // calls to the platform at the same time
 )
 
 // SetTrackerOpener gives the API the trackers of the tenants, to draw their screens. Without it there are no screens.
@@ -68,7 +66,7 @@ func (a *API) openTracker(w http.ResponseWriter, r *http.Request) (ctx context.C
 		problem(w, http.StatusNotImplemented, "unsupported", "This server cannot open the screen of a tracker")
 		return nil, nil, nil, tenantID, nil, false
 	}
-	ctx, done = context.WithTimeout(r.Context(), trackerScreenTimeout)
+	ctx, done = context.WithTimeout(r.Context(), domain.TrackerScreenTimeout)
 	t, err := a.trackerOpener.OpenTracker(ctx, tenantID, r.PathValue("name"))
 	if err != nil && !errors.Is(err, domain.ErrTrackerCannot) {
 		done()

@@ -22,12 +22,10 @@ var (
 	_ domain.TrackerOpener = (*DefaultTrackerResolver)(nil)
 )
 
-// What a container may send for its screen. It is shown as text, and more than this is cut.
+// What a container may send for a preview. It is shown as text, and more than this is cut.
 const (
-	maxScreenText    = 400
 	maxPreviewBody   = 20000
 	maxPreviewFields = 60
-	maxLookupItems   = 100
 )
 
 // OpenTracker gives a tracker of the tenant by its name, also one that opens no tickets by itself yet: it is set up before it is switched on.
@@ -176,7 +174,7 @@ func (g *GrpcTracker) Describe(ctx context.Context) (domain.TrackerScreen, error
 	}
 	out.Pages = []domain.ScreenPage{}
 	for _, p := range res.GetPages() {
-		if len(out.Pages) == maxPages {
+		if len(out.Pages) == domain.MaxPages {
 			break
 		}
 		title := screenText(p.GetTitle())
@@ -202,7 +200,7 @@ func (g *GrpcTracker) Lookup(ctx context.Context, kind, search, forValue string,
 func choicesOf(items []*trackerv1.LookupItem) ([]domain.TrackerChoice, bool) {
 	out := []domain.TrackerChoice{}
 	for _, it := range items {
-		if len(out) == maxLookupItems {
+		if len(out) == domain.MaxLookupChoices {
 			return out, true
 		}
 		if it.GetId() == "" || len(it.GetId()) > domain.MaxMappingValue {
@@ -269,5 +267,5 @@ func webLink(s string) string {
 
 // screenText makes one line of what a container says.
 func screenText(s string) string {
-	return truncateRunes(strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " "), maxScreenText)
+	return truncateRunes(domain.OneLine(s), domain.MaxScreenText)
 }
