@@ -224,6 +224,12 @@ type TicketSummary struct {
 	FindingCount int       `json:"finding_count"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+	// Wanted is what Rampart is trying to make of the ticket, open or closed. It is left out while the ticket is as it should be.
+	Wanted  string `json:"wanted,omitempty"`
+	Error   string `json:"error,omitempty"`
+	GivenUp bool   `json:"given_up,omitempty"`
+	// Held: the ticket was not as it should be when Rampart began to follow it, and waits for a person.
+	Held bool `json:"held,omitempty"`
 }
 
 // TicketOutboxItem represents a reserved or failed ticket creation entry in action_ledger.

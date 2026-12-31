@@ -62,6 +62,16 @@ func TestReferenceTrackerContainer(t *testing.T) {
 		t.Fatalf("FindIssueByLabel failed: %+v err=%v", found, err)
 	}
 
+	if res, err := cli.CloseIssue(ctx, target, "SEC-1", "fixed"); err != nil || res.GetError() != nil {
+		t.Fatalf("Close failed: %+v err=%v", res, err)
+	}
+	if res, err := cli.Reopen(ctx, target, "SEC-1"); err != nil || res.GetError() != nil {
+		t.Fatalf("Reopen failed: %+v err=%v", res, err)
+	}
+	if res, err := cli.Reopen(ctx, target, "SEC-9"); err != nil || res.GetError().GetHttpStatus() != 404 {
+		t.Fatalf("Reopen of an issue that is not there: %+v err=%v", res, err)
+	}
+
 	body := []byte(`{"deliveryId":"d1","ticketId":"SEC-1","actor":"alice","action":"closed","resolution":"Fixed"}`)
 	mac := hmac.New(sha256.New, []byte("whsec"))
 	mac.Write(body)

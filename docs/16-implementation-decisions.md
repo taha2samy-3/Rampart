@@ -6216,3 +6216,36 @@ Code: `web/src/lib/cvss.ts`, `web/src/components/{CvssVector,HoverBox}.tsx`. Tes
 **Limits.** The keyboard opens the box from the name but does not go into it. Everything in it can also be reached on the page of the application. On a touch screen a tap on the name opens the application, and no box.
 
 Code: `web/src/components/HoverBox.tsx`, `web/src/routes/applications/{SummaryCards,ApplicationsRoute,UnitsTable,UnitsTree}.tsx`. Tests: `units.test.tsx`, `web/e2e/matrix.spec.ts`.
+
+## D281: a ticket follows its finding (2026-12-31)
+
+**Context.** The owner asked for a review of ticketing with a simulation. It showed that a ticket was opened and then forgotten: a fixed finding left its ticket open, a finding that came back got none, and one refused token gave every waiting ticket up for good. The plan for all of it is in [58](58-plan-ticketing.md). This is its first part, what happens from Rampart to the platform.
+
+| Decision | Why |
+|---|---|
+| Each minute Rampart compares what a ticket should be with what it is, and does the one thing that makes them equal. What it should be is read from the findings and is not stored. | An event that is lost is lost for good. A comparison finds it in the next pass. |
+| A ticket is closed when none of its findings is open, with a comment that says why. A duplicate keeps its ticket while the finding it repeats is open and has none. | One ticket can stand for several findings. |
+| When a finding comes back, its ticket is opened again. Where the platform cannot do that, a new ticket names the old one. | Two tickets for one finding split its history. |
+| A failure belongs to the tracker or to the ticket. After an answer that can mean both, the tracker is asked once more with its check. | The same status code means a wrong token on one platform and a missing ticket on another. |
+| When it is the tracker, it is paused: tickets wait and lose no attempt, one message says why, and it is tried again after 5 minutes, then less often, up to an hour. New settings or a new secret try it at once. An administrator can too. | An expired token is repaired in one place. Before, each ticket had to be sent again by hand. |
+| A tracker that answers its check and refuses to open tickets stays paused until a ticket is opened. | A token may be good for reading only. Else the pause would end and begin again every few minutes, with a message each time. |
+| Before a second try, the ticket is looked up by its label. That also happens when its finding was closed in between. | The answer can be lost after the ticket was made. |
+| Findings that are open when a tracker starts, or when `minBand` is lowered, get no ticket by themselves. | A connection to a tenant with 1500 findings must not open 1500 tickets. |
+| Tickets that were left behind before this version are held. The Ticketing page says how many, and an administrator decides whether Rampart follows them. | The upgrade would close them all in the first minute. |
+| `ticketing.minBand` is read. A finding counts by its severity or by its risk. | It was in the resource and nobody read it. |
+| The title is one line of at most 255 characters. One that was cut stands in full in the description. | Jira and GitHub refuse longer ones, and the ticket was given up. |
+| A ticket that is gone from the platform is called missing, and no other is opened by itself. | Somebody deleted it on purpose, or the token no longer sees it. |
+
+The contract `TrackerService` gets `Reopen`, and `scope` and `retry_after_seconds` in its error. A container of before works as it did.
+
+`rampart_ticket_outbox_depth` and `rampart_ticket_outbox_oldest_timestamp_seconds` are written now. The alert `RampartTicketOutboxStalled` reads them and could never fire. A tenant without a tracker is not counted.
+
+**What changes with the upgrade.** A tenant whose tracker says `minBand: high` gets tickets for new high findings from now on. New tickets are closed by Rampart. Whoever does not want that has no switch for it yet.
+
+**Limits.**
+- Nothing comes back yet: a ticket that a person closes on the platform is still open for Rampart, and stays closed there. That is pull request 2 of the plan.
+- No real Jira or GitHub was used. The containers are tested against answers written from the documentation.
+- A YAML package with neither `check` nor `find` cannot be asked anything. There a refused token counts against the ticket that is being closed.
+- A finding that was open before gets a ticket only through a group, until pull request 5.
+
+Code: `internal/connectors/{ticketing,tickets,group_tickets,ticket_text}.go`, `internal/store/ticket_loop.go`, migration 116, `internal/domain/ticket_loop.go`, `web/src/routes/ticketing/TrackerStates.tsx`, `examples/*-tracker`. Tests: `internal/connectors/ticketsim`, `internal/store/ticket_loop_test.go`, `ticket_text_test.go`, `trackerStates.test.tsx`, the `loop_test.go` of the containers.

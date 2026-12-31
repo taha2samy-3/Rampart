@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import { App, makeQueryClient } from '@/app/App';
-import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary, SavedView, VEXImportReport } from '@/api/types';
+import type { AccessTokens, SignIns, Ownership, TeamCount, TenantCharts, CatalogInfo, Codeowners, Assistants, AutomationMatch, AutomationPolicyItem, DedupPolicies, Reports, ClusterSourceItem, ReportIngestItem, RunningImages, ExceptionItem, TenantLimits, TenantRetention, HierarchyUnit, AnalyzerEvent, AnalyzerItem, AnalyzerTestResult, CorrelatedRef, FindingGroup, GroupApplication, HeldClose, ParserDescriptor, Reporter, Role, IdentityProviderSummary, Person, RoleItem, VulnerabilityMatrix, VulnerabilitySummary, SavedView, TicketSummary, TrackerState, VEXImportReport } from '@/api/types';
 import builtinRoles from './roles.json';
 
 /** What a role allows, from the server's own list (a test in internal/query keeps roles.json equal to it). */
@@ -155,9 +155,14 @@ export interface Scenario {
   /** What POST /api/v1/analyzers/analyze answers: this many queued (default 3), 409 when analysis is switched off, or 500. */
   analyzerAnalyze?: number | 409 | 500;
   /** Outbox items returned by GET /api/v1/tickets (default: one reserved item). */
+  tickets?: TicketSummary[];
   ticketOutbox?: Array<{ finding_id: string; finding_title?: string; severity?: string; status: string; attempts: number; next_attempt_at: string; last_error?: string; updated_at: string }>;
   /** TicketTracker bindings returned by GET /api/v1/ticket-trackers. */
   ticketTrackers?: Array<{ id: string; namespace?: string; name: string; enabled: boolean; spec: { trackerRef: { scope?: string; namespace?: string; name: string }; defaultProject?: string; ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number } }; status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }> } }>;
+  /** How the trackers do, in the same answer. The server forgets a trouble or held tickets once somebody acts on them. */
+  trackerStates?: TrackerState[];
+  /** What the two POST routes about trackers answer: 403 or 500 fail them. */
+  trackerDecision?: 403 | 500;
   registries?: Array<{ origin: 'cluster' | 'tenant'; namespace?: string; name: string; spec: { enabled?: boolean; ecosystem: string; url?: string; cacheValidity?: string; rateLimitPerMinute?: number }; error?: string }>;
   automationPolicies?: AutomationPolicyItem[];
   dedup?: Partial<DedupPolicies> | 'error';
@@ -690,13 +695,23 @@ export function mockFetch(sc: Scenario): Calls {
       return json({
         configured: true,
         items: sc.ticketTrackers ?? [],
+        states: sc.trackerStates ?? [],
       });
+    }
+    if (path.startsWith('/api/v1/ticket-trackers/') && init?.method === 'POST') {
+      if (sc.trackerDecision) return json({ title: 'Refused', detail: 'The decision was not stored', status: sc.trackerDecision }, sc.trackerDecision);
+      if (path.endsWith('/retry')) return new Response(null, { status: 202 });
+      const body = JSON.parse(String(init.body)) as { connector: string };
+      const s = sc.trackerStates?.find((x) => x.connector === body.connector);
+      const tickets = s?.held ?? 0;
+      if (s) s.held = 0;
+      return json({ tickets });
     }
     if (path === '/api/v1/tickets') {
       const outbox = sc.ticketOutbox ?? [{ finding_id: 'f-1', finding_title: 'SQL Injection in /checkout', severity: 'critical', status: 'reserved', attempts: 1, next_attempt_at: '2026-11-20T10:05:00Z', updated_at: '2026-11-20T10:00:00Z' }];
       return json({
         configured: true,
-        tickets: [{ id: 't-1', connector: 'jira-container-binding', external_ref: 'SEC-104', url: 'https://jira.example.com/browse/SEC-104', state: 'open', finding_count: 1, created_at: '2026-11-20T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' }],
+        tickets: sc.tickets ?? [{ id: 't-1', connector: 'jira-container-binding', external_ref: 'SEC-104', url: 'https://jira.example.com/browse/SEC-104', state: 'open', finding_count: 1, created_at: '2026-11-20T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' }],
         outbox,
       });
     }

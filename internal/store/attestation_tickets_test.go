@@ -151,8 +151,50 @@ func TestAttestationTickets_OnPostgreSQL(t *testing.T) {
 			tm7 = a.ID
 		}
 	}
-	bad := &renewalTracker{failNext: &domain.TrackerError{Status: 401, Message: "bad credentials"}}
-	if _, _, f := process(forTenant{h.tenant, bad}, later.Add(5*time.Hour)); f != 1 {
+	// A refused token is about the tracker, not about this ticket: the tracker is paused, the tenant is told once, and the ticket waits
+	// without losing an attempt.
+	ticketStatus := func() string {
+		t.Helper()
+		atts, err := h.store.Attestations(ctx, h.tenant, "acme")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range atts {
+			if a.ID == tm7 && a.Ticket != nil {
+				return a.Ticket.Status
+			}
+		}
+		return ""
+	}
+	kinds := func() map[string]int {
+		t.Helper()
+		notes, _, err := h.store.ListNotifications(ctx, h.tenant, "u", 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := map[string]int{}
+		for _, x := range notes {
+			n[x.Kind]++
+		}
+		return n
+	}
+	refused := &renewalTracker{failNext: &domain.TrackerError{Status: 401, Message: "bad credentials"}}
+	if o, _, f := process(forTenant{h.tenant, refused}, later.Add(5*time.Hour)); o+f != 0 {
+		t.Fatalf("a refused token is not counted against the ticket: opened=%d failed=%d", o, f)
+	}
+	if k := kinds(); k["tracker_paused"] != 1 || k["ticket_failed"] != 0 {
+		t.Fatalf("the tenant is told that the tracker is paused: %v", k)
+	}
+	if s := ticketStatus(); s != "reserved" {
+		t.Fatalf("the ticket waits: %q", s)
+	}
+	if o, _, f := process(forTenant{h.tenant, refused}, later.Add(5*time.Hour+time.Minute)); o+f != 0 || len(refused.created) != 0 {
+		t.Fatalf("a paused tracker is left alone: opened=%d failed=%d", o, f)
+	}
+
+	// An answer about the ticket itself is final for that ticket.
+	bad := &renewalTracker{failNext: &domain.TrackerError{Status: 422, Message: "the field due is not on the screen"}}
+	if _, _, f := process(forTenant{h.tenant, bad}, later.Add(6*time.Hour)); f != 1 {
 		t.Fatalf("the failure is counted: %d", f)
 	}
 	notes, _, _ := h.store.ListNotifications(ctx, h.tenant, "u", 50)
@@ -176,7 +218,10 @@ func TestAttestationTickets_OnPostgreSQL(t *testing.T) {
 		t.Fatal("only a failed ticket goes back")
 	}
 	good := &renewalTracker{}
-	if o, _, _ := process(forTenant{h.tenant, good}, later.Add(6*time.Hour)); o != 1 || len(good.created) != 1 {
+	if o, _, _ := process(forTenant{h.tenant, good}, later.Add(7*time.Hour)); o != 1 || len(good.created) != 1 {
 		t.Fatalf("the sweeper opens it after the retry: %d %d", o, len(good.created))
+	}
+	if k := kinds(); k["tracker_works"] != 1 || k["tracker_paused"] != 1 {
+		t.Fatalf("the tenant is told once that the tracker works again: %v", k)
 	}
 }

@@ -6297,7 +6297,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Returns TicketTracker bindings for the caller's tenant */
+        /** Returns TicketTracker bindings for the caller's tenant, and how each tracker does */
         get: {
             parameters: {
                 query?: never;
@@ -6316,6 +6316,7 @@ export interface paths {
                         "application/json": {
                             configured: boolean;
                             items: components["schemas"]["TicketTracker"][];
+                            states: components["schemas"]["TrackerState"][];
                         };
                     };
                 };
@@ -6332,6 +6333,154 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ticket-trackers/held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Follow the tickets that were left behind before Rampart followed them, or leave them as they are (administrator) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        connector: string;
+                        follow: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            tickets: number;
+                        };
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ticket-trackers/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try a paused tracker and its failed tickets again in the next pass (administrator) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        connector: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted: it is tried within a minute; no body */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Problem (RFC 9457) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+                /** @description Problem (RFC 9457) */
+                501: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": Record<string, never>;
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -10461,6 +10610,10 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             url?: string;
+            error?: string;
+            given_up?: boolean;
+            held?: boolean;
+            wanted?: string;
         };
         TicketTracker: {
             /** Format: date-time */
@@ -11770,6 +11923,25 @@ export interface components {
             package: string;
             version?: string;
             vulnerability: string;
+        };
+        TrackerHealth: {
+            message?: string;
+            /** Format: date-time */
+            next_try_at?: string;
+            /** Format: date-time */
+            since?: string;
+            state: string;
+            tries?: number;
+        };
+        TrackerState: {
+            active: boolean;
+            band?: string;
+            before: number;
+            connector: string;
+            health: components["schemas"]["TrackerHealth"];
+            held: number;
+            /** Format: date-time */
+            started_at?: string;
         };
     };
     responses: never;

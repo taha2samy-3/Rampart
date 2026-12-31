@@ -21,9 +21,6 @@ var (
 	ingestFindings, _ = meter.Int64Counter("rampart.ingest.findings",
 		metric.WithDescription("Findings processed by ingest runs, by outcome: created, updated, untouched, reactivated, closed."))
 
-	// ticketOutboxDepth tracks pending tickets in outbox (rampart_ticket_outbox_depth).
-	ticketOutboxDepth, _ = meter.Int64UpDownCounter("rampart.ticket.outbox_depth",
-		metric.WithDescription("Pending tickets in outbox."))
 	// ticketDispatches tracks ticket dispatch attempts (rampart_ticket_dispatches_total).
 	ticketDispatches, _ = meter.Int64Counter("rampart.ticket.dispatches",
 		metric.WithDescription("Ticket dispatch attempts by status."))
@@ -85,11 +82,6 @@ func RecordTicketDispatch(ctx context.Context, connector, status string) {
 		attribute.String("connector", connector),
 		attribute.String("status", status),
 	))
-}
-
-// AddTicketOutboxDepth updates the pending outbox ticket count delta.
-func AddTicketOutboxDepth(ctx context.Context, delta int64) {
-	ticketOutboxDepth.Add(ctx, delta)
 }
 
 // RecordConnectorStatus records the health status of a connector (1 for ok, 0 for failure).
@@ -190,6 +182,40 @@ func ObserveJobs(read func(context.Context) ([]JobCount, error)) (stop func(), e
 		}
 		return nil
 	}, g)
+	if err != nil {
+		return nil, err
+	}
+	return func() { _ = reg.Unregister() }, nil
+}
+
+// ObserveTickets exports how many tickets wait to be opened (rampart_ticket_outbox_depth) and when the oldest of them was asked for
+// (rampart_ticket_outbox_oldest_timestamp_seconds, left out while none waits). Like rampart_jobs it is read at every scrape and is about the
+// whole installation: use max, not sum.
+func ObserveTickets(read func(context.Context) (waiting int64, oldest *time.Time, err error)) (stop func(), err error) {
+	depth, err := meter.Int64ObservableGauge("rampart.ticket.outbox.depth",
+		metric.WithDescription("Tickets of the whole installation that wait to be opened."))
+	if err != nil {
+		return nil, err
+	}
+	age, err := meter.Float64ObservableGauge("rampart.ticket.outbox.oldest.timestamp",
+		metric.WithUnit("s"),
+		metric.WithDescription("Unix time at which the oldest of the waiting tickets was asked for."))
+	if err != nil {
+		return nil, err
+	}
+	reg, err := meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		n, oldest, err := read(ctx)
+		if err != nil {
+			return err
+		}
+		o.ObserveInt64(depth, n)
+		if oldest != nil {
+			o.ObserveFloat64(age, float64(oldest.UnixMilli())/1000)
+		}
+		return nil
+	}, depth, age)
 	if err != nil {
 		return nil, err
 	}

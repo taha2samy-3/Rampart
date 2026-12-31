@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components';
 import { TrackerBindingsView } from './TrackerBindingsView';
 import { TrackerContainersView } from './TrackerContainersView';
 import { TicketsQueueView } from './TicketsQueueView';
+import { TrackerStates } from './TrackerStates';
 
 export type TicketingTab = 'containers' | 'bindings' | 'queue';
 
@@ -30,6 +31,8 @@ export function TicketingRoute({ search }: { search?: { tab?: TicketingTab } }) 
         <PageTitle nav="ticketing">{t('ticketing.title')}</PageTitle>
         <p className="text-15 text-ink-2">{t('ticketing.subtitle')}</p>
       </div>
+
+      <TrackerStates />
 
       <Tabs value={activeTab} onValueChange={setTab} className="mt-4">
         <TabsList label={t('ticketing.tabsLabel')}>

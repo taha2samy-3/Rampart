@@ -6320,7 +6320,7 @@
     },
     "/api/v1/ticket-trackers": {
       "get": {
-        "summary": "Returns TicketTracker bindings for the caller's tenant",
+        "summary": "Returns TicketTracker bindings for the caller's tenant, and how each tracker does",
         "tags": [
           "ticket-trackers"
         ],
@@ -6340,11 +6340,18 @@
                         "$ref": "#/components/schemas/TicketTracker"
                       },
                       "type": "array"
+                    },
+                    "states": {
+                      "items": {
+                        "$ref": "#/components/schemas/TrackerState"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
                     "configured",
-                    "items"
+                    "items",
+                    "states"
                   ]
                 }
               }
@@ -6362,6 +6369,158 @@
           }
         },
         "x-schema-from": "handleListTicketTrackers"
+      }
+    },
+    "/api/v1/ticket-trackers/held": {
+      "post": {
+        "summary": "Follow the tickets that were left behind before Rampart followed them, or leave them as they are (administrator)",
+        "tags": [
+          "ticket-trackers"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "connector": {
+                    "type": "string"
+                  },
+                  "follow": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "connector",
+                  "follow"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "tickets": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "tickets"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-schema-from": "handleDecideHeldTickets"
+      }
+    },
+    "/api/v1/ticket-trackers/retry": {
+      "post": {
+        "summary": "Try a paused tracker and its failed tickets again in the next pass (administrator)",
+        "tags": [
+          "ticket-trackers"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "connector": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "connector"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: it is tried within a minute; no body"
+          },
+          "400": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Problem (RFC 9457)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tickets": {
@@ -14497,6 +14656,18 @@
           },
           "url": {
             "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "given_up": {
+            "type": "boolean"
+          },
+          "held": {
+            "type": "boolean"
+          },
+          "wanted": {
+            "type": "string"
           }
         },
         "required": [
@@ -19220,6 +19391,67 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/query.VEXFailure"
+      },
+      "TrackerHealth": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "next_try_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "tries": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.TrackerHealth"
+      },
+      "TrackerState": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "band": {
+            "type": "string"
+          },
+          "before": {
+            "type": "integer"
+          },
+          "connector": {
+            "type": "string"
+          },
+          "health": {
+            "$ref": "#/components/schemas/TrackerHealth"
+          },
+          "held": {
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "active",
+          "before",
+          "connector",
+          "health",
+          "held"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/domain.TrackerState"
       }
     }
   }

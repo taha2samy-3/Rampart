@@ -26,6 +26,7 @@ const (
 	TrackerService_FindIssueByLabel_FullMethodName = "/rampart.tracker.v1.TrackerService/FindIssueByLabel"
 	TrackerService_Comment_FullMethodName          = "/rampart.tracker.v1.TrackerService/Comment"
 	TrackerService_Close_FullMethodName            = "/rampart.tracker.v1.TrackerService/Close"
+	TrackerService_Reopen_FullMethodName           = "/rampart.tracker.v1.TrackerService/Reopen"
 	TrackerService_ParseWebhook_FullMethodName     = "/rampart.tracker.v1.TrackerService/ParseWebhook"
 	TrackerService_PollStates_FullMethodName       = "/rampart.tracker.v1.TrackerService/PollStates"
 )
@@ -55,6 +56,8 @@ type TrackerServiceClient interface {
 	Comment(ctx context.Context, in *CommentRequest, opts ...grpc.CallOption) (*CommentResponse, error)
 	// Close closes an existing ticket in the upstream tracker.
 	Close(ctx context.Context, in *CloseRequest, opts ...grpc.CallOption) (*CloseResponse, error)
+	// Reopen opens a closed ticket again. A container that answers UNIMPLEMENTED gets a new ticket instead (D281).
+	Reopen(ctx context.Context, in *ReopenRequest, opts ...grpc.CallOption) (*ReopenResponse, error)
 	// ParseWebhook verifies vendor webhook signatures and normalizes inbound payloads.
 	ParseWebhook(ctx context.Context, in *ParseWebhookRequest, opts ...grpc.CallOption) (*ParseWebhookResponse, error)
 	// PollStates fetches current ticket states for trackers that poll instead of using webhooks.
@@ -139,6 +142,16 @@ func (c *trackerServiceClient) Close(ctx context.Context, in *CloseRequest, opts
 	return out, nil
 }
 
+func (c *trackerServiceClient) Reopen(ctx context.Context, in *ReopenRequest, opts ...grpc.CallOption) (*ReopenResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReopenResponse)
+	err := c.cc.Invoke(ctx, TrackerService_Reopen_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *trackerServiceClient) ParseWebhook(ctx context.Context, in *ParseWebhookRequest, opts ...grpc.CallOption) (*ParseWebhookResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ParseWebhookResponse)
@@ -184,6 +197,8 @@ type TrackerServiceServer interface {
 	Comment(context.Context, *CommentRequest) (*CommentResponse, error)
 	// Close closes an existing ticket in the upstream tracker.
 	Close(context.Context, *CloseRequest) (*CloseResponse, error)
+	// Reopen opens a closed ticket again. A container that answers UNIMPLEMENTED gets a new ticket instead (D281).
+	Reopen(context.Context, *ReopenRequest) (*ReopenResponse, error)
 	// ParseWebhook verifies vendor webhook signatures and normalizes inbound payloads.
 	ParseWebhook(context.Context, *ParseWebhookRequest) (*ParseWebhookResponse, error)
 	// PollStates fetches current ticket states for trackers that poll instead of using webhooks.
@@ -218,6 +233,9 @@ func (UnimplementedTrackerServiceServer) Comment(context.Context, *CommentReques
 }
 func (UnimplementedTrackerServiceServer) Close(context.Context, *CloseRequest) (*CloseResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Close not implemented")
+}
+func (UnimplementedTrackerServiceServer) Reopen(context.Context, *ReopenRequest) (*ReopenResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Reopen not implemented")
 }
 func (UnimplementedTrackerServiceServer) ParseWebhook(context.Context, *ParseWebhookRequest) (*ParseWebhookResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ParseWebhook not implemented")
@@ -372,6 +390,24 @@ func _TrackerService_Close_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TrackerService_Reopen_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReopenRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TrackerServiceServer).Reopen(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TrackerService_Reopen_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TrackerServiceServer).Reopen(ctx, req.(*ReopenRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _TrackerService_ParseWebhook_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ParseWebhookRequest)
 	if err := dec(in); err != nil {
@@ -442,6 +478,10 @@ var TrackerService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Close",
 			Handler:    _TrackerService_Close_Handler,
+		},
+		{
+			MethodName: "Reopen",
+			Handler:    _TrackerService_Reopen_Handler,
 		},
 		{
 			MethodName: "ParseWebhook",

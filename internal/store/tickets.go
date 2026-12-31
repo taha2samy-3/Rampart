@@ -17,6 +17,7 @@ type PendingTicket struct {
 	FindingID uuid.UUID
 	Attempts  int
 	Reserved  time.Time
+	Called    bool // the tracker was asked before, so the ticket may exist
 }
 
 // Tickets defines CRUD and linking operations for external tickets (D70 B1).
@@ -34,6 +35,8 @@ type Tickets interface {
 type TicketOutbox interface {
 	// ListPendingTickets returns, across tenants, the reservations that are due. It reads across tenants: it needs rampart_system.
 	ListPendingTickets(ctx context.Context, now time.Time, limit int) ([]PendingTicket, error)
+	// MarkTicketCalled records that the tracker is about to be asked for the ticket.
+	MarkTicketCalled(ctx context.Context, tenantID, findingID uuid.UUID, at time.Time) error
 	// CompleteTicket records the ticket that was opened.
 	CompleteTicket(ctx context.Context, tenantID, findingID uuid.UUID, connector, ticketRef, url string) error
 	// RetryTicket schedules another attempt, or gives up (status failed) when giveUp is set.
@@ -50,7 +53,7 @@ type TicketOutbox interface {
 var ticketAction = domain.ActionCreateTicket
 
 func (s *PostgresStore) ListPendingTickets(ctx context.Context, now time.Time, limit int) ([]PendingTicket, error) {
-	rows, err := s.pool.Query(ctx, `SELECT tenant_id, finding_id, attempts, created_at FROM action_ledger
+	rows, err := s.pool.Query(ctx, `SELECT tenant_id, finding_id, attempts, created_at, called_at IS NOT NULL OR attempts > 0 FROM action_ledger
 		WHERE action = $1 AND status = 'reserved' AND next_attempt_at <= $2 ORDER BY next_attempt_at LIMIT $3`, ticketAction, now, limit)
 	if err != nil {
 		return nil, err
@@ -59,12 +62,20 @@ func (s *PostgresStore) ListPendingTickets(ctx context.Context, now time.Time, l
 	var out []PendingTicket
 	for rows.Next() {
 		var p PendingTicket
-		if err := rows.Scan(&p.TenantID, &p.FindingID, &p.Attempts, &p.Reserved); err != nil {
+		if err := rows.Scan(&p.TenantID, &p.FindingID, &p.Attempts, &p.Reserved, &p.Called); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+func (s *PostgresStore) MarkTicketCalled(ctx context.Context, tenantID, findingID uuid.UUID, at time.Time) error {
+	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE action_ledger SET called_at = $4 WHERE tenant_id = $1 AND finding_id = $2 AND action = $3 AND called_at IS NULL`,
+			tenantID, findingID, ticketAction, at)
+		return err
+	})
 }
 
 func (s *PostgresStore) CompleteTicket(ctx context.Context, tenantID, findingID uuid.UUID, connector, ticketRef, url string) error {
@@ -173,7 +184,7 @@ func (s *PostgresStore) TicketsOfFinding(ctx context.Context, tenantID, findingI
 
 func (s *PostgresStore) SetTicketState(ctx context.Context, tenantID, ticketID uuid.UUID, state string) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE ticket SET state = $3, updated_at = NOW()
+		_, err := tx.Exec(ctx, `UPDATE ticket SET state = $3, held = FALSE, updated_at = NOW(), `+clearSync+`
 			WHERE tenant_id = $1 AND id = $2`, tenantID, ticketID, state)
 		return err
 	})
@@ -317,11 +328,11 @@ func (s *PostgresStore) ListTickets(ctx context.Context, tenantID uuid.UUID, lim
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT t.id, t.connector, t.external_ref, COALESCE(t.url, ''), t.state,
-			       COUNT(tf.finding_id)::int AS finding_count, t.created_at, t.updated_at
+			       COUNT(tf.finding_id)::int AS finding_count, t.created_at, t.updated_at, t.sync_for, t.sync_error, t.sync_given_up, t.held
 			  FROM ticket t
 			  LEFT JOIN ticket_finding tf ON tf.tenant_id = t.tenant_id AND tf.ticket_id = t.id
 			 WHERE t.tenant_id = $1
-			 GROUP BY t.id, t.connector, t.external_ref, t.url, t.state, t.created_at, t.updated_at
+			 GROUP BY t.id
 			 ORDER BY t.updated_at DESC, t.created_at DESC
 			 LIMIT $2`, tenantID, limit)
 		if err != nil {
@@ -330,7 +341,7 @@ func (s *PostgresStore) ListTickets(ctx context.Context, tenantID uuid.UUID, lim
 		defer rows.Close()
 		for rows.Next() {
 			var it domain.TicketSummary
-			if err := rows.Scan(&it.ID, &it.Connector, &it.ExternalRef, &it.URL, &it.State, &it.FindingCount, &it.CreatedAt, &it.UpdatedAt); err != nil {
+			if err := rows.Scan(&it.ID, &it.Connector, &it.ExternalRef, &it.URL, &it.State, &it.FindingCount, &it.CreatedAt, &it.UpdatedAt, &it.Wanted, &it.Error, &it.GivenUp, &it.Held); err != nil {
 				return err
 			}
 			out = append(out, it)
@@ -376,7 +387,8 @@ func (s *PostgresStore) RetryFailedTicket(ctx context.Context, tenantID, finding
 	var n int64
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE action_ledger
-			SET status = 'reserved', attempts = 0, last_error = NULL, next_attempt_at = NOW(), updated_at = NOW()
+			SET status = 'reserved', attempts = 0, last_error = NULL, next_attempt_at = NOW(), updated_at = NOW(),
+			    called_at = COALESCE(called_at, updated_at)
 			WHERE tenant_id = $1 AND finding_id = $2 AND action = $3 AND status = 'failed'`,
 			tenantID, findingID, ticketAction)
 		n = tag.RowsAffected()

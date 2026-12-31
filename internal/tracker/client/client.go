@@ -124,11 +124,12 @@ func MapError(ce *trackerv1.TrackerCallError) error {
 	if msg == "" {
 		msg = "tracker container reported an error"
 	}
-	if ce.GetHttpStatus() > 0 {
-		return &domain.TrackerError{Status: int(ce.GetHttpStatus()), Message: msg}
+	te := &domain.TrackerError{Status: int(ce.GetHttpStatus()), Message: msg, Scope: ce.GetScope(), RetryAfter: time.Duration(ce.GetRetryAfterSeconds()) * time.Second}
+	if te.Status <= 0 && ce.GetFatal() {
+		te.Status = 400
 	}
-	if ce.GetFatal() {
-		return &domain.TrackerError{Status: 400, Message: msg}
+	if te.Status > 0 || te.Scope != "" || te.RetryAfter > 0 {
+		return te
 	}
 	return errors.New(msg)
 }
@@ -184,6 +185,13 @@ func (c *Client) CloseIssue(ctx context.Context, target *trackerv1.TargetContext
 	cctx, cancel := c.callCtx(ctx)
 	defer cancel()
 	return c.client.Close(cctx, &trackerv1.CloseRequest{Target: target, TicketRef: ticketRef, Reason: reason})
+}
+
+// Reopen opens a closed ticket again.
+func (c *Client) Reopen(ctx context.Context, target *trackerv1.TargetContext, ticketRef string) (*trackerv1.ReopenResponse, error) {
+	cctx, cancel := c.callCtx(ctx)
+	defer cancel()
+	return c.client.Reopen(cctx, &trackerv1.ReopenRequest{Target: target, TicketRef: ticketRef})
 }
 
 // ParseWebhook asks the tracker container to verify an inbound webhook signature and normalize its event.

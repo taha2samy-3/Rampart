@@ -334,6 +334,7 @@ The connector appears on the **Ticketing** page. As for every tracker, the one c
 | `find` | no | `issue.label` | `key` and `url`; an empty key means no ticket carries the label |
 | `comment` | no | `ref.key`, `comment.text` | none |
 | `close` | no | `ref.key` | none |
+| `reopen` | no | `ref.key` | none |
 | `check` | no | nothing beyond config and secrets | none |
 
 Each operation has `request` (`method`: GET, POST, PUT, PATCH or DELETE; `url`; `headers`; `json` or `body`, never on GET or DELETE), and an optional `expect` (CEL on `status`, default 2xx). `result.key` and `result.url` are CEL expressions over `status`, `body` (the answer, decoded when it is JSON, else its text) and `config`, and must give strings.
@@ -345,8 +346,8 @@ Each operation has `request` (`method`: GET, POST, PUT, PATCH or DELETE; `url`; 
 Everything in §1, and:
 - **Values in a URL are encoded.** `issue.*`, `ref.key` and `comment.text` are percent-encoded where they land in a URL, so a ticket key or a label cannot add a path segment, a query, a fragment or a host. `config` and `secrets` are written as given: they hold the base URL.
 - **Text from findings stays out of headers.** `issue.*` and `comment.text` are refused in a header.
-- **An unexpected answer is an error.** A status that fails `expect` is a tracker error: a 400, 401, 403, 404 or 422 stops retries, and other statuses are retried. A result that is not a string, an empty key on `create`, or an answer over 4 MiB is an error, never a ticket. A `url` that is not an http or https address is dropped.
-- **An operation you leave out says so.** Without `comment`, `close` or `check`, those calls fail with "the tracker does not declare this operation", and a ticket that could not be closed stays open in Rampart. Without `find`, Rampart relies on its own record of the finding's ticket.
+- **An unexpected answer is an error.** A status that fails `expect` is a tracker error: whether it is tried again, and whether the other tickets wait too, is in [58](58-plan-ticketing.md) section 4. A result that is not a string, an empty key on `create`, or an answer over 4 MiB is an error, never a ticket. A `url` that is not an http or https address is dropped.
+- **An operation you leave out says so.** Without `comment`, `close`, `reopen` or `check`, those calls fail with "the tracker does not declare this operation", and a ticket that could not be closed stays open in Rampart. Without `reopen`, a finding that comes back gets a new ticket that names the old one (D281). Without `find`, Rampart relies on its own record of the finding's ticket.
 - **Connection status.** A declarative tracker is not probed; its connector reads "Not checked yet" until its first ticket.
 
 ## 6. Not built yet

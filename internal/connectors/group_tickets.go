@@ -39,6 +39,7 @@ func GroupIssue(g *domain.FindingGroup, members []*domain.Finding) *domain.Findi
 	lead := *members[0]
 	lead.ID = g.ID
 	lead.Title = fmt.Sprintf("%s (%d findings)", g.Name, len(members))
+	lead.Notice = groupNotice
 	lead.RuleID = ""
 	lead.Location = domain.Location{}
 	var b strings.Builder
@@ -65,85 +66,90 @@ func GroupIssue(g *domain.FindingGroup, members []*domain.Finding) *domain.Findi
 // tickets, the tracker is called outside any transaction, a retry first looks for the issue by its label, and a
 // failure is retried with backoff until MaxTicketAttempts.
 func ProcessGroupTickets(ctx context.Context, st GroupTicketStore, tr domain.TrackerResolver, now time.Time, log *slog.Logger) (opened, failed int) {
+	p := NewTicketing(st, tr, log).newPass(now)
+	return p.groupTickets(ctx, st)
+}
+
+func (p *ticketPass) groupTickets(ctx context.Context, st GroupTicketStore) (opened, failed int) {
+	now, log := p.now, p.log
 	pending, err := st.ListPendingGroupTickets(ctx, now, ticketBatch)
 	if err != nil {
 		log.Warn("group tickets: listing the pending ones failed", "error", err)
 		schedule.Fail(ctx, err)
 		return 0, 0
 	}
-	for _, p := range pending {
+	for _, w := range pending {
 		if ctx.Err() != nil {
 			return
 		}
-		retry := func(err error, giveUp bool) {
+		giveUp := func(err error, fatal bool) {
 			failed++
-			isFatal, _ := domain.IsFatalTrackerError(err)
-			giveUp = giveUp || isFatal || p.Attempts+1 >= MaxTicketAttempts
-			if serr := st.RetryGroupTicket(ctx, p.TenantID, p.GroupID, SanitizeTrackerError(err), now.Add(ticketBackoff(p.Attempts+1)), giveUp); serr != nil {
+			done := fatal || w.Attempts+1 >= MaxTicketAttempts
+			if serr := st.RetryGroupTicket(ctx, w.TenantID, w.GroupID, SanitizeTrackerError(err), now.Add(ticketBackoff(w.Attempts+1)), done); serr != nil {
 				log.Warn("group tickets: recording the failure failed", "error", serr)
 			}
 		}
-		g, err := st.GetFindingGroup(ctx, p.TenantID, p.GroupID)
+		g, err := st.GetFindingGroup(ctx, w.TenantID, w.GroupID)
 		if err != nil || g == nil {
 			continue // the group was deleted: its reservation went with it
 		}
-		ids, err := st.ListGroupFindings(ctx, p.TenantID, p.GroupID)
+		ids, err := st.ListGroupFindings(ctx, w.TenantID, w.GroupID)
 		if err != nil {
-			retry(err, false)
+			giveUp(err, false)
 			continue
 		}
 		var members []*domain.Finding
 		for _, id := range ids {
-			if f, _, ferr := st.GetFinding(ctx, p.TenantID, id); ferr == nil && f != nil && f.State.IsActive() {
+			if f, _, ferr := st.GetFinding(ctx, w.TenantID, id); ferr == nil && f != nil && f.State.IsActive() {
 				members = append(members, f)
 			}
 		}
 		if len(members) == 0 {
-			retry(fmt.Errorf("the group has no open findings"), true)
+			giveUp(fmt.Errorf("the group has no open findings"), true)
 			continue
 		}
-		tracker, err := tr.ResolveTracker(ctx, p.TenantID)
-		if err != nil {
-			retry(fmt.Errorf("the tracker could not be resolved: %w", err), false)
-			continue
+		s := p.session(ctx, w.TenantID)
+		if s.stopped {
+			continue // it waits with the tracker and loses no attempt
 		}
-		if tracker == nil {
-			retry(fmt.Errorf("no tracker is configured"), true)
+		if s.tracker == nil {
+			giveUp(fmt.Errorf("no tracker is configured"), true)
 			continue
-		}
-		connName := "tracker"
-		if n := tracker.Name(); n != "" {
-			connName = n
 		}
 		issue := GroupIssue(g, members)
 		var ref, url string
-		if p.Attempts > 0 {
-			ref, url, err = tracker.FindIssueByLabel(ctx, FindingLabel(g.ID))
-			if err != nil {
-				retry(fmt.Errorf("checking for an existing issue failed: %w", err), false)
+		if w.Called {
+			if ref, url, err = s.tracker.FindIssueByLabel(ctx, FindingLabel(g.ID)); err != nil {
+				if s.blame(ctx, err) {
+					giveUp(fmt.Errorf("checking for an existing issue failed: %w", err), final(err))
+				}
 				continue
 			}
 		}
 		if ref == "" {
 			appName := "several applications"
 			if g.ApplicationID != nil {
-				appName = g.ApplicationID.String()
-				if app, aerr := st.GetApplication(ctx, p.TenantID, *g.ApplicationID); aerr == nil && app != nil && app.Name != "" {
-					appName = app.Name
-				}
+				appName = p.appName(ctx, w.TenantID, *g.ApplicationID)
 			}
-			ref, url, err = tracker.CreateIssue(ctx, issue, appName)
-			if err != nil {
-				retry(err, false)
+			if err := st.MarkGroupTicketCalled(ctx, w.TenantID, w.GroupID, now); err != nil {
+				log.Warn("group tickets: recording the call failed; it is made later", "error", err)
 				continue
 			}
+			if ref, url, err = s.tracker.CreateIssue(ctx, issue, appName); err != nil {
+				if s.blameCreate(ctx, err) {
+					giveUp(err, final(err))
+				}
+				continue
+			}
+			s.worked(ctx, true)
 		}
-		if err := st.CompleteGroupTicket(ctx, p.TenantID, p.GroupID, connName, ref, url); err != nil {
-			log.Error("group tickets: the ticket was opened but could not be recorded", "tenant", p.TenantID, "group", p.GroupID, "ticket", ref, "error", err)
+		s.worked(ctx, false)
+		if err := st.CompleteGroupTicket(ctx, w.TenantID, w.GroupID, s.name, ref, url); err != nil {
+			log.Error("group tickets: the ticket was opened but could not be recorded", "tenant", w.TenantID, "group", w.GroupID, "ticket", ref, "error", err)
 			continue
 		}
 		opened++
-		to, _ := json.Marshal(map[string]string{"action": "create_ticket", "status": "created", "group_id": g.ID.String(), "ticket_id": ref, "url": url, "connector": connName})
+		to, _ := json.Marshal(map[string]string{"action": "create_ticket", "status": "created", "group_id": g.ID.String(), "ticket_id": ref, "url": url, "connector": s.name})
 		events := make([]*domain.FindingEvent, 0, len(members))
 		for _, m := range members {
 			events = append(events, &domain.FindingEvent{
@@ -151,7 +157,7 @@ func ProcessGroupTickets(ctx context.Context, st GroupTicketStore, tr domain.Tra
 				Note: fmt.Sprintf("Ticket %s opened for group %q", ref, g.Name), To: to,
 			})
 		}
-		_ = st.RecordFindingEvents(ctx, p.TenantID, events)
+		_ = st.RecordFindingEvents(ctx, w.TenantID, events)
 	}
 	return
 }

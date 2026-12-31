@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -98,7 +100,29 @@ func (s *Server) doJSON(ctx context.Context, method, rawURL, authHeader string, 
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		if n, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && n > 0 {
+			return 0, nil, &waitError{seconds: n, msg: fmt.Sprintf("jira returned %d and asks to wait %d seconds", resp.StatusCode, n)}
+		}
+	}
 	return resp.StatusCode, b, nil
+}
+
+// waitError is an answer that asks to come back later, with how long the platform wants to be left alone.
+type waitError struct {
+	seconds int
+	msg     string
+}
+
+func (e *waitError) Error() string { return e.msg }
+
+// callErr is an answer that never came, or one that asks to wait.
+func callErr(err error) *trackerv1.TrackerCallError {
+	var w *waitError
+	if errors.As(err, &w) {
+		return &trackerv1.TrackerCallError{HttpStatus: 429, Message: w.msg, RetryAfterSeconds: int32(w.seconds)}
+	}
+	return &trackerv1.TrackerCallError{Message: err.Error()}
 }
 
 func fatalErr(status int, msg string) *trackerv1.TrackerCallError {
@@ -122,7 +146,7 @@ func (s *Server) GetMetadata(context.Context, *trackerv1.GetMetadataRequest) (*t
 		DisplayName:      "Jira Cloud / Data Center",
 		Version:          "1.0.0",
 		Description:      "Containerized Jira issue tracker implementing Rampart TrackerService.",
-		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "two_way_webhook"},
+		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "reopen", "two_way_webhook"},
 		ConfigSchemaJson: `{"type":"object","required":["url","defaultProject"],"properties":{"url":{"type":"string"},"defaultProject":{"type":"string"},"issueType":{"type":"string"},"closeStatus":{"type":"string"}}}`,
 		DeclaredSecrets: []*trackerv1.SecretDeclaration{
 			{Name: "token", Holds: "Jira API token (email:token for Basic or PAT for Bearer)", Purpose: "authenticates Jira REST API calls", Required: true},
@@ -138,7 +162,7 @@ func (s *Server) Check(ctx context.Context, req *trackerv1.CheckRequest) (*track
 	}
 	code, body, err := s.doJSON(ctx, http.MethodGet, cfg.URL+"/rest/api/3/myself", auth, nil)
 	if err != nil {
-		return &trackerv1.CheckResponse{Ok: false, Error: &trackerv1.TrackerCallError{Message: err.Error()}}, nil
+		return &trackerv1.CheckResponse{Ok: false, Error: callErr(err)}, nil
 	}
 	if code < 200 || code >= 300 {
 		return &trackerv1.CheckResponse{Ok: false, Error: fatalErr(code, fmt.Sprintf("jira /myself returned %d: %s", code, string(body)))}, nil
@@ -192,10 +216,12 @@ func (s *Server) CreateIssue(ctx context.Context, req *trackerv1.CreateIssueRequ
 	}
 	code, body, err := s.doJSON(ctx, http.MethodPost, cfg.URL+"/rest/api/3/issue", auth, map[string]any{"fields": fields})
 	if err != nil {
-		return &trackerv1.CreateIssueResponse{Error: &trackerv1.TrackerCallError{Message: err.Error()}}, nil
+		return &trackerv1.CreateIssueResponse{Error: callErr(err)}, nil
 	}
 	if code < 200 || code >= 300 {
-		return &trackerv1.CreateIssueResponse{Error: fatalErr(code, fmt.Sprintf("jira create issue returned %d: %s", code, string(body)))}, nil
+		e := fatalErr(code, fmt.Sprintf("jira create issue returned %d: %s", code, string(body)))
+		e.Scope = createScope(code, body)
+		return &trackerv1.CreateIssueResponse{Error: e}, nil
 	}
 	var res struct {
 		Key string `json:"key"`
@@ -218,7 +244,7 @@ func (s *Server) FindIssueByLabel(ctx context.Context, req *trackerv1.FindIssueB
 	u := cfg.URL + "/rest/api/3/search/jql?maxResults=1&jql=" + url.QueryEscape(jql)
 	code, body, err := s.doJSON(ctx, http.MethodGet, u, auth, nil)
 	if err != nil {
-		return &trackerv1.FindIssueByLabelResponse{Error: &trackerv1.TrackerCallError{Message: err.Error()}}, nil
+		return &trackerv1.FindIssueByLabelResponse{Error: callErr(err)}, nil
 	}
 	if code < 200 || code >= 300 {
 		return &trackerv1.FindIssueByLabelResponse{Error: fatalErr(code, fmt.Sprintf("jira search returned %d: %s", code, string(body)))}, nil
@@ -256,7 +282,7 @@ func (s *Server) Comment(ctx context.Context, req *trackerv1.CommentRequest) (*t
 	}
 	code, body, err := s.doJSON(ctx, http.MethodPost, cfg.URL+"/rest/api/3/issue/"+url.PathEscape(req.GetTicketRef())+"/comment", auth, payload)
 	if err != nil {
-		return &trackerv1.CommentResponse{Error: &trackerv1.TrackerCallError{Message: err.Error()}}, nil
+		return &trackerv1.CommentResponse{Error: callErr(err)}, nil
 	}
 	if code < 200 || code >= 300 {
 		return &trackerv1.CommentResponse{Error: fatalErr(code, fmt.Sprintf("jira comment returned %d: %s", code, string(body)))}, nil
@@ -272,39 +298,112 @@ func (s *Server) Close(ctx context.Context, req *trackerv1.CloseRequest) (*track
 	base := cfg.URL + "/rest/api/3/issue/" + url.PathEscape(req.GetTicketRef()) + "/transitions"
 	code, body, err := s.doJSON(ctx, http.MethodGet, base, auth, nil)
 	if err != nil {
-		return &trackerv1.CloseResponse{Error: &trackerv1.TrackerCallError{Message: err.Error()}}, nil
+		return &trackerv1.CloseResponse{Error: callErr(err)}, nil
 	}
 	if code < 200 || code >= 300 {
 		return &trackerv1.CloseResponse{Error: fatalErr(code, fmt.Sprintf("jira transitions returned %d: %s", code, string(body)))}, nil
 	}
-	var tr struct {
-		Transitions []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-			To   struct {
-				Name string `json:"name"`
-			} `json:"to"`
-		} `json:"transitions"`
-	}
+	var tr transitions
 	_ = json.Unmarshal(body, &tr)
-	tid := ""
-	for _, t := range tr.Transitions {
-		if strings.EqualFold(t.Name, cfg.CloseStatus) || strings.EqualFold(t.To.Name, cfg.CloseStatus) {
-			tid = t.ID
-			break
-		}
-	}
+	tid := tr.toClose(cfg.CloseStatus)
 	if tid == "" {
-		return &trackerv1.CloseResponse{Error: fatalErr(400, fmt.Sprintf("no Jira transition matching %q", cfg.CloseStatus))}, nil
+		return &trackerv1.CloseResponse{Error: fatalErr(400, fmt.Sprintf("no Jira transition leads from here to %q or to another status of the category done", cfg.CloseStatus))}, nil
 	}
 	code, body, err = s.doJSON(ctx, http.MethodPost, base, auth, map[string]any{"transition": map[string]string{"id": tid}})
 	if err != nil {
-		return &trackerv1.CloseResponse{Error: &trackerv1.TrackerCallError{Message: err.Error()}}, nil
+		return &trackerv1.CloseResponse{Error: callErr(err)}, nil
 	}
 	if code < 200 || code >= 300 {
 		return &trackerv1.CloseResponse{Error: fatalErr(code, fmt.Sprintf("jira transition post returned %d: %s", code, string(body)))}, nil
 	}
 	return &trackerv1.CloseResponse{}, nil
+}
+
+// Reopen moves a ticket that is done back to a status that is not.
+func (s *Server) Reopen(ctx context.Context, req *trackerv1.ReopenRequest) (*trackerv1.ReopenResponse, error) {
+	cfg, auth, err := parseJiraTarget(req.GetTarget())
+	if err != nil {
+		return &trackerv1.ReopenResponse{Error: fatalErr(400, err.Error())}, nil
+	}
+	base := cfg.URL + "/rest/api/3/issue/" + url.PathEscape(req.GetTicketRef()) + "/transitions"
+	code, body, err := s.doJSON(ctx, http.MethodGet, base, auth, nil)
+	if err != nil {
+		return &trackerv1.ReopenResponse{Error: callErr(err)}, nil
+	}
+	if code < 200 || code >= 300 {
+		return &trackerv1.ReopenResponse{Error: fatalErr(code, fmt.Sprintf("jira transitions returned %d: %s", code, string(body)))}, nil
+	}
+	var tr transitions
+	_ = json.Unmarshal(body, &tr)
+	tid := tr.toReopen()
+	if tid == "" {
+		return &trackerv1.ReopenResponse{Error: fatalErr(400, "no Jira transition leads from here to a status that is not done")}, nil
+	}
+	code, body, err = s.doJSON(ctx, http.MethodPost, base, auth, map[string]any{"transition": map[string]string{"id": tid}})
+	if err != nil {
+		return &trackerv1.ReopenResponse{Error: callErr(err)}, nil
+	}
+	if code < 200 || code >= 300 {
+		return &trackerv1.ReopenResponse{Error: fatalErr(code, fmt.Sprintf("jira transition post returned %d: %s", code, string(body)))}, nil
+	}
+	return &trackerv1.ReopenResponse{}, nil
+}
+
+// transitions are the ways out of the status a ticket is in. Every status of Jira belongs to one of three categories: new, indeterminate, done.
+type transitions struct {
+	Transitions []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		To   struct {
+			Name           string `json:"name"`
+			StatusCategory struct {
+				Key string `json:"key"`
+			} `json:"statusCategory"`
+		} `json:"to"`
+	} `json:"transitions"`
+}
+
+// toClose gives the way to the status with this name, or else to any status that is done: its name is chosen by whoever made the workflow.
+func (t transitions) toClose(name string) string {
+	for _, x := range t.Transitions {
+		if strings.EqualFold(x.Name, name) || strings.EqualFold(x.To.Name, name) {
+			return x.ID
+		}
+	}
+	return t.to("done")
+}
+
+func (t transitions) toReopen() string {
+	if id := t.to("new"); id != "" {
+		return id
+	}
+	return t.to("indeterminate")
+}
+
+func (t transitions) to(category string) string {
+	for _, x := range t.Transitions {
+		if x.To.StatusCategory.Key == category {
+			return x.ID
+		}
+	}
+	return ""
+}
+
+// createScope says whether a refused ticket would be refused for every finding: an unknown project or issue type is in the settings.
+func createScope(code int, body []byte) string {
+	if code != http.StatusBadRequest {
+		return ""
+	}
+	var res struct {
+		Errors map[string]string `json:"errors"`
+	}
+	_ = json.Unmarshal(body, &res)
+	for _, f := range []string{"project", "issuetype"} {
+		if res.Errors[f] != "" {
+			return "tracker"
+		}
+	}
+	return "ticket"
 }
 
 func (s *Server) ParseWebhook(_ context.Context, req *trackerv1.ParseWebhookRequest) (*trackerv1.ParseWebhookResponse, error) {

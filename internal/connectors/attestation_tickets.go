@@ -42,18 +42,11 @@ func AttestationIssue(w store.AttestationTicketWork) *domain.Finding {
 // tracker is called, a retry first looks for the issue by its label, a failure is retried with backoff until
 // MaxTicketAttempts. A tenant with no tracker gets no ticket and no reservation: nothing waits for one to be added.
 func ProcessAttestationTickets(ctx context.Context, st AttestationTicketStore, tr domain.TrackerResolver, now time.Time, log *slog.Logger) (opened, closed, failed int) {
-	trackers := map[uuid.UUID]domain.Tracker{} // one resolution per tenant per pass
-	resolve := func(tenant uuid.UUID) (domain.Tracker, error) {
-		if t, ok := trackers[tenant]; ok {
-			return t, nil
-		}
-		t, err := tr.ResolveTracker(ctx, tenant)
-		if err == nil {
-			trackers[tenant] = t
-		}
-		return t, err
-	}
+	return NewTicketing(st, tr, log).newPass(now).attestationTickets(ctx, st)
+}
 
+func (p *ticketPass) attestationTickets(ctx context.Context, st AttestationTicketStore) (opened, closed, failed int) {
+	now, log := p.now, p.log
 	work, err := st.ListAttestationTicketWork(ctx, now, AttestationTicketWindow, ticketBatch)
 	if err != nil {
 		log.Warn("attestation tickets: listing the work failed", "error", err)
@@ -64,23 +57,21 @@ func ProcessAttestationTickets(ctx context.Context, st AttestationTicketStore, t
 		if ctx.Err() != nil {
 			return
 		}
-		tracker, err := resolve(w.TenantID)
-		if err != nil {
-			log.Warn("attestation tickets: the tracker could not be resolved", "tenant", w.TenantID, "error", err)
-			continue // nothing is reserved: the next pass tries again
-		}
-		if tracker == nil {
-			continue
+		sess := p.session(ctx, w.TenantID)
+		if sess.stopped || sess.tracker == nil {
+			continue // nothing is reserved: a later pass tries again
 		}
 		created, err := st.ReserveAttestationTicket(ctx, w.TenantID, w.AttestationID)
 		if err != nil {
 			log.Warn("attestation tickets: reserving failed", "error", err)
 			continue
 		}
-		retry := func(err error) {
+		retry := func(err error, blame func(context.Context, error) bool) {
+			if !blame(ctx, err) {
+				return // the tracker does not work: the ticket waits and loses no attempt
+			}
 			failed++
-			isFatal, _ := domain.IsFatalTrackerError(err)
-			giveUp := isFatal || w.Attempts+1 >= MaxTicketAttempts
+			giveUp := final(err) || w.Attempts+1 >= MaxTicketAttempts
 			msg := SanitizeTrackerError(err)
 			if serr := st.RetryAttestationTicket(ctx, w.TenantID, w.AttestationID, msg, now.Add(ticketBackoff(w.Attempts+1)), giveUp); serr != nil {
 				log.Warn("attestation tickets: recording the failure failed", "error", serr)
@@ -97,14 +88,10 @@ func ProcessAttestationTickets(ctx context.Context, st AttestationTicketStore, t
 				}
 			}
 		}
-		connName := "tracker"
-		if n := tracker.Name(); n != "" {
-			connName = n
-		}
 		var ref, url string
 		if !created || w.Attempts > 0 { // an earlier attempt, even one that died before it counted, may have created the issue
-			if ref, url, err = tracker.FindIssueByLabel(ctx, FindingLabel(w.AttestationID)); err != nil {
-				retry(fmt.Errorf("checking for an existing issue failed: %w", err))
+			if ref, url, err = sess.tracker.FindIssueByLabel(ctx, FindingLabel(w.AttestationID)); err != nil {
+				retry(fmt.Errorf("checking for an existing issue failed: %w", err), sess.blame)
 				continue
 			}
 		}
@@ -113,12 +100,14 @@ func ProcessAttestationTickets(ctx context.Context, st AttestationTicketStore, t
 			if appName == "" {
 				appName = "the whole tenant"
 			}
-			if ref, url, err = tracker.CreateIssue(ctx, AttestationIssue(w), appName); err != nil {
-				retry(err)
+			if ref, url, err = sess.tracker.CreateIssue(ctx, AttestationIssue(w), appName); err != nil {
+				retry(err, sess.blameCreate)
 				continue
 			}
+			sess.worked(ctx, true)
 		}
-		if err := st.CompleteAttestationTicket(ctx, w.TenantID, w.AttestationID, connName, ref, url); err != nil {
+		sess.worked(ctx, false)
+		if err := st.CompleteAttestationTicket(ctx, w.TenantID, w.AttestationID, sess.name, ref, url); err != nil {
 			log.Error("attestation tickets: the ticket was opened but could not be recorded", "tenant", w.TenantID, "ticket", ref, "error", err)
 			continue
 		}
@@ -135,10 +124,11 @@ func ProcessAttestationTickets(ctx context.Context, st AttestationTicketStore, t
 		if ctx.Err() != nil {
 			return
 		}
-		tracker, err := resolve(c.TenantID)
-		if err != nil || tracker == nil {
+		sess := p.session(ctx, c.TenantID)
+		if sess.stopped || sess.tracker == nil {
 			continue
 		}
+		tracker := sess.tracker
 		if tracker.Name() != "" && c.Connector != "" && tracker.Name() != c.Connector {
 			// The tenant changed tracker since: this ref belongs to the old one, which we cannot reach with this client.
 			log.Warn("attestation tickets: the ticket was opened on another tracker; close it there", "ticket", c.Ref, "connector", c.Connector)
@@ -147,6 +137,7 @@ func ProcessAttestationTickets(ctx context.Context, st AttestationTicketStore, t
 		}
 		_ = tracker.Comment(ctx, c.Ref, "The attestation was renewed in Rampart. Closing this ticket.")
 		if err := tracker.Close(ctx, c.Ref); err != nil {
+			sess.blame(ctx, err)
 			log.Warn("attestation tickets: closing failed", "ticket", c.Ref, "error", SanitizeTrackerError(err))
 			continue
 		}

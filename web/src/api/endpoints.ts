@@ -1,6 +1,6 @@
 import { del, get, patch, post, ProblemError, setCsrfToken } from './client';
 import type { AccessTokens, SignIns, GateVerdict, Ownership, TeamCount, RiskHistory, TenantCharts, AppSummary, Assistant, Assistants, DedupPolicies, Reports, RunningImages, ApplicationPage, ApplicationFreshness, ApplicationReleases, CatalogInfo, Codeowners, SBOMListResponse, SBOMDiff, ComponentHistory, ApplicationScanSource, ApplicationScanSourcesResponse, AcceptanceBody, AcceptanceOutcome, AcceptanceStatus, AccessBinding, AppNotification, Attestation, ControlStatus, Taxonomy, TaxonomyStatus, MyAccess, AuditEntry, AuditFilter, CorrelatedRef, FindingEvent, FindingSources, HeldClose, NotificationList, FindingRow, FindingDetail, Occurrence, Page, Permissions, RunRow, Reporter, RiskAcceptance, Session, TenantRef, HierarchyUnit, TenantLimits, TenantRetention, TenantSettings, TriageBody, TriageResult, BulkBody, BulkResult, Person, VulnerabilitySummary, VulnerabilityMatrix, Proof, RoleCatalogue, UiConfig, Overview, SavedView, FindingGroup, FindingGroupDetail,
-  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, PackageVersions, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList, VEXImportReport,
+  GroupBody, ParserDescriptor, AnalyzerItem, AnalyzerEvent, AnalyzerRef, AnalyzerTestResult, AnalyzeResponse, PackageEvidence, PackageVersions, VulnerabilityDetail, VulnerabilityImpact, AppCompliance, ApplicationChanges, FindingControl, ScoringResponse, ApplicationContextUpdate, TrackerContainerItem, TrackerEvent, TrackerRefKey, TrackerTestResult, TicketQueueResponse, TicketTrackerItem, TrackerState, ConnectorSummary, IntegrationPackageItem, LicenseGroupList, SPDXLicenseList, PackageRegistryItem, ComponentPolicyItem, AutomationPolicyItem, ClusterSourceItem, ReportIngestItem, ExceptionItem, AutomationMatch, TenantSnapshotItem, TenantCoverageResponse, IdentityProviderSummary, ProvenanceList, VEXImportReport,
 } from './types';
 
 export const getUiConfig = () => get<UiConfig>('/api/v1/ui-config');
@@ -467,7 +467,13 @@ export const retryTicket = (findingId: string) =>
   post<void>(`/api/v1/tickets/${encodeURIComponent(findingId)}/retry`, {});
 
 export const listTicketTrackers = (signal?: AbortSignal) =>
-  get<{ items?: TicketTrackerItem[] | null }>('/api/v1/ticket-trackers', { signal }).then((r) => r.items ?? []);
+  get<{ items?: TicketTrackerItem[] | null; states?: TrackerState[] | null }>('/api/v1/ticket-trackers', { signal }).then((r) => ({ items: r.items ?? [], states: r.states ?? [] }));
+
+/** The tracker, and what was given up, is tried again in the next pass. */
+export const retryTicketTracker = (connector: string) => post<void>('/api/v1/ticket-trackers/retry', { connector });
+
+/** Tickets that were left behind before Rampart followed them: follow them from now on, or leave them as they are. */
+export const decideHeldTickets = (connector: string, follow: boolean) => post<{ tickets: number }>('/api/v1/ticket-trackers/held', { connector, follow });
 
 /** Connectors as resources (D82), each with the catalogue's kind (docs/50). No fallback list: what is shown exists. */
 export const listConnectors = (signal?: AbortSignal) =>

@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/cel-go/cel"
 
@@ -16,13 +17,14 @@ import (
 )
 
 // TrackerSpec is a declarative tracker (docs/19 §6, D189): the requests that open a ticket and, optionally, find one by
-// Rampart's label, comment on one, close one and check the credentials. Each is one templated HTTP request; what a
+// Rampart's label, comment on one, close one, open one again and check the credentials. Each is one templated HTTP request; what a
 // ticket is called and where it lives are read from the answer with CEL.
 type TrackerSpec struct {
 	Create  *TrackerOp `json:"create"`
 	Find    *TrackerOp `json:"find,omitempty"`
 	Comment *TrackerOp `json:"comment,omitempty"`
 	Close   *TrackerOp `json:"close,omitempty"`
+	Reopen  *TrackerOp `json:"reopen,omitempty"`
 	Check   *TrackerOp `json:"check,omitempty"`
 }
 
@@ -48,7 +50,7 @@ var IssueFields = []string{"id", "kind", "title", "body", "severity", "riskBand"
 
 // ErrNotDeclared is what a tracker answers for an operation its package does not declare. The caller logs it; a
 // ticket that could not be closed stays open in Rampart, so nobody is told it was closed.
-var ErrNotDeclared = errors.New("integration package: the tracker does not declare this operation")
+var ErrNotDeclared = fmt.Errorf("integration package: the tracker does not declare this operation: %w", domain.ErrTrackerCannot)
 
 // opReads are the roots each operation's templates may read besides config and secrets, and which of them carry
 // text from findings (never allowed in a header).
@@ -60,6 +62,7 @@ var opReads = map[string]struct {
 	"find":    {map[string][]string{"issue": {"label"}}, nil},
 	"comment": {map[string][]string{"ref": {"key"}, "comment": {"text"}}, []string{"comment"}},
 	"close":   {map[string][]string{"ref": {"key"}}, nil},
+	"reopen":  {map[string][]string{"ref": {"key"}}, nil},
 	"check":   {map[string][]string{}, nil},
 }
 
@@ -115,7 +118,7 @@ func (s *Spec) validateTracker(t templates) error {
 }
 
 func (t *TrackerSpec) ops() map[string]*TrackerOp {
-	return map[string]*TrackerOp{"create": t.Create, "find": t.Find, "comment": t.Comment, "close": t.Close, "check": t.Check}
+	return map[string]*TrackerOp{"create": t.Create, "find": t.Find, "comment": t.Comment, "close": t.Close, "reopen": t.Reopen, "check": t.Check}
 }
 
 // compileResult compiles a result expression: it must be able to give a string.
@@ -194,8 +197,11 @@ func IssueValues(f *domain.Finding, appName, project, findingURL, label string) 
 		return v
 	}
 	kind := "finding"
-	if f.Notice == "attestation-renewal" {
+	switch f.Notice {
+	case "attestation-renewal":
 		kind = "attestation"
+	case "finding-group":
+		kind = "group"
 	}
 	v["id"], v["kind"], v["title"], v["body"] = f.ID.String(), kind, f.Title, f.Description
 	v["severity"], v["riskBand"], v["riskScore"] = string(f.Severity), string(f.RiskBand), fmt.Sprint(f.RiskScore)
@@ -256,6 +262,15 @@ func (t *Tracker) Close(ctx context.Context, ticketRef string) error {
 	return err
 }
 
+// Reopen opens a closed ticket again.
+func (t *Tracker) Reopen(ctx context.Context, ticketRef string) error {
+	if t.spec.Tracker.Reopen == nil {
+		return fmt.Errorf("%w: reopen", ErrNotDeclared)
+	}
+	_, _, err := t.call(ctx, "reopen", map[string]map[string]string{"ref": {"key": ticketRef}})
+	return err
+}
+
 // Check tests the credentials.
 func (t *Tracker) Check(ctx context.Context) error {
 	if t.spec.Tracker.Check == nil {
@@ -278,7 +293,7 @@ func (t *Tracker) call(ctx context.Context, op string, other map[string]map[stri
 	if err != nil {
 		return "", "", err
 	}
-	raw, status, _, err := t.doer.Do(req)
+	raw, status, header, err := t.doer.Do(req)
 	if err != nil {
 		return "", "", err
 	}
@@ -287,7 +302,8 @@ func (t *Tracker) call(ctx context.Context, op string, other map[string]map[stri
 		return "", "", err
 	}
 	if ok, _ := out.Value().(bool); !ok {
-		return "", "", &domain.TrackerError{Status: status, Message: fmt.Sprintf("the answer to tracker.%s did not meet its expect", op)}
+		wait, _ := strconv.Atoi(strings.TrimSpace(header.Get("Retry-After"))) // a date is left out: the usual wait does
+		return "", "", &domain.TrackerError{Status: status, Message: fmt.Sprintf("the answer to tracker.%s did not meet its expect", op), RetryAfter: time.Duration(max(wait, 0)) * time.Second}
 	}
 	pair, reads := t.result[op]
 	if !reads {

@@ -124,11 +124,11 @@ func (s *Service) Settle(ctx context.Context, st CrossToolStore, tenantID uuid.U
 		return err
 	}
 	for _, fs := range back { // the ticket of what stood for it may be closed with that one
-		for _, f := range fs {
-			if e := RequestTicket(ctx, st, tenantID, f, now); e != nil {
-				events = append(events, e)
-			}
+		asked, err := RequestTickets(ctx, st, tenantID, fs, now)
+		if err != nil {
+			return err
 		}
+		events = append(events, asked...)
 	}
 	for _, f := range changed {
 		if m := mine[f.ID]; m != nil {
@@ -209,21 +209,57 @@ func RunCrossToolSync(ctx context.Context, svc *Service, sys store.Store, pool *
 	})
 }
 
-// RequestTicket reserves the ticket of a critical finding (docs/09, D25, D29, D66). It gives the event for the timeline, or nil when the
-// finding needs no ticket or has asked for one. The reservation is all that happens here: the ticket sweeper calls the tracker (D70), because
-// a slow tracker must not hold a transaction open, and a failed call must be tried again.
-func RequestTicket(ctx context.Context, st interface {
+// RequestTickets reserves the tickets of the findings that are in the band of the tracker's policy (docs/09, D25, D29, D66, D281). It gives
+// the events for the timeline, of those that had none reserved. The reservation is all that happens here: the ticket sweeper calls the tracker
+// (D70), because a slow tracker must not hold a transaction open, and a failed call must be tried again. Without a time the events are of when
+// each finding was last seen.
+func RequestTickets(ctx context.Context, st interface {
 	ReserveAction(ctx context.Context, tenantID, policyID, findingID uuid.UUID, action string) (bool, error)
-}, tenantID uuid.UUID, f *domain.Finding, at time.Time) *domain.FindingEvent {
-	if !f.State.IsActive() || f.Severity != domain.SeverityCritical && f.RiskBand != domain.SeverityCritical {
-		return nil
+}, tenantID uuid.UUID, fs []*domain.Finding, at time.Time) ([]*domain.FindingEvent, error) {
+	band := domain.SeverityCritical
+	policies, ok := st.(store.TicketPolicies)
+	if ok && slices.ContainsFunc(fs, func(f *domain.Finding) bool { return f.State.IsActive() }) {
+		var err error
+		if band, err = policies.TicketBand(ctx, tenantID); err != nil {
+			return nil, fmt.Errorf("reading which findings get a ticket: %w", err)
+		}
 	}
-	if reserved, err := st.ReserveAction(ctx, tenantID, domain.PolicyTicketOnCriticalID, f.ID, domain.ActionCreateTicket); err != nil || !reserved {
-		return nil
+	want := map[uuid.UUID]*domain.Finding{}
+	var ids []uuid.UUID
+	for _, f := range fs {
+		if f.WantsTicket(band) && want[f.ID] == nil {
+			want[f.ID] = f
+			ids = append(ids, f.ID)
+		}
 	}
-	return &domain.FindingEvent{
-		ID: domain.NewID(), FindingID: f.ID, At: at, Actor: "system:policy", Type: "ticket_requested",
-		Note: "A ticket is requested for this critical finding",
-		To:   json.RawMessage(`{"action":"create_ticket","rule":"ticket-on-critical","status":"reserved"}`),
+	var reserved []uuid.UUID
+	if ok {
+		var err error
+		if reserved, err = policies.ReserveTickets(ctx, tenantID, ids); err != nil {
+			return nil, fmt.Errorf("reserving tickets: %w", err)
+		}
+	} else {
+		for _, id := range ids {
+			got, err := st.ReserveAction(ctx, tenantID, domain.PolicyTicketOnCriticalID, id, domain.ActionCreateTicket)
+			if err != nil {
+				return nil, fmt.Errorf("reserving a ticket: %w", err)
+			}
+			if got {
+				reserved = append(reserved, id)
+			}
+		}
 	}
+	events := make([]*domain.FindingEvent, 0, len(reserved))
+	for _, id := range reserved {
+		when := at
+		if when.IsZero() {
+			when = want[id].LastSeen
+		}
+		events = append(events, &domain.FindingEvent{
+			ID: domain.NewID(), FindingID: id, At: when, Actor: "system:policy", Type: "ticket_requested",
+			Note: "A ticket is requested for this finding",
+			To:   json.RawMessage(`{"action":"create_ticket","rule":"ticket-on-critical","status":"reserved"}`),
+		})
+	}
+	return events, nil
 }

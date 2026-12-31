@@ -14,6 +14,7 @@ type PendingGroupTicket struct {
 	TenantID uuid.UUID
 	GroupID  uuid.UUID
 	Attempts int
+	Called   bool // the tracker was asked before, so the ticket may exist
 }
 
 // GroupTicketOutbox is the group half of the ticket outbox, and the lookup that keeps one ticket per correlation
@@ -21,17 +22,19 @@ type PendingGroupTicket struct {
 type GroupTicketOutbox interface {
 	// ListPendingGroupTickets reads across tenants: it needs rampart_system.
 	ListPendingGroupTickets(ctx context.Context, now time.Time, limit int) ([]PendingGroupTicket, error)
+	// MarkGroupTicketCalled records that the tracker is about to be asked for the ticket.
+	MarkGroupTicketCalled(ctx context.Context, tenantID, groupID uuid.UUID, at time.Time) error
 	// CompleteGroupTicket records the ticket and links it to every member of the group.
 	CompleteGroupTicket(ctx context.Context, tenantID, groupID uuid.UUID, connector, ticketRef, url string) error
 	// RetryGroupTicket schedules another attempt, or gives up (status failed) when giveUp is set.
 	RetryGroupTicket(ctx context.Context, tenantID, groupID uuid.UUID, errMsg string, next time.Time, giveUp bool) error
-	// CorrelatedTicket returns an open ticket on this connector that already tracks another finding with the same
-	// correlation key in the same application; empty when there is none.
+	// CorrelatedTicket returns an open ticket on this connector that already covers the finding: one of a group it is in, or one of another
+	// finding with the same correlation key in the same application. It is empty when there is none.
 	CorrelatedTicket(ctx context.Context, tenantID, findingID uuid.UUID, connector string) (ref, url string, err error)
 }
 
 func (s *PostgresStore) ListPendingGroupTickets(ctx context.Context, now time.Time, limit int) ([]PendingGroupTicket, error) {
-	rows, err := s.pool.Query(ctx, `SELECT tenant_id, id, ticket_attempts FROM finding_group
+	rows, err := s.pool.Query(ctx, `SELECT tenant_id, id, ticket_attempts, ticket_called_at IS NOT NULL OR ticket_attempts > 0 FROM finding_group
 		WHERE ticket_status = 'reserved' AND ticket_next_at <= $1 ORDER BY ticket_next_at LIMIT $2`, now, limit)
 	if err != nil {
 		return nil, err
@@ -40,12 +43,19 @@ func (s *PostgresStore) ListPendingGroupTickets(ctx context.Context, now time.Ti
 	var out []PendingGroupTicket
 	for rows.Next() {
 		var p PendingGroupTicket
-		if err := rows.Scan(&p.TenantID, &p.GroupID, &p.Attempts); err != nil {
+		if err := rows.Scan(&p.TenantID, &p.GroupID, &p.Attempts, &p.Called); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+func (s *PostgresStore) MarkGroupTicketCalled(ctx context.Context, tenantID, groupID uuid.UUID, at time.Time) error {
+	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE finding_group SET ticket_called_at = $3 WHERE tenant_id = $1 AND id = $2 AND ticket_called_at IS NULL`, tenantID, groupID, at)
+		return err
+	})
 }
 
 func (s *PostgresStore) CompleteGroupTicket(ctx context.Context, tenantID, groupID uuid.UUID, connector, ticketRef, url string) error {
@@ -91,13 +101,11 @@ func (s *PostgresStore) CorrelatedTicket(ctx context.Context, tenantID, findingI
 	var ref, url string
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT t.external_ref, t.url FROM finding f
-			JOIN finding o ON o.tenant_id = f.tenant_id AND o.application_id = f.application_id
-				AND o.correlation_key = f.correlation_key AND o.id <> f.id
+			JOIN finding o ON o.tenant_id = f.tenant_id AND (o.id = f.id OR o.application_id = f.application_id AND o.correlation_key = f.correlation_key)
 			JOIN ticket_finding tf ON tf.tenant_id = o.tenant_id AND tf.finding_id = o.id
 			JOIN ticket t ON t.tenant_id = tf.tenant_id AND t.id = tf.ticket_id
-			WHERE f.tenant_id = $1 AND f.id = $2 AND f.correlation_key IS NOT NULL
-			  AND t.connector = $3 AND t.state = 'open'
-			ORDER BY t.created_at LIMIT 1`, tenantID, findingID, connector).Scan(&ref, &url)
+			WHERE f.tenant_id = $1 AND f.id = $2 AND t.connector = $3 AND t.state = 'open'
+			ORDER BY o.id <> f.id, t.created_at LIMIT 1`, tenantID, findingID, connector).Scan(&ref, &url)
 		if err == pgx.ErrNoRows {
 			return nil
 		}

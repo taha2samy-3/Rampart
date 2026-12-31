@@ -3081,15 +3081,18 @@ type prefixed struct {
 func (p prefixed) Scan(dest ...any) error { return p.row.Scan(append([]any{p.first}, dest...)...) }
 
 // ReserveAction reserves a side effect (ticket, notification) in action_ledger so a retried
-// or repeated event cannot create a second ticket (docs/16 D25).
+// or repeated event cannot create a second ticket (docs/16 D25). One that was dropped because the finding was closed can be
+// reserved again: the finding came back (D281).
 func (s *PostgresStore) ReserveAction(ctx context.Context, tenantID, policyID, findingID uuid.UUID, action string) (bool, error) {
 	var reserved bool
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO action_ledger (tenant_id, policy_id, finding_id, action, created_at, status, next_attempt_at, updated_at)
 			VALUES ($1, $2, $3, $4, NOW(), 'reserved', NOW(), NOW())
-			ON CONFLICT (tenant_id, policy_id, finding_id, action) DO NOTHING
-		`, tenantID, policyID, findingID, action)
+			ON CONFLICT (tenant_id, policy_id, finding_id, action) DO UPDATE
+			SET status = 'reserved', attempts = 0, last_error = NULL, called_at = NULL, created_at = NOW(), next_attempt_at = NOW(), updated_at = NOW()
+			WHERE action_ledger.status = 'skipped' AND action_ledger.last_error = $5
+		`, tenantID, policyID, findingID, action, domain.TicketSkipNotOpen)
 		if err != nil {
 			return err
 		}

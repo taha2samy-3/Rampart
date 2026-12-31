@@ -49,7 +49,15 @@ export function TrackerBindingsView() {
     return <ProblemMessage problem={toProblem(ttQuery.error)} title={t('ticketing.bindingsFailed')} onRetry={() => void ttQuery.refetch()} className="mt-4" />;
   }
 
-  const ticketTrackers = ttQuery.data ?? [];
+  const ticketTrackers = ttQuery.data.items;
+  const before = new Map(ttQuery.data.states.filter((s) => s.active && s.before > 0).map((s) => [s.connector, s.before]));
+  /** What the check said, and how many findings the connection leaves out because they were open before it. */
+  const note = (name: string, msg?: string) => (
+    <>
+      {msg}
+      {before.has(name) && <span className="block">{t('ticketing.state.before', { count: before.get(name) })}</span>}
+    </>
+  );
   const trackers = (q.data ?? []).filter(isTrackerConnector);
   const twoWay = trackers.filter((c) => c.webhook_url);
   const totalCount = ticketTrackers.length + trackers.length;
@@ -97,7 +105,7 @@ export function TrackerBindingsView() {
                       <span className="text-ink-2">{t('ticketing.notChecked')}</span>
                     )}
                   </Td>
-                  <Td className="whitespace-normal break-words py-1.5 text-14 text-ink-2">{msg}</Td>
+                  <Td className="whitespace-normal break-words py-1.5 text-14 text-ink-2">{note(tt.name, msg)}</Td>
                 </Tr>
               );
             })}
@@ -119,7 +127,7 @@ export function TrackerBindingsView() {
                       <span className="text-ink-2">{t('ticketing.notChecked')}</span>
                     )}
                   </Td>
-                  <Td className="whitespace-normal break-words py-1.5 text-14 text-ink-2">{connMsg}</Td>
+                  <Td className="whitespace-normal break-words py-1.5 text-14 text-ink-2">{note(c.name, connMsg)}</Td>
                 </Tr>
               );
             })}

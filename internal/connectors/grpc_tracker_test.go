@@ -238,7 +238,8 @@ func TestGrpcTracker_CRUDTypedCustomFieldsAndErrors(t *testing.T) {
 	}
 
 	// Group issue sets kind="group"
-	grp := &domain.Finding{ID: uuid.New(), Title: "CVE-1 (3 findings)", Severity: domain.SeverityHigh}
+	member := critical()
+	grp := connectors.GroupIssue(&domain.FindingGroup{ID: uuid.New(), Name: "CVE-1"}, []*domain.Finding{member, member, member})
 	_, _, _ = tr.CreateIssue(ctx, grp, "OtherApp")
 	if svc.lastCreateReq.GetIssue().GetKind() != "group" || svc.lastCreateReq.GetIssue().GetProject() != "DEFAULT" {
 		t.Fatalf("group routing mismatch: kind=%q project=%q", svc.lastCreateReq.GetIssue().GetKind(), svc.lastCreateReq.GetIssue().GetProject())
