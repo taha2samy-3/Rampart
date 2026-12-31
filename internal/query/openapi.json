@@ -15642,6 +15642,31 @@
           },
           "wanted": {
             "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "answer_note": {
+            "type": "string"
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "seen": {
+            "type": "string"
+          },
+          "seen_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "seen_by": {
+            "type": "string"
+          },
+          "seen_reason": {
+            "type": "string"
+          },
+          "seen_status": {
+            "type": "string"
           }
         },
         "required": [
@@ -20420,6 +20445,24 @@
             "type": "integer"
           },
           "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cannot_read": {
+            "type": "boolean"
+          },
+          "hook_error": {
+            "type": "string"
+          },
+          "hook_error_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_hook_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_read_at": {
             "format": "date-time",
             "type": "string"
           }

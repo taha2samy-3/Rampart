@@ -313,7 +313,7 @@ const CONNECTOR_KIND = { jira: 'tracker', github: 'tracker', externalTracker: 't
 const CONNECTORS = [
   {
     name: 'jira-cloud-corp',
-    webhook_url: 'https://rampart.acme.example/hooks/jira/0193c2f0-5a3e-7b1c-9f00-2d7c5c1a8e10',
+    webhook_url: '/hooks/tracker/0193c2f0-5a3e-7b1c-9f00-2d7c5c1a8e10',
     type: 'jira',
     direction: 'bidirectional',
     enabled: true,
@@ -1391,10 +1391,18 @@ const server = http.createServer((req, res) => {
       return json(res, {
         configured: true,
         tickets: [
-          { id: 't-1', connector: 'jira-container-binding', external_ref: 'SEC-104', url: 'https://jira.example.com/browse/SEC-104', state: 'open', finding_count: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 't-2', connector: 'payments-tickets', external_ref: 'SEC-98', url: 'https://jira.example.com/browse/SEC-98', state: 'open', wanted: 'closed', given_up: true, error: 'no Jira transition leads from here to "Done"', finding_count: 2, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 't-3', connector: 'payments-tickets', external_ref: 'SEC-91', url: 'https://jira.example.com/browse/SEC-91', state: 'closed', finding_count: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-        ],
+          ['SEC-112', { seen: 'doing', seen_status: 'In Review', assignee: 'Robin Park' }],
+          ['SEC-110', { seen: 'todo', seen_status: 'To Do' }],
+          ['SEC-109', { seen: 'done', seen_status: 'Done', seen_reason: 'fixed', seen_by: 'Robin Park', answer: 'waiting' }],
+          ['SEC-107', { seen: 'done', seen_status: "Won't Do", seen_reason: 'wont_do', seen_by: 'Sam Ortiz', answer: 'requested' }],
+          ['SEC-106', { seen: 'done', seen_status: 'Closed', seen_reason: 'false_positive', seen_by: 'Sam Ortiz', answer: 'asked', answer_note: 'Review the finding and decide.' }],
+          ['SEC-104', { state: 'closed', wanted: 'open', answer: 'back', answer_note: 'A scan that was made after this ticket was closed still reports the finding.' }],
+          ['SEC-98', { wanted: 'closed', given_up: true, error: 'no Jira transition leads from here to "Done"', finding_count: 2, seen: 'doing', seen_status: 'In Progress', assignee: 'Lee Novak' }],
+          ['SEC-91', { state: 'closed', seen: 'done', seen_status: 'Done', seen_reason: 'fixed', seen_by: 'Rampart' }],
+        ].map(([ref, more], n) => {
+          const at = new Date(Date.now() - n * 47 * 60000).toISOString();
+          return { id: `t-${ref}`, connector: 'payments-tickets', external_ref: ref, url: `https://jira.example.com/browse/${ref}`, state: 'open', finding_count: 1, created_at: at, updated_at: at, seen_at: more.seen && at, ...more };
+        }),
         outbox: [],
       });
     }
@@ -1747,9 +1755,9 @@ const server = http.createServer((req, res) => {
       if (p === '/api/v1/snapshots') return json(res, { configured: true, items: snapshots(url.searchParams) });
       if (/^\/api\/v1\/(applications|findings)\/[^/]+\/running$/.test(p)) return json(res, scenario === 'populated' ? { items: p.includes('/findings/') ? RUNNING.slice(0, 1) : RUNNING, configured: true } : { items: [], configured: false });
       if (p === '/api/v1/ticket-trackers') return json(res, { configured: true, items: scenario === 'populated' ? [
-        { name: 'payments-tickets', namespace: 'payments', spec: { trackerRef: { scope: 'cluster', name: 'jira-tracker' }, defaultProject: 'SEC' }, status: { conditions: [{ type: 'Ready', status: 'True', message: 'Project SEC accepts tickets' }] } },
+        { name: 'payments-tickets', namespace: 'payments', spec: { trackerRef: { scope: 'cluster', name: 'jira-tracker' }, defaultProject: 'SEC' }, status: { conditions: [{ type: 'Ready', status: 'True', message: 'Project SEC accepts tickets' }], webhookURL: '/hooks/tracker/01a2a51d-0484-720d-a740-5b1f0c7e9d21' } },
       ] : [], states: scenario === 'populated' ? [
-        { connector: 'payments-tickets', active: true, band: 'critical', started_at: new Date(Date.now() - 9 * 86400000).toISOString(), held: ticketsDecided ? 0 : 14, before: 212, health: trackerTried ? { state: 'working' } : { state: 'paused', message: 'jira create issue returned 401: the token has ended', since: new Date(Date.now() - 3 * 3600000).toISOString(), tries: 4, next_try_at: new Date(Date.now() + 22 * 60000).toISOString() } },
+        { connector: 'payments-tickets', active: true, band: 'critical', started_at: new Date(Date.now() - 9 * 86400000).toISOString(), held: ticketsDecided ? 0 : 14, before: 212, last_read_at: new Date(Date.now() - 4 * 60000).toISOString(), last_hook_at: new Date(Date.now() - 9 * 60000).toISOString(), health: trackerTried ? { state: 'working' } : { state: 'paused', message: 'jira create issue returned 401: the token has ended', since: new Date(Date.now() - 3 * 3600000).toISOString(), tries: 4, next_try_at: new Date(Date.now() + 22 * 60000).toISOString() } },
       ] : [] });
       if (p === '/api/v1/report-ingests') return json(res, { items: scenario === 'populated' ? REPORT_INGESTS() : [] });
       if (p === '/api/v1/cluster-sources') return json(res, { items: scenario === 'populated' ? CLUSTER_SOURCES : [], configured: true });

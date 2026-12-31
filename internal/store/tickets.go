@@ -28,7 +28,6 @@ type Tickets interface {
 	FindingHasTicket(ctx context.Context, tenantID, findingID uuid.UUID, connector, ticketRef string) (bool, error)
 	SetTicketState(ctx context.Context, tenantID, ticketID uuid.UUID, state string) error
 	CountTicketsCreatedSince(ctx context.Context, tenantID uuid.UUID, connector string, since time.Time) (int, error)
-	RecordWebhookDelivery(ctx context.Context, tenantID uuid.UUID, connector, deliveryID string, expiresAt time.Time) (bool, error)
 }
 
 // TicketOutbox is the ledger of tickets to open (docs/16 D70). Only the PostgreSQL store implements it.
@@ -161,7 +160,7 @@ func (s *PostgresStore) LinkFinding(ctx context.Context, tenantID, ticketID, fin
 func (s *PostgresStore) TicketsOfFinding(ctx context.Context, tenantID, findingID uuid.UUID) ([]*domain.Ticket, error) {
 	var out []*domain.Ticket
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT t.id, t.tenant_id, t.connector, t.external_ref, t.url, t.state, t.created_at, t.updated_at
+		rows, err := tx.Query(ctx, `SELECT t.id, t.tenant_id, t.connector, t.external_ref, t.url, t.state, t.seen, t.answer, t.created_at, t.updated_at
 			FROM ticket t
 			JOIN ticket_finding tf ON tf.tenant_id = t.tenant_id AND tf.ticket_id = t.id
 			WHERE tf.tenant_id = $1 AND tf.finding_id = $2
@@ -172,7 +171,7 @@ func (s *PostgresStore) TicketsOfFinding(ctx context.Context, tenantID, findingI
 		defer rows.Close()
 		for rows.Next() {
 			var t domain.Ticket
-			if err := rows.Scan(&t.ID, &t.TenantID, &t.Connector, &t.ExternalRef, &t.URL, &t.State, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			if err := rows.Scan(&t.ID, &t.TenantID, &t.Connector, &t.ExternalRef, &t.URL, &t.State, &t.Seen, &t.Answer, &t.CreatedAt, &t.UpdatedAt); err != nil {
 				return err
 			}
 			out = append(out, &t)
@@ -184,7 +183,8 @@ func (s *PostgresStore) TicketsOfFinding(ctx context.Context, tenantID, findingI
 
 func (s *PostgresStore) SetTicketState(ctx context.Context, tenantID, ticketID uuid.UUID, state string) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE ticket SET state = $3, held = FALSE, updated_at = NOW(), `+clearSync+`
+		_, err := tx.Exec(ctx, `UPDATE ticket SET state = $3, held = FALSE, updated_at = NOW(), `+clearSync+`, `+clearSeen+`,
+			sent_back = CASE WHEN $3 = 'open' THEN sent_back ELSE 0 END
 			WHERE tenant_id = $1 AND id = $2`, tenantID, ticketID, state)
 		return err
 	})
@@ -199,25 +199,6 @@ func (s *PostgresStore) CountTicketsCreatedSince(ctx context.Context, tenantID u
 		return tx.QueryRow(ctx, `SELECT COUNT(*) FROM ticket WHERE tenant_id = $1 AND connector = $2 AND created_at >= $3`, tenantID, connector, since).Scan(&count)
 	})
 	return count, err
-}
-
-func (s *PostgresStore) RecordWebhookDelivery(ctx context.Context, tenantID uuid.UUID, connector, deliveryID string, expiresAt time.Time) (bool, error) {
-	if deliveryID == "" {
-		return true, nil
-	}
-	var recorded bool
-	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `INSERT INTO webhook_delivery (tenant_id, connector, delivery_id, expires_at)
-			VALUES ($1, $2, $3, $4)
-			ON CONFLICT (tenant_id, connector, delivery_id) DO NOTHING`,
-			tenantID, connector, deliveryID, expiresAt)
-		if err != nil {
-			return err
-		}
-		recorded = tag.RowsAffected() > 0
-		return nil
-	})
-	return recorded, err
 }
 
 func (s *PostgresStore) RetryTicket(ctx context.Context, tenantID, findingID uuid.UUID, errMsg string, next time.Time, giveUp bool) error {
@@ -278,47 +259,6 @@ func (s *PostgresStore) FindingHasTicket(ctx context.Context, tenantID, findingI
 	return ok, err
 }
 
-// FindFindingByTicketRef resolves the finding linked to (tenantID, connector, externalRef) so container webhooks do not depend on mutable issue labels.
-func (s *PostgresStore) FindFindingByTicketRef(ctx context.Context, tenantID uuid.UUID, connector, ticketRef string) (uuid.UUID, bool, error) {
-	if ticketRef == "" {
-		return uuid.Nil, false, nil
-	}
-	var findingID uuid.UUID
-	var found bool
-	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `
-			SELECT tf.finding_id
-			  FROM ticket_finding tf
-			  JOIN ticket t ON t.tenant_id = tf.tenant_id AND t.id = tf.ticket_id
-			 WHERE tf.tenant_id = $1 AND t.external_ref = $2 AND ($3 = '' OR t.connector = $3)
-			 ORDER BY t.created_at DESC LIMIT 1`,
-			tenantID, ticketRef, connector).Scan(&findingID)
-		if err == nil {
-			found = true
-			return nil
-		}
-		if err != pgx.ErrNoRows {
-			return err
-		}
-		err = tx.QueryRow(ctx, `
-			SELECT finding_id
-			  FROM action_ledger
-			 WHERE tenant_id = $1 AND action = $2 AND status = 'done' AND result->>'ticket_id' = $3
-			   AND ($4 = '' OR result->>'connector' = $4)
-			 ORDER BY updated_at DESC LIMIT 1`,
-			tenantID, ticketAction, ticketRef, connector).Scan(&findingID)
-		if err == pgx.ErrNoRows {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		found = true
-		return nil
-	})
-	return findingID, found, err
-}
-
 // ListTickets lists recently opened external tickets for the Ticketing queue view.
 func (s *PostgresStore) ListTickets(ctx context.Context, tenantID uuid.UUID, limit int) ([]domain.TicketSummary, error) {
 	if limit <= 0 || limit > 200 {
@@ -328,7 +268,8 @@ func (s *PostgresStore) ListTickets(ctx context.Context, tenantID uuid.UUID, lim
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT t.id, t.connector, t.external_ref, COALESCE(t.url, ''), t.state,
-			       COUNT(tf.finding_id)::int AS finding_count, t.created_at, t.updated_at, t.sync_for, t.sync_error, t.sync_given_up, t.held
+			       COUNT(tf.finding_id)::int AS finding_count, t.created_at, t.updated_at, t.sync_for, t.sync_error, t.sync_given_up, t.held,
+			       t.seen, t.seen_status, t.seen_reason, t.seen_by, t.assignee, t.seen_at, t.answer, t.answer_note
 			  FROM ticket t
 			  LEFT JOIN ticket_finding tf ON tf.tenant_id = t.tenant_id AND tf.ticket_id = t.id
 			 WHERE t.tenant_id = $1
@@ -341,7 +282,8 @@ func (s *PostgresStore) ListTickets(ctx context.Context, tenantID uuid.UUID, lim
 		defer rows.Close()
 		for rows.Next() {
 			var it domain.TicketSummary
-			if err := rows.Scan(&it.ID, &it.Connector, &it.ExternalRef, &it.URL, &it.State, &it.FindingCount, &it.CreatedAt, &it.UpdatedAt, &it.Wanted, &it.Error, &it.GivenUp, &it.Held); err != nil {
+			if err := rows.Scan(&it.ID, &it.Connector, &it.ExternalRef, &it.URL, &it.State, &it.FindingCount, &it.CreatedAt, &it.UpdatedAt, &it.Wanted, &it.Error, &it.GivenUp, &it.Held,
+				&it.Seen, &it.SeenStatus, &it.SeenReason, &it.SeenBy, &it.Assignee, &it.SeenAt, &it.Answer, &it.AnswerNote); err != nil {
 				return err
 			}
 			out = append(out, it)

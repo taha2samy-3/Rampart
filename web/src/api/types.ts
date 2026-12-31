@@ -1634,6 +1634,17 @@ export interface TicketSummary {
   error?: string;
   given_up?: boolean;
   held?: boolean;
+  /** How far it is on its platform: todo, doing or done (D287). Absent until it was read there. */
+  seen?: string;
+  /** The name of its status there. */
+  seen_status?: string;
+  seen_reason?: string;
+  seen_by?: string;
+  assignee?: string;
+  seen_at?: string;
+  /** What Rampart answered to somebody who closed or reopened it there. */
+  answer?: string;
+  answer_note?: string;
 }
 
 /** How a tracker of the tenant does (D281). connector is empty for one that cannot be set up. */
@@ -1645,6 +1656,13 @@ export interface TrackerState {
   health: { state: string; message?: string; since?: string; tries?: number; next_try_at?: string };
   held: number;
   before: number;
+  last_read_at?: string;
+  /** Its container cannot say how tickets are, so what people do there is not seen. */
+  cannot_read?: boolean;
+  last_hook_at?: string;
+  /** Why the last webhook was refused. */
+  hook_error?: string;
+  hook_error_at?: string;
 }
 
 /** What of Rampart can have a counterpart on a platform (D282). */
@@ -1797,6 +1815,7 @@ export interface TicketTrackerItem {
     twoWaySync?: { enabled?: boolean; webhookUrl?: string };
   };
   status?: {
+    webhookURL?: string;
     conditions?: Array<{ type: string; status: string; reason?: string; message?: string }>;
   };
 }

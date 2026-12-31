@@ -1563,7 +1563,7 @@ func (r *ConnectorReconciler) Reconcile(ctx context.Context, cr *ConnectorCR) (*
 	}
 
 	// Inbound webhook URL: only trackers that sync back (Jira, GitHub with twoWaySync) receive callbacks. It is
-	// /hooks/{type}/{connectorId} on the ingest gateway; no tenant, no name in it (D78, docs/04, 11, 15).
+	// /hooks/tracker/{id} on the ingest gateway; no tenant, no name in it (D78, D287).
 	status.WebhookURL = domain.InboundWebhookPath(conn)
 	if status.WebhookURL != "" {
 		status.WebhookURL = r.publicURL + status.WebhookURL

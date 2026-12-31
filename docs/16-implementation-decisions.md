@@ -1344,6 +1344,8 @@ Sources: OWASP Server-Side Request Forgery Prevention Cheat Sheet (allow-list pe
 
 ## D78. Inbound webhooks are `/hooks/{type}/{connectorId}` on the ingest gateway (docs/23 C2)
 
+> **Changed by D287:** there is one address for every platform, `/hooks/tracker/{id}`. The rest holds: the tenant comes from the row, and the path names nothing else.
+
 D70 and D73 put the Jira and GitHub callbacks at `POST /api/v1/t/{tenant}/connectors/{name}/webhook`, on the query API. Docs 04 (`status.webhookURL: …/hooks/jira/…`), 11 (the `/hooks` table) and 15 (the route split) put public callbacks under `/hooks` on `ingest-gateway`. The `/api/v1` form had three faults: in distributed mode the Ingress sends `/api` to `query-api`, the read path; it put unauthenticated routes inside the prefix whose rule is "session or API token"; and its URL carried the tenant id and a connector name anyone could guess.
 
 - **The path.** `POST /hooks/jira/{connectorId}` and `POST /hooks/github/{connectorId}`, mounted with the ingest-gateway routes. `{connectorId}` is the connector row's id (UUIDv7, stable across re-applies: `ON CONFLICT` keeps it, and the operator and `rampart apply` read it back before writing the URL). The old route is removed, not kept as an alias: its shape was the problem.
@@ -6245,7 +6247,7 @@ The contract `TrackerService` gets `Reopen`, and `scope` and `retry_after_second
 **What changes with the upgrade.** A tenant whose tracker says `minBand: high` gets tickets for new high findings from now on. New tickets are closed by Rampart. Whoever does not want that has no switch for it yet.
 
 **Limits.**
-- Nothing comes back yet: a ticket that a person closes on the platform is still open for Rampart, and stays closed there. That is pull request 2 of the plan.
+- Nothing came back with this change: a ticket that a person closed on the platform was still open for Rampart. D287 added that.
 - No real Jira or GitHub was used. The containers are tested against answers written from the documentation.
 - A YAML package with neither `check` nor `find` cannot be asked anything. There a refused token counts against the ticket that is being closed.
 - A finding that was open before gets a ticket only through a group, until pull request 5.
@@ -6311,7 +6313,7 @@ Code: `pkg/api/tracker/v1/tracker.proto`, `internal/connectors/tracker_screen.go
 **Limits.**
 - Its CI opens, closes and reopens a real issue in its own repository, and starts, stops and repeats a real workflow. It has not been called by a running Rampart yet.
 - A GitHub App and GitHub Enterprise Server are tested against a stand-in only.
-- What a person does on GitHub does not reach Rampart yet: part 2 of [58](58-plan-ticketing.md).
+- What a person does on GitHub did not reach Rampart with this change. D287 added that.
 - The charts of the two analyzers let `analyzer.scope: namespace` name another namespace than the one they are installed in. Rampart refuses that. With both the same it works. To be corrected in their repositories.
 
 ## D284: the security report says where its numbers come from (2026-12-31)
@@ -6423,3 +6425,43 @@ Code: `internal/integrations/wasm/{limits,parser}.go`, `internal/integrations/ca
 No migration.
 
 Code: `internal/domain/contract.go`, `internal/integrations/wasm/parser.go`, `internal/integrations/lua/{finding,parser}.go`, `internal/ingest/processor.go`, `deploy/helm/rampart/values*.yaml`, `.github/parser-modules.env`. Tests: `internal/integrations/lua/finding_test.go`, `internal/integrations/wasm/parser_test.go`, `internal/ingest/named_scanner_test.go`. The four old scripts were run on the reports of the parsers repository before and after: no finding had a place before, and all that the reports give have one now.
+
+## D287: what people do to a ticket comes back (2026-12-31)
+
+**Context.** After D281 a ticket followed its finding, and nothing came back: a ticket that somebody closed in Jira or GitHub stayed closed there and open for Rampart. This is part 2 of the plan in [58](58-plan-ticketing.md). The older webhook handler answered only for a `Connector`, believed what the message said, and no container of a `TicketTracker` could reach it.
+
+| Decision | Why |
+|---|---|
+| Rampart **reads** its tickets: open ones every 15 minutes, closed ones once a day for 90 days, with the call `PollStates`. | It works on every platform, also where no webhook can reach Rampart, and a change that was missed is found the next time. |
+| A webhook only says which ticket to read now. What it says about the ticket is not used. | A message that is repeated, late, lost or out of order does no harm. Nothing has to be remembered about messages that came before. |
+| One address for every platform, `/hooks/tracker/{id}`, shown on the Ticketing page and by the API. The container checks the signature. Without a secret every message is refused. | The id says which tenant it is, as in D78. Only the container knows how its platform signs. |
+| The page says when the last message came, and why the last one was refused. | Whoever sets a webhook up sees at once whether it works. |
+| **A ticket never decides about a finding.** A scan does, or a person in Rampart (D27). | Closing a card does not repair anything. |
+| Closed as done: Rampart waits for the next complete scan of a branch that counts. When it no longer reports the finding, both are closed. When it still does, the ticket is opened again with a comment. | The scan is the proof. |
+| After it was opened again twice, Rampart stops and tells the team. | Two sides that undo each other for ever help nobody. |
+| Closed as "won't do": an acceptance of the risk is asked for, for 90 days or for as long as the tenant allows. When it is refused or ends, the ticket is opened again with the reason. | It is the same request a person makes, so the approval of the tenant holds. |
+| Closed as "false positive" or "not affected": a person is asked to look. | Only a person can say so, and has to give a reason in Rampart. |
+| Opened again by a person although the finding is closed: left open, and the team is told once. | Somebody knows something that the scan does not. |
+| A ticket counts as deleted when it is not found twice, an hour apart. No new one is opened. When it is there again, it is followed again. | One wrong answer of a platform must not lose a ticket. |
+| A ticket that moved is found by the platform's own id, and its new key and address are kept. | A key changes when a ticket goes to another project. |
+| Who has the ticket is shown by name, and does not change the owner of the finding. | The name of an account proves nothing about a person in Rampart. |
+| The reasons are six words, and the container translates its platform's into them. A reason it does not know is `other`, for which a scan decides. | Rampart knows no platform. An unknown word must not ask for an acceptance. |
+| With many tickets each is read less often, so that all together are at most 1800 readings an hour. | GitHub allows 5000 calls an hour and needs one for each ticket. |
+| A container that has no `PollStates` works as before, and the page says that nothing comes back from it. | Containers of before must not break. |
+
+**What was found on the way**, by the random runs of `internal/connectors/ticketsim` and by the tests, and is corrected: an old ticket that was closed today was not read again; an accepted risk whose finding was opened again left the ticket stuck; a reading could forget a new ticket whose answer was lost; after a changed reason, a scan from before the change sent the ticket back; a tracker with a reading and without a check never gave up a ticket that it refuses.
+
+**What changes with the upgrade.**
+- The addresses `/hooks/jira/{id}` and `/hooks/github/{id}` are gone. They belonged to trackers inside Rampart that no longer exist. Take the new address from the Ticketing page, or from `status.webhookURL` of a `Connector`.
+- The first pass reads every ticket once. A ticket that a person closed before the upgrade is found then, and the rules above begin for it.
+- A container has to be new enough to give the reason. An older one says only that a ticket is closed: then a scan decides.
+
+**Limits.**
+- With no webhook a change is seen after up to 15 minutes, and later with more than 450 open tickets.
+- Comments are not copied. A comment that a person writes on the platform does not reach Rampart.
+- A finding whose scanner no longer runs is never proved repaired. Its ticket stays closed there, and the finding stays open.
+- The rules are the same for all tenants. There is no switch for them yet.
+- The table `webhook_delivery` has no writer any more. It is left, because a migration here only adds (D124).
+- It was tested with a simulated platform and with PostgreSQL in CI. A running Rampart has not read a real Jira or GitHub yet: part 7 of the plan.
+
+Code: `pkg/api/tracker/v1/tracker.proto`, `internal/domain/ticket_reading.go`, `internal/connectors/{ticket_readings,tracker_webhook,grpc_tracker}.go`, `internal/store/ticket_readings.go`, migration 118, `web/src/routes/ticketing/{TicketsQueueView,TrackerBindingsView}.tsx`. Tests: `internal/connectors/ticketsim/people_test.go`, `tracker_reading_test.go`, `tracker_webhook_test.go`, `internal/store/ticket_readings_test.go`, `ticket_reading_test.go`, `trackerStates.test.tsx`.

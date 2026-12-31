@@ -1,0 +1,443 @@
+package store_test
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"rampart/internal/domain"
+	"rampart/internal/store"
+	"rampart/internal/workflow"
+)
+
+// due gives the tickets that are to be read, by ref.
+func (l *loopTenant) due() map[string]domain.TicketReading {
+	l.t.Helper()
+	rs, _, err := l.app.TicketsToRead(l.ctx, l.id, "sim", l.now, 100)
+	l.must(err)
+	out := map[string]domain.TicketReading{}
+	for _, r := range rs {
+		out[r.Ref] = r
+	}
+	return out
+}
+
+func (l *loopTenant) wantDue(when string, want ...string) {
+	l.t.Helper()
+	var got []string
+	for ref := range l.due() {
+		got = append(got, ref)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		l.t.Fatalf("%s: to be read %q, expected %q", when, got, want)
+	}
+}
+
+// see is what the loop does when the platform shows a ticket so.
+func (l *loopTenant) see(ref string, x domain.TicketSeen) domain.TicketReading {
+	l.t.Helper()
+	r, ok := l.due()[ref]
+	if !ok {
+		l.t.Fatalf("%s is not to be read", ref)
+	}
+	n, _ := r.See(x, l.now)
+	l.must(l.app.SaveTicketReadings(l.ctx, l.id, "sim", l.now, []store.SeenTicket{{TicketReading: n, Was: r.State, Next: n.NextRead(1, l.now)}}))
+	return n
+}
+
+func (l *loopTenant) toAnswer() (out []string) {
+	l.t.Helper()
+	as, err := l.app.TicketsToAnswer(l.ctx, l.id, "sim", 20)
+	l.must(err)
+	for _, a := range as {
+		s := fmt.Sprintf("%s %q", a.Ref, a.Answer)
+		if a.Still {
+			s += " still there"
+		}
+		if a.Decision != nil {
+			s += " " + string(a.Decision.Status)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func (l *loopTenant) wantAnswers(when string, want ...string) {
+	l.t.Helper()
+	if got := l.toAnswer(); !slices.Equal(got, want) {
+		l.t.Fatalf("%s: to answer %q, expected %q", when, got, want)
+	}
+}
+
+func (l *loopTenant) shown(f *domain.Finding) *domain.Ticket {
+	l.t.Helper()
+	ts, err := l.app.TicketsOfFinding(l.ctx, l.id, f.ID)
+	l.must(err)
+	if len(ts) != 1 {
+		l.t.Fatalf("tickets of %s: %+v", f.Title, ts)
+	}
+	return ts[0]
+}
+
+func readingTenant(t *testing.T) *loopTenant {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	t.Cleanup(cancel)
+	app, sys := setupStores(t, ctx)
+	l := newLoopTenant(t, ctx, app, sys)
+	l.start("sim", domain.SeverityCritical)
+	return l
+}
+
+func done(reason string) domain.TicketSeen {
+	return domain.TicketSeen{Phase: domain.SeenDone, Status: "Done", Reason: reason, ClosedBy: "Robin", PlatformID: "10"}
+}
+
+// A ticket is read, kept as it was seen, and read again at its time.
+func TestTicketReadings_OnPostgreSQL(t *testing.T) {
+	l := readingTenant(t)
+	a := l.finding("a", domain.SeverityCritical)
+	l.put(a)
+	tk := l.ticket("SEC-1", a)
+	other, err := l.app.CreateTicket(l.ctx, l.id, &domain.Ticket{Connector: "other", ExternalRef: "SEC-1", State: domain.TicketOpen})
+	l.must(err)
+	l.wantDue("never read", "SEC-1")
+	if _, open, err := l.app.TicketsToRead(l.ctx, l.id, "sim", l.now, 1); err != nil || open != 1 {
+		t.Fatalf("%d open, %v", open, err)
+	}
+	l.see("SEC-1", domain.TicketSeen{Phase: domain.SeenDoing, Status: "In review", Assignee: "Robin", PlatformID: "10", URL: "https://sim.example/x"})
+	l.wantDue("just read")
+	if s := l.shown(a); s.Seen != domain.SeenDoing || s.URL != "https://sim.example/x" {
+		t.Fatalf("shown %+v", s)
+	}
+	if s := l.tracker("sim"); s.LastReadAt == nil || !s.LastReadAt.Equal(l.now) || s.CannotRead {
+		t.Fatalf("the page: %+v", s)
+	}
+	l.now = l.now.Add(domain.ReadOpenEvery)
+	r := l.due()["SEC-1"]
+	if r.PlatformID != "10" || r.Status != "In review" || r.Assignee != "Robin" || r.Phase != domain.SeenDoing || r.Due == nil || len(r.Findings) != 1 || r.Findings[0].ID != a.ID {
+		t.Fatalf("what is known about it: %+v", r)
+	}
+
+	// It got another key. One that another ticket has already is not taken.
+	l.see("SEC-1", domain.TicketSeen{Phase: domain.SeenDoing, NewRef: "PAY-7"})
+	b := l.finding("b", domain.SeverityCritical)
+	l.put(b)
+	l.ticket("PAY-8", b)
+	l.see("PAY-8", domain.TicketSeen{Phase: domain.SeenTodo, NewRef: "PAY-7", Assignee: "Sam"})
+	if x, y := l.shown(a), l.shown(b); x.ExternalRef != "PAY-7" || y.ExternalRef != "PAY-8" || y.Seen != domain.SeenTodo {
+		t.Fatalf("keys %+v %+v", x, y)
+	}
+
+	// Rampart changes it: what was seen before says nothing any more, and it is read at once.
+	l.state(tk, domain.TicketClosed)
+	l.wantDue("Rampart changed it", "PAY-7")
+	if s := l.shown(a); s.Seen != "" || s.Answer != "" {
+		t.Fatalf("after a change %+v", s)
+	}
+
+	// A ticket that was changed in Rampart during the reading keeps what Rampart did.
+	r = l.due()["PAY-7"]
+	n, _ := r.See(done(domain.DoneFixed), l.now)
+	l.state(tk, domain.TicketKept)
+	l.must(l.app.SaveTicketReadings(l.ctx, l.id, "sim", l.now, []store.SeenTicket{{TicketReading: n, Was: r.State, Next: l.now}}))
+	if s := l.shown(a); s.State != domain.TicketKept || s.Seen != "" {
+		t.Fatalf("an old reading was written: %+v", s)
+	}
+	l.wantDue("a ticket that is left alone is not read")
+
+	// The container lost the operation: nothing old is shown.
+	l.must(l.app.TrackerCannotRead(l.ctx, l.id, "sim"))
+	if s := l.shown(b); s.Seen != "" || !l.tracker("sim").CannotRead {
+		t.Fatalf("%+v", s)
+	}
+	l.see("PAY-8", domain.TicketSeen{Phase: domain.SeenTodo})
+	if l.tracker("sim").CannotRead {
+		t.Fatal("it can read again")
+	}
+	ts, err := l.app.ListTickets(l.ctx, l.id, 50)
+	l.must(err)
+	i := slices.IndexFunc(ts, func(x domain.TicketSummary) bool { return x.ID == other.ID })
+	j := slices.IndexFunc(ts, func(x domain.TicketSummary) bool { return x.ExternalRef == "PAY-8" })
+	if i < 0 || ts[i].Seen != "" || j < 0 || ts[j].Seen != domain.SeenTodo || ts[j].SeenAt == nil {
+		t.Fatalf("the list of tickets: %+v", ts)
+	}
+}
+
+// Somebody closed it, and only a scan that came after that opens it again.
+func TestWhichScanCounts_OnPostgreSQL(t *testing.T) {
+	l := readingTenant(t)
+	a := l.finding("a", domain.SeverityCritical)
+	l.put(a)
+	l.ticket("SEC-1", a)
+	l.scanned(a, l.now.Add(-time.Hour), "sarif")
+	l.see("SEC-1", done(domain.DoneFixed))
+	at := l.now
+	l.wantAnswers("an old scan")
+	l.wantWork("nothing is to be changed meanwhile")
+	l.scanned(a, at, "sarif")
+	l.wantAnswers("one of the same moment")
+
+	l.scanned(a, at.Add(time.Hour), "sbom-analysis")
+	l.wantAnswers("the same list of packages was looked at again")
+	l.exec(`INSERT INTO sbom (id, tenant_id, asset_id, track, format, spec_version, created_at) VALUES ($1, $2, $3, 'other', 'cyclonedx', '1.6', $4)`, uuid.New(), l.id, l.asset, at.Add(time.Minute))
+	l.wantAnswers("a new list of another track")
+	l.exec(`INSERT INTO sbom (id, tenant_id, asset_id, track, format, spec_version, created_at) VALUES ($1, $2, $3, 'main', 'cyclonedx', '1.6', $4)`, uuid.New(), l.id, l.asset, at.Add(time.Minute))
+	l.wantAnswers("a new list", `SEC-1 "waiting" still there`)
+	l.exec(`UPDATE occurrence SET present = FALSE WHERE finding_id = $1`, a.ID)
+	l.wantAnswers("the scan does not report it any more")
+	l.scanned(a, at.Add(2*time.Hour), "sarif")
+	l.wantAnswers("a scan that was made after it", `SEC-1 "waiting" still there`)
+
+	tk := l.shown(a)
+	l.must(l.app.SendTicketBack(l.ctx, l.id, tk.ID, "A scan still reports it.", true))
+	l.wantAnswers("answered")
+	l.wantWork("it is to be opened again", "SEC-1 open")
+	if w := l.workItems()[0]; w.Why != "A scan still reports it." {
+		t.Fatalf("why: %+v", w)
+	}
+	l.must(l.app.TidyTickets(l.ctx, l.id, "sim", l.now))
+	l.wantWork("tidying keeps it", "SEC-1 open")
+	l.must(l.app.SendTicketBack(l.ctx, l.id, tk.ID, "again", true))
+	l.state(tk, domain.TicketOpen)
+	if r := l.due()["SEC-1"]; r.SentBack != 1 || r.Answer != "" || r.DoneAt != nil {
+		t.Fatalf("it is counted once, and kept when it is open: %+v", r)
+	}
+
+	// The finding was fixed before the ticket was opened again: nobody opens it.
+	l.see("SEC-1", done(domain.DoneFixed))
+	l.must(l.app.SendTicketBack(l.ctx, l.id, tk.ID, "again", true))
+	l.set(a, domain.StateFixed)
+	l.must(l.app.TidyTickets(l.ctx, l.id, "sim", l.now))
+	l.wantWork("fixed meanwhile")
+	if s := l.shown(a); s.Answer != "" {
+		t.Fatalf("a stale answer is shown: %+v", s)
+	}
+}
+
+// Closed as "won't do": what becomes of the acceptance decides.
+func TestTicketsWaitForADecision_OnPostgreSQL(t *testing.T) {
+	l := readingTenant(t)
+	l.must(l.app.SaveTenantSettings(l.ctx, l.id, domain.TenantSettings{RiskAcceptanceApproval: true, RiskAcceptanceMaxDays: 30}))
+	wf := workflow.New(l.sys)
+	request := func(who string, f *domain.Finding) uuid.UUID {
+		t.Helper()
+		out, err := wf.Request(l.ctx, l.id, who, domain.RiskAcceptanceRequest{FindingIDs: []uuid.UUID{f.ID}, Justification: "it is a test host", ExpiresAt: time.Now().Add(24 * time.Hour)})
+		l.must(err)
+		return out.Acceptance.ID
+	}
+	a := l.finding("a", domain.SeverityCritical)
+	l.put(a)
+	tk := l.ticket("SEC-1", a)
+	if id := request("user:alice@example.com", a); id != uuid.Nil { // somebody else asked, and withdrew it
+		_, err := wf.Revoke(l.ctx, l.id, id, "alice@example.com", "no")
+		l.must(err)
+	}
+	old := request(domain.TicketRequester("sim"), a) // of an earlier closing
+	l.exec(`UPDATE risk_acceptance SET created_at = $2 WHERE id = $1`, old, l.now.Add(-time.Hour))
+	_, err := wf.Reject(l.ctx, l.id, old, "boss@example.com", "no")
+	l.must(err)
+
+	l.see("SEC-1", done(domain.DoneWontDo))
+	l.wantAnswers("an acceptance is to be asked for", `SEC-1 ""`)
+	id := request(domain.TicketRequester("sim"), a)
+	l.wantAnswers("the answer was not written down", `SEC-1 "" pending`)
+	l.must(l.app.AnswerTicket(l.ctx, l.id, tk.ID, domain.AnswerRequested, ""))
+	l.wantAnswers("it waits")
+	_, err = wf.Reject(l.ctx, l.id, id, "boss@example.com", "fix it")
+	l.must(err)
+	l.wantAnswers("refused", `SEC-1 "requested" rejected`)
+	as, err := l.app.TicketsToAnswer(l.ctx, l.id, "sim", 20)
+	l.must(err)
+	if as[0].Decision.DecisionNote != "fix it" || as[0].ClosedBy != "Robin" || as[0].Status != "Done" || as[0].Reason != domain.DoneWontDo || len(as[0].Findings) != 1 {
+		t.Fatalf("what the answer says: %+v", as[0])
+	}
+	l.must(l.app.SendTicketBack(l.ctx, l.id, tk.ID, "no", false))
+	l.state(tk, domain.TicketOpen)
+	if r := l.due()["SEC-1"]; r.SentBack != 0 {
+		t.Fatalf("a decision is not counted: %+v", r)
+	}
+
+	// Accepted: the finding is closed, and so is the ticket, on both sides.
+	l.see("SEC-1", done(domain.DoneWontDo))
+	id = request(domain.TicketRequester("sim"), a)
+	l.must(l.app.AnswerTicket(l.ctx, l.id, tk.ID, domain.AnswerRequested, ""))
+	_, err = wf.Approve(l.ctx, l.id, id, "boss@example.com")
+	l.must(err)
+	l.wantAnswers("accepted")
+	l.wantWork("it is closed there already")
+	l.wantDue("so it is read, and recorded", "SEC-1")
+	l.see("SEC-1", done(domain.DoneWontDo))
+	if s := l.shown(a); s.State != domain.TicketClosed || s.Answer != "" {
+		t.Fatalf("accepted: %+v", s)
+	}
+
+	// The acceptance ends: the finding is open again, and its ticket with it.
+	_, err = wf.Revoke(l.ctx, l.id, id, "boss@example.com", "the host is in production now")
+	l.must(err)
+	l.wantWork("it ended", "SEC-1 open")
+
+	// It was accepted and somebody opened the finding again before the ticket was read.
+	l.state(tk, domain.TicketOpen)
+	l.see("SEC-1", done(domain.DoneWontDo))
+	id = request(domain.TicketRequester("sim"), a)
+	l.must(l.app.AnswerTicket(l.ctx, l.id, tk.ID, domain.AnswerRequested, ""))
+	_, err = wf.Approve(l.ctx, l.id, id, "boss@example.com")
+	l.must(err)
+	l.set(a, domain.StateOpen)
+	l.wantAnswers("accepted and open", `SEC-1 "requested" approved`)
+}
+
+// Held, missing and closed tickets get no answer, and the answer of a ticket that is not closed there is not written.
+func TestWhoGetsNoAnswer_OnPostgreSQL(t *testing.T) {
+	l := readingTenant(t)
+	a := l.finding("a", domain.SeverityCritical)
+	l.put(a)
+	tk := l.ticket("SEC-1", a)
+	l.must(l.app.AnswerTicket(l.ctx, l.id, tk.ID, domain.AnswerAsked, "x"))
+	l.must(l.app.SendTicketBack(l.ctx, l.id, tk.ID, "x", true))
+	if s := l.shown(a); s.State != domain.TicketOpen || s.Answer != "" {
+		t.Fatalf("an answer to nothing: %+v", s)
+	}
+	l.see("SEC-1", done(domain.DoneFalsePositive))
+	l.wantAnswers("a person is to be asked", `SEC-1 ""`)
+	for _, set := range []string{"held = TRUE", "missing_at = NOW()", "state = 'missing'"} {
+		l.exec(`UPDATE ticket SET `+set+` WHERE id = $1`, tk.ID)
+		l.wantAnswers(set)
+		l.exec(`UPDATE ticket SET held = FALSE, missing_at = NULL, state = 'open' WHERE id = $1`, tk.ID)
+	}
+	l.set(a, domain.StateNotAffected)
+	l.wantAnswers("somebody decided")
+	l.wantWork("it is closed there already")
+
+	// One for which another ticket is being opened is not read: the other one would be forgotten.
+	b := l.finding("b", domain.SeverityCritical)
+	l.put(b)
+	two := l.ticket("SEC-2", b)
+	l.state(two, domain.TicketClosed)
+	l.must(l.app.SaveTicketSync(l.ctx, l.id, two.ID, domain.TicketSync{For: domain.TicketOpen, Called: true, Attempts: 1}))
+	if _, ok := l.due()["SEC-2"]; ok {
+		t.Fatal("it is read while another one is opened for it")
+	}
+	l.must(l.app.SaveTicketSync(l.ctx, l.id, two.ID, domain.TicketSync{For: domain.TicketOpen, Called: true, Attempts: 8, GivenUp: true}))
+	if _, ok := l.due()["SEC-2"]; !ok {
+		t.Fatal("given up: it is read again")
+	}
+
+	// A new ticket goes on counting where the old one stopped.
+	l.exec(`UPDATE ticket SET sent_back = 2 WHERE id = $1`, two.ID)
+	l.must(l.app.ReplaceTicket(l.ctx, l.id, two.ID, "sim", "SEC-3", "", []uuid.UUID{b.ID}))
+	if r := l.due()["SEC-3"]; r.SentBack != 2 {
+		t.Fatalf("the count was lost: %+v", r)
+	}
+}
+
+// A webhook names its tracker by an id and has no tenant. The application role finds exactly that row (D78, D287).
+func TestTrackerByHook_OnPostgreSQL(t *testing.T) {
+	l := readingTenant(t)
+	other := newLoopTenant(t, l.ctx, l.app, l.sys)
+	on, off := true, false
+	save := func(name string, enabled *bool, two *domain.TicketTrackerTwoWaySync) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		l.must(l.sys.SaveTicketTracker(l.ctx, domain.TicketTracker{ID: id, TenantID: l.id, Namespace: "team-a", Name: name, Enabled: true, Spec: domain.TicketTrackerSpec{Enabled: enabled, TwoWaySync: two}}))
+		return id
+	}
+	both := &domain.TicketTrackerTwoWaySync{Enabled: true}
+	trackers := map[string]struct {
+		id      uuid.UUID
+		enabled bool
+	}{
+		"both-ways": {save("both-ways", nil, both), true},
+		"on":        {save("on", &on, both), true},
+		"one-way":   {save("one-way", nil, nil), false},
+		"way-off":   {save("way-off", nil, &domain.TicketTrackerTwoWaySync{}), false},
+		"off":       {save("off", &off, both), false},
+	}
+	for name, two := range map[string]bool{"conn-both": true, "conn-one": false} {
+		id := uuid.New()
+		l.must(l.sys.SaveConnector(l.ctx, l.id, domain.Connector{ID: id, Name: name, TenantID: l.id, Type: domain.ConnectorTypeExternalTracker, Spec: domain.ConnectorSpec{
+			Type: domain.ConnectorTypeExternalTracker, ExternalTracker: &domain.ExternalTrackerConnectorConfig{TwoWaySync: two}}}))
+		trackers[name] = struct {
+			id      uuid.UUID
+			enabled bool
+		}{id, two}
+	}
+	for name, c := range trackers {
+		h, err := l.app.TrackerByHook(l.ctx, c.id)
+		if err != nil || h == nil || h.TenantID != l.id || h.Name != name || h.Enabled != c.enabled {
+			t.Errorf("%s: %+v %v", name, h, err)
+		}
+	}
+	slack := uuid.New()
+	l.must(l.sys.SaveConnector(l.ctx, l.id, domain.Connector{ID: slack, Name: "slack", TenantID: l.id, Type: domain.ConnectorTypeSlack, Spec: domain.ConnectorSpec{Type: domain.ConnectorTypeSlack}}))
+	for what, id := range map[string]uuid.UUID{"nobody": uuid.New(), "nil": uuid.Nil, "a connector that is no tracker": slack} {
+		if h, err := l.app.TrackerByHook(l.ctx, id); err != nil || h != nil {
+			t.Errorf("%s: %+v %v", what, h, err)
+		}
+	}
+	// The lookup does not outlive its transaction: another tenant still sees nothing.
+	for range 5 {
+		if ts, err := other.app.ListTicketTrackers(l.ctx, other.id); err != nil || len(ts) != 0 {
+			t.Fatalf("another tenant sees %+v %v", ts, err)
+		}
+	}
+}
+
+// A webhook has its ticket read again, also when it comes during a reading, and the page tells how it went.
+func TestHookTicket_OnPostgreSQL(t *testing.T) {
+	l := readingTenant(t)
+	other := newLoopTenant(t, l.ctx, l.app, l.sys)
+	other.start("sim", domain.SeverityCritical)
+	a, theirs := l.finding("a", domain.SeverityCritical), other.finding("theirs", domain.SeverityCritical)
+	l.put(a)
+	other.put(theirs)
+	l.ticket("SEC-1", a)
+	other.ticket("SEC-1", theirs)
+	doing := domain.TicketSeen{Phase: domain.SeenDoing}
+	l.see("SEC-1", doing)
+	other.see("SEC-1", doing)
+	l.wantDue("read")
+	if ok, err := l.app.HookTicket(l.ctx, l.id, "sim", "SEC-1"); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	l.wantDue("a webhook came", "SEC-1")
+	other.wantDue("not the ticket of another tenant")
+	for _, x := range [][2]string{{"sim", "SEC-2"}, {"another", "SEC-1"}} {
+		if ok, err := l.app.HookTicket(l.ctx, l.id, x[0], x[1]); err != nil || ok {
+			t.Fatalf("%v: %v %v", x, ok, err)
+		}
+	}
+
+	r := l.due()["SEC-1"]
+	if _, err := l.app.HookTicket(l.ctx, l.id, "sim", "SEC-1"); err != nil { // while it is being read
+		t.Fatal(err)
+	}
+	n, _ := r.See(doing, l.now)
+	l.must(l.app.SaveTicketReadings(l.ctx, l.id, "sim", l.now, []store.SeenTicket{{TicketReading: n, Was: r.State, Next: n.NextRead(1, l.now)}}))
+	l.wantDue("what came during a reading is not lost", "SEC-1")
+	l.see("SEC-1", doing)
+	l.wantDue("and is read once")
+
+	at := l.now.Truncate(time.Millisecond)
+	l.must(l.app.NoteHook(l.ctx, l.id, "sim", "the signature is missing or wrong", at))
+	if s := l.tracker("sim"); s.HookError != "the signature is missing or wrong" || s.HookErrorAt == nil || !s.HookErrorAt.Equal(at) || s.LastHookAt != nil || !s.Active {
+		t.Fatalf("refused: %+v", s)
+	}
+	l.must(l.app.NoteHook(l.ctx, l.id, "sim", "", at.Add(time.Second)))
+	if s := l.tracker("sim"); s.HookError != "" || s.HookErrorAt != nil || s.LastHookAt == nil || !s.LastHookAt.Equal(at.Add(time.Second)) {
+		t.Fatalf("taken: %+v", s)
+	}
+	l.must(l.app.NoteHook(l.ctx, l.id, "sim", "", at.Add(2*time.Second))) // many come at once: the page needs no more than a minute
+	if s := l.tracker("sim"); !s.LastHookAt.Equal(at.Add(time.Second)) {
+		t.Fatalf("each one is written: %+v", s)
+	}
+	if s := other.tracker("sim"); s.LastHookAt != nil || s.HookError != "" {
+		t.Fatalf("another tenant: %+v", s)
+	}
+}

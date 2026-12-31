@@ -74,6 +74,13 @@ type TrackerState struct {
 	Held int `json:"held"`
 	// Before is how many open findings get no ticket because they were there before.
 	Before int `json:"before"`
+	// The way back (D287): when the platform was last asked how the tickets are, and when it last sent a webhook. CannotRead: its container has no
+	// such operation, so what people do there is not seen.
+	LastReadAt  *time.Time `json:"last_read_at,omitempty"`
+	CannotRead  bool       `json:"cannot_read,omitempty"`
+	LastHookAt  *time.Time `json:"last_hook_at,omitempty"`
+	HookError   string     `json:"hook_error,omitempty"`
+	HookErrorAt *time.Time `json:"hook_error_at,omitempty"`
 }
 
 // TicketSync is what Rampart is trying to do to a ticket that is not as it should be.
@@ -96,6 +103,7 @@ type TicketWork struct {
 	URL       string
 	Want      string // TicketOpen or TicketClosed
 	Lost      bool   // another ticket was asked for in its place, the answer was lost, and nobody needs one any more
+	Why       string // what the comment says, when it is not only that the finding is open again
 	Sync      TicketSync
 	Findings  []TicketFinding
 }

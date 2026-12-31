@@ -6554,12 +6554,15 @@ spec:
                         maxLength: 320
                 twoWaySync:
                   type: object
+                  description: "Webhooks of the platform. Rampart reads its tickets every 15 minutes also without them; a webhook has one read at once (docs/16 D287)."
                   properties:
                     enabled:
                       type: boolean
                       default: false
+                      description: "Take webhooks at /hooks/tracker/{id}. The address is on the Ticketing page. Needs webhookSecretRef: an unsigned webhook is never accepted."
                     webhookUrl:
                       type: string
+                      description: "Not used. Rampart gives the address."
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true

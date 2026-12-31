@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"rampart/internal/connectors"
 	"rampart/internal/domain"
 	"rampart/internal/store"
 	"rampart/internal/workflow"
@@ -28,7 +29,15 @@ type memory struct {
 	events   []*domain.FindingEvent
 	notes    []*domain.Notification
 
+	scanned  map[uuid.UUID]time.Time // when a scan last reported a finding
+	asked    []*domain.RiskAcceptance
+	approval bool // an acceptance waits for a person of the tenant
+	maxDays  int  // how long the tenant lets one run at most
+	canRead  *bool
+	lastRead time.Time
+
 	failComplete bool // the ticket is there and its record cannot be written
+	failAnswer   bool // an answer cannot be written
 }
 
 type reservation struct {
@@ -45,16 +54,19 @@ type memTicket struct {
 	findings []uuid.UUID
 	sync     domain.TicketSync
 	held     bool
+	read     domain.TicketReading // what was seen of it. Its state and its findings are those above
+	due      *time.Time
 }
 
 var (
 	_ store.TicketLoop     = (*memory)(nil)
 	_ store.TicketPolicies = (*memory)(nil)
+	_ store.TicketReadings = (*memory)(nil)
 )
 
 func newMemory(start time.Time) *memory {
 	return &memory{tenant: uuid.NewSHA1(uuid.Nil, []byte("tenant")), now: start, findings: map[uuid.UUID]*domain.Finding{}, ledger: map[uuid.UUID]*reservation{},
-		health: map[string]domain.TrackerHealth{}, bands: map[string]domain.Severity{}}
+		health: map[string]domain.TrackerHealth{}, bands: map[string]domain.Severity{}, scanned: map[uuid.UUID]time.Time{}}
 }
 
 // The backend of ticketsim.
@@ -64,6 +76,9 @@ func (m *memory) Store() any { return m }
 func (m *memory) Save(ctx context.Context, f *domain.Finding) error {
 	c := *f
 	m.findings[f.ID] = &c
+	if f.State.IsActive() {
+		m.scanned[f.ID] = f.LastSeen
+	}
 	_, err := workflow.RequestTickets(ctx, m, m.tenant, []*domain.Finding{&c}, m.now)
 	return err
 }
@@ -72,6 +87,7 @@ func (m *memory) Tickets(_ context.Context, finding uuid.UUID) (out []*domain.Ti
 	for _, t := range m.tickets {
 		if slices.Contains(t.findings, finding) {
 			c := t.Ticket
+			c.Seen, c.Answer = t.read.Phase, t.read.Answer
 			out = append(out, &c)
 		}
 	}
@@ -318,6 +334,9 @@ func (m *memory) TidyTickets(_ context.Context, _ uuid.UUID, c string, now time.
 	for _, t := range m.tickets {
 		if t.Connector == c && !m.off(t) && !m.lost(t) {
 			t.held, t.sync = false, domain.TicketSync{}
+			if t.read.Answer == domain.AnswerBack {
+				t.read.Answer, t.read.Note, t.read.SentBack = "", "", 0
+			}
 		}
 	}
 	for id, r := range m.ledger {
@@ -336,7 +355,7 @@ func (m *memory) TidyTickets(_ context.Context, _ uuid.UUID, c string, now time.
 
 func (m *memory) ListTicketWork(_ context.Context, _ uuid.UUID, c string, now time.Time, limit int) (out []domain.TicketWork, err error) {
 	for _, t := range m.tickets {
-		if t.Connector != c || t.held || !m.off(t) && !m.lost(t) || t.sync.For != t.State && (t.sync.GivenUp || t.sync.NextAt != nil && t.sync.NextAt.After(now)) {
+		if t.Connector != c || t.held || m.seenRight(t) || !m.off(t) && !m.lost(t) || t.sync.For != t.State && (t.sync.GivenUp || t.sync.NextAt != nil && t.sync.NextAt.After(now)) {
 			continue
 		}
 		w := domain.TicketWork{TenantID: m.tenant, ID: t.ID, Connector: c, Ref: t.ExternalRef, URL: t.URL, Want: domain.TicketOpen, Lost: m.lost(t), Sync: t.sync}
@@ -346,11 +365,10 @@ func (m *memory) ListTicketWork(_ context.Context, _ uuid.UUID, c string, now ti
 		if w.Sync.For != w.Want {
 			w.Sync = domain.TicketSync{For: w.Want}
 		}
-		for _, id := range t.findings {
-			if f := m.findings[id]; f != nil {
-				w.Findings = append(w.Findings, domain.TicketFinding{ID: id, State: f.State})
-			}
+		if t.read.Answer == domain.AnswerBack {
+			w.Why = t.read.Note
 		}
+		w.Findings = m.findingsOf(t)
 		if out = append(out, w); len(out) == limit {
 			break
 		}
@@ -374,7 +392,12 @@ func (m *memory) SaveTicketSync(_ context.Context, _, id uuid.UUID, y domain.Tic
 
 func (m *memory) SetTicketState(_ context.Context, _, id uuid.UUID, state string) error {
 	t := m.byID(id)
-	t.State, t.held, t.sync = state, false, domain.TicketSync{}
+	t.State, t.held, t.sync, t.due = state, false, domain.TicketSync{}, nil
+	sentBack := t.read.SentBack
+	t.read = domain.TicketReading{PlatformID: t.read.PlatformID, Assignee: t.read.Assignee, Updated: m.now}
+	if state == domain.TicketOpen {
+		t.read.SentBack = sentBack
+	}
 	return nil
 }
 
@@ -386,6 +409,7 @@ func (m *memory) ReplaceTicket(_ context.Context, _, old uuid.UUID, c, ref, url 
 	t.State = domain.TicketOpen
 	t.findings = append(t.findings, fs...)
 	o := m.byID(old)
+	t.read.SentBack = o.read.SentBack
 	o.State, o.sync = domain.TicketReplaced, domain.TicketSync{}
 	return nil
 }
@@ -417,4 +441,166 @@ func (m *memory) RequeueTickets(_ context.Context, _ uuid.UUID, now time.Time, f
 		}
 	}
 	return n, nil
+}
+
+// The way back.
+
+func (m *memory) State(_ context.Context, id uuid.UUID) (domain.FindingState, error) {
+	if f := m.findings[id]; f != nil {
+		return f.State, nil
+	}
+	return domain.StateOpen, nil
+}
+
+func (m *memory) Clock(now time.Time) { m.now = now }
+
+func (m *memory) Acceptances() connectors.AcceptanceRequester { return m }
+
+func (m *memory) Request(_ context.Context, _ uuid.UUID, requester string, req domain.RiskAcceptanceRequest) (*workflow.Outcome, error) {
+	ra := &domain.RiskAcceptance{ID: uuid.NewSHA1(m.tenant, fmt.Append(nil, len(m.asked))), Requester: requester, Justification: req.Justification, FindingIDs: req.FindingIDs,
+		ExpiresAt: req.ExpiresAt, Status: domain.AcceptancePending, CreatedAt: m.now}
+	for _, id := range req.FindingIDs {
+		if slices.ContainsFunc(m.asked, func(o *domain.RiskAcceptance) bool {
+			return o.Status == domain.AcceptancePending && slices.Contains(o.FindingIDs, id)
+		}) {
+			return nil, &domain.TriageError{Msg: "it is covered already"}
+		}
+	}
+	m.asked = append(m.asked, ra)
+	if !m.approval {
+		m.decide(ra, domain.AcceptanceApproved, "")
+	}
+	return &workflow.Outcome{Acceptance: *ra}, nil
+}
+
+func (m *memory) GetTenantSettings(context.Context, uuid.UUID) (domain.TenantSettings, error) {
+	return domain.TenantSettings{RiskAcceptanceMaxDays: m.maxDays}, nil
+}
+
+func (m *memory) decide(ra *domain.RiskAcceptance, s domain.RiskAcceptanceStatus, note string) {
+	ra.Status, ra.DecisionNote = s, note
+	if s == domain.AcceptanceApproved {
+		for _, id := range ra.FindingIDs {
+			m.findings[id].State = domain.StateRiskAccepted
+		}
+	}
+}
+
+func (m *memory) findingsOf(t *memTicket) (out []domain.TicketFinding) {
+	for _, id := range t.findings {
+		if f := m.findings[id]; f != nil {
+			out = append(out, domain.TicketFinding{ID: id, State: f.State})
+		}
+	}
+	return out
+}
+
+func (m *memory) seenRight(t *memTicket) bool {
+	done := t.read.Phase == domain.SeenDone
+	return t.read.MissingAt == nil && t.read.Phase != "" && (t.State == domain.TicketOpen && done || t.State == domain.TicketClosed && !done)
+}
+
+func (m *memory) TicketsToRead(_ context.Context, _ uuid.UUID, c string, now time.Time, limit int) (out []domain.TicketReading, open int, err error) {
+	m.now = now
+	var due []*memTicket
+	for _, t := range m.tickets {
+		if t.Connector != c {
+			continue
+		}
+		if t.State == domain.TicketOpen {
+			open++
+		}
+		if slices.Contains([]string{domain.TicketOpen, domain.TicketClosed, domain.TicketMissing}, t.State) && (!t.sync.Called || t.sync.GivenUp) && (t.due == nil || !t.due.After(now) || m.seenRight(t) && m.off(t)) {
+			due = append(due, t)
+		}
+	}
+	sort.SliceStable(due, func(i, j int) bool {
+		a, b := due[i].due, due[j].due
+		return a != nil && (b == nil || a.Before(*b))
+	})
+	for _, t := range due[:min(limit, len(due))] {
+		r := t.read
+		r.ID, r.Ref, r.URL, r.State, r.Held, r.Off, r.Due, r.Findings = t.ID, t.ExternalRef, t.URL, t.State, t.held, m.off(t), t.due, m.findingsOf(t)
+		out = append(out, r)
+	}
+	return out, open, nil
+}
+
+func (m *memory) SaveTicketReadings(_ context.Context, _ uuid.UUID, _ string, at time.Time, seen []store.SeenTicket) error {
+	m.lastRead = at
+	for _, r := range seen {
+		t := m.byID(r.ID)
+		if t.State != r.Was {
+			continue
+		}
+		if t.State != r.State {
+			t.sync = domain.TicketSync{}
+		}
+		if m.ticket(r.Ref) == nil {
+			t.ExternalRef = r.Ref
+		}
+		if t.due == r.Due {
+			next := r.Next
+			t.due = &next
+		}
+		t.URL, t.State, t.held, t.read = r.URL, r.State, r.Held, r.TicketReading
+	}
+	return nil
+}
+
+func (m *memory) TrackerCannotRead(_ context.Context, _ uuid.UUID, c string) error {
+	no := false
+	m.canRead = &no
+	for _, t := range m.tickets {
+		if t.Connector == c {
+			t.read, t.due = domain.TicketReading{SentBack: t.read.SentBack}, nil
+		}
+	}
+	return nil
+}
+
+func (m *memory) TicketsToAnswer(_ context.Context, _ uuid.UUID, c string, limit int) (out []domain.TicketAnswer, err error) {
+	for _, t := range m.tickets {
+		if t.Connector != c || t.State != domain.TicketOpen || t.held || t.read.DoneAt == nil || t.read.MissingAt != nil || !m.needed(t) || len(out) == limit {
+			continue
+		}
+		a := domain.TicketAnswer{TicketReading: t.read}
+		a.ID, a.Ref, a.URL, a.State, a.Findings = t.ID, t.ExternalRef, t.URL, t.State, m.findingsOf(t)
+		a.Still = slices.ContainsFunc(t.findings, func(id uuid.UUID) bool { return m.isOpen(id) && m.scanned[id].After(*t.read.DoneAt) })
+		if a.Answer == "" || a.Answer == domain.AnswerRequested {
+			for _, ra := range m.asked {
+				if ra.Requester == domain.TicketRequester(c) && !ra.CreatedAt.Before(*t.read.DoneAt) && slices.ContainsFunc(ra.FindingIDs, func(id uuid.UUID) bool { return slices.Contains(t.findings, id) }) {
+					a.Decision = ra
+				}
+			}
+		}
+		decided := a.Decision != nil && a.Decision.Status != domain.AcceptancePending
+		if a.Answer == "" || a.Answer == domain.AnswerRequested && decided || a.Answer == domain.AnswerWaiting && a.Still {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (m *memory) AnswerTicket(_ context.Context, _, id uuid.UUID, answer, note string) error {
+	if m.failAnswer {
+		return fmt.Errorf("the database is away")
+	}
+	if t := m.byID(id); t.read.DoneAt != nil {
+		t.read.Answer, t.read.Note = answer, note
+	}
+	return nil
+}
+
+func (m *memory) SendTicketBack(_ context.Context, _, id uuid.UUID, note string, count bool) error {
+	t := m.byID(id)
+	if t.State != domain.TicketOpen || t.read.DoneAt == nil {
+		return nil
+	}
+	t.State, t.sync = domain.TicketClosed, domain.TicketSync{}
+	t.read.Answer, t.read.Note, t.read.DoneAt = domain.AnswerBack, note, nil
+	if count {
+		t.read.SentBack++
+	}
+	return nil
 }

@@ -33,8 +33,7 @@ var noSessionRoutes = map[string]string{
 	"POST /oauth/revoke":                       "an assistant's token is the credential (D242)",
 	"POST /ingest/v1/t/{tenant}/token":         "the CI's OIDC token is the credential (D22)",
 	"POST /api/v1/feeds/{name}":                "a feed plugin's own token, from the file its feed names (D94)",
-	"POST /hooks/jira/{id}":                    "signed by the sender (D78)",
-	"POST /hooks/github/{id}":                  "signed by the sender (D78)",
+	"POST /hooks/tracker/{id}":                 "signed by the sender (D78, D287)",
 }
 
 // Every state-changing route refuses a browser session without its CSRF token. The routes are read from the source,

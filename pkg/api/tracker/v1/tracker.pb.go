@@ -1673,9 +1673,11 @@ func (x *ParseWebhookResponse) GetJustification() string {
 }
 
 type PollStatesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Target        *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
-	TicketRefs    []string               `protobuf:"bytes,2,rep,name=ticket_refs,json=ticketRefs,proto3" json:"ticket_refs,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Target     *TargetContext         `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	TicketRefs []string               `protobuf:"bytes,2,rep,name=ticket_refs,json=ticketRefs,proto3" json:"ticket_refs,omitempty"`
+	// The platform's own id of these tickets, by ticket_ref, where an earlier answer gave one. It finds a ticket whose key changed (D287).
+	PlatformIds   map[string]string `protobuf:"bytes,3,rep,name=platform_ids,json=platformIds,proto3" json:"platform_ids,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1724,15 +1726,33 @@ func (x *PollStatesRequest) GetTicketRefs() []string {
 	return nil
 }
 
+func (x *PollStatesRequest) GetPlatformIds() map[string]string {
+	if x != nil {
+		return x.PlatformIds
+	}
+	return nil
+}
+
 type PolledTicketState struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
-	TicketRef        string                 `protobuf:"bytes,1,opt,name=ticket_ref,json=ticketRef,proto3" json:"ticket_ref,omitempty"`
-	ExternalStatus   string                 `protobuf:"bytes,2,opt,name=external_status,json=externalStatus,proto3" json:"external_status,omitempty"`
+	TicketRef        string                 `protobuf:"bytes,1,opt,name=ticket_ref,json=ticketRef,proto3" json:"ticket_ref,omitempty"`                // as it was asked for
+	ExternalStatus   string                 `protobuf:"bytes,2,opt,name=external_status,json=externalStatus,proto3" json:"external_status,omitempty"` // the name of the status on the platform, for people
 	Closed           bool                   `protobuf:"varint,3,opt,name=closed,proto3" json:"closed,omitempty"`
-	Resolution       string                 `protobuf:"bytes,4,opt,name=resolution,proto3" json:"resolution,omitempty"`
+	Resolution       string                 `protobuf:"bytes,4,opt,name=resolution,proto3" json:"resolution,omitempty"` // why it is closed, in the words of the platform
 	UpdatedAtRfc3339 string                 `protobuf:"bytes,5,opt,name=updated_at_rfc3339,json=updatedAtRfc3339,proto3" json:"updated_at_rfc3339,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// D287:
+	Category string `protobuf:"bytes,6,opt,name=category,proto3" json:"category,omitempty"` // "todo", "doing" or "done". Empty: closed decides
+	// Why it is done, in the words of Rampart: "fixed", "wont_do", "false_positive", "not_affected", "duplicate" or "other". Empty is "other".
+	// "wont_do" asks for an acceptance of the risk. "false_positive" and "not_affected" ask a person to look. After the others a scan decides.
+	Reason        string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
+	AssigneeName  string `protobuf:"bytes,8,opt,name=assignee_name,json=assigneeName,proto3" json:"assignee_name,omitempty"`
+	ClosedByName  string `protobuf:"bytes,9,opt,name=closed_by_name,json=closedByName,proto3" json:"closed_by_name,omitempty"` // where the platform tells it
+	Missing       bool   `protobuf:"varint,10,opt,name=missing,proto3" json:"missing,omitempty"`                               // it is not there, or this token cannot see it. Only when the platform says so: a call that fails is an error
+	PlatformId    string `protobuf:"bytes,11,opt,name=platform_id,json=platformId,proto3" json:"platform_id,omitempty"`        // stays the same when the ticket moves
+	CurrentRef    string `protobuf:"bytes,12,opt,name=current_ref,json=currentRef,proto3" json:"current_ref,omitempty"`        // the key it has now, when that is not ticket_ref
+	TicketUrl     string `protobuf:"bytes,13,opt,name=ticket_url,json=ticketUrl,proto3" json:"ticket_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PolledTicketState) Reset() {
@@ -1796,6 +1816,62 @@ func (x *PolledTicketState) GetResolution() string {
 func (x *PolledTicketState) GetUpdatedAtRfc3339() string {
 	if x != nil {
 		return x.UpdatedAtRfc3339
+	}
+	return ""
+}
+
+func (x *PolledTicketState) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *PolledTicketState) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *PolledTicketState) GetAssigneeName() string {
+	if x != nil {
+		return x.AssigneeName
+	}
+	return ""
+}
+
+func (x *PolledTicketState) GetClosedByName() string {
+	if x != nil {
+		return x.ClosedByName
+	}
+	return ""
+}
+
+func (x *PolledTicketState) GetMissing() bool {
+	if x != nil {
+		return x.Missing
+	}
+	return false
+}
+
+func (x *PolledTicketState) GetPlatformId() string {
+	if x != nil {
+		return x.PlatformId
+	}
+	return ""
+}
+
+func (x *PolledTicketState) GetCurrentRef() string {
+	if x != nil {
+		return x.CurrentRef
+	}
+	return ""
+}
+
+func (x *PolledTicketState) GetTicketUrl() string {
+	if x != nil {
+		return x.TicketUrl
 	}
 	return ""
 }
@@ -3356,11 +3432,15 @@ const file_tracker_proto_rawDesc = "" +
 	"\acomment\x18\b \x01(\tR\acomment\x12!\n" +
 	"\ftarget_state\x18\t \x01(\tR\vtargetState\x12$\n" +
 	"\rjustification\x18\n" +
-	" \x01(\tR\rjustification\"o\n" +
+	" \x01(\tR\rjustification\"\x8a\x02\n" +
 	"\x11PollStatesRequest\x129\n" +
 	"\x06target\x18\x01 \x01(\v2!.rampart.tracker.v1.TargetContextR\x06target\x12\x1f\n" +
 	"\vticket_refs\x18\x02 \x03(\tR\n" +
-	"ticketRefs\"\xc1\x01\n" +
+	"ticketRefs\x12Y\n" +
+	"\fplatform_ids\x18\x03 \x03(\v26.rampart.tracker.v1.PollStatesRequest.PlatformIdsEntryR\vplatformIds\x1a>\n" +
+	"\x10PlatformIdsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbb\x03\n" +
 	"\x11PolledTicketState\x12\x1d\n" +
 	"\n" +
 	"ticket_ref\x18\x01 \x01(\tR\tticketRef\x12'\n" +
@@ -3369,7 +3449,19 @@ const file_tracker_proto_rawDesc = "" +
 	"\n" +
 	"resolution\x18\x04 \x01(\tR\n" +
 	"resolution\x12,\n" +
-	"\x12updated_at_rfc3339\x18\x05 \x01(\tR\x10updatedAtRfc3339\"\x8f\x01\n" +
+	"\x12updated_at_rfc3339\x18\x05 \x01(\tR\x10updatedAtRfc3339\x12\x1a\n" +
+	"\bcategory\x18\x06 \x01(\tR\bcategory\x12\x16\n" +
+	"\x06reason\x18\a \x01(\tR\x06reason\x12#\n" +
+	"\rassignee_name\x18\b \x01(\tR\fassigneeName\x12$\n" +
+	"\x0eclosed_by_name\x18\t \x01(\tR\fclosedByName\x12\x18\n" +
+	"\amissing\x18\n" +
+	" \x01(\bR\amissing\x12\x1f\n" +
+	"\vplatform_id\x18\v \x01(\tR\n" +
+	"platformId\x12\x1f\n" +
+	"\vcurrent_ref\x18\f \x01(\tR\n" +
+	"currentRef\x12\x1d\n" +
+	"\n" +
+	"ticket_url\x18\r \x01(\tR\tticketUrl\"\x8f\x01\n" +
 	"\x12PollStatesResponse\x12=\n" +
 	"\x06states\x18\x01 \x03(\v2%.rampart.tracker.v1.PolledTicketStateR\x06states\x12:\n" +
 	"\x05error\x18\x02 \x01(\v2$.rampart.tracker.v1.TrackerCallErrorR\x05error\"L\n" +
@@ -3512,7 +3604,7 @@ func file_tracker_proto_rawDescGZIP() []byte {
 }
 
 var file_tracker_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_tracker_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
+var file_tracker_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
 var file_tracker_proto_goTypes = []any{
 	(HealthCheckResponse_ServingStatus)(0), // 0: rampart.tracker.v1.HealthCheckResponse.ServingStatus
 	(*HealthCheckRequest)(nil),             // 1: rampart.tracker.v1.HealthCheckRequest
@@ -3564,7 +3656,8 @@ var file_tracker_proto_goTypes = []any{
 	nil,                                    // 47: rampart.tracker.v1.TargetContext.SecretsEntry
 	nil,                                    // 48: rampart.tracker.v1.IssuePayload.MappedEntry
 	nil,                                    // 49: rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
-	nil,                                    // 50: rampart.tracker.v1.ActRequest.ValuesEntry
+	nil,                                    // 50: rampart.tracker.v1.PollStatesRequest.PlatformIdsEntry
+	nil,                                    // 51: rampart.tracker.v1.ActRequest.ValuesEntry
 }
 var file_tracker_proto_depIdxs = []int32{
 	0,  // 0: rampart.tracker.v1.HealthCheckResponse.status:type_name -> rampart.tracker.v1.HealthCheckResponse.ServingStatus
@@ -3588,67 +3681,68 @@ var file_tracker_proto_depIdxs = []int32{
 	6,  // 18: rampart.tracker.v1.ParseWebhookRequest.target:type_name -> rampart.tracker.v1.TargetContext
 	49, // 19: rampart.tracker.v1.ParseWebhookRequest.headers:type_name -> rampart.tracker.v1.ParseWebhookRequest.HeadersEntry
 	6,  // 20: rampart.tracker.v1.PollStatesRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	25, // 21: rampart.tracker.v1.PollStatesResponse.states:type_name -> rampart.tracker.v1.PolledTicketState
-	7,  // 22: rampart.tracker.v1.PollStatesResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 23: rampart.tracker.v1.DescribeRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	28, // 24: rampart.tracker.v1.DescribeResponse.mappings:type_name -> rampart.tracker.v1.MappingKind
-	7,  // 25: rampart.tracker.v1.DescribeResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	36, // 26: rampart.tracker.v1.DescribeResponse.pages:type_name -> rampart.tracker.v1.ScreenPage
-	6,  // 27: rampart.tracker.v1.LookupRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	31, // 28: rampart.tracker.v1.LookupResponse.items:type_name -> rampart.tracker.v1.LookupItem
-	7,  // 29: rampart.tracker.v1.LookupResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 30: rampart.tracker.v1.PreviewRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	11, // 31: rampart.tracker.v1.PreviewRequest.issue:type_name -> rampart.tracker.v1.IssuePayload
-	34, // 32: rampart.tracker.v1.PreviewResponse.fields:type_name -> rampart.tracker.v1.PreviewField
-	7,  // 33: rampart.tracker.v1.PreviewResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	6,  // 34: rampart.tracker.v1.ShowRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	39, // 35: rampart.tracker.v1.ShowResponse.blocks:type_name -> rampart.tracker.v1.PageBlock
-	43, // 36: rampart.tracker.v1.ShowResponse.actions:type_name -> rampart.tracker.v1.PageAction
-	7,  // 37: rampart.tracker.v1.ShowResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	34, // 38: rampart.tracker.v1.PageBlock.facts:type_name -> rampart.tracker.v1.PreviewField
-	40, // 39: rampart.tracker.v1.PageBlock.table:type_name -> rampart.tracker.v1.PageTable
-	41, // 40: rampart.tracker.v1.PageTable.rows:type_name -> rampart.tracker.v1.PageRow
-	42, // 41: rampart.tracker.v1.PageRow.cells:type_name -> rampart.tracker.v1.PageCell
-	44, // 42: rampart.tracker.v1.PageAction.fields:type_name -> rampart.tracker.v1.ActionField
-	31, // 43: rampart.tracker.v1.ActionField.choices:type_name -> rampart.tracker.v1.LookupItem
-	6,  // 44: rampart.tracker.v1.ActRequest.target:type_name -> rampart.tracker.v1.TargetContext
-	50, // 45: rampart.tracker.v1.ActRequest.values:type_name -> rampart.tracker.v1.ActRequest.ValuesEntry
-	7,  // 46: rampart.tracker.v1.ActResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
-	1,  // 47: rampart.tracker.v1.TrackerService.HealthCheck:input_type -> rampart.tracker.v1.HealthCheckRequest
-	4,  // 48: rampart.tracker.v1.TrackerService.GetMetadata:input_type -> rampart.tracker.v1.GetMetadataRequest
-	8,  // 49: rampart.tracker.v1.TrackerService.Check:input_type -> rampart.tracker.v1.CheckRequest
-	12, // 50: rampart.tracker.v1.TrackerService.CreateIssue:input_type -> rampart.tracker.v1.CreateIssueRequest
-	14, // 51: rampart.tracker.v1.TrackerService.FindIssueByLabel:input_type -> rampart.tracker.v1.FindIssueByLabelRequest
-	16, // 52: rampart.tracker.v1.TrackerService.Comment:input_type -> rampart.tracker.v1.CommentRequest
-	18, // 53: rampart.tracker.v1.TrackerService.Close:input_type -> rampart.tracker.v1.CloseRequest
-	20, // 54: rampart.tracker.v1.TrackerService.Reopen:input_type -> rampart.tracker.v1.ReopenRequest
-	22, // 55: rampart.tracker.v1.TrackerService.ParseWebhook:input_type -> rampart.tracker.v1.ParseWebhookRequest
-	24, // 56: rampart.tracker.v1.TrackerService.PollStates:input_type -> rampart.tracker.v1.PollStatesRequest
-	27, // 57: rampart.tracker.v1.TrackerService.Describe:input_type -> rampart.tracker.v1.DescribeRequest
-	30, // 58: rampart.tracker.v1.TrackerService.Lookup:input_type -> rampart.tracker.v1.LookupRequest
-	33, // 59: rampart.tracker.v1.TrackerService.Preview:input_type -> rampart.tracker.v1.PreviewRequest
-	37, // 60: rampart.tracker.v1.TrackerService.Show:input_type -> rampart.tracker.v1.ShowRequest
-	45, // 61: rampart.tracker.v1.TrackerService.Act:input_type -> rampart.tracker.v1.ActRequest
-	2,  // 62: rampart.tracker.v1.TrackerService.HealthCheck:output_type -> rampart.tracker.v1.HealthCheckResponse
-	5,  // 63: rampart.tracker.v1.TrackerService.GetMetadata:output_type -> rampart.tracker.v1.GetMetadataResponse
-	9,  // 64: rampart.tracker.v1.TrackerService.Check:output_type -> rampart.tracker.v1.CheckResponse
-	13, // 65: rampart.tracker.v1.TrackerService.CreateIssue:output_type -> rampart.tracker.v1.CreateIssueResponse
-	15, // 66: rampart.tracker.v1.TrackerService.FindIssueByLabel:output_type -> rampart.tracker.v1.FindIssueByLabelResponse
-	17, // 67: rampart.tracker.v1.TrackerService.Comment:output_type -> rampart.tracker.v1.CommentResponse
-	19, // 68: rampart.tracker.v1.TrackerService.Close:output_type -> rampart.tracker.v1.CloseResponse
-	21, // 69: rampart.tracker.v1.TrackerService.Reopen:output_type -> rampart.tracker.v1.ReopenResponse
-	23, // 70: rampart.tracker.v1.TrackerService.ParseWebhook:output_type -> rampart.tracker.v1.ParseWebhookResponse
-	26, // 71: rampart.tracker.v1.TrackerService.PollStates:output_type -> rampart.tracker.v1.PollStatesResponse
-	29, // 72: rampart.tracker.v1.TrackerService.Describe:output_type -> rampart.tracker.v1.DescribeResponse
-	32, // 73: rampart.tracker.v1.TrackerService.Lookup:output_type -> rampart.tracker.v1.LookupResponse
-	35, // 74: rampart.tracker.v1.TrackerService.Preview:output_type -> rampart.tracker.v1.PreviewResponse
-	38, // 75: rampart.tracker.v1.TrackerService.Show:output_type -> rampart.tracker.v1.ShowResponse
-	46, // 76: rampart.tracker.v1.TrackerService.Act:output_type -> rampart.tracker.v1.ActResponse
-	62, // [62:77] is the sub-list for method output_type
-	47, // [47:62] is the sub-list for method input_type
-	47, // [47:47] is the sub-list for extension type_name
-	47, // [47:47] is the sub-list for extension extendee
-	0,  // [0:47] is the sub-list for field type_name
+	50, // 21: rampart.tracker.v1.PollStatesRequest.platform_ids:type_name -> rampart.tracker.v1.PollStatesRequest.PlatformIdsEntry
+	25, // 22: rampart.tracker.v1.PollStatesResponse.states:type_name -> rampart.tracker.v1.PolledTicketState
+	7,  // 23: rampart.tracker.v1.PollStatesResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 24: rampart.tracker.v1.DescribeRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	28, // 25: rampart.tracker.v1.DescribeResponse.mappings:type_name -> rampart.tracker.v1.MappingKind
+	7,  // 26: rampart.tracker.v1.DescribeResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	36, // 27: rampart.tracker.v1.DescribeResponse.pages:type_name -> rampart.tracker.v1.ScreenPage
+	6,  // 28: rampart.tracker.v1.LookupRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	31, // 29: rampart.tracker.v1.LookupResponse.items:type_name -> rampart.tracker.v1.LookupItem
+	7,  // 30: rampart.tracker.v1.LookupResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 31: rampart.tracker.v1.PreviewRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	11, // 32: rampart.tracker.v1.PreviewRequest.issue:type_name -> rampart.tracker.v1.IssuePayload
+	34, // 33: rampart.tracker.v1.PreviewResponse.fields:type_name -> rampart.tracker.v1.PreviewField
+	7,  // 34: rampart.tracker.v1.PreviewResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	6,  // 35: rampart.tracker.v1.ShowRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	39, // 36: rampart.tracker.v1.ShowResponse.blocks:type_name -> rampart.tracker.v1.PageBlock
+	43, // 37: rampart.tracker.v1.ShowResponse.actions:type_name -> rampart.tracker.v1.PageAction
+	7,  // 38: rampart.tracker.v1.ShowResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	34, // 39: rampart.tracker.v1.PageBlock.facts:type_name -> rampart.tracker.v1.PreviewField
+	40, // 40: rampart.tracker.v1.PageBlock.table:type_name -> rampart.tracker.v1.PageTable
+	41, // 41: rampart.tracker.v1.PageTable.rows:type_name -> rampart.tracker.v1.PageRow
+	42, // 42: rampart.tracker.v1.PageRow.cells:type_name -> rampart.tracker.v1.PageCell
+	44, // 43: rampart.tracker.v1.PageAction.fields:type_name -> rampart.tracker.v1.ActionField
+	31, // 44: rampart.tracker.v1.ActionField.choices:type_name -> rampart.tracker.v1.LookupItem
+	6,  // 45: rampart.tracker.v1.ActRequest.target:type_name -> rampart.tracker.v1.TargetContext
+	51, // 46: rampart.tracker.v1.ActRequest.values:type_name -> rampart.tracker.v1.ActRequest.ValuesEntry
+	7,  // 47: rampart.tracker.v1.ActResponse.error:type_name -> rampart.tracker.v1.TrackerCallError
+	1,  // 48: rampart.tracker.v1.TrackerService.HealthCheck:input_type -> rampart.tracker.v1.HealthCheckRequest
+	4,  // 49: rampart.tracker.v1.TrackerService.GetMetadata:input_type -> rampart.tracker.v1.GetMetadataRequest
+	8,  // 50: rampart.tracker.v1.TrackerService.Check:input_type -> rampart.tracker.v1.CheckRequest
+	12, // 51: rampart.tracker.v1.TrackerService.CreateIssue:input_type -> rampart.tracker.v1.CreateIssueRequest
+	14, // 52: rampart.tracker.v1.TrackerService.FindIssueByLabel:input_type -> rampart.tracker.v1.FindIssueByLabelRequest
+	16, // 53: rampart.tracker.v1.TrackerService.Comment:input_type -> rampart.tracker.v1.CommentRequest
+	18, // 54: rampart.tracker.v1.TrackerService.Close:input_type -> rampart.tracker.v1.CloseRequest
+	20, // 55: rampart.tracker.v1.TrackerService.Reopen:input_type -> rampart.tracker.v1.ReopenRequest
+	22, // 56: rampart.tracker.v1.TrackerService.ParseWebhook:input_type -> rampart.tracker.v1.ParseWebhookRequest
+	24, // 57: rampart.tracker.v1.TrackerService.PollStates:input_type -> rampart.tracker.v1.PollStatesRequest
+	27, // 58: rampart.tracker.v1.TrackerService.Describe:input_type -> rampart.tracker.v1.DescribeRequest
+	30, // 59: rampart.tracker.v1.TrackerService.Lookup:input_type -> rampart.tracker.v1.LookupRequest
+	33, // 60: rampart.tracker.v1.TrackerService.Preview:input_type -> rampart.tracker.v1.PreviewRequest
+	37, // 61: rampart.tracker.v1.TrackerService.Show:input_type -> rampart.tracker.v1.ShowRequest
+	45, // 62: rampart.tracker.v1.TrackerService.Act:input_type -> rampart.tracker.v1.ActRequest
+	2,  // 63: rampart.tracker.v1.TrackerService.HealthCheck:output_type -> rampart.tracker.v1.HealthCheckResponse
+	5,  // 64: rampart.tracker.v1.TrackerService.GetMetadata:output_type -> rampart.tracker.v1.GetMetadataResponse
+	9,  // 65: rampart.tracker.v1.TrackerService.Check:output_type -> rampart.tracker.v1.CheckResponse
+	13, // 66: rampart.tracker.v1.TrackerService.CreateIssue:output_type -> rampart.tracker.v1.CreateIssueResponse
+	15, // 67: rampart.tracker.v1.TrackerService.FindIssueByLabel:output_type -> rampart.tracker.v1.FindIssueByLabelResponse
+	17, // 68: rampart.tracker.v1.TrackerService.Comment:output_type -> rampart.tracker.v1.CommentResponse
+	19, // 69: rampart.tracker.v1.TrackerService.Close:output_type -> rampart.tracker.v1.CloseResponse
+	21, // 70: rampart.tracker.v1.TrackerService.Reopen:output_type -> rampart.tracker.v1.ReopenResponse
+	23, // 71: rampart.tracker.v1.TrackerService.ParseWebhook:output_type -> rampart.tracker.v1.ParseWebhookResponse
+	26, // 72: rampart.tracker.v1.TrackerService.PollStates:output_type -> rampart.tracker.v1.PollStatesResponse
+	29, // 73: rampart.tracker.v1.TrackerService.Describe:output_type -> rampart.tracker.v1.DescribeResponse
+	32, // 74: rampart.tracker.v1.TrackerService.Lookup:output_type -> rampart.tracker.v1.LookupResponse
+	35, // 75: rampart.tracker.v1.TrackerService.Preview:output_type -> rampart.tracker.v1.PreviewResponse
+	38, // 76: rampart.tracker.v1.TrackerService.Show:output_type -> rampart.tracker.v1.ShowResponse
+	46, // 77: rampart.tracker.v1.TrackerService.Act:output_type -> rampart.tracker.v1.ActResponse
+	63, // [63:78] is the sub-list for method output_type
+	48, // [48:63] is the sub-list for method input_type
+	48, // [48:48] is the sub-list for extension type_name
+	48, // [48:48] is the sub-list for extension extendee
+	0,  // [0:48] is the sub-list for field type_name
 }
 
 func init() { file_tracker_proto_init() }
@@ -3662,7 +3756,7 @@ func file_tracker_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tracker_proto_rawDesc), len(file_tracker_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   50,
+			NumMessages:   51,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

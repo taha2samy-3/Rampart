@@ -105,3 +105,60 @@ describe('how trackers do (D281)', () => {
     ] as const) expect(within(row(ref)).getByText(text)).toBeInTheDocument();
   });
 });
+
+describe('what comes back from the tracker (D287)', () => {
+  const at = '2026-12-30T10:00:00Z';
+  const ticket = (ref: string, more: object) => ({ id: ref, connector: 'jira', external_ref: ref, state: 'open', finding_count: 1, created_at: at, updated_at: at, ...more });
+
+  it('shows how each ticket stands there, who has it, and what Rampart answered', async () => {
+    const done = { seen: 'done', seen_status: 'Closed', seen_by: 'Robin', seen_at: at };
+    mockFetch({
+      loggedIn: true, role: 'admin', tickets: [
+        ticket('S-1', {}), ticket('S-2', { seen: 'doing', seen_status: 'In Review', assignee: 'Robin', seen_at: at }), ticket('S-3', { seen: 'todo', seen_at: at }),
+        ticket('S-4', { ...done, seen_reason: 'fixed', answer: 'waiting' }), ticket('S-5', { ...done, seen_reason: 'wont_do', answer: 'requested' }),
+        ticket('S-6', { ...done, seen_reason: 'false_positive', answer: 'asked', answer_note: 'Review the finding and decide.' }),
+        ticket('S-7', { state: 'closed', wanted: 'open', answer: 'back', answer_note: 'A scan still reports the finding.' }),
+        ticket('S-8', { ...done, seen_reason: 'other', answer: 'stopped' }), ticket('S-9', { state: 'closed', seen: 'todo', answer: 'left' }),
+        ticket('S-10', { ...done, seen_reason: 'something_new', answer: 'something_new' }),
+      ],
+    });
+    const { container } = renderApp('/ticketing?tab=queue');
+    const table = await screen.findByRole('table', { name: 'Tickets opened' });
+    const row = (ref: string) => within(table).getByRole('row', { name: new RegExp(`^${ref} `) });
+    for (const [ref, text] of [
+      ['S-1', 'Not read yet'], ['S-2', /In Review.*Robin has it/], ['S-3', /Not started.*Nobody has it/],
+      ['S-4', /Somebody closed it there\. The next scan decides\..*Closed, fixed.*By Robin/], ['S-5', /An acceptance of the risk was asked for.*Closed, without a fix/],
+      ['S-6', /A person has to look at the finding\..*Review the finding and decide\..*Closed, as a false positive/],
+      ['S-7', /Closed, about to be opened again.*A scan still reports the finding\./], ['S-8', /closed there again and again.*ClosedBy Robin/],
+      ['S-9', /It is left open.*Not started/], ['S-10', /something_new.*ClosedBy Robin/],
+    ] as const) expect(row(ref)).toHaveTextContent(text);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('says on the connection what is read, and what cannot be', async () => {
+    const tracker = (name: string, webhookURL?: string) => ({ id: name, name, enabled: true, spec: { trackerRef: { name: 'jira' } }, status: { conditions: [], webhookURL } });
+    mockFetch({
+      loggedIn: true, role: 'admin',
+      ticketTrackers: [tracker('reads', '/hooks/tracker/1'), tracker('blind'), tracker('refused', '/hooks/tracker/2'), tracker('silent', '/hooks/tracker/3')],
+      trackerStates: [
+        state({ connector: 'reads', last_read_at: at, last_hook_at: at }), state({ connector: 'blind', cannot_read: true }),
+        state({ connector: 'refused', last_hook_at: at, hook_error: 'the signature is missing or wrong', hook_error_at: at }),
+      ],
+    });
+    const { container } = renderApp('/ticketing?tab=bindings');
+    const table = await screen.findByRole('table', { name: 'Connections to trackers' });
+    const row = (name: string) => within(table).getByRole('row', { name: new RegExp(`^${name}`) });
+    expect(row('reads')).toHaveTextContent(/Both ways.*Tickets last read/);
+    expect(row('blind')).toHaveTextContent(/To the tracker.*This tracker cannot say how tickets are/);
+    expect(row('silent')).toHaveTextContent('Both ways');
+
+    const hooks = screen.getByRole('region', { name: 'Webhook addresses' });
+    const of = (name: string) => within(hooks).getByText(name).parentElement;
+    expect(of('reads')).toHaveTextContent(/\/hooks\/tracker\/1Last message/);
+    expect(screen.getByText(`${window.location.origin}/hooks/tracker/1`)).toBeInTheDocument();
+    expect(of('refused')).toHaveTextContent(/was refused: the signature is missing or wrong\./);
+    expect(of('silent')).toHaveTextContent('No message came yet.');
+    expect(within(hooks).queryByText('blind')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});

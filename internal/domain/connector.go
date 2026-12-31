@@ -65,7 +65,9 @@ type Ticket struct {
 	Connector   string    `json:"connector"`
 	ExternalRef string    `json:"external_ref"`
 	URL         string    `json:"url"`
-	State       string    `json:"state"` // e.g. "open", "closed"
+	State       string    `json:"state"`            // e.g. "open", "closed"
+	Seen        string    `json:"seen,omitempty"`   // how far it is on its platform: todo, doing or done. Empty: not read since Rampart changed it
+	Answer      string    `json:"answer,omitempty"` // what Rampart answered to a person who changed it (AnswerWaiting and the others)
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -473,20 +475,13 @@ func (c *Connector) ValidateWithAllowlist(allowlist *PlatformSSRFAllowlist) erro
 	return nil
 }
 
-// InboundWebhookPath is the path a connector receives callbacks on, /hooks/{type}/{connectorId}, or "" when it
-// receives none: only Jira, GitHub and externalTracker with two-way sync are called back (D78). The tenant is not in the path; the
-// handler reads it from the connector.
+// InboundWebhookPath is the path a connector receives callbacks on, or "" when it receives none: only a tracker with two-way sync is called
+// back (D78, D287).
 func InboundWebhookPath(c Connector) string {
-	if c.ID == uuid.Nil {
+	if c.ID == uuid.Nil || c.Type != ConnectorTypeExternalTracker || c.Direction() != DirectionBidirectional {
 		return ""
 	}
-	switch c.Type {
-	case ConnectorTypeJira, ConnectorTypeGitHub, ConnectorTypeExternalTracker:
-		if c.Direction() == DirectionBidirectional {
-			return fmt.Sprintf("/hooks/%s/%s", c.Type, c.ID)
-		}
-	}
-	return ""
+	return TrackerHookPath(c.ID.String())
 }
 
 // GetCondition returns the condition with the specified type, or nil if not found.

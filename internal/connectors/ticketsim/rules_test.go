@@ -16,6 +16,8 @@ import (
 	"rampart/internal/domain"
 )
 
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
 // bench is one tenant with one tracker. Its time moves only when a test says so.
 type bench struct {
 	t   *testing.T
@@ -34,7 +36,7 @@ func newBench(t *testing.T, kind ticketsim.Kind) *bench {
 }
 
 func (b *bench) restart() {
-	b.k = connectors.NewTicketing(b.m, ticketsim.Resolver{Tenant: b.m.tenant, Tracker: b.tr}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	b.k = connectors.NewTicketing(b.m, ticketsim.Resolver{Tenant: b.m.tenant, Tracker: b.tr}, quiet).SetAcceptances(b.m)
 }
 
 func (b *bench) after(d time.Duration) connectors.PassResult {
@@ -481,7 +483,7 @@ func TestTheHourlyLimitDefersAndLosesNothing(t *testing.T) {
 
 func TestATrackerThatCannotBeSetUpIsToldOfOnce(t *testing.T) {
 	b := newBench(t, ticketsim.Kind{})
-	b.k = connectors.NewTicketing(b.m, ticketsim.Resolver{Tenant: b.m.tenant, Err: errors.New("the secret jira-token is not there")}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	b.k = connectors.NewTicketing(b.m, ticketsim.Resolver{Tenant: b.m.tenant, Err: errors.New("the secret jira-token is not there")}, quiet)
 	f := crit("A")
 	b.save(f)
 	for range 30 {
@@ -556,7 +558,7 @@ func TestTicketsGoOnAtOnceWhenTheTrackerCanBeSetUpAgain(t *testing.T) {
 	b.after(0)
 	res := ticketsim.Resolver{Tenant: b.m.tenant, Err: errors.New("the secret jira-token is not there")}
 	good := b.k
-	b.k = connectors.NewTicketing(b.m, res, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	b.k = connectors.NewTicketing(b.m, res, quiet)
 	b.save(crit("A"))
 	for range 10 {
 		b.after(time.Hour)
@@ -581,7 +583,7 @@ func TestWithoutAnyCheck(t *testing.T) {
 		}
 	}
 	for status, attempts := range map[int]int{401: 0, 403: 0, 500: 8} {
-		b := newBench(t, ticketsim.Kind{NoCheck: true})
+		b := newBench(t, ticketsim.Kind{NoCheck: true, NoRead: true})
 		b.after(0)
 		f := crit("A")
 		b.save(f)
@@ -603,6 +605,32 @@ func TestWithoutAnyCheck(t *testing.T) {
 	}
 }
 
+// Where nothing can be asked, a reading that worked says that the address and the token are right. So a refusal is about the ticket.
+func TestAReadingCountsAsACheck(t *testing.T) {
+	b := newBench(t, ticketsim.Kind{NoCheck: true})
+	b.after(0)
+	f := crit("A")
+	b.save(f)
+	b.after(time.Minute)
+	b.save(crit("B"))
+	b.after(time.Minute)
+	b.p.Fail = func(op, what string, _ *domain.Finding) error {
+		if op == "find" {
+			return domain.ErrTrackerCannot
+		}
+		if op == "close" && what == "SIM-1" {
+			return &domain.TrackerError{Status: 403, Message: "this one is locked"}
+		}
+		return nil
+	}
+	b.state(f, domain.StateFixed)
+	for range 20 {
+		b.after(7 * time.Hour)
+	}
+	b.eq("given up", b.m.ticket("SIM-1").sync.GivenUp, true)
+	b.eq("the tracker works", b.m.health["sim"].Works(), true)
+}
+
 // The connection is taken away and made again. Nobody is told that tickets wait, and what waited is opened when it is back.
 func TestATrackerThatIsTakenAwayComesBack(t *testing.T) {
 	b := newBench(t, ticketsim.Kinds[0])
@@ -611,7 +639,7 @@ func TestATrackerThatIsTakenAwayComesBack(t *testing.T) {
 	b.save(a)
 	b.after(time.Minute)
 	b.tr = nil
-	b.k = connectors.NewTicketing(b.m, noTracker{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	b.k = connectors.NewTicketing(b.m, noTracker{}, quiet)
 	c := finding("c", domain.SeverityCritical)
 	b.save(c)
 	b.state(a, domain.StateFixed)

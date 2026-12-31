@@ -1,10 +1,10 @@
 # 58. Plan: tickets that follow the finding, on any platform
 
-Status: planned 2026-12-31. Built: part 1 of section 11 (D281), and of parts 3 and 4 what section 11 lists (D282), with a GitHub container of its own (D283). The rest is not. It replaces the "done" of ticketing in [docs/55](55-remaining-to-v1.md): the contract, the containers and the page of [docs/49](49-containerized-ticketing-architecture.md) were there, but a ticket was only opened. Nothing happened to it afterwards.
+Status: planned 2026-12-31. Built: parts 1 and 2 of section 11 (D281, D287), and of parts 3 and 4 what section 11 lists (D282), with containers for GitHub and Jira in repositories of their own (D283). The rest is not. It replaces the "done" of ticketing in [docs/55](55-remaining-to-v1.md): the contract, the containers and the page of [docs/49](49-containerized-ticketing-architecture.md) were there, but a ticket was only opened. Nothing happened to it afterwards.
 
-## 1. What is wrong today
+## 1. What was wrong before
 
-Read in the code, and run against a Jira made from Atlassian's documentation, with the real container of `examples/jira-tracker`. No real Jira account was used.
+All nine are corrected: 1 to 8 by D281, D282 and D287, 9 in the new container. Read in the code, and run against a Jira made from Atlassian's documentation, with the real container of `examples/jira-tracker`. No real Jira account was used.
 
 | # | Fault | Where |
 |---|---|---|
@@ -335,14 +335,14 @@ The owner asked for the screen first, so 3 and 4 are built before 2. What of the
 | Built | Left, and where |
 |---|---|
 | `Describe`, `Lookup`, `Preview`, the table `tracker_mapping`, the owner and the team in the issue, `Show` and `Act` for pages that only one container has | Buttons of a container on a finding or a ticket, with 5 |
-| Mapping of people, teams, applications and severities | Reasons a ticket is done, with 2, because they are read from the platform. Fields of the finding, with 5 |
-| The page of one tracker with Mapping and Try it, for Jira | Tickets and Calls, with 5. Overview with the webhook, with 2. The table of platforms, with 6 |
+| Mapping of people, teams, applications and severities | Reasons a ticket is done: the container translates them, by its own settings (D287). Choosing them on the screen, with 5. Fields of the finding, with 5 |
+| The page of one tracker with Mapping and Try it, for Jira | Tickets and Calls, with 5. An overview, with 6. The webhook is on the page of connections (D287). The table of platforms, with 6 |
 | The guide for writers ([59](59-tracker-container-guide.md)), and the GitHub container with its screen, in [its own repository](https://github.com/Rampart-Aspm/github-tracker), tried on the real GitHub (D283) | A test that any container can run, with 6 |
 
 | Pull request | Holds | Done when |
 |---|---|---|
-| 1. The loop | Close, reopen, several findings, pause, title, `minBand`, the held first start, metrics | The random runs of section 7 pass against the real code and PostgreSQL in CI |
-| 2. The way back | Readings, webhook, the rules for people, Jira Cloud and Data Center, GitHub | A ticket closed on the platform reaches the finding, by webhook and without one |
+| 1. The loop (built, D281) | Close, reopen, several findings, pause, title, `minBand`, the held first start, metrics | The random runs of section 7 pass against the real code and PostgreSQL in CI |
+| 2. The way back (built, D287) | Readings, webhook, the rules for people, Jira Cloud and Data Center, GitHub | A ticket closed on the platform reaches the finding, by webhook and without one |
 | 3. The contract of the screen | `Describe`, `Lookup`, `Preview`, `Act`, `tracker_mapping`, owner and team | Every case of the person and every mapping has a test |
 | 4. The screens | Section 8, after the pictures are agreed | Jira is set up without a key typed. Browser tests, dark, phone, keyboard |
 | 5. Tickets where people work | Finding, list, group, application: open, link, comment, assign, for many too | The same operations work from the finding, the list and the API |

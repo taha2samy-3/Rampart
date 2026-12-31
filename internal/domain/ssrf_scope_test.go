@@ -71,15 +71,16 @@ func TestValidateOutboundURLRefusesUnresolvableHost(t *testing.T) {
 
 func TestInboundWebhookPath(t *testing.T) {
 	id := uuid.New()
-	twoWay := Connector{ID: id, Type: ConnectorTypeJira, Spec: ConnectorSpec{Jira: &JiraConnectorConfig{TwoWaySync: true}}}
-	if got := InboundWebhookPath(twoWay); got != "/hooks/jira/"+id.String() {
-		t.Errorf("two-way Jira: %q", got)
+	twoWay := ConnectorSpec{ExternalTracker: &ExternalTrackerConnectorConfig{TwoWaySync: true}}
+	if got := InboundWebhookPath(Connector{ID: id, Type: ConnectorTypeExternalTracker, Spec: twoWay}); got != "/hooks/tracker/"+id.String() {
+		t.Errorf("a tracker with two-way sync: %q", got)
 	}
 	for name, c := range map[string]Connector{
-		"one-way jira": {ID: id, Type: ConnectorTypeJira, Spec: ConnectorSpec{Jira: &JiraConnectorConfig{}}},
+		"one way":      {ID: id, Type: ConnectorTypeExternalTracker, Spec: ConnectorSpec{ExternalTracker: &ExternalTrackerConnectorConfig{}}},
+		"removed kind": {ID: id, Type: ConnectorTypeJira, Spec: ConnectorSpec{Jira: &JiraConnectorConfig{TwoWaySync: true}}},
 		"webhook":      {ID: id, Type: ConnectorTypeWebhook},
 		"slack":        {ID: id, Type: ConnectorTypeSlack},
-		"no id":        {Type: ConnectorTypeJira, Spec: ConnectorSpec{Jira: &JiraConnectorConfig{TwoWaySync: true}}},
+		"no id":        {Type: ConnectorTypeExternalTracker, Spec: twoWay},
 	} {
 		if got := InboundWebhookPath(c); got != "" {
 			t.Errorf("%s: expected no inbound path, got %q", name, got)

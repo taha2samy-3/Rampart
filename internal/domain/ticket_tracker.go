@@ -48,6 +48,14 @@ type TicketTracker struct {
 	UpdatedAt  time.Time         `json:"updated_at,omitzero"`
 }
 
+// WebhookPath is where the platform sends its webhooks, or "" while the resource takes none.
+func (t TicketTracker) WebhookPath() string {
+	if !t.Enabled || t.Spec.TwoWaySync == nil || !t.Spec.TwoWaySync.Enabled {
+		return ""
+	}
+	return TrackerHookPath(t.ID.String())
+}
+
 // TicketTrackerStore persists and lists tenant TicketTracker bindings.
 type TicketTrackerStore interface {
 	SaveTicketTracker(ctx context.Context, tt TicketTracker) error

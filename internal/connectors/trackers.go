@@ -276,6 +276,12 @@ func (r *DefaultTrackerResolver) resolveExternalTracker(ctx context.Context, ten
 		}
 		secrets[secName] = string(b)
 	}
+	if key := conn.WebhookSecretStorageKey(); key != "" && r.secretResolver != nil {
+		// Only webhooks need it. Without it they are refused, and tickets are opened all the same.
+		if b, err := r.secretResolver.GetSecretMaterial(ctx, tenantID, key); err == nil && len(b) > 0 {
+			secrets["webhook"] = string(b)
+		}
+	}
 	return r.dialExternalTracker(ctx, tenantID, slug, "connector", conn.Name, cfg, secrets, conn.Status.AcceptedFields, conn.Spec.Ticketing, nil)
 }
 

@@ -158,7 +158,7 @@ export interface Scenario {
   tickets?: TicketSummary[];
   ticketOutbox?: Array<{ finding_id: string; finding_title?: string; severity?: string; status: string; attempts: number; next_attempt_at: string; last_error?: string; updated_at: string }>;
   /** TicketTracker bindings returned by GET /api/v1/ticket-trackers. */
-  ticketTrackers?: Array<{ id: string; namespace?: string; name: string; enabled: boolean; spec: { trackerRef: { scope?: string; namespace?: string; name: string }; defaultProject?: string; ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number } }; status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }> } }>;
+  ticketTrackers?: Array<{ id: string; namespace?: string; name: string; enabled: boolean; spec: { trackerRef: { scope?: string; namespace?: string; name: string }; defaultProject?: string; ticketing?: { onCritical?: boolean; minBand?: string; maxPerHour?: number } }; status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }>; webhookURL?: string } }>;
   /** How the trackers do, in the same answer. The server forgets a trouble or held tickets once somebody acts on them. */
   trackerStates?: TrackerState[];
   /** What the two POST routes about trackers answer: 403 or 500 fail them. */

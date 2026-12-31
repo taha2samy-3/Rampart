@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"google.golang.org/grpc/codes"
@@ -304,6 +305,70 @@ func (g *GrpcTracker) Reopen(ctx context.Context, ticketRef string) error {
 	}
 	return trackerclient.MapError(resp.GetError())
 }
+
+// readAtOnce is how many tickets are asked about in one call.
+const readAtOnce = 100
+
+var doneReasons = []string{domain.DoneFixed, domain.DoneWontDo, domain.DoneFalsePositive, domain.DoneNotAffected, domain.DoneDuplicate}
+
+// ReadTickets asks how these tickets are now. What the container says is shown as text, and a reason that Rampart does not know is "other".
+func (g *GrpcTracker) ReadTickets(ctx context.Context, tickets []domain.TicketKey) ([]domain.TicketSeen, error) {
+	var out []domain.TicketSeen
+	for part := range slices.Chunk(tickets, readAtOnce) {
+		refs, ids := make([]string, 0, len(part)), map[string]string{}
+		for _, t := range part {
+			refs = append(refs, t.Ref)
+			if t.PlatformID != "" {
+				ids[t.Ref] = t.PlatformID
+			}
+		}
+		resp, err := g.client.PollStates(ctx, g.targetContext(), refs, ids)
+		if status.Code(err) == codes.Unimplemented {
+			return nil, fmt.Errorf("read the tickets: %w", domain.ErrTrackerCannot)
+		}
+		if err != nil {
+			return out, SanitizeError(err)
+		}
+		for _, s := range resp.GetStates() {
+			if !slices.Contains(refs, s.GetTicketRef()) {
+				continue
+			}
+			x := domain.TicketSeen{Ref: s.GetTicketRef(), Missing: s.GetMissing(), Phase: domain.SeenTodo, Status: screenText(s.GetExternalStatus()),
+				Assignee: screenText(s.GetAssigneeName()), ClosedBy: screenText(s.GetClosedByName()), URL: webLink(s.GetTicketUrl())}
+			if id := s.GetPlatformId(); len(id) <= domain.MaxMappingValue {
+				x.PlatformID = id
+			}
+			if ref := strings.TrimSpace(s.GetCurrentRef()); ref != x.Ref && len(ref) <= domain.MaxMappingValue {
+				x.NewRef = ref
+			}
+			switch s.GetCategory() {
+			case domain.SeenDone:
+				x.Phase = domain.SeenDone
+			case domain.SeenDoing:
+				x.Phase = domain.SeenDoing
+			case domain.SeenTodo:
+			default: // it gives no category, or one that is not in the contract
+				if s.GetClosed() {
+					x.Phase = domain.SeenDone
+				}
+			}
+			if x.Phase == domain.SeenDone {
+				x.Reason = domain.DoneOther
+				if slices.Contains(doneReasons, s.GetReason()) {
+					x.Reason = s.GetReason()
+				}
+			}
+			out = append(out, x)
+		}
+		if err := trackerclient.MapError(resp.GetError()); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// WebhookSecret is what the platform signs its webhooks with, or empty.
+func (g *GrpcTracker) WebhookSecret() string { return g.secrets["webhook"] }
 
 // ParseWebhook delegates vendor HMAC verification and payload normalization to the container.
 func (g *GrpcTracker) ParseWebhook(ctx context.Context, headers map[string]string, body []byte, secret string) (*trackerv1.ParseWebhookResponse, error) {

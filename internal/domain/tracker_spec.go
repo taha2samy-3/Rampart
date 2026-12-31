@@ -230,6 +230,16 @@ type TicketSummary struct {
 	GivenUp bool   `json:"given_up,omitempty"`
 	// Held: the ticket was not as it should be when Rampart began to follow it, and waits for a person.
 	Held bool `json:"held,omitempty"`
+	// Seen is how far the ticket is on its platform: todo, doing or done. It is left out until it was read (D287).
+	Seen       string     `json:"seen,omitempty"`
+	SeenStatus string     `json:"seen_status,omitempty"` // the name of its status there
+	SeenReason string     `json:"seen_reason,omitempty"` // why it is done: fixed, wont_do, false_positive, not_affected, duplicate or other
+	SeenBy     string     `json:"seen_by,omitempty"`     // who closed it
+	Assignee   string     `json:"assignee,omitempty"`
+	SeenAt     *time.Time `json:"seen_at,omitempty"`
+	// Answer is what Rampart answered to a person who closed or reopened it: waiting, requested, asked, back, stopped or left.
+	Answer     string `json:"answer,omitempty"`
+	AnswerNote string `json:"answer_note,omitempty"`
 }
 
 // TicketOutboxItem represents a reserved or failed ticket creation entry in action_ledger.

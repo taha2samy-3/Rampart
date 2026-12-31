@@ -206,13 +206,14 @@ func (c *Client) ParseWebhook(ctx context.Context, target *trackerv1.TargetConte
 	})
 }
 
-// PollStates retrieves current upstream states for a batch of open ticket references.
-func (c *Client) PollStates(ctx context.Context, target *trackerv1.TargetContext, refs []string) (*trackerv1.PollStatesResponse, error) {
+// PollStates asks how these tickets are now. ids are the platform's own ids of them, by reference, where they are known.
+func (c *Client) PollStates(ctx context.Context, target *trackerv1.TargetContext, refs []string, ids map[string]string) (*trackerv1.PollStatesResponse, error) {
 	cctx, cancel := c.callCtx(ctx)
 	defer cancel()
 	return c.client.PollStates(cctx, &trackerv1.PollStatesRequest{
-		Target:     target,
-		TicketRefs: refs,
+		Target:      target,
+		TicketRefs:  refs,
+		PlatformIds: ids,
 	})
 }
 
