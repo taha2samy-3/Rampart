@@ -6279,11 +6279,35 @@ The Jira container adds two pages. "Projects" compares the form of a new ticket 
 This changes one thing of 2026-12-25: names of accounts on another platform can now be in the database of Rampart. It stores them for the container and reads no meaning into them.
 
 **Limits.**
-- Only the Jira container has a screen, and only for Jira Cloud. A container without one works as before.
-- No real Jira was used. The container is tested against answers written from the documentation.
+- Of the containers, Jira (only Cloud) and GitHub (D283) have a screen. A container without one works as before.
+- No real Jira was used. The Jira container is tested against answers written from the documentation.
 - A change counts for tickets that are opened after it. Tickets that exist keep their project, person and priority.
 - The reasons a ticket is done and the fields of a finding are not mapped yet.
 - A container cannot store a setting of its own. What it needs stands in `spec.config` of the resource.
 - Pages belong to a tracker. A container cannot add a button to the page of a finding yet.
 
 Code: `pkg/api/tracker/v1/tracker.proto`, `internal/connectors/tracker_screen.go`, `internal/query/tracker_screen.go`, `internal/store/tracker_mapping.go`, migration 117, `internal/domain/tracker_screen.go`, `internal/{domain,connectors}/tracker_page.go`, `examples/jira-tracker/{screen,pages}.go`, `web/src/routes/ticketing/{TrackerRoute,TrackerMappings,ChoiceDialog,TrackerTryOut,TrackerPage,ActionDialog}.tsx`. Tests: the `tracker_screen_test.go` of each package, `tracker_page_test.go`, `tracker_mapping_test.go`, `screen_test.go`, `pages_test.go`, `trackerScreen.test.tsx`.
+
+## D283: the GitHub container has its own repository, and GitHub Actions on its screen (2026-12-31)
+
+**Context.** The owner asked for the whole API of a container in the documentation, and for a complete container for GitHub, with GitHub Actions, that opens issues and controls them, in the organization. It is [Rampart-Aspm/github-tracker](https://github.com/Rampart-Aspm/github-tracker), built like the analyzers there: image, chart, tests. The guide is [59](59-tracker-container-guide.md).
+
+| Decision | Why |
+|---|---|
+| `examples/github-tracker` is removed from this repository. | Two GitHub containers would drift apart. The old one also accepted a webhook without a signature when no secret was set, and followed a redirect in a way that closes nothing. |
+| A ticket is named `owner/name#12`. A number alone is still read, for the repository of the connection. | Tickets go to more than one repository now. |
+| The id by which a ticket is found again is a line in its text, not a label. | GitHub keeps one list of labels for a repository, and every ticket would add one. |
+| It is looked for in the newest 100 issues first, then with the search. | GitHub's search knows a new issue later than its list. On the real GitHub the list needed 8 seconds, measured once; Rampart asks again after one minute at the soonest. |
+| A public repository is refused unless `allowPublic: true`. An e-mail address is never written in one. | Everybody could read which vulnerabilities are open. |
+| An account is certain when GitHub links a commit with the address to it, or when exactly one public profile shows the address. | GitHub links a commit only to an account that has proved the address. A login that looks like the address proves nothing. |
+| `@name` in the text of a finding is broken with an invisible character. | GitHub would write to a stranger who has that name. |
+| A GitHub App can sign in instead of a token. | It belongs to no person, and its tokens end after an hour. |
+| Four pages: repositories, issues, workflow runs, workflows. Runs can be repeated and stopped, workflows started and switched off and on. | This is what the owner asked for, and it needed no change in Rampart beyond D282. |
+| The ticket of a finding cannot be closed on the page of issues. One that was opened there by hand can. | Rampart closes it with its finding. Closed by hand, it would say that something is fixed which a scan still finds. |
+| A button works only in the repositories of the connection, and only on issues with the label `rampart`. | The token can often do more than Rampart should. |
+
+**Limits.**
+- Its CI opens, closes and reopens a real issue in its own repository, and starts, stops and repeats a real workflow. It has not been called by a running Rampart yet.
+- A GitHub App and GitHub Enterprise Server are tested against a stand-in only.
+- What a person does on GitHub does not reach Rampart yet: part 2 of [58](58-plan-ticketing.md).
+- The charts of the two analyzers let `analyzer.scope: namespace` name another namespace than the one they are installed in. Rampart refuses that. With both the same it works. To be corrected in their repositories.

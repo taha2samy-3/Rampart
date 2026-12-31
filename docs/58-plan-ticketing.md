@@ -1,6 +1,6 @@
 # 58. Plan: tickets that follow the finding, on any platform
 
-Status: planned 2026-12-31. Built: part 1 of section 11 (D281), and of parts 3 and 4 what section 11 lists (D282). The rest is not. It replaces the "done" of ticketing in [docs/55](55-remaining-to-v1.md): the contract, the containers and the page of [docs/49](49-containerized-ticketing-architecture.md) were there, but a ticket was only opened. Nothing happened to it afterwards.
+Status: planned 2026-12-31. Built: part 1 of section 11 (D281), and of parts 3 and 4 what section 11 lists (D282), with a GitHub container of its own (D283). The rest is not. It replaces the "done" of ticketing in [docs/55](55-remaining-to-v1.md): the contract, the containers and the page of [docs/49](49-containerized-ticketing-architecture.md) were there, but a ticket was only opened. Nothing happened to it afterwards.
 
 ## 1. What is wrong today
 
@@ -337,7 +337,7 @@ The owner asked for the screen first, so 3 and 4 are built before 2. What of the
 | `Describe`, `Lookup`, `Preview`, the table `tracker_mapping`, the owner and the team in the issue, `Show` and `Act` for pages that only one container has | Buttons of a container on a finding or a ticket, with 5 |
 | Mapping of people, teams, applications and severities | Reasons a ticket is done, with 2, because they are read from the platform. Fields of the finding, with 5 |
 | The page of one tracker with Mapping and Try it, for Jira | Tickets and Calls, with 5. Overview with the webhook, with 2. The table of platforms, with 6 |
-| | The screen of the GitHub container, with 2 |
+| The guide for writers ([59](59-tracker-container-guide.md)), and the GitHub container with its screen, in [its own repository](https://github.com/Rampart-Aspm/github-tracker), tried on the real GitHub (D283) | A test that any container can run, with 6 |
 
 | Pull request | Holds | Done when |
 |---|---|---|
@@ -346,8 +346,8 @@ The owner asked for the screen first, so 3 and 4 are built before 2. What of the
 | 3. The contract of the screen | `Describe`, `Lookup`, `Preview`, `Act`, `tracker_mapping`, owner and team | Every case of the person and every mapping has a test |
 | 4. The screens | Section 8, after the pictures are agreed | Jira is set up without a key typed. Browser tests, dark, phone, keyboard |
 | 5. Tickets where people work | Finding, list, group, application: open, link, comment, assign, for many too | The same operations work from the finding, the list and the API |
-| 6. Any platform | The YAML package gets the same operations, a test any container can run, a guide for writers, a GitLab container | GitLab gets its screen without a line changed in the web app |
-| 7. Real accounts | A free Jira Cloud site and a GitHub repository | What differs from the documentation is corrected |
+| 6. Any platform | The YAML package gets the same operations, a test any container can run, a GitLab container | GitLab gets its screen without a line changed in the web app |
+| 7. Real accounts | A free Jira Cloud site, and Rampart itself with a GitHub repository | What differs from the documentation is corrected |
 
 "Soon" comes after 5, `groupBy` first. Each pull request is useful alone, brings its tests and its decision in docs/16, and is merged only after the owner's word. Ticketing is called finished after 7.
 
