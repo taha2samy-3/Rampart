@@ -6,37 +6,29 @@ import (
 	"testing"
 
 	"rampart/internal/integrations/lua"
-	"rampart/internal/parsertest"
 )
 
-func TestConformance_Bandit(t *testing.T) {
-	tmpDir := t.TempDir()
-	banditSample := `{
-  "results": [
-    {
-      "code": "eval('foo')",
-      "filename": "vuln.py",
-      "issue_confidence": "HIGH",
-      "issue_severity": "HIGH",
-      "issue_text": "Use of eval",
-      "line_number": 10,
-      "test_id": "B307"
-    }
-  ]
-}`
-	if err := os.WriteFile(filepath.Join(tmpDir, "bandit.json"), []byte(banditSample), 0644); err != nil {
-		t.Fatalf("failed to write test fixture: %v", err)
+func TestConformance_Lua(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(`{"results":[{"file":"vuln.py","line":10,"rule":"B307","text":"Use of eval","level":"HIGH"}]}`), 0o644); err != nil {
+		t.Fatal(err)
 	}
-
-	banditYAML, err := os.ReadFile(filepath.Join(parsertest.Dir(), "report", "bandit.yaml"))
+	p, err := lua.NewLuaParserFromSpec("house-rules", []byte(`
+spec:
+  category: sast
+  detect:
+    filenames: ["*.json"]
+    probes:
+      - jsonHasKeys: ["results"]
+  script: |
+    function parse(input, emit)
+      for _, r in ipairs(json.decode(input).results) do
+        emit({rule_id = r.rule, title = r.text, severity = r.level, location = {code = {file_path = r.file, start_line = r.line}}})
+      end
+    end
+`))
 	if err != nil {
-		t.Fatalf("failed to load the bandit manifest: %v", err)
+		t.Fatal(err)
 	}
-
-	p, err := lua.NewLuaParserFromSpec("bandit", banditYAML)
-	if err != nil {
-		t.Fatalf("failed to instantiate bandit lua parser: %v", err)
-	}
-
-	RunSuite(t, p, tmpDir)
+	RunSuite(t, p, dir)
 }

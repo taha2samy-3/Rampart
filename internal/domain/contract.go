@@ -61,8 +61,9 @@ type ParseContext struct {
 	RecordError func(RecordError) `json:"-"`
 	// Scanner, when set, receives the family of each tool whose results the report holds, also when the tool found nothing: a
 	// report without findings then still says whose findings are gone (docs/16 D226). A parser calls it only for results it read
-	// to the end, and not for a tool that says its scan failed.
-	Scanner func(family string) `json:"-"`
+	// to the end, and not for a tool that says its scan failed. version is what the report says about that tool, and empty when it
+	// does not say: many write it after the results, and a report without findings has no other place for it (D286).
+	Scanner func(family, version string) `json:"-"`
 }
 
 // RecordError is one record of a report that could not be read: where it is in the report, and why, without the

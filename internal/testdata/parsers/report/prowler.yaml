@@ -5,12 +5,17 @@ metadata:
 spec:
   category: compliance
   runtime: wasm
-  description: Prowler AWS/Azure/GCP cloud security and compliance report
+  description: Prowler report of a cloud or a Kubernetes cluster (json-ocsf, and json of Prowler 3)
   detect:
     filenames:
     - '*prowler*'
     filenameWeight: 15
     rules:
+    - allOf:
+      - '"event_code"'
+      - '"finding_info"'
+      - '"Prowler"'
+      weight: 90
     - anyOf:
       - '"CheckID"'
       - '"check_id"'

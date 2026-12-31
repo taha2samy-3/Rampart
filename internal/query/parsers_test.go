@@ -97,11 +97,15 @@ func TestParsersAPI_ListIsEmptyWhenNothingIsInstalled(t *testing.T) {
 	}
 }
 
+// luaParser is a parser of the installation's own: the ones that come with Rampart are all WASM modules (docs/16 D286).
+var luaParser = []byte(`{"category":"sast","runtime":"lua","script":"function parse(input, emit) end"}`)
+
 // A parser is listed as able to run only when its module is on the server: with none installed, the WASM parsers and the SBOM readers say why,
 // and the Lua parsers, which need no module, do not (docs/34 item 21, W1: the dev cluster listed readers that failed at the first upload).
 func TestParsersAPI_SaysWhichParsersCannotRun(t *testing.T) {
 	tenantID := uuid.New()
 	st := ingest.NewMemoryStore()
+	st.SaveClusterParser("house-rules", luaParser)
 	for _, m := range parsertest.Manifests(t) {
 		st.SaveClusterParser(m.Name, m.Stored)
 	}
@@ -144,10 +148,8 @@ func TestParsersAPI_SaysWhichParsersCannotRun(t *testing.T) {
 			t.Errorf("%s has no module and must say so: %q", id, none[id])
 		}
 	}
-	for _, id := range []string{"cluster:bandit", "cluster:genericjson", "cluster:nuclei"} {
-		if none[id] != "" {
-			t.Errorf("%s is a Lua parser and needs no module: %q", id, none[id])
-		}
+	if why, listed := none["cluster:house-rules"]; !listed || why != "" {
+		t.Errorf("a Lua parser needs no module: %t %q", listed, why)
 	}
 
 	// Install two modules, one for a report parser and one for an SBOM reader.
@@ -178,6 +180,7 @@ func TestParsersAPI_FamilyRuntimeStatusAndLastRun(t *testing.T) {
 		st.SaveClusterParser(m.Name, m.Stored)
 	}
 	st.SaveClusterParser("broken", []byte(`:::not yaml`)) // refused
+	st.SaveClusterParser("house-rules", luaParser)
 	// a refused resource is stored with its reason by the control plane; the memory store keeps it as given
 	authn := auth.NewAuthenticatorWithStore(st)
 	token := authn.DefaultAdminToken(tenantID)
@@ -243,7 +246,7 @@ func TestParsersAPI_FamilyRuntimeStatusAndLastRun(t *testing.T) {
 	if cdx := res.Parsers[get("cluster:sbom-cyclonedx")]; cdx.Family != "sbom" || cdx.Runtime != "wasm" || cdx.Status != "module_missing" || cdx.LastRun != nil {
 		t.Errorf("an SBOM reader, never used: %+v", cdx)
 	}
-	if lua := res.Parsers[get("cluster:bandit")]; lua.Family != "report" || lua.Runtime != "lua" || lua.Status != "ready" {
+	if lua := res.Parsers[get("cluster:house-rules")]; lua.Family != "report" || lua.Runtime != "lua" || lua.Status != "ready" {
 		t.Errorf("a Lua parser needs no module: %+v", lua)
 	}
 	if bad := res.Parsers[get("cluster:broken")]; bad.Status != "refused" || bad.Error == "" {

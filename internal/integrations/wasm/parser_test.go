@@ -103,3 +103,28 @@ spec:
 		t.Errorf("expected severity high, got %s", f.Severity)
 	}
 }
+
+// D226, D286: a module names each tool whose results the report holds, and says its version when the report does.
+func TestWasmParser_NamesTheTool(t *testing.T) {
+	g := guest{fd: 1, times: 1, text: `{"__scanner":"semgrep","version":"1.99.0"}
+{"__scanner":"trivy"}
+{"__scanner":"","version":"3"}
+{"__scanner":"grype","version":7}
+{"rule_id":"R","title":"t"}
+`}
+	var tools []string
+	var bad int
+	found := 0
+	for _, err := range g.parser(t, "{}").Parse(context.Background(), strings.NewReader("{}"), domain.ParseContext{
+		Scanner:     func(family, version string) { tools = append(tools, family+" "+version) },
+		RecordError: func(domain.RecordError) { bad++ },
+	}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		found++
+	}
+	if strings.Join(tools, ",") != "semgrep 1.99.0,trivy " || found != 1 || bad != 0 {
+		t.Errorf("tools %q, %d findings, %d not read", tools, found, bad)
+	}
+}

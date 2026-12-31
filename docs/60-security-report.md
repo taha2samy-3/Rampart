@@ -22,7 +22,7 @@ Each application has a table with a row for each tool and scan source.
 
 | Column | What it says | When it is not known |
 |---|---|---|
-| Tool | the name, and the last version that its parser gave (`scanner_version` of a finding). A report that holds several tools gives none | no version is written |
+| Tool | the name, and the last version that its parser gave, also of a report without findings (D286). A report that holds several tools gives none | no version is written: some tools do not say it in their report |
 | Looks for | the kinds of testing the tool does (D258) | empty |
 | Report read by | the parser, or that an analyzer looked at the SBOM; and the scan source | |
 | Last scan | when the tool ran, in UTC | the time when the report arrived, called "Time of arrival" |

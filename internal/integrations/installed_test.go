@@ -130,14 +130,19 @@ func findings(t *testing.T, p integrations.ParserContract, file string) int {
 // ("source.oci or source.file is required", "script is required"): a parser installed through the operator never loaded, and
 // the compiled-in copy hid it. Both shapes must now run the same report to the same findings.
 func TestInstalledParserFromTheSpecAloneReadsARealReport(t *testing.T) {
+	const script = `{"runtime":"lua","category":"sast","script":"function parse(input, emit) for _, f in ipairs(json.decode(input).findings) do emit({title = f.title}) end end"}`
 	for _, c := range []struct{ name, report string }{
 		{"trivy", "../testdata/reports/trivy/image-0.50.json"},                     // wasm
 		{"sarif", "../testdata/reports/sarif/semgrep.sarif"},                       // wasm
-		{"genericjson", "../testdata/reports/genericjson/rampart-generic-v1.json"}, // lua
+		{"genericjson", "../testdata/reports/genericjson/rampart-generic-v1.json"}, // wasm
+		{"house-rules", "../testdata/reports/genericjson/rampart-generic-v1.json"}, // lua
 	} {
-		raw, err := os.ReadFile(filepath.Join(reportManifests, c.name+".yaml"))
-		if err != nil {
-			t.Fatal(err)
+		raw := []byte(`{"kind":"ClusterParser","metadata":{"name":"house-rules"},"spec":` + script + `}`)
+		if c.name != "house-rules" {
+			var err error
+			if raw, err = os.ReadFile(filepath.Join(reportManifests, c.name+".yaml")); err != nil {
+				t.Fatal(err)
+			}
 		}
 		whole, err := integrations.NewInstalledParser(c.name, raw)
 		if err != nil {

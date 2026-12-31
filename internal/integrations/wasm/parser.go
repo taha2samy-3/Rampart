@@ -200,7 +200,7 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 			modConfig = modConfig.WithEnv("RAMPART_RECORD_ERRORS", "1")
 		}
 		if pc.Scanner != nil {
-			// A module that knows it names the tool in a `{"__scanner": "semgrep"}` line, also when there are no findings.
+			// A module that knows it names the tool in a `{"__scanner": "semgrep", "version": "1.99.0"}` line, also when there are no findings.
 			modConfig = modConfig.WithEnv("RAMPART_SCANNERS", "1")
 		}
 
@@ -246,9 +246,10 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 			if bytes.HasPrefix(line, scannerPrefix) {
 				var env struct {
 					Scanner string `json:"__scanner"`
+					Version string `json:"version"`
 				}
 				if err := json.Unmarshal(line, &env); err == nil && env.Scanner != "" && pc.Scanner != nil {
-					pc.Scanner(env.Scanner)
+					pc.Scanner(env.Scanner, env.Version)
 				}
 				continue
 			}
