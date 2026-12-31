@@ -90,7 +90,7 @@ export function TrackerBindingsView() {
   const hooks = [
     ...ticketTrackers.map((x) => ({ name: x.name, url: x.status?.webhookURL })),
     ...trackers.map((c) => ({ name: c.name, url: c.webhook_url })),
-  ].filter((h) => h.url);
+  ].flatMap((h) => (h.url ? [{ name: h.name, url: new URL(h.url, window.location.origin).href }] : [])); // whole, to be copied
   /** Both ways: its tickets are read, or it sends what happens to them. */
   const direction = (name: string, own = 'outbound') => (states.get(name)?.last_read_at || hooks.some((h) => h.name === name) ? 'bidirectional' : own);
   const totalCount = ticketTrackers.length + trackers.length;
@@ -110,6 +110,7 @@ export function TrackerBindingsView() {
         </EmptyState>
       ) : (
         <div className="overflow-x-auto"><Table stack aria-label={t('ticketing.bindingsTable')} className="min-w-[760px]">
+          <colgroup><col /><col /><col className="w-[130px]" /><col className="w-[170px]" /><col className="w-[36%]" /></colgroup>
           <THead>
             <Tr>
               <Th>{t('ticketing.colConnection')}</Th>

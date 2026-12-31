@@ -292,3 +292,53 @@ func TestAPI_HowTrackersDo(t *testing.T) {
 		t.Fatalf("held: %d %v %v", code, body, s.decided)
 	}
 }
+
+// D287: whoever sets a webhook up copies its address from here. Only a tracker that takes webhooks has one.
+func TestAPI_TheAddressForWebhooks(t *testing.T) {
+	tenantID := domain.NewID()
+	takes, not, off := domain.TicketTracker{ID: domain.NewID(), Name: "takes", Enabled: true}, domain.TicketTracker{ID: domain.NewID(), Name: "not", Enabled: true}, domain.TicketTracker{ID: domain.NewID(), Name: "off"}
+	takes.Spec.TwoWaySync = &domain.TicketTrackerTwoWaySync{Enabled: true}
+	not.Spec.TwoWaySync = &domain.TicketTrackerTwoWaySync{}
+	off.Spec.TwoWaySync = &domain.TicketTrackerTwoWaySync{Enabled: true}
+	mem := ingest.NewMemoryStore()
+	both, out := domain.NewID(), domain.NewID()
+	for id, two := range map[uuid.UUID]bool{both: true, out: false} {
+		c := domain.Connector{ID: id, Name: "c-" + id.String(), Type: domain.ConnectorTypeExternalTracker, Spec: domain.ConnectorSpec{Type: domain.ConnectorTypeExternalTracker,
+			ExternalTracker: &domain.ExternalTrackerConnectorConfig{TrackerRef: domain.ExternalTrackerRef{Scope: "cluster", Name: "jira"}, TwoWaySync: two}}}
+		if err := mem.SaveConnector(context.Background(), tenantID, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &queryStoreWithTrackers{MemoryStore: mem, trackers: apply.NewMemoryConfigStore(), ticketTrackers: []domain.TicketTracker{takes, not, off}}
+	authn := auth.NewAuthenticatorWithStore(s)
+	viewer := auth.FormatToken(tenantID, "viewer_tok_hooks")
+	authn.RegisterToken(viewer, &auth.TokenRecord{ID: domain.NewID(), TenantID: tenantID, Subject: "vera", Role: auth.RoleViewer, CreatedAt: time.Now().UTC()})
+	mux := http.NewServeMux()
+	query.NewAPIWithAuth(s, enrich.NewFeedStore(), authn).RegisterRoutes(mux)
+	rig := &analyzerRig{t: t, mux: mux}
+
+	_, body := rig.call(viewer, http.MethodGet, "/api/v1/ticket-trackers", "")
+	want := map[string]any{"takes": "/hooks/tracker/" + takes.ID.String(), "not": nil, "off": nil}
+	items, _ := body["items"].([]any)
+	for _, x := range items {
+		one := x.(map[string]any)
+		status, _ := one["status"].(map[string]any)
+		if got := status["webhookURL"]; got != want[one["name"].(string)] {
+			t.Errorf("%v: %v", one["name"], got)
+		}
+	}
+	if len(items) != 3 {
+		t.Fatalf("%v", body)
+	}
+	_, body = rig.call(viewer, http.MethodGet, "/api/v1/connectors", "")
+	items, _ = body["items"].([]any)
+	for _, x := range items {
+		one := x.(map[string]any)
+		if got := one["webhook_url"]; one["name"] == "c-"+both.String() && got != "/hooks/tracker/"+both.String() || one["name"] == "c-"+out.String() && got != nil {
+			t.Errorf("%v: %v", one["name"], got)
+		}
+	}
+	if len(items) != 2 {
+		t.Fatalf("%v", body)
+	}
+}

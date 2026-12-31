@@ -11455,6 +11455,15 @@ export interface components {
             given_up?: boolean;
             held?: boolean;
             wanted?: string;
+            answer?: string;
+            answer_note?: string;
+            assignee?: string;
+            seen?: string;
+            /** Format: date-time */
+            seen_at?: string;
+            seen_by?: string;
+            seen_reason?: string;
+            seen_status?: string;
         };
         TicketTracker: {
             /** Format: date-time */
@@ -12785,6 +12794,14 @@ export interface components {
             held: number;
             /** Format: date-time */
             started_at?: string;
+            cannot_read?: boolean;
+            hook_error?: string;
+            /** Format: date-time */
+            hook_error_at?: string;
+            /** Format: date-time */
+            last_hook_at?: string;
+            /** Format: date-time */
+            last_read_at?: string;
         };
         TestTicket: {
             close_error?: string;

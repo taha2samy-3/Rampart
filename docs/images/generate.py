@@ -570,7 +570,7 @@ def connector_lifecycle():
 
     s.frame(40, 654, 1120, 90, "Receiving (two-way Jira and GitHub only)", "control")
     s.box(800, 676, 340, 56, "Jira · GitHub webhook", ["signed with the connector's webhook secret"], "ext", 13, 11)
-    s.box(410, 676, 290, 56, "ingest-gateway", ["POST /hooks/{type}/{connectorId}  (D78)"], "write", 13, 11)
+    s.box(410, 676, 290, 56, "ingest-gateway", ["POST /hooks/tracker/{id}  (D287)"], "write", 13, 11)
     s.arrow([(800, 704), (700, 704)], "control")
     s.text(60, 700, "tenant read from the row, never the path;", 12, 400, MUTED, "start")
     s.text(60, 718, "a resolution becomes a request, never a decision (D27)", 12, 400, MUTED, "start")

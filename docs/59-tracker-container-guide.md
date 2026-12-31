@@ -1,7 +1,7 @@
 # 59. How to write a tracker container: the whole API and what it can do
 
 This is for whoever writes a container that connects Rampart to a ticket platform, and for whoever wants to know what such a container can do. It describes what is built. The reasons are in
-D281 and D282 of [16](16-implementation-decisions.md), the plan for the rest in [58](58-plan-ticketing.md), and the older design in [49](49-containerized-ticketing-architecture.md).
+D281, D282 and D287 of [16](16-implementation-decisions.md), the plan for the rest in [58](58-plan-ticketing.md), and the older design in [49](49-containerized-ticketing-architecture.md).
 
 The contract is one file: [`pkg/api/tracker/v1/tracker.proto`](../pkg/api/tracker/v1/tracker.proto). When this guide and that file disagree, the file is right.
 
@@ -40,14 +40,11 @@ A container is called with everything it needs in each call: the settings, the s
 | Show a ticket before it is opened | `Preview` | |
 | **Add pages of its own to Rampart**, with texts, facts and tables | `Show` | |
 | **Add buttons of its own**, with a question or a form | `Act` | |
-| Read a message that the platform sends | `ParseWebhook` | |
-| Say how tickets are now | `PollStates` | |
+| Say how tickets are now, why one is closed, and who has it | `PollStates` | **Nothing comes back.** What people do on the platform is not seen, and the page says so |
+| Say that a ticket has changed, at once | `ParseWebhook` | It is seen at the next reading, after up to 15 minutes |
 
 A container that does not have a call answers `UNIMPLEMENTED`. In Go, embed `UnimplementedTrackerServiceServer` and that is done for you. A container that was written before the screen keeps
 working.
-
-**Not used yet:** Rampart does not call `ParseWebhook` for a `TicketTracker`, only for an older `Connector`, and does not call `PollStates` at all. What a person changes on the platform does not
-reach Rampart. That is the next part of [58](58-plan-ticketing.md). Write both calls all the same.
 
 It **cannot** send HTML or JavaScript, read findings, change the state of a finding, or write to Rampart's database.
 
@@ -141,15 +138,44 @@ tickets without anybody looking. A name that resembles an address is not certain
 Gets the same `issue` as `CreateIssue` and opens nothing. `fields` say where each value comes from (`because`), and `notes` what a person should know. Use one function for both calls, or the
 preview will one day show something else than what is sent.
 
+### `PollStates`
+
+This is how everything that people do on the platform reaches Rampart (D287). It is called every 15 minutes for open tickets, once a day for closed ones, and at once for a ticket that a webhook
+named. Up to 60 tickets come in one call. `platform_ids` holds the platform's own id of each ticket, where an earlier answer gave one.
+
+One answer for each ticket:
+
+| Field | |
+|---|---|
+| `ticket_ref` | As it was asked for |
+| `closed`, `category` | `category` is `todo`, `doing` or `done`. Without it `closed` decides |
+| `reason` | Why it is done, in one of six words. See below |
+| `external_status`, `resolution` | The platform's own words, for people |
+| `assignee_name`, `closed_by_name` | Names that are shown. They are given no rights |
+| `platform_id` | The id that stays when the ticket moves to another project |
+| `current_ref`, `ticket_url` | Its key and address now, when they changed |
+| `missing` | It is not there. **Only when the platform says so.** A call that fails is an error, and a token that ended must not make tickets look deleted |
+
+| `reason` | What Rampart does while the finding is open |
+|---|---|
+| `fixed`, `duplicate`, `other`, or nothing | Waits for the next complete scan. When it still finds the fault, the ticket is opened again, two times at most |
+| `wont_do` | Asks for an acceptance of the risk |
+| `false_positive`, `not_affected` | Asks a person to look |
+
+Be sure before you say one of the last three. A word you do not know is `other`: an acceptance that nobody meant is worse than a scan that decides. Let whoever installs the container name the words
+of their own workflow in `spec.config`.
+
+Leave a ticket out when you could not read it. When the call fails on the way, give the ones you have **and** the `error`.
+
 ### `ParseWebhook`
 
 Gets the `headers` (names in small letters), the `body` as it came, and `webhook_secret`. Check the signature first: `verified: false` with a `reject_reason` when it is wrong, **and when there is
-no secret**. `event_action` is `closed`, `reopened`, `commented`, `risk_accept_requested` or `ignored`. `external_ref` is written exactly as `ticket_id` was. `resolution` is the platform's word.
-Leave `target_state` empty unless the message itself names a state of a finding.
+no secret**. The reason is shown on the Ticketing page, so say what is wrong and nothing secret.
 
-### `PollStates`
+`external_ref` is the ticket, written exactly as `ticket_id` was. Rampart reads that ticket with `PollStates` and uses nothing else of the answer. Leave it empty for a message that is about no ticket.
+The other fields (`event_action`, `actor_id`, `resolution`, `comment`, `delivery_id`) are there for programs of your own.
 
-One answer for each ticket: `external_status`, `closed`, `resolution`, `updated_at_rfc3339`. A ticket that is gone has the status `missing` and is not `closed`.
+The platform sends to `/hooks/tracker/{id}`. The whole address is on the Ticketing page, under Connections.
 
 ## 5. One ticket, once
 
@@ -328,6 +354,9 @@ Test it against a stand-in for the platform that keeps tickets, and look at what
 - [ ] A title of 300 characters, a description of 100,000, control characters.
 - [ ] A project that others can read: vulnerabilities do not belong in public.
 - [ ] `Act` with a row, a project or a ticket that is not yours: refused, and nothing is sent.
+- [ ] `PollStates` with a token that ended: an error, and no ticket is `missing`.
+- [ ] A ticket that was moved to another project, one that was deleted, and one that this token may not see.
+- [ ] Each way in which people close a ticket there: the right `reason`, and `other` for a word that you do not know.
 - [ ] A webhook without a signature, with a wrong one, and without a secret in Rampart: refused.
 - [ ] A `TicketTracker` that the CRD accepts: a key it does not know is dropped without a word.
 - [ ] Once with a real account.

@@ -155,6 +155,7 @@ describe('what comes back from the tracker (D287)', () => {
     const hooks = screen.getByRole('region', { name: 'Webhook addresses' });
     const of = (name: string) => within(hooks).getByText(name).parentElement;
     expect(of('reads')).toHaveTextContent(/\/hooks\/tracker\/1Last message/);
+    expect(screen.getByText(`${window.location.origin}/hooks/tracker/1`)).toBeInTheDocument();
     expect(of('refused')).toHaveTextContent(/was refused: the signature is missing or wrong\./);
     expect(of('silent')).toHaveTextContent('No message came yet.');
     expect(within(hooks).queryByText('blind')).toBeNull();

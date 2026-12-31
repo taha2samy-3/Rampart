@@ -611,7 +611,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		gw.RegisterRoutes(mux)
 		// Public callbacks live under /hooks on the write path (docs/04, 11, 15; D78), addressed by the id of the tracker (D287).
 		if pgStore != nil {
-			mux.Handle("POST "+domain.TrackerHookPath("{id}"), connectors.NewTrackerWebhook(pgStore, trackerResolver, r.cfg.Limits.WebhookPerMinute, r.logger))
+			mux.Handle("POST /hooks/tracker/{id}", connectors.NewTrackerWebhook(pgStore, trackerResolver, r.cfg.Limits.WebhookPerMinute, r.logger))
 		}
 	}
 

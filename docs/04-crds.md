@@ -570,7 +570,7 @@ A framework Rampart does not ship, described as data: a tenant's own (`Complianc
 
 ![Connector lifecycle](images/connector-lifecycle.svg)
 
-Created only as a resource (D82); the operator validates it with the allowlist scoped to its tenant and type (D77) and is the only reader of its Secret (D1); callbacks arrive on `/hooks/{type}/{connectorId}` (D78).
+Created only as a resource (D82); the operator validates it with the allowlist scoped to its tenant and type (D77) and is the only reader of its Secret (D1); callbacks arrive on `/hooks/tracker/{id}` (D78, D287).
 
 ```yaml
 kind: Connector
@@ -592,7 +592,7 @@ spec:
     customFields: {customfield_10042: "{{ finding.risk_score }}"}
 status:
   conditions: [{type: Connected, status: "True", reason: AuthOK}]
-  webhookURL: https://rampart.example.com/hooks/jira/0193...
+  webhookURL: https://rampart.example.com/hooks/tracker/0193...
   lastSync: ...
 ```
 

@@ -1,6 +1,6 @@
 # 49. Containerized Ticketing Architecture & Standalone `/ticketing` Workspace
 
-> **What happens to a ticket after it is opened** is in [58](58-plan-ticketing.md) and D281, not here. **How to write a container** is in [59](59-tracker-container-guide.md).
+> **What happens to a ticket after it is opened** is in [58](58-plan-ticketing.md), D281 and D287, not here. **How to write a container** is in [59](59-tracker-container-guide.md).
 >
 > **Checked 2026-12-04 (docs/51 step 4.5).** Built: the contract, the gRPC client and `GrpcTracker`, the two tracker CRDs (migration 57), the test endpoint, inbound webhooks handed to the container, and the `/ticketing` page. Not built: the `TicketTracker` CRD and `ticket_tracker` table, outbox retry actions, and slice 6 (Jira and GitHub as containers; the built-in trackers are still in the core). Since D152: TLS by default, `caSecretRef`/`auth.secretRef` refused, a namespaced tracker names a Service only in its own namespace, one cached connection per tracker; since migration 63 the queue follows the live stream. The contract's return (against D96) is recorded in D152.
 
@@ -24,7 +24,7 @@ This architecture follows Rampart's **Zero-Builtin & Container Microservice** mo
 
 ## 2. Canonical Interface (`pkg/api/tracker/v1/tracker.proto`)
 
-`TrackerService` mirrors `domain.Tracker` (`internal/domain/connector.go`), `DetailedChecker` (`internal/connectors/check_trackers.go`), and two-way webhook sync (`internal/connectors/inbound.go`):
+`TrackerService` mirrors `domain.Tracker` (`internal/domain/connector.go`), `DetailedChecker` (`internal/connectors/check_trackers.go`), and what comes back (`domain.TicketReader`, D287):
 
 | RPC | Purpose | Existing Core Equivalent |
 | :--- | :--- | :--- |
@@ -41,15 +41,15 @@ This architecture follows Rampart's **Zero-Builtin & Container Microservice** mo
 | `Preview` | The ticket of an issue as the platform would get it. Nothing is opened | `domain.ScreenTracker` |
 | `Show` | What is on a page that only this container has, which `Describe` named in `pages` (D282) | `domain.ScreenTracker` |
 | `Act` | Does what a button of such a page says | `domain.ScreenTracker` |
-| `ParseWebhook` | Verifies vendor HMAC signature and translates vendor payload into canonical decision event | `InboundWebhookHandler` |
-| `PollStates` | Optional status sync for trackers without webhook support | `syncInterval` polling |
+| `ParseWebhook` | Proves that a message came from the platform and names the ticket it is about. Rampart then reads that ticket (D287) | `connectors.TrackerWebhook` |
+| `PollStates` | How the tickets are now: open or done, why, who has it. Everything that comes back comes this way (D287) | `domain.TicketReader` |
 
 How to write a container, with every field, limit and error, is in [59](59-tracker-container-guide.md).
 
 ### Core-Side Guardrails Preserved Across the Boundary
 * **Error Classification & Sanitization**: Containers return structured `TrackerCallError` (`http_status`, `fatal`, `sanitized_message`) so core continues to apply `domain.IsFatalTrackerError` (4xx flips binding `Connected=False`; 5xx retries) and `SanitizeTrackerError` without exposing secrets or raw vulnerability bodies.
 * **Synthetic Issues & Templates Evaluated in Core**: `GroupIssue` and `AttestationIssue` URL routing (`/t/<slug>/compliance` vs `/t/<slug>/findings/<id>`), `FindingLabel(id)`, and `customFields` placeholder evaluation (`{{ finding.risk_score }}` typed as numeric/string) are resolved in Go core before dispatching gRPC requests.
-* **Two-Way Sync Anti-Loop & Approval Safety**: Core still enforces `MaxInboundBody` (1 MiB), `ratelimit.Limiter`, `webhook_delivery` deduplication after `verified == true`, `TicketVerifier.FindingHasTicket`, `actor_id != accountId` anti-loop, and `WorkflowService.Request` (`inboundExpiry`).
+* **What comes back never decides (D27, D287)**: a webhook is limited in size (1 MiB) and in number, and only has the ticket read again. A repeated message therefore needs no memory, and a change that Rampart made itself is seen as such. An acceptance goes through `WorkflowService.Request`.
 
 ---
 

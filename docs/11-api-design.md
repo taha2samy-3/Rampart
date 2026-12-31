@@ -43,8 +43,7 @@ The contract is `GET /api/v1/openapi.json`: its routes are held against the serv
 
 | Path | Verification | Effect |
 |---|---|---|
-| `POST /hooks/jira/{connectorId}` | `X-Hub-Signature` with the connector's webhook secret (D70) | Ticket status sync; a resolution becomes a request (D27). `connectorId` is the connector row id; the tenant comes from the row (D78) |
-| `POST /hooks/github/{connectorId}` | `X-Hub-Signature-256` | Issue sync (D78). Code scanning alert events are not built |
+| `POST /hooks/tracker/{id}` | The container of the tracker checks the signature with the secret of `webhookSecretRef`. Without a secret: refused | The ticket that the message names is read again at once. Nothing else in the message is used (D287). `id` is the row of the `TicketTracker` or `Connector`; the tenant comes from the row (D78). `202` when it was taken, `401` for a wrong signature, `403` when `twoWaySync` is off, `404` for an unknown id, `413` above 1 MiB, `429` above `limits.webhookPerMinute` |
 
 ## Read and triage (`/api/v1`)
 

@@ -313,7 +313,7 @@ const CONNECTOR_KIND = { jira: 'tracker', github: 'tracker', externalTracker: 't
 const CONNECTORS = [
   {
     name: 'jira-cloud-corp',
-    webhook_url: 'https://rampart.acme.example/hooks/jira/0193c2f0-5a3e-7b1c-9f00-2d7c5c1a8e10',
+    webhook_url: '/hooks/tracker/0193c2f0-5a3e-7b1c-9f00-2d7c5c1a8e10',
     type: 'jira',
     direction: 'bidirectional',
     enabled: true,
