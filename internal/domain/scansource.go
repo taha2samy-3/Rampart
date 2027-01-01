@@ -275,6 +275,9 @@ func (r *TrustRule) validateBoundClaims() error {
 		if strings.TrimSpace(r.RepositoryClaim) == "" || strings.TrimSpace(r.RefClaim) == "" {
 			return fmt.Errorf("a federation must say which claims name the repository and the ref: set provider (github or gitlab), or repositoryClaim and refClaim, so the token is bound to one repository and branch (D80)")
 		}
+		if strings.TrimSpace(r.BoundClaims[r.RepositoryClaim]) == "" {
+			return fmt.Errorf("a generic federation must bind repositoryClaim %q to a fixed non-empty value in boundClaims so arbitrary repositories on the issuer cannot upload", r.RepositoryClaim)
+		}
 	default:
 		return fmt.Errorf("provider must be 'github', 'gitlab' or empty (with repositoryClaim and refClaim), got %q", r.Provider)
 	}

@@ -75,8 +75,14 @@ func CheckProof(name string, head []byte, size int64) (string, string, error) {
 		if !bytes.HasPrefix(head, kind.magic) {
 			return "", "", fmt.Errorf("%w: the content is not a %s file", ErrProof, strings.TrimPrefix(ext, "."))
 		}
-	} else if bytes.IndexByte(head, 0) >= 0 || !utf8.Valid(trimPartialRune(head)) {
-		return "", "", fmt.Errorf("%w: a %s file must be UTF-8 text", ErrProof, ext)
+	} else {
+		check := head
+		if int64(len(head)) < size {
+			check = trimPartialRune(head)
+		}
+		if bytes.IndexByte(head, 0) >= 0 || !utf8.Valid(check) {
+			return "", "", fmt.Errorf("%w: a %s file must be UTF-8 text", ErrProof, ext)
+		}
 	}
 	return clean, kind.contentType, nil
 }

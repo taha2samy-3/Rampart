@@ -20,7 +20,9 @@ func putUser(u *domain.SCIMUser, body map[string]any) error {
 		return err
 	}
 	if _, ok := body["username"]; !ok {
-		return bad(invalidValue, "userName: it is required")
+		if _, okQual := body[strings.ToLower(schemaUser)+":username"]; !okQual {
+			return bad(invalidValue, "userName: it is required")
+		}
 	}
 	return setUserAttributes(u, body, false)
 }
@@ -32,6 +34,7 @@ func setUserAttributes(u *domain.SCIMUser, attrs map[string]any, add bool) error
 		keys = append(keys, k)
 	}
 	slices.Sort(keys) // the same request always gives the same result
+	seen := make(map[string]struct{}, len(keys))
 	for _, k := range keys {
 		t, ok, err := readPath(k, schemaUser)
 		if err != nil {
@@ -39,6 +42,16 @@ func setUserAttributes(u *domain.SCIMUser, attrs map[string]any, add bool) error
 		}
 		if !ok || t.attr == "id" || t.attr == "schemas" || t.attr == "meta" { // of another schema, or read-only
 			continue
+		}
+		logical := t.attr
+		if t.part != "" {
+			logical += "." + t.part
+		}
+		if t.filter == nil {
+			if _, dup := seen[logical]; dup {
+				return bad(invalidSyntax, "duplicate attribute %q", logical)
+			}
+			seen[logical] = struct{}{}
 		}
 		if err := setUser(u, t, attrs[k], add); err != nil {
 			return err
@@ -180,21 +193,49 @@ func setEmails(u *domain.SCIMUser, t target, v any, add bool) error {
 		if t.part != "" {
 			return bad(invalidPath, "path: say which address, like emails[type eq \"work\"].%s", t.part)
 		}
-		fresh := make([]domain.SCIMEmail, 0, 1)
+		var next []domain.SCIMEmail
+		seen := make(map[string]int, maxEmails)
+		primaryIdx := -1
+		if add {
+			next = make([]domain.SCIMEmail, len(u.Emails))
+			copy(next, u.Emails)
+			for i, existing := range next {
+				seen[strings.ToLower(existing.Value)+"\x00"+strings.ToLower(existing.Type)] = i
+				if existing.Primary {
+					primaryIdx = i
+				}
+			}
+		}
 		for _, one := range list(v) {
 			e, err := readEmail(one)
 			if err != nil {
 				return err
 			}
-			fresh = append(fresh, e)
+			key := strings.ToLower(e.Value) + "\x00" + strings.ToLower(e.Type)
+			if idx, exists := seen[key]; exists {
+				if e.Primary {
+					next[idx].Primary = true
+					primaryIdx = idx
+				}
+				continue
+			}
+			if len(next) >= maxEmails {
+				return bad(invalidValue, "emails: more than %d", maxEmails)
+			}
+			idx := len(next)
+			seen[key] = idx
+			next = append(next, e)
+			if e.Primary {
+				primaryIdx = idx
+			}
 		}
-		if !add {
-			u.Emails = nil
+		if primaryIdx >= 0 {
+			for i := range next {
+				next[i].Primary = i == primaryIdx
+			}
 		}
-		for _, e := range fresh {
-			addEmail(u, e)
-		}
-		return tooManyEmails(u)
+		u.Emails = next
+		return nil
 	}
 
 	m, err := t.filter.emailMatch()

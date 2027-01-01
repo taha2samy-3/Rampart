@@ -40,6 +40,16 @@ type SAMLReplayStore interface {
 	ConsumeSAMLAssertion(ctx context.Context, key string, expiresAt time.Time) (bool, error)
 }
 
+// samlReplayReleaser is implemented by replay stores that can release a key if a downstream step fails.
+type samlReplayReleaser interface {
+	ReleaseSAMLAssertion(ctx context.Context, key string) error
+}
+
+// OIDCLogoutStore optionally commits back-channel logout replay recording and session revocation in one transaction.
+type OIDCLogoutStore interface {
+	RevokeOIDCBackchannelLogout(ctx context.Context, key string, expiresAt time.Time, idpID uuid.UUID, subject string, sessions []string) (fresh bool, revoked int64, err error)
+}
+
 // samlReplayCache adapts a SAMLReplayStore to the library's cache, keyed by identity provider.
 type samlReplayCache struct {
 	store SAMLReplayStore
@@ -106,7 +116,9 @@ func (h *Handlers) samlIdPMetadata(ctx context.Context, idpObj *domain.IdentityP
 	} else {
 		client := h.MetadataClient
 		if client == nil {
-			client = &http.Client{Timeout: 10 * time.Second}
+			client = NewIdPHTTPClient(10*time.Second, h.IdPSSRFAllowlist, false)
+		} else {
+			client = withIdPRedirects(client)
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSpace(cfg.MetadataURL), nil)
 		if err != nil {

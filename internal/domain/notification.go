@@ -82,10 +82,11 @@ type ExpiringAcceptance struct {
 
 // AccessBinding is a role on an application, hierarchy subtree, or tenant for a person, group or token (docs/04, docs/16 D8, D48).
 type AccessBinding struct {
-	ID          uuid.UUID `json:"id"`
-	Subject     string    `json:"subject"`                // an e-mail, the subject of a token, or the name of a group
-	SubjectKind string    `json:"subject_kind,omitempty"` // user | group | serviceaccount
-	IdP         string    `json:"idp,omitempty"`
+	ID           uuid.UUID `json:"id"`
+	Subject      string    `json:"subject"`                // an e-mail, the subject of a token, or the name of a group
+	SubjectKind  string    `json:"subject_kind,omitempty"` // user | group | serviceaccount
+	ExactSubject bool      `json:"-"`                      // true when the binding named an explicit IdP subject (case-sensitive, no email fallback)
+	IdP          string    `json:"idp,omitempty"`
 	Role        string    `json:"role"` // viewer | triager | maintainer | owner | admin | custom:<name>
 	// Extends is the built-in role under a CustomRole, and Permissions what the role allows in all (D234).
 	Extends     string      `json:"extends,omitempty"`

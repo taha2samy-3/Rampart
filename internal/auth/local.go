@@ -62,20 +62,49 @@ type AuditStore interface {
 	RecordAudit(ctx context.Context, e AuditEvent) error
 }
 
+const (
+	localRateLimiterMaxKeys       = 10000
+	localRateLimiterPruneInterval = time.Second
+)
+
 // RateLimiter is a small sliding-window limiter keyed by client address. It slows password guessing
 // from one source; the per-account lockout in the database covers the distributed case and holds
 // across replicas.
 type RateLimiter struct {
-	mu     sync.Mutex
-	max    int
-	window time.Duration
-	hits   map[string][]time.Time
-	now    func() time.Time
+	mu        sync.Mutex
+	max       int
+	window    time.Duration
+	hits      map[string][]time.Time
+	overflow  []time.Time
+	lastPrune time.Time
+	now       func() time.Time
 }
 
 // NewRateLimiter allows max events per key per window.
 func NewRateLimiter(max int, window time.Duration) *RateLimiter {
 	return &RateLimiter{max: max, window: window, hits: map[string][]time.Time{}, now: time.Now}
+}
+
+func (l *RateLimiter) pruneExpiredLocked(now time.Time) {
+	l.lastPrune = now
+	for k, v := range l.hits {
+		if len(v) == 0 || now.Sub(v[len(v)-1]) >= l.window {
+			delete(l.hits, k)
+		}
+	}
+}
+
+func (l *RateLimiter) allowSlice(s []time.Time, now time.Time) ([]time.Time, bool, time.Duration) {
+	kept := s[:0]
+	for _, t := range s {
+		if now.Sub(t) < l.window {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= l.max {
+		return kept, false, l.window - now.Sub(kept[0])
+	}
+	return append(kept, now), true, 0
 }
 
 // Allow records an attempt for key and reports whether it is within the limit; when it is not, it
@@ -84,23 +113,23 @@ func (l *RateLimiter) Allow(key string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	kept := l.hits[key][:0]
-	for _, t := range l.hits[key] {
-		if now.Sub(t) < l.window {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= l.max {
+	if existing, ok := l.hits[key]; ok {
+		kept, allowed, wait := l.allowSlice(existing, now)
 		l.hits[key] = kept
-		return false, l.window - now.Sub(kept[0])
+		return allowed, wait
 	}
-	l.hits[key] = append(kept, now)
-	if len(l.hits) > 10000 { // bound memory under a spray from many addresses
-		for k, v := range l.hits {
-			if len(v) == 0 || now.Sub(v[len(v)-1]) >= l.window {
-				delete(l.hits, k)
-			}
+	if len(l.hits) >= localRateLimiterMaxKeys {
+		if l.lastPrune.IsZero() || now.Sub(l.lastPrune) >= localRateLimiterPruneInterval {
+			l.pruneExpiredLocked(now)
+		}
+		if len(l.hits) >= localRateLimiterMaxKeys {
+			// Capacity reached with all active keys: apply a bounded overflow bucket so new addresses
+			// neither grow memory without bound nor receive unlimited attempts.
+			kept, allowed, wait := l.allowSlice(l.overflow, now)
+			l.overflow = kept
+			return allowed, wait
 		}
 	}
+	l.hits[key] = []time.Time{now}
 	return true, 0
 }

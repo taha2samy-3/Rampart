@@ -67,8 +67,9 @@ func newFedOIDC(t *testing.T, o fedOIDCOpts) *fedOIDC {
 	logs := &bytes.Buffer{}
 	deps := auth.HandlerDeps{
 		Sessions: sm, Identity: st, Tenants: st, IdPs: st, Authn: authn,
-		Policy:    auth.RolePolicy{DefaultRole: auth.RoleViewer},
-		PublicURL: "https://rampart.test", SAMLReplay: &memReplay{}, Audit: st,
+		IdPHTTPClient: f.srv.Client(),
+		Policy:        auth.RolePolicy{DefaultRole: auth.RoleViewer},
+		PublicURL:     "https://rampart.test", SAMLReplay: &memReplay{}, Audit: st,
 		Logger: slog.New(slog.NewTextHandler(logs, nil)),
 	}
 	if !o.noRevoker {

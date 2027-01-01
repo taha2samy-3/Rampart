@@ -95,13 +95,14 @@ func (idp *IdentityProvider) ApproveDomain(name string, now time.Time) error {
 	if clean == "" || !listsDomain(idp.Spec.Login.EmailDomains, clean) {
 		return fmt.Errorf("identity provider %q does not list the domain %q in login.emailDomains", idp.Name, name)
 	}
+	fp := idp.TrustFingerprint()
 	for i := range idp.Status.Domains {
 		if normalDomain(idp.Status.Domains[i].Domain) == clean {
-			idp.Status.Domains[i].Approved, idp.Status.Domains[i].VerifiedAt = true, &now
+			idp.Status.Domains[i].Approved, idp.Status.Domains[i].TrustFingerprint, idp.Status.Domains[i].VerifiedAt = true, fp, &now
 			return nil
 		}
 	}
-	idp.Status.Domains = append(idp.Status.Domains, DomainClaimStatus{Domain: clean, Approved: true, VerifiedAt: &now})
+	idp.Status.Domains = append(idp.Status.Domains, DomainClaimStatus{Domain: clean, Approved: true, TrustFingerprint: fp, VerifiedAt: &now})
 	return nil
 }
 

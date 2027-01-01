@@ -148,11 +148,17 @@ func (m *SessionManager) Principal(r *http.Request) (*SessionPrincipal, error) {
 	}
 	now := m.now().UTC()
 	s := p.Session
-	if now.After(s.ExpiresAt) || now.Sub(s.LastSeenAt) > shorter(m.cfg.Idle, s.Idle) {
+	idle := shorter(m.cfg.Idle, s.Idle)
+	// Skip redundant TouchSession writes within the coalesce interval, but enforce the configured idle timeout strictly.
+	coalesce := time.Minute
+	if idle <= coalesce {
+		coalesce = 0
+	}
+	if now.After(s.ExpiresAt) || now.Sub(s.LastSeenAt) > idle {
 		_ = m.store.DeleteSession(r.Context(), s.TenantID, s.ID)
 		return nil, ErrUnauthorized
 	}
-	if now.Sub(s.LastSeenAt) > time.Minute { // a write per request would be wasteful
+	if coalesce == 0 || now.Sub(s.LastSeenAt) > coalesce { // a write per request would be wasteful
 		_ = m.store.TouchSession(r.Context(), s.TenantID, s.ID, now)
 	}
 	return p, nil
@@ -293,24 +299,24 @@ func (m *SessionManager) samlStateSameSite() http.SameSite {
 	return http.SameSiteLaxMode
 }
 
-// setSAMLLoginState stores the SAML login state, readable only by /auth/saml/ paths.
+// setSAMLLoginState stores the SAML login state. Path must be "/" because __Host- cookies require it (RFC 6265bis).
 func (m *SessionManager) setSAMLLoginState(w http.ResponseWriter, st loginState) error {
-	return m.setStateCookie(w, m.loginCookieName()+"_saml", "/auth/saml/", m.samlStateSameSite(), st)
+	return m.setStateCookie(w, m.loginCookieName()+"_saml", "/", m.samlStateSameSite(), st)
 }
 
 // takeSAMLLoginState reads, opens and clears the SAML login state. It is single use.
 func (m *SessionManager) takeSAMLLoginState(w http.ResponseWriter, r *http.Request) (loginState, error) {
-	return m.takeStateCookie(w, r, m.loginCookieName()+"_saml", "/auth/saml/", m.samlStateSameSite())
+	return m.takeStateCookie(w, r, m.loginCookieName()+"_saml", "/", m.samlStateSameSite())
 }
 
 // setSAMLLogoutState remembers Rampart's LogoutRequest until the IdP's LogoutResponse comes back (D199).
 func (m *SessionManager) setSAMLLogoutState(w http.ResponseWriter, st loginState) error {
-	return m.setStateCookie(w, m.loginCookieName()+"_slo", "/auth/saml/", m.samlStateSameSite(), st)
+	return m.setStateCookie(w, m.loginCookieName()+"_slo", "/", m.samlStateSameSite(), st)
 }
 
 // takeSAMLLogoutState reads, opens and clears the SAML logout state. It is single use.
 func (m *SessionManager) takeSAMLLogoutState(w http.ResponseWriter, r *http.Request) (loginState, error) {
-	return m.takeStateCookie(w, r, m.loginCookieName()+"_slo", "/auth/saml/", m.samlStateSameSite())
+	return m.takeStateCookie(w, r, m.loginCookieName()+"_slo", "/", m.samlStateSameSite())
 }
 
 func (m *SessionManager) setStateCookie(w http.ResponseWriter, name, path string, sameSite http.SameSite, st loginState) error {

@@ -99,6 +99,15 @@ var (
 		"upgrade":                 true,
 		"transfer-encoding":       true,
 	}
+	// Reject credential-like custom header names so opaque API keys cannot be stored or returned in plaintext.
+	credentialHeaderNames = map[string]bool{
+		"x-api-key": true, "api-key": true, "apikey": true,
+		"x-auth-token": true, "x-access-token": true, "private-token": true,
+		"x-gitlab-token": true, "x-goog-api-key": true, "x-webhook-secret": true,
+	}
+	safeWebhookHeaderNames = map[string]bool{
+		"content-type": true, "accept": true, "user-agent": true, "x-request-id": true,
+	}
 )
 
 // ConnectorType defines the kind of external system connected.
@@ -426,6 +435,11 @@ func (c *Connector) ValidateWithAllowlist(allowlist *PlatformSSRFAllowlist) erro
 			if !headerNameRegex.MatchString(k) {
 				return fmt.Errorf("%w: invalid header name %q", ErrConnectorInvalid, k)
 			}
+			if credentialHeaderNames[kLower] || strings.Contains(kLower, "api-key") || strings.Contains(kLower, "apikey") ||
+				strings.Contains(kLower, "auth") || strings.Contains(kLower, "token") || strings.Contains(kLower, "secret") ||
+				strings.Contains(kLower, "credential") || strings.Contains(kLower, "password") {
+				return fmt.Errorf("%w: header %q looks like a credential header (D69); use secretRef for authentication", ErrConnectorInvalid, k)
+			}
 			vLower := strings.ToLower(v)
 			if strings.Contains(vLower, "bearer ") || strings.Contains(vLower, "basic ") || strings.Contains(vLower, "token ") || strings.Contains(vLower, "apikey") || strings.Contains(vLower, "secret") {
 				return fmt.Errorf("%w: plaintext credentials or tokens in headers are prohibited; use secretRef", ErrConnectorInvalid)
@@ -456,7 +470,13 @@ func (c *Connector) ValidateWithAllowlist(allowlist *PlatformSSRFAllowlist) erro
 				return fmt.Errorf("%w: externalTracker.secrets.%s needs a secretRef name and key", ErrConnectorInvalid, name)
 			}
 		}
-		if (c.Spec.ExternalTracker.TwoWaySync || c.Direction() == DirectionBidirectional) && strings.TrimSpace(c.Spec.ExternalTracker.WebhookSecretRef.Name) == "" {
+		if c.Spec.Direction == DirectionOutbound && c.Spec.ExternalTracker.TwoWaySync {
+			return fmt.Errorf("%w: direction outbound contradicts externalTracker.twoWaySync=true", ErrConnectorInvalid)
+		}
+		if c.Spec.Direction == DirectionBidirectional && !c.Spec.ExternalTracker.TwoWaySync {
+			return fmt.Errorf("%w: direction bidirectional requires externalTracker.twoWaySync=true", ErrConnectorInvalid)
+		}
+		if c.Spec.ExternalTracker.TwoWaySync && strings.TrimSpace(c.Spec.ExternalTracker.WebhookSecretRef.Name) == "" {
 			return fmt.Errorf("%w: externalTracker.webhookSecretRef is required when twoWaySync is on: an unsigned webhook is never accepted", ErrConnectorInvalid)
 		}
 	default:
@@ -467,18 +487,57 @@ func (c *Connector) ValidateWithAllowlist(allowlist *PlatformSSRFAllowlist) erro
 		if c.Type != ConnectorTypeJira && c.Type != ConnectorTypeGitHub && c.Type != ConnectorTypeExternalTracker {
 			return fmt.Errorf("%w: ticketing policy only supported on tracker connectors (jira, github, externalTracker)", ErrConnectorInvalid)
 		}
-		if c.Spec.Ticketing.MaxPerHour < 0 {
-			return fmt.Errorf("%w: ticketing maxPerHour cannot be negative", ErrConnectorInvalid)
+		if err := validateTicketingPolicy(c.Spec.Ticketing); err != nil {
+			return fmt.Errorf("%w: %w", ErrConnectorInvalid, err)
 		}
 	}
 
 	return nil
 }
 
+// RedactWebhookHeaders returns a copy of headers with non-allowlisted header values masked as "(set)".
+func RedactWebhookHeaders(headers map[string]string) map[string]string {
+	if headers == nil {
+		return nil
+	}
+	out := make(map[string]string, len(headers))
+	for k, v := range headers {
+		if safeWebhookHeaderNames[strings.ToLower(strings.TrimSpace(k))] {
+			out[k] = v
+		} else {
+			out[k] = "(set)"
+		}
+	}
+	return out
+}
+
+// Redacted returns a shallow copy of the connector safe for tenant list responses, with custom
+// webhook header values masked.
+func (c Connector) Redacted() Connector {
+	if c.Spec.Webhook != nil && len(c.Spec.Webhook.Headers) > 0 {
+		wh := *c.Spec.Webhook
+		wh.Headers = RedactWebhookHeaders(wh.Headers)
+		c.Spec.Webhook = &wh
+	}
+	return c
+}
+
+// AllowsInboundWebhook reports the single effective inbound callback policy for a connector.
+// Contradictory stored configurations are refused (fail-closed) unless both direction and twoWaySync agree.
+func (c Connector) AllowsInboundWebhook() bool {
+	if c.ID == uuid.Nil || c.Type != ConnectorTypeExternalTracker || c.Spec.ExternalTracker == nil {
+		return false
+	}
+	if !c.Spec.ExternalTracker.TwoWaySync {
+		return false
+	}
+	return c.Direction() == DirectionBidirectional
+}
+
 // InboundWebhookPath is the path a connector receives callbacks on, or "" when it receives none: only a tracker with two-way sync is called
 // back (D78, D287).
 func InboundWebhookPath(c Connector) string {
-	if c.ID == uuid.Nil || c.Type != ConnectorTypeExternalTracker || c.Direction() != DirectionBidirectional {
+	if !c.AllowsInboundWebhook() {
 		return ""
 	}
 	return TrackerHookPath(c.ID.String())

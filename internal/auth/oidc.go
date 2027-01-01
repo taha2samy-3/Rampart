@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -24,9 +25,10 @@ type OIDCConfig struct {
 	Scopes               []string // default: openid profile email
 	GroupsClaim          string   // default: groups
 	RequireEmailVerified bool
-	EmailClaim           string   // default: email
-	NameClaim            string   // default: name
-	AcrValues            []string // authentication contexts to ask for; the ID token's acr must be one of them (D227)
+	EmailClaim           string       // default: email
+	NameClaim            string       // default: name
+	AcrValues            []string     // authentication contexts to ask for; the ID token's acr must be one of them (D227)
+	HTTPClient           *http.Client // optional outbound client; nil uses SSRF-guarded NewIdPHTTPClient
 }
 
 // Claims are the mapped identity attributes (doc 14 section 3).
@@ -43,16 +45,20 @@ type Claims struct {
 	IDToken string
 }
 
+const defaultOIDCHTTPTimeout = 15 * time.Second
+
 // OIDCClient is the OIDC relying party. Discovery is lazy and retried, so the platform can start
 // before its identity provider is reachable and login recovers without a restart.
 type OIDCClient struct {
 	cfg OIDCConfig
 
-	mu         sync.Mutex
-	oauth      *oauth2.Config
-	verifier   *oidc.IDTokenVerifier
-	provider   *oidc.Provider
-	endSession string // the discovery document's end_session_endpoint, "" when the provider has none
+	mu           sync.Mutex
+	discovering  bool
+	discoverDone chan struct{}
+	oauth        *oauth2.Config
+	verifier     *oidc.IDTokenVerifier
+	provider     *oidc.Provider
+	endSession   string // the discovery document's end_session_endpoint, "" when the provider has none
 }
 
 // NewOIDCClient applies defaults. It does not contact the issuer.
@@ -75,34 +81,112 @@ func NewOIDCClient(cfg OIDCConfig) *OIDCClient {
 // Issuer returns the configured issuer.
 func (c *OIDCClient) Issuer() string { return c.cfg.Issuer }
 
-func (c *OIDCClient) ready(ctx context.Context) (*oauth2.Config, *oidc.IDTokenVerifier, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.oauth != nil {
-		return c.oauth, c.verifier, nil
+func (c *OIDCClient) httpClient() *http.Client {
+	if c.cfg.HTTPClient != nil {
+		cl := withIdPRedirects(c.cfg.HTTPClient)
+		if cl.Timeout <= 0 {
+			cl.Timeout = defaultOIDCHTTPTimeout
+		}
+		return cl
 	}
-	p, err := oidc.NewProvider(ctx, c.cfg.Issuer)
-	if err != nil {
-		return nil, nil, fmt.Errorf("oidc discovery for %s: %w", c.cfg.Issuer, err)
+	return NewIdPHTTPClient(10*time.Second, nil, false)
+}
+
+func (c *OIDCClient) clientCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	cl := c.httpClient()
+	var cancel context.CancelFunc = func() {}
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		ctx, cancel = context.WithTimeout(ctx, cl.Timeout)
 	}
-	c.oauth = &oauth2.Config{
-		ClientID: c.cfg.ClientID, ClientSecret: c.cfg.ClientSecret, Endpoint: p.Endpoint(),
-		RedirectURL: c.cfg.RedirectURL, Scopes: c.cfg.Scopes,
+	return oidc.ClientContext(ctx, cl), cancel
+}
+
+func (c *OIDCClient) ready(ctx context.Context) (*oauth2.Config, *oidc.IDTokenVerifier, *oidc.Provider, string, error) {
+	for {
+		c.mu.Lock()
+		if c.oauth != nil {
+			o, v, p, end := c.oauth, c.verifier, c.provider, c.endSession
+			c.mu.Unlock()
+			return o, v, p, end, nil
+		}
+		if c.discovering {
+			ch := c.discoverDone
+			c.mu.Unlock()
+			select {
+			case <-ch:
+				continue
+			case <-ctx.Done():
+				return nil, nil, nil, "", ctx.Err()
+			}
+		}
+		ch := make(chan struct{})
+		c.discovering = true
+		c.discoverDone = ch
+		c.mu.Unlock()
+
+		// Run discovery without holding c.mu; WithoutCancel keeps a single caller's disconnect from
+		// failing discovery for concurrent waiters, bounded by client timeout.
+		dctx, cancel := c.clientCtx(context.WithoutCancel(ctx))
+		p, err := oidc.NewProvider(dctx, c.cfg.Issuer)
+		cancel()
+
+		c.mu.Lock()
+		c.discovering = false
+		c.discoverDone = nil
+		if err != nil {
+			close(ch)
+			c.mu.Unlock()
+			return nil, nil, nil, "", fmt.Errorf("oidc discovery for %s: %w", c.cfg.Issuer, err)
+		}
+		c.oauth = &oauth2.Config{
+			ClientID: c.cfg.ClientID, ClientSecret: c.cfg.ClientSecret, Endpoint: p.Endpoint(),
+			RedirectURL: c.cfg.RedirectURL, Scopes: c.cfg.Scopes,
+		}
+		c.verifier = p.Verifier(&oidc.Config{ClientID: c.cfg.ClientID})
+		c.provider = p
+		var meta struct {
+			EndSession string `json:"end_session_endpoint"`
+		}
+		if p.Claims(&meta) == nil {
+			c.endSession = meta.EndSession
+		}
+		o, v, end := c.oauth, c.verifier, c.endSession
+		close(ch)
+		c.mu.Unlock()
+		return o, v, p, end, nil
 	}
-	c.verifier = p.Verifier(&oidc.Config{ClientID: c.cfg.ClientID})
-	c.provider = p
-	var meta struct {
-		EndSession string `json:"end_session_endpoint"`
+}
+
+func safeOAuthErrorCode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "invalid_request", "invalid_client", "invalid_grant", "unauthorized_client",
+		"unsupported_grant_type", "invalid_scope", "access_denied", "server_error",
+		"temporarily_unavailable":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "provider_error"
 	}
-	if p.Claims(&meta) == nil {
-		c.endSession = meta.EndSession
+}
+
+func sanitizeTokenExchangeError(err error) error {
+	var rErr *oauth2.RetrieveError
+	if errors.As(err, &rErr) {
+		status := 0
+		if rErr.Response != nil {
+			status = rErr.Response.StatusCode
+		}
+		code := safeOAuthErrorCode(rErr.ErrorCode)
+		if status > 0 {
+			return fmt.Errorf("code exchange: http %d (%s)", status, code)
+		}
+		return fmt.Errorf("code exchange: %s", code)
 	}
-	return c.oauth, c.verifier, nil
+	return fmt.Errorf("code exchange: %w", err)
 }
 
 // AuthCodeURL builds the authorization request with state, nonce and a PKCE S256 challenge.
 func (c *OIDCClient) AuthCodeURL(ctx context.Context, state, nonce, verifier string) (string, error) {
-	o, _, err := c.ready(ctx)
+	o, _, _, _, err := c.ready(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -116,13 +200,15 @@ func (c *OIDCClient) AuthCodeURL(ctx context.Context, state, nonce, verifier str
 // Exchange trades the code (with the PKCE verifier) and validates the ID token: signature against
 // the cached JWKS, iss, aud, exp and nonce (doc 14 section 2, step 3).
 func (c *OIDCClient) Exchange(ctx context.Context, code, verifier, wantNonce string) (*Claims, error) {
-	o, v, err := c.ready(ctx)
+	ctx, cancel := c.clientCtx(ctx)
+	defer cancel()
+	o, v, _, _, err := c.ready(ctx)
 	if err != nil {
 		return nil, err
 	}
 	tok, err := o.Exchange(ctx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		return nil, fmt.Errorf("code exchange: %w", err)
+		return nil, sanitizeTokenExchangeError(err)
 	}
 	raw, _ := tok.Extra("id_token").(string)
 	if raw == "" {
@@ -135,18 +221,23 @@ func (c *OIDCClient) Exchange(ctx context.Context, code, verifier, wantNonce str
 	if idt.Nonce != wantNonce {
 		return nil, errors.New("id token nonce mismatch")
 	}
+	if strings.TrimSpace(idt.Subject) == "" {
+		return nil, errors.New("id token has no subject")
+	}
 	var all map[string]any
 	if err := idt.Claims(&all); err != nil {
 		return nil, err
 	}
 	cl := &Claims{Issuer: idt.Issuer, Subject: idt.Subject}
-	cl.Email, _ = all[c.cfg.EmailClaim].(string)
+	emailRaw, hasEmail := all[c.cfg.EmailClaim]
+	emailStr, isEmailStr := emailRaw.(string)
+	cl.Email = emailStr
 	cl.EmailVerified, _ = all["email_verified"].(bool)
 	cl.Name, _ = all[c.cfg.NameClaim].(string)
 	cl.Groups = stringList(all[c.cfg.GroupsClaim])
 	cl.SessionID, _ = all["sid"].(string)
 	cl.IDToken = raw
-	if c.cfg.RequireEmailVerified && cl.Email != "" && !cl.EmailVerified {
+	if c.cfg.RequireEmailVerified && (!hasEmail || !isEmailStr || strings.TrimSpace(cl.Email) == "" || !cl.EmailVerified) {
 		return nil, ErrEmailUnverified
 	}
 	// acr_values is a wish the provider may ignore (OpenID Connect Core 1.0 section 3.1.2.1), so the answer is checked.
@@ -182,12 +273,10 @@ func stringList(v any) []string {
 // end_session_endpoint with id_token_hint, client_id and post_logout_redirect_uri. "" when the provider has no
 // end_session_endpoint, or discovery fails: logout then ends only Rampart's session.
 func (c *OIDCClient) EndSessionURL(ctx context.Context, idTokenHint, postLogoutRedirect string) string {
-	if _, _, err := c.ready(ctx); err != nil {
+	_, _, _, end, err := c.ready(ctx)
+	if err != nil {
 		return ""
 	}
-	c.mu.Lock()
-	end := c.endSession
-	c.mu.Unlock()
 	u, err := url.Parse(end)
 	if end == "" || err != nil || u.Scheme != "https" && !isLoopback(u.Hostname()) {
 		return ""
@@ -226,22 +315,28 @@ const logoutTokenMaxAge = 5 * time.Minute
 // iat, exp when present, a sub or a sid, the back-channel logout event, and no nonce (so an ID token is never taken
 // for a logout token). jti is required, for the caller's replay check.
 func (c *OIDCClient) VerifyLogoutToken(ctx context.Context, raw string, now time.Time) (*LogoutToken, error) {
-	if _, _, err := c.ready(ctx); err != nil {
+	ctx, cancel := c.clientCtx(ctx)
+	defer cancel()
+	_, _, p, _, err := c.ready(ctx)
+	if err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	p := c.provider
-	c.mu.Unlock()
 	// A logout token need not carry exp, which the ID token check requires: it is checked below when present.
 	v := p.Verifier(&oidc.Config{ClientID: c.cfg.ClientID, SkipExpiryCheck: true})
 	tok, err := v.Verify(ctx, raw)
 	if err != nil {
 		return nil, fmt.Errorf("logout token: %w", err)
 	}
+	var rawClaims map[string]json.RawMessage
+	if err := tok.Claims(&rawClaims); err != nil {
+		return nil, fmt.Errorf("logout token claims: %w", err)
+	}
+	if _, hasNonce := rawClaims["nonce"]; hasNonce {
+		return nil, errors.New("logout token: a nonce is present")
+	}
 	var cl struct {
 		SID    string                     `json:"sid"`
 		JTI    string                     `json:"jti"`
-		Nonce  *json.RawMessage           `json:"nonce"`
 		Events map[string]json.RawMessage `json:"events"`
 		IAT    *float64                   `json:"iat"`
 		EXP    *float64                   `json:"exp"`
@@ -253,9 +348,6 @@ func (c *OIDCClient) VerifyLogoutToken(ctx context.Context, raw string, now time
 	var evObj map[string]json.RawMessage
 	if !ok || json.Unmarshal(ev, &evObj) != nil || evObj == nil {
 		return nil, errors.New("logout token: no back-channel logout event")
-	}
-	if cl.Nonce != nil {
-		return nil, errors.New("logout token: a nonce is present")
 	}
 	if tok.Subject == "" && cl.SID == "" {
 		return nil, errors.New("logout token: neither sub nor sid")

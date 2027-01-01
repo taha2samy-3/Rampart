@@ -67,6 +67,14 @@ func (l *Limiter) Allow(key string, rate float64, burst int) (bool, time.Duratio
 
 	b, exists := l.buckets[key]
 	if !exists {
+		if len(l.buckets) >= l.maxBuckets {
+			l.pruneLocked(now)
+		}
+		// Hard cap: if every bucket is still active, reject new keys with a bounded retry wait instead of
+		// growing memory without bound (H19).
+		if len(l.buckets) >= l.maxBuckets {
+			return false, time.Second, int(r), 0
+		}
 		// New bucket starts full
 		b = &bucket{
 			tokens:    cap - 1, // consume 1 token immediately
@@ -75,9 +83,6 @@ func (l *Limiter) Allow(key string, rate float64, burst int) (bool, time.Duratio
 			capacity:  cap,
 		}
 		l.buckets[key] = b
-		if len(l.buckets) > l.maxBuckets {
-			l.pruneLocked(now)
-		}
 		return true, 0, int(r), int(math.Max(0, cap-1))
 	}
 

@@ -64,9 +64,10 @@ type TicketTrackerStore interface {
 	GetTicketTracker(ctx context.Context, tenantID uuid.UUID, namespace, name string) (*TicketTracker, error)
 }
 
-// TicketTrackerSecretStorageKey returns the secret_material key for a TicketTracker secret slot.
-func TicketTrackerSecretStorageKey(name, slot string) string {
-	return "ticket-tracker:" + name + ":" + slot
+// TicketTrackerSecretStorageKey returns the secret_material key for a TicketTracker secret slot, scoped by namespace
+// so identically named trackers in two namespaces of the same tenant never share credentials (H23).
+func TicketTrackerSecretStorageKey(namespace, name, slot string) string {
+	return "ticket-tracker:" + namespace + ":" + name + ":" + slot
 }
 
 // ParseTicketTrackerSpec validates a TicketTracker spec and normalizes trackerRef.scope.

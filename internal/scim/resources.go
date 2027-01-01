@@ -35,7 +35,7 @@ func readSelection(r *http.Request) selection {
 	return s
 }
 
-// shows says whether an attribute is in the answer. The part of an attribute (name.givenName) brings the whole of it.
+// shows says whether an attribute (or any of its subattributes) is in the answer.
 func (s selection) shows(name string) bool {
 	name = strings.ToLower(name)
 	if name == "id" || name == "schemas" { // always returned
@@ -47,10 +47,109 @@ func (s selection) shows(name string) bool {
 	return !slices.Contains(s.without, name)
 }
 
+func (s selection) showsSub(parent, sub string) bool {
+	parent = strings.ToLower(parent)
+	sub = strings.ToLower(sub)
+	full := parent + "." + sub
+	if s.asked {
+		if slices.Contains(s.only, parent) {
+			return true
+		}
+		return slices.Contains(s.only, full)
+	}
+	if slices.Contains(s.without, parent) {
+		return false
+	}
+	return !slices.Contains(s.without, full)
+}
+
+func (s selection) hasSubFilter(parent string) bool {
+	prefix := strings.ToLower(parent) + "."
+	if s.asked {
+		return slices.ContainsFunc(s.only, func(o string) bool { return strings.HasPrefix(o, prefix) }) &&
+			!slices.Contains(s.only, strings.ToLower(parent))
+	}
+	return slices.ContainsFunc(s.without, func(o string) bool { return strings.HasPrefix(o, prefix) })
+}
+
+func (s selection) projectObject(parent string, obj map[string]any) map[string]any {
+	out := make(map[string]any, len(obj))
+	for k, v := range obj {
+		if s.showsSub(parent, k) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 func (s selection) of(m map[string]any) map[string]any {
-	for k := range m {
+	for k, v := range m {
 		if !s.shows(k) {
 			delete(m, k)
+			continue
+		}
+		lk := strings.ToLower(k)
+		if !s.hasSubFilter(lk) {
+			continue
+		}
+		switch lk {
+		case "name":
+			if nm, ok := v.(domain.SCIMName); ok {
+				raw := map[string]any{}
+				if nm.Formatted != "" {
+					raw["formatted"] = nm.Formatted
+				}
+				if nm.FamilyName != "" {
+					raw["familyName"] = nm.FamilyName
+				}
+				if nm.GivenName != "" {
+					raw["givenName"] = nm.GivenName
+				}
+				proj := s.projectObject("name", raw)
+				if len(proj) == 0 {
+					delete(m, k)
+				} else {
+					m[k] = proj
+				}
+			}
+		case "emails":
+			if es, ok := v.([]domain.SCIMEmail); ok {
+				out := make([]map[string]any, 0, len(es))
+				for _, e := range es {
+					raw := map[string]any{}
+					if e.Value != "" {
+						raw["value"] = e.Value
+					}
+					if e.Type != "" {
+						raw["type"] = e.Type
+					}
+					if e.Primary {
+						raw["primary"] = e.Primary
+					}
+					if proj := s.projectObject("emails", raw); len(proj) > 0 {
+						out = append(out, proj)
+					}
+				}
+				if len(out) == 0 {
+					delete(m, k)
+				} else {
+					m[k] = out
+				}
+			}
+		case "members":
+			if ms, ok := v.([]map[string]any); ok {
+				out := make([]map[string]any, 0, len(ms))
+				for _, mem := range ms {
+					if proj := s.projectObject("members", mem); len(proj) > 0 {
+						out = append(out, proj)
+					}
+				}
+				if len(out) == 0 {
+					delete(m, k)
+				} else {
+					m[k] = out
+				}
+			}
 		}
 	}
 	return m
@@ -220,7 +319,7 @@ func (q groups) create(body map[string]any) (any, string, error) {
 	return q.show(*g), q.location("Group", g.ID), nil
 }
 
-func (q groups) change(id uuid.UUID, c domain.SCIMGroupChange) (any, error) {
+func (q groups) applyChange(id uuid.UUID, c domain.SCIMGroupChange) (*domain.SCIMGroup, error) {
 	g, changed, err := q.h.Store.UpdateSCIMGroup(q.Context(), q.conn, id, c)
 	if err != nil {
 		return nil, err
@@ -228,7 +327,7 @@ func (q groups) change(id uuid.UUID, c domain.SCIMGroupChange) (any, error) {
 	if changed {
 		q.audit("scim.group.update", id, map[string]any{"group": g.DisplayName, "members": len(g.Members)})
 	}
-	return q.show(*g), nil
+	return g, nil
 }
 
 func (q groups) replace(id uuid.UUID, body map[string]any) (any, error) {
@@ -236,7 +335,11 @@ func (q groups) replace(id uuid.UUID, body map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return q.change(id, c)
+	g, err := q.applyChange(id, c)
+	if err != nil {
+		return nil, err
+	}
+	return q.show(*g), nil
 }
 
 // patch answers without the group, which may have thousands of members, unless the provider asks for attributes.
@@ -245,11 +348,14 @@ func (q groups) patch(id uuid.UUID, ops []operation) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	out, err := q.change(id, c)
-	if q.pick.asked {
-		return http.StatusOK, out, err
+	g, err := q.applyChange(id, c)
+	if err != nil {
+		return 0, nil, err
 	}
-	return http.StatusNoContent, nil, err
+	if q.pick.asked {
+		return http.StatusOK, q.show(*g), nil
+	}
+	return http.StatusNoContent, nil, nil
 }
 
 func (q groups) remove(id uuid.UUID) error {

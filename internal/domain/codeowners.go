@@ -78,6 +78,12 @@ func ParseCodeowners(content string) *Codeowners {
 // Match returns the owners of a repository path: those of the last rule that matches, or none (also when that rule
 // has no owners). The path is relative to the repository root; a leading "/" or "./" is ignored.
 func (c *Codeowners) Match(path string) []string {
+	return c.MatchWithCache(path, nil)
+}
+
+// MatchWithCache evaluates rules in reverse order so the last matching rule wins on the first hit,
+// caching normalized path lookups when cache is non-nil.
+func (c *Codeowners) MatchWithCache(path string, cache map[string][]string) []string {
 	if c == nil {
 		return nil
 	}
@@ -85,11 +91,20 @@ func (c *Codeowners) Match(path string) []string {
 	if p == "" {
 		return nil
 	}
-	var owners []string
-	for _, r := range c.rules {
-		if r.re.MatchString(p) {
-			owners = r.Owners
+	if cache != nil {
+		if owners, ok := cache[p]; ok {
+			return owners
 		}
+	}
+	var owners []string
+	for i := len(c.rules) - 1; i >= 0; i-- {
+		if c.rules[i].re.MatchString(p) {
+			owners = c.rules[i].Owners
+			break
+		}
+	}
+	if cache != nil {
+		cache[p] = owners
 	}
 	return owners
 }

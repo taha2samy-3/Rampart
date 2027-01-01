@@ -292,8 +292,28 @@ func (a *Authenticator) RegisterToken(rawToken string, record *TokenRecord) {
 	_ = a.store.SaveToken(context.Background(), record)
 }
 
+type verifiedUserCtxKey struct{}
+
+// WithVerifiedUser attaches the already-verified request user (and nil error) to r's context so
+// downstream handlers and authorization checks avoid repeating token or session lookup.
+func WithVerifiedUser(r *http.Request, user *ContextUser) *http.Request {
+	if user == nil {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), verifiedUserCtxKey{}, user))
+}
+
+// VerifiedUserFromContext returns a user previously authenticated for this request by WithVerifiedUser.
+func VerifiedUserFromContext(ctx context.Context) *ContextUser {
+	u, _ := ctx.Value(verifiedUserCtxKey{}).(*ContextUser)
+	return u
+}
+
 // AuthenticateRequest inspects the HTTP request and returns the authenticated user if valid.
 func (a *Authenticator) AuthenticateRequest(r *http.Request) (*ContextUser, error) {
+	if u := VerifiedUserFromContext(r.Context()); u != nil {
+		return u, nil
+	}
 	token := extractToken(r)
 	if token == "" {
 		return a.authenticateSession(r)

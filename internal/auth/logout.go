@@ -347,28 +347,50 @@ func (h *Handlers) oidcBackchannelLogout(w http.ResponseWriter, r *http.Request)
 		fail(http.StatusBadRequest, "invalid_request", "the logout token is not valid")
 		return
 	}
-	// jti is single use (section 2.6, step 7). Kept for twice the window iat is accepted in.
-	sum := sha256.Sum256([]byte(lt.Issuer + "\x1f" + lt.JTI))
-	fresh, err := h.SAMLReplay.ConsumeSAMLAssertion(r.Context(), "oidc-logout:"+hex.EncodeToString(sum[:]),
-		lt.IssuedAt.Add(2*logoutTokenMaxAge))
-	if err != nil {
-		fail(http.StatusBadRequest, "invalid_request", "the logout token cannot be recorded")
-		return
-	}
-	if !fresh {
-		h.Logger.Warn("oidc logout token replayed", "idp", idp)
-		fail(http.StatusBadRequest, "invalid_request", "the logout token was already used")
-		return
-	}
 	var sessions []string
 	if lt.SessionID != "" {
 		sessions = []string{lt.SessionID}
 	}
-	n, err := h.Revoker.RevokeIdPSessions(r.Context(), idpObj.ID, lt.Subject, sessions)
-	if err != nil {
-		h.Logger.Error("oidc back-channel logout: revoke", "idp", idp, "err", err)
-		fail(http.StatusBadRequest, "invalid_request", "the sessions could not be ended")
-		return
+	// jti is single use (section 2.6, step 7). Kept for twice the window iat is accepted in.
+	sum := sha256.Sum256([]byte(lt.Issuer + "\x1f" + lt.JTI))
+	replayKey := "oidc-logout:" + hex.EncodeToString(sum[:])
+	expiresAt := lt.IssuedAt.Add(2 * logoutTokenMaxAge)
+	var (
+		fresh bool
+		n     int64
+	)
+	if atomic, ok := h.Revoker.(OIDCLogoutStore); ok {
+		fresh, n, err = atomic.RevokeOIDCBackchannelLogout(r.Context(), replayKey, expiresAt, idpObj.ID, lt.Subject, sessions)
+		if err != nil {
+			h.Logger.Error("oidc back-channel logout: atomic revoke", "idp", idp, "err", err)
+			fail(http.StatusInternalServerError, "server_error", "the sessions could not be ended")
+			return
+		}
+		if !fresh {
+			h.Logger.Warn("oidc logout token replayed", "idp", idp)
+			fail(http.StatusBadRequest, "invalid_request", "the logout token was already used")
+			return
+		}
+	} else {
+		fresh, err = h.SAMLReplay.ConsumeSAMLAssertion(r.Context(), replayKey, expiresAt)
+		if err != nil {
+			fail(http.StatusInternalServerError, "server_error", "the logout token cannot be recorded")
+			return
+		}
+		if !fresh {
+			h.Logger.Warn("oidc logout token replayed", "idp", idp)
+			fail(http.StatusBadRequest, "invalid_request", "the logout token was already used")
+			return
+		}
+		n, err = h.Revoker.RevokeIdPSessions(r.Context(), idpObj.ID, lt.Subject, sessions)
+		if err != nil {
+			if rel, ok := h.SAMLReplay.(samlReplayReleaser); ok {
+				_ = rel.ReleaseSAMLAssertion(r.Context(), replayKey)
+			}
+			h.Logger.Error("oidc back-channel logout: revoke", "idp", idp, "err", err)
+			fail(http.StatusInternalServerError, "server_error", "the sessions could not be ended")
+			return
+		}
 	}
 	h.Logger.Info("oidc back-channel logout", "idp", idp, "sessions", n)
 	h.auditIdPLogout(r, idpObj, "oidc_backchannel_logout", n)

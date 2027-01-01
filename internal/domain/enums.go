@@ -116,8 +116,9 @@ func (s FindingState) CanTransitionTo(next FindingState) error {
 		// From open, can transition to any triage state or fixed
 		valid = true
 	case StateUnderInvestigation:
-		// Under investigation can transition to affected, not_affected, risk_accepted, out_of_scope, duplicate, fixed
-		valid = true
+		// Under investigation can transition to affected, not_affected, risk_accepted, out_of_scope, duplicate, fixed (not back to open)
+		valid = (next == StateAffected || next == StateNotAffected || next == StateRiskAccepted ||
+			next == StateOutOfScope || next == StateDuplicate || next == StateFixed)
 	case StateAffected:
 		// Affected can be fixed, risk_accepted, or reopened for investigation
 		valid = (next == StateFixed || next == StateRiskAccepted || next == StateUnderInvestigation || next == StateNotAffected)

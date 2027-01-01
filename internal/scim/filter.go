@@ -175,6 +175,7 @@ func (s *scanner) emailCondition() (domain.SCIMCondition, error) {
 	}
 	c.Value = *m.value
 	if m.kind != nil {
+		c.HasEmailType = true
 		c.EmailType = *m.kind
 	}
 	return c, nil

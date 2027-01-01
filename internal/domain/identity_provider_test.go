@@ -143,11 +143,11 @@ func TestDomainClaimVerification(t *testing.T) {
 				EmailDomains: []string{"acme.com", "subsidiary.org"},
 			},
 		},
-		Status: domain.IdentityProviderStatus{
-			Domains: []domain.DomainClaimStatus{
-				{Domain: "acme.com", Approved: true},
-				{Domain: "subsidiary.org", Approved: false},
-			},
+	}
+	idp.Status = domain.IdentityProviderStatus{
+		Domains: []domain.DomainClaimStatus{
+			{Domain: "acme.com", Approved: true, TrustFingerprint: idp.TrustFingerprint()},
+			{Domain: "subsidiary.org", Approved: false},
 		},
 	}
 

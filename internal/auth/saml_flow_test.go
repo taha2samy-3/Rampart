@@ -278,8 +278,8 @@ func (e *samlEnv) startIn(t testing.TB, tenant string) (reqID, relay string, coo
 	}
 	for _, c := range rec.Result().Cookies() {
 		if strings.HasSuffix(c.Name, "_saml") {
-			if c.SameSite != http.SameSiteNoneMode || !c.Secure || !c.HttpOnly || c.Path != "/auth/saml/" {
-				t.Errorf("SAML state cookie must be HttpOnly, Secure, SameSite=None, Path=/auth/saml/: %+v", c)
+			if c.SameSite != http.SameSiteNoneMode || !c.Secure || !c.HttpOnly || c.Path != "/" {
+				t.Errorf("SAML state cookie must be HttpOnly, Secure, SameSite=None, Path=/: %+v", c)
 			}
 		}
 	}

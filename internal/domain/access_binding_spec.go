@@ -181,10 +181,24 @@ func ValidateBindingSubject(kind, idp, name string) error {
 
 var hierarchyScopeRe = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
 
+// CanonicalHierarchyPath returns the canonical stored form of a hierarchy path, applying the same
+// segment normalization used when HierarchyNode resources are persisted.
+func CanonicalHierarchyPath(path string) string {
+	parts := strings.Split(path, ".")
+	for i, part := range parts {
+		parts[i] = slugifySpec(part)
+	}
+	return strings.Join(parts, ".")
+}
+
 // ValidateHierarchyScope checks the path of a hierarchy node, such as fintech.payments.
+// Non-canonical spellings (for example dashed slugs when nodes store underscores) are rejected with the canonical form.
 func ValidateHierarchyScope(path string) error {
 	if len(path) > 1024 || !hierarchyScopeRe.MatchString(path) {
 		return fmt.Errorf("%q is not the path of a hierarchy node, such as fintech.payments", path)
+	}
+	if canonical := CanonicalHierarchyPath(path); canonical != "" && canonical != path {
+		return fmt.Errorf("hierarchy path %q is not canonical; use %q", path, canonical)
 	}
 	return nil
 }
@@ -215,7 +229,10 @@ func (c BindingCaller) Is(b *AccessBinding) bool {
 	case SubjectServiceAccount:
 		return c.Token && is(c.Subject)
 	case SubjectUser, "":
-		return is(c.Email) || is(c.Subject) || is(c.IdPSubject)
+		if b.ExactSubject {
+			return b.Subject != "" && c.IdPSubject != "" && c.IdPSubject == b.Subject
+		}
+		return is(c.Email) || is(c.Subject) || (b.Subject != "" && c.IdPSubject != "" && c.IdPSubject == b.Subject)
 	}
 	return false
 }
@@ -282,6 +299,7 @@ func GrantsOf(stored []StoredAccessBinding, tenantSlug string, app func(slug str
 			for _, p := range places {
 				b := p
 				b.Subject, b.SubjectKind, b.IdP, b.Role = s.ID(), strings.ToLower(s.Kind), s.IdP, role
+				b.ExactSubject = b.SubjectKind == SubjectUser && s.Subject != ""
 				key, _ := json.Marshal([]string{r.Origin, resource, b.SubjectKind, b.IdP, b.Subject, b.HierarchyPath, p.CreatedBy})
 				b.ID = uuid.NewSHA1(bindingNamespace, key)
 				b.ManagedBy, b.Resource, b.CreatedBy, b.CreatedAt = ManagedByResource, resource, "resource:"+resource, r.UpdatedAt

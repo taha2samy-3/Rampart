@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -122,6 +123,31 @@ type Workload struct {
 	APIVersion string `json:"apiVersion"`
 	Kind       string `json:"kind"`
 	Name       string `json:"name"`
+}
+
+// APIGroup returns the Kubernetes API group extracted from APIVersion, excluding the version.
+// Core resources ("" or "v1") return "core"; synthetic cluster workloads (empty APIVersion and Namespace)
+// return "core" as well.
+func (w Workload) APIGroup() string {
+	group, _, found := strings.Cut(w.APIVersion, "/")
+	if !found {
+		return "core"
+	}
+	if group == "" {
+		return "core"
+	}
+	return group
+}
+
+// GroupKey is the group-aware canonical workload identity:
+// cluster/namespace/apiGroup/Kind/name (or cluster/apiGroup/Kind/name when Namespace is empty).
+// Callers migrating off Key() must reconcile existing assets and collector state before switching.
+func (w Workload) GroupKey() string {
+	grp := w.APIGroup()
+	if w.Namespace == "" {
+		return w.Cluster + "/" + grp + "/" + w.Kind + "/" + w.Name
+	}
+	return w.Cluster + "/" + w.Namespace + "/" + grp + "/" + w.Kind + "/" + w.Name
 }
 
 // Key is cluster/namespace/Kind/name, or cluster/Kind/name for an object of the cluster.

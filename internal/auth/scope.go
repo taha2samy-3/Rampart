@@ -2,12 +2,18 @@ package auth
 
 import (
 	"context"
+	"log/slog"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 
 	"rampart/internal/domain"
+	"rampart/internal/telemetry"
 )
+
+var lastBindingErrLog atomic.Int64
 
 // Permissions is what the role of the caller allows (D234).
 func (r Role) Permissions() domain.Permissions { return domain.PermissionsOfRole(string(r)) }
@@ -102,6 +108,12 @@ func LoadScope(ctx context.Context, st any, user *ContextUser, appPath func(uuid
 	}
 	list, err := bs.BindingsFor(ctx, user.TenantID, user.BindingCaller())
 	if err != nil {
+		now := time.Now().UnixNano()
+		prev := lastBindingErrLog.Load()
+		if now-prev >= int64(10*time.Second) && lastBindingErrLog.CompareAndSwap(prev, now) {
+			slog.WarnContext(ctx, "access bindings lookup failed; falling back to tenant role",
+				"tenant", user.TenantID, "request_id", telemetry.RequestID(ctx), "err", err)
+		}
 		return sc
 	}
 	for _, b := range list {

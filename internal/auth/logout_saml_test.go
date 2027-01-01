@@ -370,7 +370,7 @@ func TestSAMLLogoutSendsASignedRequestAndTakesTheAnswer(t *testing.T) {
 	var state []*http.Cookie
 	for _, ck := range rec.Result().Cookies() {
 		if strings.HasSuffix(ck.Name, "_slo") {
-			if ck.Path != "/auth/saml/" || !ck.HttpOnly || !ck.Secure || ck.SameSite != http.SameSiteNoneMode {
+			if ck.Path != "/" || !ck.HttpOnly || !ck.Secure || ck.SameSite != http.SameSiteNoneMode {
 				t.Errorf("logout state cookie: %+v", ck)
 			}
 			state = append(state, ck)

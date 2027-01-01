@@ -92,6 +92,7 @@ func truth(field string, v any) (bool, error) {
 }
 
 // object reads a JSON object. Names of attributes are not case sensitive (RFC 7643 section 2.1), so they are lowered.
+// Duplicate logical keys after case folding are rejected instead of resolving arbitrarily by map iteration order.
 func object(field string, v any) (map[string]any, error) {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -99,7 +100,11 @@ func object(field string, v any) (map[string]any, error) {
 	}
 	out := make(map[string]any, len(m))
 	for k, v := range m {
-		out[strings.ToLower(k)] = v
+		lk := strings.ToLower(k)
+		if _, dup := out[lk]; dup {
+			return nil, bad(invalidSyntax, "%s: duplicate attribute %q", field, k)
+		}
+		out[lk] = v
 	}
 	return out, nil
 }

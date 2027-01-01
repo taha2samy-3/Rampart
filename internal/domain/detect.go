@@ -72,7 +72,8 @@ func (d DetectSpec) Score(head []byte, filename, contentType string) int {
 		lowerCT := strings.ToLower(contentType)
 		for _, pattern := range d.ContentTypes {
 			lp := strings.ToLower(pattern)
-			if ok, _ := filepath.Match(lp, lowerCT); ok || strings.Contains(lowerCT, strings.Trim(lp, "*")) {
+			needle := strings.Trim(lp, "*")
+			if ok, _ := filepath.Match(lp, lowerCT); ok || (needle != "" && strings.Contains(lowerCT, needle)) {
 				score += 50
 				break
 			}
@@ -118,16 +119,111 @@ func (r DetectRule) matches(head string) bool {
 	return true
 }
 
+// jsonHasKeys lexically scans a possibly truncated JSON document head and reports whether every
+// key in want appears as an object key (never matching string values).
+func jsonHasKeys(head string, want []string) bool {
+	if len(want) == 0 {
+		return false
+	}
+	need := make(map[string]struct{}, len(want))
+	for _, k := range want {
+		need[k] = struct{}{}
+	}
+	type frame struct {
+		isObj     bool
+		expectKey bool
+	}
+	var stack []frame
+	n := len(head)
+	for i := 0; i < n; {
+		b := head[i]
+		switch b {
+		case ' ', '\t', '\r', '\n':
+			i++
+		case '{':
+			if len(stack) > 0 && stack[len(stack)-1].isObj {
+				stack[len(stack)-1].expectKey = false
+			}
+			stack = append(stack, frame{isObj: true, expectKey: true})
+			i++
+		case '[':
+			if len(stack) > 0 && stack[len(stack)-1].isObj {
+				stack[len(stack)-1].expectKey = false
+			}
+			stack = append(stack, frame{isObj: false})
+			i++
+		case '}':
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+			i++
+		case ']':
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+			i++
+		case ',':
+			if len(stack) > 0 && stack[len(stack)-1].isObj {
+				stack[len(stack)-1].expectKey = true
+			}
+			i++
+		case ':':
+			if len(stack) > 0 && stack[len(stack)-1].isObj {
+				stack[len(stack)-1].expectKey = false
+			}
+			i++
+		case '"':
+			start := i + 1
+			i = start
+			escaped := false
+			closed := false
+			for i < n {
+				c := head[i]
+				if escaped {
+					escaped = false
+					i++
+					continue
+				}
+				if c == '\\' {
+					escaped = true
+					i++
+					continue
+				}
+				if c == '"' {
+					closed = true
+					break
+				}
+				i++
+			}
+			if !closed {
+				return len(need) == 0
+			}
+			raw := head[start:i]
+			i++ // skip closing quote
+			if len(stack) > 0 && stack[len(stack)-1].isObj && stack[len(stack)-1].expectKey {
+				// Confirm ':' follows (ignoring whitespace) before counting it as an object key.
+				j := i
+				for j < n && (head[j] == ' ' || head[j] == '\t' || head[j] == '\r' || head[j] == '\n') {
+					j++
+				}
+				if j < n && head[j] == ':' {
+					stack[len(stack)-1].expectKey = false
+					delete(need, raw)
+					if len(need) == 0 {
+						return true
+					}
+				}
+			}
+		default:
+			i++
+		}
+	}
+	return len(need) == 0
+}
+
 func (p DetectProbe) matches(head string) bool {
 	if len(p.JSONHasKeys) > 0 {
-		all := true
-		for _, k := range p.JSONHasKeys {
-			if !strings.Contains(head, `"`+k+`"`) {
-				all = false
-				break
-			}
-		}
-		if all {
+		if jsonHasKeys(head, p.JSONHasKeys) {
 			return true
 		}
 	}

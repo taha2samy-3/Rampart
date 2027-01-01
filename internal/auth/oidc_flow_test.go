@@ -44,7 +44,7 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 	}
 	f := &fakeIdP{key: key, claims: map[string]any{"sub": "u-1", "email": "alice@example.com", "email_verified": true, "name": "Alice", "groups": []string{"devs"}}}
 	mux := http.NewServeMux()
-	f.srv = httptest.NewServer(mux)
+	f.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(f.srv.Close)
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		doc := map[string]any{
@@ -105,8 +105,9 @@ func newEnvWith(t *testing.T, policy auth.RolePolicy, change func(*auth.HandlerD
 	authn := auth.NewAuthenticatorWithStore(st)
 	authn.SetSessions(sm)
 	deps := auth.HandlerDeps{
-		OIDC:     auth.NewOIDCClient(auth.OIDCConfig{Issuer: idp.srv.URL, ClientID: "rampart", ClientSecret: "s", RedirectURL: "http://rampart.test/auth/oidc/default/callback", RequireEmailVerified: true}),
-		Sessions: sm, Identity: st, Tenants: st, IdPs: st, Authn: authn, Policy: policy, Version: "9.9.9",
+		OIDC:          auth.NewOIDCClient(auth.OIDCConfig{Issuer: idp.srv.URL, ClientID: "rampart", ClientSecret: "s", RedirectURL: "http://rampart.test/auth/oidc/default/callback", RequireEmailVerified: true, HTTPClient: idp.srv.Client()}),
+		IdPHTTPClient: idp.srv.Client(),
+		Sessions:      sm, Identity: st, Tenants: st, IdPs: st, Authn: authn, Policy: policy, Version: "9.9.9",
 	}
 	change(&deps)
 	h := auth.NewHandlers(deps)

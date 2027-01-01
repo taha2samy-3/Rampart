@@ -50,7 +50,7 @@ func TestFilter(t *testing.T) {
 		`active eq "False"`:                                            {{Attribute: "active"}},
 		`emails eq "a@b"`:                                              {{Attribute: "emails", Value: "a@b"}},
 		`emails.value eq "a@b"`:                                        {{Attribute: "emails", Value: "a@b"}},
-		`emails[type eq "work" and value eq "a@b"]`:                    {{Attribute: "emails", EmailType: "work", Value: "a@b"}},
+		`emails[type eq "work" and value eq "a@b"]`:                    {{Attribute: "emails", HasEmailType: true, EmailType: "work", Value: "a@b"}},
 		`emails[value eq "a@b"] and userName eq "and eq \" ] or"`:      {{Attribute: "emails", Value: "a@b"}, {Attribute: "username", Value: `and eq " ] or`}},
 		`  displayName   eq   "Ops team"  `:                            {{Attribute: "displayname", Value: "Ops team"}},
 	} {

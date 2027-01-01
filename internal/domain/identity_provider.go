@@ -1,7 +1,12 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -102,10 +107,11 @@ type IdPSessionConfig struct {
 
 // DomainClaimStatus records the verification status of a corporate email domain (docs/16 D27).
 type DomainClaimStatus struct {
-	Domain     string     `json:"domain"`
-	Approved   bool       `json:"approved"`
-	Token      string     `json:"token,omitempty"`
-	VerifiedAt *time.Time `json:"verifiedAt,omitempty"`
+	Domain           string     `json:"domain"`
+	Approved         bool       `json:"approved"`
+	Token            string     `json:"token,omitempty"`
+	TrustFingerprint string     `json:"trustFingerprint,omitempty"`
+	VerifiedAt       *time.Time `json:"verifiedAt,omitempty"`
 }
 
 // IdPCondition represents the state of an identity provider at a point in time.
@@ -157,15 +163,39 @@ type IdentityProvider struct {
 	Secrets *IdPSecrets `json:"-"`
 }
 
+func validateIdPURL(field, raw string, requireHTTPS bool) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return fmt.Errorf("identity provider: %s is not a valid URL: %w", field, err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return fmt.Errorf("identity provider: %s must use http or https", field)
+	}
+	if requireHTTPS && scheme != "https" {
+		return fmt.Errorf("identity provider: %s must use https for tenant identity providers", field)
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return fmt.Errorf("identity provider: %s must include a host", field)
+	}
+	if u.User != nil {
+		return fmt.Errorf("identity provider: %s must not embed credentials", field)
+	}
+	return nil
+}
+
 // Validate checks spec validity.
 func (idp *IdentityProvider) Validate() error {
-	t := strings.ToLower(string(idp.Type))
-	if t != string(IdPOIDC) && t != string(IdPSAML) {
+	if idp.Type != IdPOIDC && idp.Type != IdPSAML {
 		return ErrInvalidIdPType
 	}
-	if t == string(IdPOIDC) {
+	requireHTTPS := idp.TenantID != nil
+	if idp.Type == IdPOIDC {
 		if idp.Spec.OIDC == nil || strings.TrimSpace(idp.Spec.OIDC.Issuer) == "" {
 			return ErrMissingIssuer
+		}
+		if err := validateIdPURL("oidc.issuer", idp.Spec.OIDC.Issuer, requireHTTPS); err != nil {
+			return err
 		}
 		if strings.TrimSpace(idp.Spec.OIDC.ClientID) == "" {
 			return ErrMissingClientID
@@ -174,16 +204,57 @@ func (idp *IdentityProvider) Validate() error {
 			return ErrPKCEMethod
 		}
 	}
-	if t == string(IdPSAML) {
+	if idp.Type == IdPSAML {
 		c := idp.Spec.SAML
 		if c == nil || (strings.TrimSpace(c.MetadataURL) == "") == (strings.TrimSpace(c.MetadataXML) == "") {
 			return ErrSAMLMetadata
+		}
+		if strings.TrimSpace(c.MetadataURL) != "" {
+			if err := validateIdPURL("saml.metadataURL", c.MetadataURL, requireHTTPS); err != nil {
+				return err
+			}
 		}
 		if c.AllowIdPInitiated {
 			return ErrSAMLIdPInitiated
 		}
 	}
 	return idp.Spec.validateSignIn()
+}
+
+// TrustFingerprint returns a SHA-256 hash of the fields that define who authenticates users for this provider.
+// Domain approvals are bound to this fingerprint so changing issuer, clientId, or SAML trust settings invalidates
+// prior platform approvals (H53).
+func (idp *IdentityProvider) TrustFingerprint() string {
+	type fpInput struct {
+		Type             string        `json:"type"`
+		Issuer           string        `json:"issuer,omitempty"`
+		ClientID         string        `json:"clientId,omitempty"`
+		ClientSecretRef  *SecretKeyRef `json:"clientSecretRef,omitempty"`
+		MetadataURL      string        `json:"metadataURL,omitempty"`
+		MetadataXMLHash  string        `json:"metadataXMLHash,omitempty"`
+		EntityID         string        `json:"entityID,omitempty"`
+		SPKeyPairRefName string        `json:"spKeyPairRefName,omitempty"`
+	}
+	in := fpInput{Type: strings.ToLower(string(idp.Type))}
+	if idp.Spec.OIDC != nil && strings.ToLower(string(idp.Type)) == string(IdPOIDC) {
+		in.Issuer = strings.TrimSpace(idp.Spec.OIDC.Issuer)
+		in.ClientID = strings.TrimSpace(idp.Spec.OIDC.ClientID)
+		in.ClientSecretRef = idp.Spec.OIDC.ClientSecretRef
+	}
+	if idp.Spec.SAML != nil && strings.ToLower(string(idp.Type)) == string(IdPSAML) {
+		in.MetadataURL = strings.TrimSpace(idp.Spec.SAML.MetadataURL)
+		if xml := strings.TrimSpace(idp.Spec.SAML.MetadataXML); xml != "" {
+			s := sha256.Sum256([]byte(xml))
+			in.MetadataXMLHash = hex.EncodeToString(s[:])
+		}
+		in.EntityID = strings.TrimSpace(idp.Spec.SAML.EntityID)
+		if idp.Spec.SAML.SPKeyPairRef != nil {
+			in.SPKeyPairRefName = strings.TrimSpace(idp.Spec.SAML.SPKeyPairRef.Name)
+		}
+	}
+	b, _ := json.Marshal(in)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 // IsTenantAllowed checks if a tenant slug is permitted by a ClusterIdentityProvider (docs/16 D27).
@@ -224,9 +295,10 @@ func (idp *IdentityProvider) IsDomainApproved(emailOrDomain string) bool {
 	if idp.TenantID == nil {
 		return true // the platform admin wrote the ClusterIdentityProvider: nobody else has to approve its domains (D227)
 	}
-	// Must be in status.domains with approved == true (D27)
+	// Must be in status.domains with approved == true and a matching trust fingerprint (D27, H53).
+	wantFP := idp.TrustFingerprint()
 	for _, d := range idp.Status.Domains {
-		if normalDomain(d.Domain) == clean && d.Approved {
+		if normalDomain(d.Domain) == clean && d.Approved && d.TrustFingerprint != "" && d.TrustFingerprint == wantFP {
 			return true
 		}
 	}

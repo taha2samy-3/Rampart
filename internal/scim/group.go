@@ -2,6 +2,7 @@ package scim
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -10,8 +11,10 @@ import (
 
 // readMembers reads the ids of members: [{"value": id}], or one of them alone.
 func readMembers(v any) ([]uuid.UUID, error) {
-	out := []uuid.UUID{}
-	for _, one := range list(v) {
+	items := list(v)
+	out := make([]uuid.UUID, 0, len(items))
+	seen := make(map[uuid.UUID]struct{}, len(items))
+	for _, one := range items {
 		if s, ok := one.(string); ok {
 			one = map[string]any{"value": s}
 		}
@@ -24,7 +27,8 @@ func readMembers(v any) ([]uuid.UUID, error) {
 		if err != nil {
 			return nil, bad(invalidValue, "members: %q is not the id of a user", s)
 		}
-		if !slices.Contains(out, id) {
+		if _, dup := seen[id]; !dup {
+			seen[id] = struct{}{}
 			out = append(out, id)
 		}
 	}
@@ -32,28 +36,57 @@ func readMembers(v any) ([]uuid.UUID, error) {
 }
 
 // groupChange collects what the operations of a request come to.
-type groupChange struct{ domain.SCIMGroupChange }
-
-func without(ids, gone []uuid.UUID) []uuid.UUID {
-	drop := make(map[uuid.UUID]bool, len(gone))
-	for _, id := range gone {
-		drop[id] = true
-	}
-	return slices.DeleteFunc(ids, func(id uuid.UUID) bool { return drop[id] })
+type groupChange struct {
+	domain.SCIMGroupChange
+	addSet    map[uuid.UUID]struct{}
+	removeSet map[uuid.UUID]struct{}
 }
 
 func (g *groupChange) replace(ids []uuid.UUID) {
 	g.Replace, g.Members, g.Add, g.Remove = true, ids, nil, nil
+	g.addSet, g.removeSet = nil, nil
 }
 
 func (g *groupChange) add(ids []uuid.UUID) {
-	g.Remove = without(g.Remove, ids)
-	g.Add = append(without(g.Add, ids), ids...)
+	if g.addSet == nil {
+		g.addSet = make(map[uuid.UUID]struct{}, len(ids))
+	}
+	for _, id := range ids {
+		if g.removeSet != nil {
+			delete(g.removeSet, id)
+		}
+		if _, ok := g.addSet[id]; !ok {
+			g.addSet[id] = struct{}{}
+			g.Add = append(g.Add, id)
+		}
+	}
+	if g.removeSet != nil {
+		g.Remove = slices.DeleteFunc(g.Remove, func(id uuid.UUID) bool {
+			_, stillRemoved := g.removeSet[id]
+			return !stillRemoved
+		})
+	}
 }
 
 func (g *groupChange) remove(ids []uuid.UUID) {
-	g.Add = without(g.Add, ids)
-	g.Remove = append(without(g.Remove, ids), ids...)
+	if g.removeSet == nil {
+		g.removeSet = make(map[uuid.UUID]struct{}, len(ids))
+	}
+	for _, id := range ids {
+		if g.addSet != nil {
+			delete(g.addSet, id)
+		}
+		if _, ok := g.removeSet[id]; !ok {
+			g.removeSet[id] = struct{}{}
+			g.Remove = append(g.Remove, id)
+		}
+	}
+	if g.addSet != nil {
+		g.Add = slices.DeleteFunc(g.Add, func(id uuid.UUID) bool {
+			_, stillAdded := g.addSet[id]
+			return !stillAdded
+		})
+	}
 }
 
 func (g *groupChange) set(t target, v any, add bool) error {
@@ -94,7 +127,13 @@ func (g *groupChange) set(t target, v any, add bool) error {
 }
 
 func (g *groupChange) setAll(attrs map[string]any, add bool) error {
-	for k, v := range attrs {
+	keys := make([]string, 0, len(attrs))
+	for k := range attrs {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	seen := make(map[string]struct{}, len(keys))
+	for _, k := range keys {
 		t, ok, err := readPath(k, schemaGroup)
 		if err != nil {
 			return err
@@ -102,7 +141,17 @@ func (g *groupChange) setAll(attrs map[string]any, add bool) error {
 		if !ok || t.attr == "id" || t.attr == "schemas" || t.attr == "meta" { // Okta sends the id with a new name
 			continue
 		}
-		if err := g.set(t, v, add); err != nil {
+		logical := t.attr
+		if t.part != "" {
+			logical += "." + t.part
+		}
+		if t.filter == nil {
+			if _, dup := seen[logical]; dup {
+				return bad(invalidSyntax, "duplicate attribute %q", logical)
+			}
+			seen[logical] = struct{}{}
+		}
+		if err := g.set(t, attrs[k], add); err != nil {
 			return err
 		}
 	}
@@ -116,7 +165,9 @@ func wholeGroup(body map[string]any) (domain.SCIMGroupChange, error) {
 		return g.SCIMGroupChange, err
 	}
 	if _, ok := body["displayname"]; !ok {
-		return g.SCIMGroupChange, bad(invalidValue, "displayName: it is required")
+		if _, okQual := body[strings.ToLower(schemaGroup)+":displayname"]; !okQual {
+			return g.SCIMGroupChange, bad(invalidValue, "displayName: it is required")
+		}
 	}
 	err := g.setAll(body, false)
 	return g.SCIMGroupChange, err

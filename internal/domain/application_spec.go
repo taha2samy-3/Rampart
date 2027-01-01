@@ -245,7 +245,7 @@ var complianceScopeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9:._-]{0,63}$`)
 // ToApplication validates the spec and builds the application it describes. Unknown values are refused, not
 // dropped, so a typo in a resource shows as Ready=False instead of a silently lower score.
 func (s ApplicationSpec) ToApplication(id, tenantID uuid.UUID, slug string) (Application, error) {
-	crit := strings.ToLower(s.BusinessCriticality)
+	crit := strings.ToLower(strings.TrimSpace(s.BusinessCriticality))
 	switch crit {
 	case "":
 		crit = "medium"
@@ -309,9 +309,12 @@ func (s ApplicationSpec) ToApplication(id, tenantID uuid.UUID, slug string) (App
 			return Application{}, err
 		}
 	}
-	lifecycle := s.Lifecycle
-	if lifecycle == "" {
-		lifecycle = "production"
+	lifecycle := "production"
+	if strings.TrimSpace(s.Lifecycle) != "" {
+		lifecycle, err = NormalizeLifecycle(s.Lifecycle)
+		if err != nil {
+			return Application{}, err
+		}
 	}
 	name := s.DisplayName
 	if name == "" {

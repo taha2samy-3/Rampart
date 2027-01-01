@@ -69,8 +69,12 @@ type HandlerDeps struct {
 	PublicURL string
 	// SAMLReplay records accepted SAML assertion ids (docs/14 section 5); without it SAML sign-in is refused.
 	SAMLReplay SAMLReplayStore
-	// MetadataClient fetches SAML IdP metadata by URL; nil uses a client with a 10 s timeout.
+	// MetadataClient fetches SAML IdP metadata by URL; nil uses SSRF-guarded NewIdPHTTPClient.
 	MetadataClient *http.Client
+	// IdPHTTPClient overrides outbound HTTP for OIDC IdP clients (tests/private deployments); nil uses SSRF-guarded NewIdPHTTPClient.
+	IdPHTTPClient *http.Client
+	// IdPSSRFAllowlist permits platform-approved private/on-prem IdP destinations (never metadata/link-local/unspecified).
+	IdPSSRFAllowlist *domain.PlatformSSRFAllowlist
 	// OpenIdPSecrets opens the secrets the operator sealed for an identity provider (D198). Without it, a provider
 	// with sealed secrets cannot be used.
 	OpenIdPSecrets IdPSecretOpener
@@ -141,6 +145,10 @@ func (h *Handlers) getOrInitOIDCClient(idpObj *domain.IdentityProvider, redirect
 		h.oidcMu.RUnlock()
 
 		groupsClaim := idpObj.Spec.OIDC.Claims.Groups
+		oidcHTTP := h.IdPHTTPClient
+		if oidcHTTP == nil {
+			oidcHTTP = NewIdPHTTPClient(10*time.Second, h.IdPSSRFAllowlist, false)
+		}
 		newClient := NewOIDCClient(OIDCConfig{
 			Issuer:               idpObj.Spec.OIDC.Issuer,
 			ClientID:             idpObj.Spec.OIDC.ClientID,
@@ -152,6 +160,7 @@ func (h *Handlers) getOrInitOIDCClient(idpObj *domain.IdentityProvider, redirect
 			EmailClaim:           idpObj.Spec.OIDC.Claims.Email,
 			NameClaim:            idpObj.Spec.OIDC.Claims.Name,
 			AcrValues:            idpObj.Spec.OIDC.AcrValues,
+			HTTPClient:           oidcHTTP,
 		})
 
 		h.oidcMu.Lock()
@@ -430,7 +439,7 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 
 	claims, err := oidcClient.Exchange(r.Context(), q.Get("code"), st.Verifier, st.Nonce)
 	if err != nil {
-		h.Logger.Warn("oidc callback", "err", err)
+		h.Logger.Warn("oidc callback", "err", sanitizeTokenExchangeError(err))
 		if errors.Is(err, ErrEmailUnverified) {
 			loginError(w, r, "email_unverified")
 			return

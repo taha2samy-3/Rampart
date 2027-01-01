@@ -157,12 +157,14 @@ func ApplyTriage(f *Finding, req TriageRequest, actor string, now time.Time) ([]
 		}
 	}
 	changed := stateChange || req.Severity != "" || req.Tags != nil || note != "" || strings.TrimSpace(req.ImpactStatement) != "" || strings.TrimSpace(req.Justification) != "" || req.Owner != nil || req.Team != nil
-	if !changed || (stateChange && req.State == f.State && justification == "" && req.Severity == "" && req.Tags == nil && note == "" && req.Owner == nil && req.Team == nil) {
+	if !changed || (stateChange && req.State == f.State && justification == "" && strings.TrimSpace(req.ImpactStatement) == "" && req.Severity == "" && req.Tags == nil && note == "" && req.Owner == nil && req.Team == nil) {
 		return nil, ErrNothingToChange
 	}
 
-	// Apply.
-	if stateChange && req.State != f.State {
+	// Apply to a copy so any error return leaves f untouched.
+	orig := *f
+	stateTransition := stateChange && req.State != f.State
+	if stateTransition {
 		old := f.State
 		if old.IsActive() && !next.IsActive() {
 			f.PreviousState = old // where an expiry or a reactivation returns to (D18)
@@ -219,8 +221,8 @@ func ApplyTriage(f *Finding, req TriageRequest, actor string, now time.Time) ([]
 			f.ImpactStatement = s
 		}
 		// Changing only the justification or the impact statement of a not_affected finding is a decision of its
-		// own. It had no event, so the request ended "nothing to change" and the edit was dropped.
-		if !stateChange && (f.Justification != oldJustification || f.ImpactStatement != oldImpact) {
+		// own, including when the caller resubmits the current state.
+		if !stateTransition && (f.Justification != oldJustification || f.ImpactStatement != oldImpact) {
 			event("justification_changed", oldJustification+"\n"+oldImpact, f.Justification+"\n"+f.ImpactStatement, "")
 		}
 	}
@@ -251,6 +253,7 @@ func ApplyTriage(f *Finding, req TriageRequest, actor string, now time.Time) ([]
 		event("note_added", nil, nil, note)
 	}
 	if len(events) == 0 {
+		*f = orig
 		return nil, ErrNothingToChange
 	}
 	f.UpdatedAt = now
