@@ -11481,7 +11481,6 @@ export interface components {
         RecordError: {
             message: string;
             where: string;
-            code?: string;
         };
         RefreshResponse: {
             already_running?: number;

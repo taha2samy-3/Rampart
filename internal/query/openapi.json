@@ -14770,9 +14770,6 @@
           },
           "where": {
             "type": "string"
-          },
-          "code": {
-            "type": "string"
           }
         },
         "required": [

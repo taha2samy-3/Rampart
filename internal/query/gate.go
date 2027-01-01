@@ -174,8 +174,16 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 	sort.Slice(runs, func(i, j int) bool { return runs[i].CreatedAt.After(runs[j].CreatedAt) })
 	for _, want := range req.Expect {
 		var run *domain.IngestRun
+		unread := false
 		for _, r := range runs {
-			if a.runMatches(ctx, tenantID, r, want) {
+			match, err := a.runMatches(ctx, tenantID, r, want)
+			if err != nil {
+				// It may be the newest run of this input, so an older one must not answer for it.
+				slog.Error("gate: could not read the scopes of a run", "run", r.ID, "tenant", tenantID, "error", err)
+				unread = true
+				break
+			}
+			if match {
 				run = r
 				break
 			}
@@ -184,6 +192,9 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 			build.add(run)
 		}
 		switch {
+		case unread:
+			resp.Pass, build.unread = false, true
+			resp.Reasons = append(resp.Reasons, fmt.Sprintf("%s: could not read which scanners a run is of", want))
 		case run == nil:
 			resp.Pass = false
 			resp.Reasons = append(resp.Reasons, fmt.Sprintf("waiting for %s: no run uploaded yet", want))
@@ -198,6 +209,9 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 			resp.Pass, build.failed = false, true
 			resp.Runs = append(resp.Runs, run.ID.String())
 			resp.Reasons = append(resp.Reasons, fmt.Sprintf("%s: %d record(s) could not be read", want, run.Stats.RecordErrors))
+			if !a.gateRun(ctx, tenantID, run, failOn, &resp) { // what could be read is still worth saying
+				build.unread = true
+			}
 		default:
 			resp.Runs = append(resp.Runs, run.ID.String())
 			if !a.gateRun(ctx, tenantID, run, failOn, &resp) {
@@ -234,32 +248,31 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 
 // runMatches says whether a run is the one the pipeline declared: by scanner family in its report, by the family or
 // format it was uploaded as (with or without a `cluster:` prefix), or "sbom" for an SBOM format.
-func (a *API) runMatches(ctx context.Context, tenantID uuid.UUID, r *domain.IngestRun, want string) bool {
+func (a *API) runMatches(ctx context.Context, tenantID uuid.UUID, r *domain.IngestRun, want string) (bool, error) {
 	want = strings.ToLower(strings.TrimSpace(want))
 	if want == "" {
-		return false
+		return false, nil
 	}
 	fmtLower := strings.ToLower(strings.TrimSpace(r.Format))
 	if strings.EqualFold(r.ScannerFamily, want) || fmtLower == want ||
 		strings.TrimPrefix(fmtLower, "cluster:") == want || strings.TrimPrefix(fmtLower, "cluster:sbom-") == want ||
 		strings.TrimPrefix(fmtLower, "sbom-") == want {
-		return true
+		return true, nil
 	}
 	if want == "sbom" {
-		return strings.Contains(fmtLower, "sbom")
+		return strings.Contains(fmtLower, "sbom"), nil
 	}
 	// A report can carry several scanner families (a SARIF file by Trivy): the run records which.
 	fams, err := a.store.ListRunScopes(ctx, tenantID, r.ID)
 	if err != nil {
-		slog.Error("gate: could not read the scopes of a run", "run", r.ID, "tenant", tenantID, "error", err)
-		return false
+		return false, err
 	}
 	for _, f := range fams {
 		if strings.EqualFold(f, want) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // gateRun adds one run's new and reactivated findings to the verdict. Both kinds of run store them as

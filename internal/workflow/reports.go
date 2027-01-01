@@ -280,28 +280,14 @@ func (rs *Reports) Run(ctx context.Context, s store.ScheduledReport, now time.Ti
 	} else if r.Error != "" {
 		n.Body += " Not everybody got it: " + r.Error + "."
 	}
-	var saved bool
-	notifSaved := false
-	if atomicSaver, ok := rs.st.(interface {
-		SaveReportWithNotification(ctx context.Context, tenantID uuid.UUID, r *domain.Report, pdf []byte, n *domain.Notification, destinations []string) (bool, error)
-	}); ok {
-		saved, err = atomicSaver.SaveReportWithNotification(ctx, s.TenantID, r, pdf, n, send)
-		if err != nil || !saved {
-			return false, err
-		}
-		notifSaved = true
-	} else {
-		saved, err = rs.st.SaveReport(ctx, s.TenantID, r, pdf)
-		if err != nil || !saved {
-			return false, err
-		}
+	saved, err := rs.st.SaveReport(ctx, s.TenantID, r, pdf)
+	if err != nil || !saved {
+		return false, err
 	}
 	var postErrs []error
-	if !notifSaved {
-		if err := rs.st.CreateNotification(ctx, s.TenantID, n); err != nil {
-			rs.log.Warn("reports: telling people failed", "tenant", s.TenantID, "report", s.Source, "error", err)
-			postErrs = append(postErrs, fmt.Errorf("creating report notification: %w", err))
-		}
+	if err := rs.st.CreateNotification(ctx, s.TenantID, n); err != nil {
+		rs.log.Warn("reports: telling people failed", "tenant", s.TenantID, "report", s.Source, "error", err)
+		postErrs = append(postErrs, fmt.Errorf("creating report notification: %w", err))
 	}
 	if pdf != nil && rs.sender != nil && len(send) > 0 {
 		for _, err := range rs.sender.RouteReport(ctx, s.TenantID, n, r.ID, send) {

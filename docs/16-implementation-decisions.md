@@ -6654,6 +6654,7 @@ No migration.
 | The codes of a parser live in `internal/integrations/wasm`, not in `contract.go`. | The parser repositories hold a copy of `contract.go`, and CI compares them (D223). |
 | Of a changed OSV archive, the records are written that changed and those that the database does not hold. | An advisory can come in late with an older date. Writing the whole archive for that replaces hundreds of thousands of rows at every round. |
 | A feed that fails is tried again at the next check, also after a change of the `ClusterFeed`. | Otherwise everything that the change touched is downloaded again every 30 seconds while one feed fails. |
+| The CI gate does not pass a build when records of its report could not be read, or when it cannot tell which scanner a newer run is of. It still names the findings that block. | The records that were not read may hold what the gate looks for, and an older run must not answer for a newer one. |
 
 **Before the upgrade.**
 
@@ -6665,6 +6666,7 @@ No migration.
 6. `/metrics`, `/healthz`, `/readyz` and `/backlog` moved from the Service `<release>` to `<release>-ops`, same port. The ServiceMonitor and the KEDA triggers of the chart follow; a scrape job of your own has to be changed.
 7. With `feeds.defaultMirror.egress: deny`, a feed that is switched on with a public address stops the installation. Give it the address of a mirror, or switch it off.
 8. The bundled PostgreSQL goes from 16.4 to 16.15, so its instances restart one after the other.
+9. A build whose report has records that Rampart cannot read passed the gate until now and is stopped after the upgrade. The page of the run lists those records.
 
 **Limits.** The parsers do not write a `code` yet, so their errors read "unreadable record reported by parser" until they do.
 
