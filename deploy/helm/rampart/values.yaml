@@ -139,7 +139,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 119
+  minSchemaVersion: 121
   # How many connections one pod may hold open: as rampart_app, and as rampart_system (background work). Every pod may
   # open both, so with N pods of the server and M workers the database must allow (N + M) x (maxConns + systemMaxConns).
   # That matters when something in front of PostgreSQL allows fewer, such as a PgBouncer pool in session mode: requests
@@ -309,6 +309,10 @@ seaweedfs:
   existingSecret: ""
   persistence:
     size: 50Gi
+  networkPolicy:
+    # Additional NetworkPolicyPeer entries allowed to reach port 8333 (S3 API only) — e.g. an ingress controller or
+    # reverse proxy forwarding presigned uploads for objectStorage.externalEndpoint. Internal SeaweedFS ports stay closed.
+    extraIngressPeers: []
 
 server:
   # External base URL: builds the OIDC redirect URI and decides Secure cookies (https).

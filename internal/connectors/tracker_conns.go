@@ -12,7 +12,11 @@ import (
 	trackerclient "rampart/internal/tracker/client"
 )
 
-const maxTrackerConns = 256
+const (
+	maxTrackerConns = 256
+	// Defer closing evicted gRPC clients so in-flight tracker RPCs are not cut off mid-call.
+	evictCloseGrace = 2 * time.Minute
+)
 
 // TrackerConnections keeps one gRPC connection per external tracker resource (docs/51 step 1.4). A connection is
 // kept under the tracker's identity (origin, namespace, name) with a hash of what it was dialed with; when the
@@ -89,8 +93,9 @@ func (c *TrackerConnections) Client(key string, cfg trackerclient.DialConfig, di
 		if oldestKey == "" {
 			break
 		}
-		_ = c.conns[oldestKey].cli.Close()
+		evicted := c.conns[oldestKey].cli
 		delete(c.conns, oldestKey)
+		time.AfterFunc(evictCloseGrace, func() { _ = evicted.Close() })
 	}
 	cli, err := dial(cfg)
 	if err != nil {

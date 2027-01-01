@@ -460,6 +460,17 @@ func (e *Engine) mergeBatch(
 	if err := st.RecordFindingEvents(ctx, scope.TenantID, events); err != nil {
 		return outcome, fmt.Errorf("ingest: recording finding events failed: %w", err)
 	}
+	// Persist policy-filtered fresh results inside the same transaction as the findings so a failure or crash
+	// rolls back the batch instead of letting a retry treat those findings as already known (Qodo PR#137 H2).
+	if len(outcome.Fresh) > 0 && runID != uuid.Nil {
+		if up, ok := st.(interface {
+			UpsertRunResults(ctx context.Context, tenantID, runID uuid.UUID, results []*domain.IngestRunResult) error
+		}); ok {
+			if err := up.UpsertRunResults(ctx, scope.TenantID, runID, outcome.Fresh); err != nil {
+				return outcome, fmt.Errorf("ingest: recording run results failed: %w", err)
+			}
+		}
+	}
 	if !opts.ScanFinished.IsZero() {
 		if rec, ok := st.(interface {
 			RecordScopeScanFinished(scope CloseScope, scanFinished time.Time)

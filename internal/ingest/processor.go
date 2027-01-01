@@ -215,15 +215,6 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 		total.Untouched += out.Untouched
 		total.Reactivated += out.Reactivated
 		total.SkippedMinSeverity += out.SkippedMinSeverity
-		if len(out.Fresh) > 0 {
-			if up, ok := p.store.(interface {
-				UpsertRunResults(ctx context.Context, tenantID, runID uuid.UUID, results []*domain.IngestRunResult) error
-			}); ok {
-				if uerr := up.UpsertRunResults(ctx, run.TenantID, run.ID, out.Fresh); uerr != nil {
-					return uerr
-				}
-			}
-		}
 		fresh = append(fresh, out.Fresh...)
 		return nil
 	}
@@ -352,8 +343,8 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	if err := p.saveRecordErrors(ctx, run, recs); err != nil {
 		return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)
 	}
-	// Persist fresh results durably: when the store supports per-batch UpsertRunResults, upsert any remaining
-	// entries and reload the full durable set so a retry after an earlier committed batch never drops findings (H16).
+	// Persist fresh results durably: per-batch results were already upserted atomically inside MergeBatchWithOptions.
+	// Reload the full durable set on retry, and reconcile is_new against findings since accepted or decided (Qodo PR#137 M7).
 	if up, ok := p.store.(interface {
 		UpsertRunResults(ctx context.Context, tenantID, runID uuid.UUID, results []*domain.IngestRunResult) error
 	}); ok {
@@ -364,6 +355,28 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 			ListRunResults(ctx context.Context, tenantID, runID uuid.UUID) ([]*domain.IngestRunResult, error)
 		}); lok {
 			if durable, lerr := lr.ListRunResults(ctx, run.TenantID, run.ID); lerr == nil && len(durable) > 0 {
+				var newKeys []string
+				for _, r := range durable {
+					if r.IsNew {
+						newKeys = append(newKeys, r.FindingKey)
+					}
+				}
+				if len(newKeys) > 0 {
+					if byKey, gerr := p.store.GetFindingsByKeys(ctx, run.TenantID, newKeys); gerr == nil {
+						var reconciled []*domain.IngestRunResult
+						for _, r := range durable {
+							if r.IsNew {
+								if f := byKey[r.FindingKey]; f != nil && !f.State.IsActive() {
+									r.IsNew = false
+									reconciled = append(reconciled, r)
+								}
+							}
+						}
+						if len(reconciled) > 0 {
+							_ = p.store.ReplaceRunResults(ctx, run.TenantID, run.ID, durable)
+						}
+					}
+				}
 				fresh = durable
 			}
 		}

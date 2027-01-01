@@ -252,6 +252,8 @@ func (rs *Reports) Run(ctx context.Context, s store.ScheduledReport, now time.Ti
 	pdf, err := MakeReport(ctx, rs.st, rs.scorer, rs.fw, s.TenantID, ReportRequest{ID: r.ID, Title: sp.Title, Names: sp.Applications, Days: sp.Days, Link: rs.link}, now)
 	if missing, ok := err.(*MissingApplicationsError); ok {
 		r.Error = missing.Error()
+	} else if ambig, ok := err.(*AmbiguousApplicationError); ok {
+		r.Error = ambig.Error()
 	} else if err != nil {
 		return false, err
 	}
@@ -329,10 +331,15 @@ func RunReports(ctx context.Context, rs *Reports, sys store.Store, pool *pgxpool
 			return
 		}
 		for _, s := range all {
-			if made, err := rs.Run(ctx, s, time.Now().UTC()); err != nil {
+			made, err := rs.Run(ctx, s, time.Now().UTC())
+			switch {
+			case err != nil && made:
+				log.Warn("scheduled report was saved, but notification or delivery failed; schedule already advanced", "tenant", s.TenantID, "report", s.Source, "error", err)
+				schedule.FailFor(ctx, s.TenantID, err)
+			case err != nil:
 				log.Warn("a scheduled report was not made; the next round tries again", "tenant", s.TenantID, "report", s.Source, "error", err)
 				schedule.FailFor(ctx, s.TenantID, err)
-			} else if made {
+			case made:
 				log.Info("scheduled report made", "tenant", s.TenantID, "report", s.Source)
 			}
 		}

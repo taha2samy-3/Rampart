@@ -72,6 +72,9 @@ spec:
             matchLabels:
               cnpg.io/cluster: {{ include "rampart.cnpgName" . }}
         {{- end }}
+        {{- with .Values.seaweedfs.networkPolicy.extraIngressPeers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       ports:
         - port: 8333
           protocol: TCP

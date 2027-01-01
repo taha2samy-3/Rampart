@@ -1290,13 +1290,12 @@ func (r *IdentityProviderReconciler) Reconcile(ctx context.Context, cr *Identity
 	// it carries the current trust fingerprint, or if a platform admin approved the current generation without one
 	// while the trust settings match what was already stored.
 	sameGeneration := cr.Status.ObservedGeneration == cr.Metadata.Generation
-	_ = sameGeneration
 	for _, d := range cr.Status.Domains {
 		clean := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d.Domain), "@"))
 		if d.Approved {
 			if d.TrustFingerprint == currentFP {
 				existingApproved[clean] = d
-			} else if d.TrustFingerprint == "" && existingMatchesFP {
+			} else if d.TrustFingerprint == "" && sameGeneration && existingMatchesFP {
 				d.TrustFingerprint = currentFP
 				existingApproved[clean] = d
 			} else {

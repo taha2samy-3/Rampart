@@ -135,7 +135,9 @@ func (s *S3) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 }
 
 // Delete implements Store. On versioned buckets it deletes every version and delete marker for key so purged
-// reports cannot persist in prior object versions (H40).
+// reports cannot persist in prior object versions (H40). It fails closed on listing or per-object deletion errors,
+// and treats an explicit NoSuchBucket as already absent on delete (03/PR137).
+// AWS IAM permissions required: s3:ListBucketVersions and s3:DeleteObjectVersion (plus s3:DeleteObject).
 func (s *S3) Delete(ctx context.Context, key string) error {
 	var keyMarker *string
 	var versionIDMarker *string
@@ -148,8 +150,10 @@ func (s *S3) Delete(ctx context.Context, key string) error {
 			VersionIdMarker: versionIDMarker,
 		})
 		if err != nil {
-			// Backends without versioning support fall back to plain DeleteObject.
-			break
+			if isBucketNotFound(err) {
+				return nil
+			}
+			return fmt.Errorf("objectstore: listing versions for %q: %w", key, err)
 		}
 		var del []types.ObjectIdentifier
 		for _, v := range out.Versions {
@@ -164,11 +168,31 @@ func (s *S3) Delete(ctx context.Context, key string) error {
 		}
 		if len(del) > 0 {
 			deletedVersioned = true
-			if _, derr := s.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+			delOut, derr := s.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
 				Bucket: aws.String(s.bucket),
 				Delete: &types.Delete{Objects: del, Quiet: aws.Bool(true)},
-			}); derr != nil && !isNotFound(derr) {
-				return derr
+			})
+			if derr != nil {
+				if isBucketNotFound(derr) {
+					return nil
+				}
+				if !isNotFound(derr) {
+					return fmt.Errorf("objectstore: deleting versions for %q: %w", key, derr)
+				}
+			}
+			if delOut != nil {
+				var failed []string
+				for _, e := range delOut.Errors {
+					code := aws.ToString(e.Code)
+					if code == "NoSuchKey" || code == "NoSuchVersion" {
+						continue
+					}
+					failed = append(failed, fmt.Sprintf("%s (version %s): %s: %s",
+						aws.ToString(e.Key), aws.ToString(e.VersionId), code, aws.ToString(e.Message)))
+				}
+				if len(failed) > 0 {
+					return fmt.Errorf("objectstore: failed deleting object versions for %q: %s", key, strings.Join(failed, "; "))
+				}
 			}
 		}
 		if !aws.ToBool(out.IsTruncated) {
@@ -181,10 +205,20 @@ func (s *S3) Delete(ctx context.Context, key string) error {
 		return nil
 	}
 	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
-	if err != nil && !isNotFound(err) {
+	if err != nil && !isNotFound(err) && !isBucketNotFound(err) {
 		return err
 	}
 	return nil
+}
+
+// isBucketNotFound reports an explicit NoSuchBucket error on delete paths so removed buckets do not stall cleanup.
+func isBucketNotFound(err error) bool {
+	var nsb *types.NoSuchBucket
+	if errors.As(err, &nsb) {
+		return true
+	}
+	var ae smithy.APIError
+	return errors.As(err, &ae) && ae.ErrorCode() == "NoSuchBucket"
 }
 
 // EnsureBucket implements Store.

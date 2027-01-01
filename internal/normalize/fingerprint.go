@@ -204,22 +204,12 @@ func ComputeFingerprint(params FingerprintParams) FingerprintResult {
 	}
 
 	if allEmpty {
-		// D11 fallback: scoped hash of raw payload, marked as weak so identical payloads never merge across assets/tracks/families.
+		// D11 fallback: hash of raw payload, marked as weak. Kept compatible until a finding_key_alias migration ships.
 		isWeak = true
 		if len(params.RawFinding.RawPayload) > 0 {
-			payloadHash := sha256.Sum256(params.RawFinding.RawPayload)
-			h := sha256.New()
-			h.Write([]byte("v1"))
-			h.Write([]byte{UnitSeparator})
-			h.Write([]byte(family))
-			h.Write([]byte{UnitSeparator})
-			h.Write([]byte(scopeKey))
-			h.Write([]byte{UnitSeparator})
-			h.Write([]byte("raw-payload"))
-			h.Write([]byte{UnitSeparator})
-			h.Write([]byte(hex.EncodeToString(payloadHash[:])))
+			h := sha256.Sum256(params.RawFinding.RawPayload)
 			return FingerprintResult{
-				FindingKey:      hex.EncodeToString(h.Sum(nil)),
+				FindingKey:      hex.EncodeToString(h[:]),
 				WeakFingerprint: true,
 			}
 		}
