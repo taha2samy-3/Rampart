@@ -113,6 +113,7 @@ Start with 00 and 02, then use 16 for anything precise. Document 16 is normative
 | [40 UI fixes: licences and packages](docs/40-ui-fixes-licenses-and-packages.md) | The invisible licence words (text and background in one colour), the cut-off packages table, the colours, with the code to change and a test that guards them |
 | [41 "The framework could not be evaluated"](docs/41-compliance-framework-could-not-be-evaluated.md) | Why the Compliance page says it (a scope refusal worded as a failure), reproduced on the dev cluster, and the fixes |
 | [59 Writing a tracker container](docs/59-tracker-container-guide.md) | The whole API of a container for a ticket platform: every call and field, pages and buttons of its own, limits, errors, installing, the REST routes, what to test |
+| [61 The review of the whole code](docs/61-whole-code-review.md) | What was reviewed, what was found and corrected, what went wrong in the corrections, what an upgrade needs and what is left |
 | [ADRs](docs/adr/) | Six architecture decision records |
 | [Research](docs/research/) | DefectDojo, the ASPM market, standards, Kubernetes-native patterns |
 
