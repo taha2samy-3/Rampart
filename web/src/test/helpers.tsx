@@ -1010,7 +1010,7 @@ export function renderApp(path: string) {
   // findBy waits, and a busy machine needs more.
   const client = makeQueryClient();
   client.setDefaultOptions({ ...client.getDefaultOptions(), queries: { ...client.getDefaultOptions().queries, retryDelay: 0 } });
-  return { history, ...render(<App history={history} client={client} />) };
+  return { history, client, ...render(<App history={history} client={client} />) };
 }
 
 /** What the server lists by default: cluster parsers and one parser package the tenant installed (D98). */

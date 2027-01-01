@@ -353,7 +353,7 @@ template for it:** you write the resource (`examples/external-analyzer/k8s-manif
 | The controller | `internal/operator` | Reconciles all four kinds (`ClusterExternalAnalyzer`, `ExternalAnalyzer`, `ClusterSBOMAnalyzer`, `SBOMAnalyzer`); the chart's RBAC grants them, with status and finalizers. |
 | Storage | migration 53 (`cluster_policy`, `policy_object`, `sbom_analysis`, `analyzer_event`) | Last-valid-spec semantics: an edit that is refused keeps the spec in force and shows the reason. |
 | The page | Ingestion, tab **Analyzers** | Lists them by kind, shows each one's set-up, **Test**, **Analyze every SBOM**, and the history. |
-| The call | `internal/analysis` | One call per SBOM and analyzer with the whole SBOM (up to 64 MiB), timeout from the spec, TLS when `tls.insecure` is not true. |
+| The call | `internal/analysis` | One call per SBOM and analyzer with the whole SBOM (up to 64 MiB), timeout from the spec, TLS for an `endpoint` unless `tls.insecure` is true, and for a `service` when it is false. |
 
 The spec of a `ClusterExternalAnalyzer` (the namespaced kind has the same fields). A spec the server cannot honour is **refused with its reason** (it shows on the page) rather than accepted and ignored:
 
@@ -364,8 +364,8 @@ The spec of a `ClusterExternalAnalyzer` (the namespaced kind has the same fields
 | `endpoint` | | A full `host:port`. Refused in a tenant's `ExternalAnalyzer`: a tenant could point the server at any address (SSRF). |
 | `service.name`, `namespace`, `port` | | An in-cluster Service, reached as `<name>.<namespace>.svc.cluster.local:<port>`; the resource's own namespace when none is given. |
 | `timeoutSeconds` | `60` | How long one call may take, 0 to 600. docs/32 writes this as `timeout: 60s`; the CRD field is `timeoutSeconds`. |
-| `tls.insecure` | `true` | With `false` the connection is TLS, checked against the system roots. |
-| `tls.caSecretRef`, `auth.secretRef` | | **Refused:** the server cannot read a Secret to build a private CA or send a credential on the call, so accepting them would send the request without them. |
+| `tls.insecure` | `false` for an `endpoint`, `true` for a `service` | With `false` the connection is TLS, checked against the system roots. |
+| `tls.caSecretRef`, `auth.secretRef` | | **Refused** when it is applied: the server cannot read a Secret to build a private CA or send a credential on the call, so accepting them would send the request without them. |
 
 ```yaml
 apiVersion: rampart.aspm.dev/v1alpha1

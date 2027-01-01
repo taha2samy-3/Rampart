@@ -58,7 +58,8 @@ export function Bootstrap({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  if (signedIn && perms.error) {
+  // Permissions that were read stay good while a later read fails: a busy server must not take away the page somebody works on.
+  if (signedIn && perms.error && !perms.data) {
     return (
       <div className="grid min-h-dvh place-items-center p-6">
         <div className="w-full max-w-[526px]">

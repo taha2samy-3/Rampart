@@ -60,9 +60,33 @@ spec:
                   default: 30
                 tls:
                   type: object
+                  x-kubernetes-validations:
+                    - rule: "!has(self.caSecretRef)"
+                      message: caSecretRef is not supported, because the server cannot read a Secret; the certificate has to be trusted by the system roots
                   properties:
                     insecure:
                       type: boolean
+                      description: 'true is plain gRPC. Left out, the connection uses TLS, because it carries the credentials of the tracker.'
+                    caSecretRef:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        key:
+                          type: string
+                auth:
+                  type: object
+                  x-kubernetes-validations:
+                    - rule: "!has(self.secretRef)"
+                      message: secretRef is not supported, because the server cannot read a Secret; the call would go out without the credential
+                  properties:
+                    secretRef:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        key:
+                          type: string
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true

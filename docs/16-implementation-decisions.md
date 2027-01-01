@@ -6657,6 +6657,9 @@ No migration.
 | The CI gate does not pass a build when records of its report could not be read, or when it cannot tell which scanner a newer run is of. It still names the findings that block. | The records that were not read may hold what the gate looks for, and an older run must not answer for a newer one. |
 | A policy or an application that changes while the findings are scored is scored again: only the flags that were there before the scoring are taken away. | The change that came meanwhile lost its flag, and the old scores and due dates stayed. |
 | The warning of a deadline or of an acceptance that ends is written in the same transaction as its marker, as that of an attestation is (D123). | A warning whose message failed was marked as given and never came. |
+| An external analyzer with an `endpoint` is called with TLS unless `tls.insecure: true` is written. A `service` stays without TLS when nothing is written. | An endpoint is outside the cluster, and the list of packages of an application went there in clear text. Inside the cluster most analyzers speak plain gRPC, and they would stop working. |
+| `tls.caSecretRef` and `auth.secretRef` of analyzers and trackers stay in the CRDs, and the API server refuses them with the reason. | Without the fields in the schema they are dropped without a word, and the connection is not the one that was asked for (D143, D152). |
+| The web application keeps the permissions it has read while a later read fails. | One failed answer replaced the page that somebody was working on. |
 
 **Before the upgrade.**
 
@@ -6669,6 +6672,12 @@ No migration.
 7. With `feeds.defaultMirror.egress: deny`, a feed that is switched on with a public address stops the installation. Give it the address of a mirror, or switch it off.
 8. The bundled PostgreSQL goes from 16.4 to 16.15, so its instances restart one after the other.
 9. A build whose report has records that Rampart cannot read passed the gate until now and is stopped after the upgrade. The page of the run lists those records.
+10. An external analyzer with an `endpoint` that speaks plain gRPC needs `tls.insecure: true`.
+11. `rampart upload` and `rampart sbom upload` end with an error when a newer scan was already applied, so an older build that finishes late fails at this step.
+12. `rampart apply` reads `RAMPART_DATABASE_SYSTEM_URL` or `--db-url` only, no longer `RAMPART_DATABASE_URL` or `DATABASE_URL`. Without a database it needs `--dry-run`.
+13. A federation without `provider` has to give its `repositoryClaim` a fixed value in `boundClaims`.
+14. A webhook connector with a header whose name speaks of a credential (`X-Api-Key`, `Authorization` and the like) is refused: use `secretRef`. A tracker connector with `direction: bidirectional` needs `twoWaySync: true`, and one with `direction: outbound` must not have it.
+15. A configuration file that cannot be read, and a switch such as `RAMPART_MCP_ENABLED` that is neither true nor false (`yes`, `on`), stop the start. They were ignored until now.
 
 **Limits.** The parsers do not write a `code` yet, so their errors read "unreadable record reported by parser" until they do.
 
