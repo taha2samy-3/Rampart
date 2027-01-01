@@ -209,10 +209,6 @@ type toGoBudget struct {
 	active    map[*lua.LTable]bool
 }
 
-func luaToGo(val lua.LValue) (any, error) {
-	return luaToGoCtx(context.Background(), val)
-}
-
 func luaToGoCtx(ctx context.Context, val lua.LValue) (any, error) {
 	b := &toGoBudget{ctx: ctx, remaining: maxToGoNodes, active: make(map[*lua.LTable]bool)}
 	return toGo(val, 0, b)

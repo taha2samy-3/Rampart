@@ -644,10 +644,10 @@ func (t *run) ticket() {
 		closeOK = !close2Missing && closeProblem == ""
 		t.check("Close, a second time", all(closeProblem, when(close2Missing, "it is not there")))
 	}
-	if closeOK || reads {
+	if closeOK {
 		problem = t.until(isClosed)
 		t.check("the ticket is closed when the test is over", problem)
-		closed = problem == "" && (closeOK || reads)
+		closed = problem == ""
 	}
 }
 

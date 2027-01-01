@@ -216,7 +216,7 @@ func (s *PostgresStore) TrackerByHook(ctx context.Context, id uuid.UUID) (*domai
 	}
 	var h domain.TrackerHook
 	err = tx.QueryRow(ctx, `SELECT id, tenant_id, name, 'ticket_tracker', enabled AND COALESCE((spec->'twoWaySync'->>'enabled')::boolean, FALSE) FROM ticket_tracker WHERE id = $1
-		UNION ALL SELECT id, tenant_id, name, 'connector', COALESCE((spec->'externalTracker'->>'twoWaySync')::boolean, FALSE) AND COALESCE(spec->'direction', '') <> 'outbound' AND COALESCE(spec->'externalTracker'->>'direction', '') <> 'outbound' FROM connector WHERE id = $1 AND type = 'externalTracker'`,
+		UNION ALL SELECT id, tenant_id, name, 'connector', COALESCE((spec->'externalTracker'->>'twoWaySync')::boolean, FALSE) AND COALESCE(spec->>'direction', '') <> 'outbound' AND COALESCE(spec->'externalTracker'->>'direction', '') <> 'outbound' FROM connector WHERE id = $1 AND type = 'externalTracker'`,
 		id).Scan(&h.ID, &h.TenantID, &h.Name, &h.Kind, &h.Enabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil

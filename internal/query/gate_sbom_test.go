@@ -58,7 +58,9 @@ func TestGate_NativeSBOMRun(t *testing.T) {
 	token := authn.DefaultAdminToken(tenantID)
 	api := query.NewAPIWithAuth(st, nil, authn)
 
-	_, _ = st.EnsureScanSource(context.Background(), tenantID, "ci")
+	if _, err := st.SaveScanSourceRecord(context.Background(), &domain.ScanSource{ID: sourceID, TenantID: tenantID, Name: "ci", Categories: []string{"all"}}); err != nil {
+		t.Fatal(err)
+	}
 
 	// 1. In-progress SBOM run
 	sbomRunID := uuid.New()

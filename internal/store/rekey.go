@@ -127,11 +127,6 @@ func (s *PostgresStore) RekeyFinding(ctx context.Context, tenantID, id uuid.UUID
 			`UPDATE ticket_finding t SET finding_id = $2 WHERE tenant_id = $1 AND finding_id = $3
 			   AND NOT EXISTS (SELECT 1 FROM ticket_finding x WHERE x.tenant_id = $1 AND x.ticket_id = t.ticket_id AND x.finding_id = $2)`,
 			`DELETE FROM ticket_finding WHERE tenant_id = $1 AND finding_id = $3 AND $2::uuid IS NOT NULL`,
-			`DELETE FROM dtrack_decision s WHERE s.tenant_id = $1 AND s.finding_id = $2
-			   AND EXISTS (SELECT 1 FROM dtrack_decision l WHERE l.tenant_id = $1 AND l.finding_id = $3 AND (l.applied AND NOT s.applied OR (l.applied = s.applied AND l.seen_at > s.seen_at)))`,
-			`UPDATE dtrack_decision l SET finding_id = $2 WHERE tenant_id = $1 AND finding_id = $3
-			   AND NOT EXISTS (SELECT 1 FROM dtrack_decision x WHERE x.tenant_id = $1 AND x.finding_id = $2)`,
-			`DELETE FROM dtrack_decision WHERE tenant_id = $1 AND finding_id = $3 AND $2::uuid IS NOT NULL`,
 			`DELETE FROM automation_match s WHERE s.tenant_id = $1 AND s.finding_id = $2
 			   AND EXISTS (SELECT 1 FROM automation_match l WHERE l.tenant_id = $1 AND l.finding_id = $3 AND l.policy_ref = s.policy_ref AND ((l.mode = 'enforce' AND s.mode <> 'enforce') OR (l.mode = s.mode AND l.matched_at > s.matched_at)))`,
 			`UPDATE automation_match l SET finding_id = $2 WHERE tenant_id = $1 AND finding_id = $3

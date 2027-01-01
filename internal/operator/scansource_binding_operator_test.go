@@ -361,7 +361,7 @@ func TestScanSourceReconciler_MultiAuth_TokenAndFederations(t *testing.T) {
 					},
 					{
 						Issuer:          "https://sts.amazonaws.com",
-						BoundClaims:     map[string]string{"account_id": "222"},
+						BoundClaims:     map[string]string{"account_id": "222", "repository": "acme/payments"},
 						RepositoryClaim: "repository", RefClaim: "ref",
 					},
 				},

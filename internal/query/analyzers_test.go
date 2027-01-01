@@ -178,7 +178,7 @@ func TestTestingAnExternalAnalyzer_CallsItAndKeepsTheAnswerAsAnEvent(t *testing.
 	r := newAnalyzerRig(t)
 	fake := &fakeAnalyzer{status: analyzerv1.HealthCheckResponse_SERVING, msg: "ready; last call to Sonatype succeeded"}
 	addr := startFakeAnalyzer(t, fake)
-	r.st.SaveClusterAnalyzer(domain.AnalyzerKindExternal, "sonatype", []byte(`{"endpoint":"`+addr+`","timeoutSeconds":5}`), "")
+	r.st.SaveClusterAnalyzer(domain.AnalyzerKindExternal, "sonatype", []byte(`{"endpoint":"`+addr+`","timeoutSeconds":5,"tls":{"insecure":true}}`), "")
 	body := jsonOf(map[string]any{"kind": "external", "scope": "cluster", "name": "sonatype"})
 
 	code, out := r.call(r.admin, http.MethodPost, "/api/v1/analyzers/test", body)

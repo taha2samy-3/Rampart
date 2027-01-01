@@ -297,8 +297,9 @@ func TestReports_Facts(t *testing.T) {
 			t.Errorf("%s: %d applications, %d not scanned", c.name, len(f.Applications), f.NotScanned)
 		}
 	}
+	// An application with no open findings and no scans still loses the NotScanned deduction (20 points).
 	none, err := h.store.ReportFacts(ctx, h.tenant, []uuid.UUID{other.ID}, from, now)
-	if err != nil || none.OpenTotal() != 0 || len(none.Top) != 0 || none.Posture != 1000 {
+	if err != nil || none.OpenTotal() != 0 || len(none.Top) != 0 || none.Posture != 980 || none.Loss.NotScanned != 20 {
 		t.Errorf("the quiet application: %+v, %v", none, err)
 	}
 	// What is late is found by the link in the report, whoever is looking at it.

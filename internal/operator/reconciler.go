@@ -1057,15 +1057,21 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 	}
 	if r.cluster {
 		if obj.Error == "" && (r.kind == domain.AnalyzerKindExternal || r.kind == domain.AnalyzerKindSBOM) {
-			if as, ok := r.store.(domain.AnalyzerStore); ok {
-				existing, lerr := as.ListAnalyzers(ctx, uuid.Nil)
+			otherKind := domain.AnalyzerKindExternal
+			if r.kind == domain.AnalyzerKindExternal {
+				otherKind = domain.AnalyzerKindSBOM
+			}
+			if ls, ok := r.store.(interface {
+				ListClusterPolicies(ctx context.Context, kind string) ([]domain.StoredPolicyObject, error)
+			}); ok {
+				existing, lerr := ls.ListClusterPolicies(ctx, otherKind)
 				if lerr != nil {
 					status.SetCondition("Ready", "False", "StorageError", lerr.Error())
 					return status, lerr
 				}
 				for _, a := range existing {
-					if a.Origin == "cluster" && a.Error == "" && a.Name == cr.Metadata.Name && a.Kind != r.kind {
-						obj.Error = fmt.Sprintf("analyzer name %q is already used by %s (both share scanner family analyzer:%s)", cr.Metadata.Name, a.Kind, cr.Metadata.Name)
+					if a.Error == "" && a.Name == cr.Metadata.Name {
+						obj.Error = fmt.Sprintf("analyzer name %q is already used by %s (both share scanner family analyzer:%s)", cr.Metadata.Name, otherKind, cr.Metadata.Name)
 						break
 					}
 				}

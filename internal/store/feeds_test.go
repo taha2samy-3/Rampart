@@ -444,16 +444,17 @@ func TestFeeds_OSVAffectedRangesAliasesAndIncrementalRounds(t *testing.T) {
 		t.Errorf("an unchanged round must keep the count: %+v", st)
 	}
 
-	// 6. the archive changed (a new ETag) but this record did not: it is skipped, so the marker stays; a record whose
-	// modified moved is rewritten and the marker goes
+	// 6. the archive changed (a new ETag): every record is upserted again (H25) so backfilled/repaired advisories
+	// with older modified timestamps are not missed, repairing the tampered row.
 	etag.Store(`"v2"`)
 	if err := syncer.SyncAll(ctx, cfg, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 	_ = pool.QueryRow(ctx, `SELECT count(*) FROM vulnerability_affected WHERE introduced = 'tampered'`).Scan(&tampered)
-	if tampered == 0 {
-		t.Error("a record that did not change was written again")
+	if tampered != 0 {
+		t.Error("a changed archive did not repair the tampered row")
 	}
+	_, _ = pool.Exec(ctx, `UPDATE vulnerability_affected SET introduced = 'tampered' WHERE source_id = $1 AND range_type = 'ECOSYSTEM'`, ghsa)
 	archive.Store(osvArchive(t, map[string]string{ghsa + ".json": record("2024-04-01T00:00:00Z"), gone + ".json": withdrawn}))
 	etag.Store(`"v3"`)
 	if err := syncer.SyncAll(ctx, cfg, slog.Default()); err != nil {

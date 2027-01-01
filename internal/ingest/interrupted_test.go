@@ -77,11 +77,16 @@ func TestHandleParse_TheServerStops(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			st := doneStore{ingest.NewMemoryStore()}
-			objects := &cutOff{Memory: objectstore.NewMemory(), from: 3, stop: func() {}, why: errors.New("broken")}
+			src := report
+			objects := &cutOff{Memory: objectstore.NewMemory(), from: 1, stop: func() {}, why: errors.New("broken")}
 			if c.cancel {
 				objects.stop, objects.why = cancel, context.Canceled
+			} else {
+				// With verifyAndSpoolUpload pinning the stream before parsing, test a truncated report that fails in Process.
+				src = report[:500]
+				objects.from = 1000
 			}
-			run := queuedRun(t, st.MemoryStore, objects.Memory, report)
+			run := queuedRun(t, st.MemoryStore, objects.Memory, src)
 			p := ingest.NewProcessor(st, nil, objects, nil)
 			args := jobs.ParseJobArgs{TenantID: run.TenantID, IngestRunID: run.ID}
 

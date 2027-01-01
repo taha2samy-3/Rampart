@@ -226,9 +226,9 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 		buf := make([]byte, 64*1024)
 		scanner.Buffer(buf, 1024*1024)
 
-		reportErr := func(lineNum int, msg string) bool {
+		reportErr := func(where, msg string) bool {
 			re := domain.RecordError{
-				Where:   fmt.Sprintf("wasm.stdout:line %d", lineNum),
+				Where:   where,
 				Message: msg,
 			}
 			if pc.RecordError != nil {
@@ -253,12 +253,16 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 					RecordError domain.RecordError `json:"__record_error"`
 				}
 				if err := json.Unmarshal(line, &env); err != nil {
-					if !reportErr(lineNum, "malformed record_error envelope emitted by parser") {
+					if !reportErr(fmt.Sprintf("wasm.stdout:line %d", lineNum), "malformed record_error envelope emitted by parser") {
 						return
 					}
 					continue
 				}
-				if !reportErr(lineNum, "unreadable record reported by parser") {
+				where := strings.TrimSpace(env.RecordError.Where)
+				if where == "" || len(where) > 128 {
+					where = fmt.Sprintf("wasm.stdout:line %d", lineNum)
+				}
+				if !reportErr(where, "unreadable record reported by parser") {
 					return
 				}
 				continue
@@ -280,14 +284,14 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 
 			var rf domain.RawFinding
 			if err := json.Unmarshal(line, &rf); err != nil {
-				if !reportErr(lineNum, "invalid json finding emitted by parser") {
+				if !reportErr(fmt.Sprintf("wasm.stdout:line %d", lineNum), "invalid json finding emitted by parser") {
 					return
 				}
 				continue
 			}
 
 			if rf.RuleID == "" && rf.Title == "" {
-				if !reportErr(lineNum, "finding missing both rule_id and title") {
+				if !reportErr(fmt.Sprintf("wasm.stdout:line %d", lineNum), "finding missing both rule_id and title") {
 					return
 				}
 				continue
