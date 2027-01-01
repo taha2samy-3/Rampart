@@ -21,6 +21,12 @@ type flagStore struct {
 	flagged []uuid.UUID
 	cleared []uuid.UUID
 	listErr error
+	markErr error
+	marks   []string // what the flags were cleared with
+}
+
+func (f *flagStore) SLARecomputeMark(_ context.Context, t uuid.UUID) (string, error) {
+	return "mark of " + t.String(), f.markErr
 }
 
 func (f *flagStore) TenantsNeedingSLARecompute(context.Context) ([]uuid.UUID, error) {
@@ -28,9 +34,10 @@ func (f *flagStore) TenantsNeedingSLARecompute(context.Context) ([]uuid.UUID, er
 	defer f.mu.Unlock()
 	return append([]uuid.UUID(nil), f.flagged...), nil
 }
-func (f *flagStore) ClearSLARecompute(_ context.Context, t uuid.UUID) error {
+func (f *flagStore) ClearSLARecompute(_ context.Context, t uuid.UUID, mark string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.marks = append(f.marks, mark)
 	f.cleared = append(f.cleared, t)
 	f.flagged = nil
 	return nil
@@ -57,6 +64,14 @@ func TestRecomputeChanged(t *testing.T) {
 	st = &flagStore{flagged: []uuid.UUID{a}, listErr: errors.New("db down")}
 	if n := RecomputeChanged(context.Background(), New(st, nil, nil), st, quiet()); n != 0 || len(st.cleared) != 0 {
 		t.Fatalf("a failed recompute must not clear its flag: n=%d cleared=%v", n, st.cleared)
+	}
+	st = &flagStore{flagged: []uuid.UUID{a}}
+	if n := RecomputeChanged(context.Background(), New(st, nil, nil), st, quiet()); n != 1 || len(st.marks) != 1 || st.marks[0] != "mark of "+a.String() {
+		t.Fatalf("only the flags that were there before are cleared: n=%d %v", n, st.marks)
+	}
+	st = &flagStore{flagged: []uuid.UUID{a}, markErr: errors.New("db down")}
+	if n := RecomputeChanged(context.Background(), New(st, nil, nil), st, quiet()); n != 0 || len(st.cleared) != 0 {
+		t.Fatalf("without knowing what was flagged nothing is cleared: n=%d cleared=%v", n, st.cleared)
 	}
 }
 

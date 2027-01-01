@@ -29,7 +29,7 @@ func TestRiskPolicies(t *testing.T) {
 			if _, err := h.scorer.RecomputeSLA(ctx, h.tenant); err != nil {
 				t.Fatal(err)
 			}
-			_ = h.store.ClearSLARecompute(ctx, h.tenant)
+			_ = clearRecompute(ctx, h.store, h.tenant)
 		}
 		if got := findingByRule(t, h, "rule.sqli").RiskScore; got != want {
 			t.Fatalf("%s: stored score %d, want %d", why, got, want)

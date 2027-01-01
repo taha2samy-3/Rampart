@@ -2105,7 +2105,14 @@ func (m *MemoryStore) TenantsNeedingSLARecompute(ctx context.Context) ([]uuid.UU
 }
 
 // ClearSLARecompute: nothing to clear.
-func (m *MemoryStore) ClearSLARecompute(ctx context.Context, tenantID uuid.UUID) error { return nil }
+func (m *MemoryStore) ClearSLARecompute(ctx context.Context, tenantID uuid.UUID, mark string) error {
+	return nil
+}
+
+// SLARecomputeMark: nothing is flagged.
+func (m *MemoryStore) SLARecomputeMark(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	return "", nil
+}
 
 // ListActiveFindings pages the active findings of a tenant.
 func (m *MemoryStore) ListActiveFindings(ctx context.Context, tenantID, after uuid.UUID, limit int) ([]*domain.Finding, error) {

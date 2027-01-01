@@ -77,30 +77,13 @@ func (s *Scorer) WarnDueSoon(ctx context.Context, tenantID uuid.UUID, now time.T
 	if !ok {
 		return 0, nil
 	}
-	if tx, ok := s.store.(interface {
-		WarnSLADueSoonTx(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration, build func([]domain.DueSoon) *domain.Notification) ([]domain.DueSoon, *domain.Notification, error)
-	}); ok {
-		due, notif, err := tx.WarnSLADueSoonTx(ctx, tenantID, now, WarnWindow, func(list []domain.DueSoon) *domain.Notification {
-			return dueSoonNotification(list, now)
-		})
-		if err != nil {
-			return 0, err
-		}
-		if notif != nil && s.router != nil {
-			s.logRouteErrors(ctx, tenantID, notif, s.router.RouteInAppNotification(ctx, tenantID, notif))
-		}
-		return len(due), nil
-	}
-	due, err := nt.WarnSLADueSoon(ctx, tenantID, now, WarnWindow)
-	if err != nil || len(due) == 0 {
+	due, notif, err := nt.WarnSLADueSoon(ctx, tenantID, now, WarnWindow, func(list []domain.DueSoon) *domain.Notification {
+		return dueSoonNotification(list, now)
+	})
+	if err != nil {
 		return 0, err
 	}
-	notif := dueSoonNotification(due, now)
-	if err = nt.CreateNotification(ctx, tenantID, notif); err != nil {
-		slog.WarnContext(ctx, "creating due-soon notification failed", "tenant", tenantID, "kind", notif.Kind, "err", err)
-		return len(due), err
-	}
-	if s.router != nil {
+	if notif != nil && s.router != nil {
 		s.logRouteErrors(ctx, tenantID, notif, s.router.RouteInAppNotification(ctx, tenantID, notif))
 	}
 	return len(due), nil
@@ -118,37 +101,18 @@ func (s *Scorer) WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID
 	if !ok {
 		return 0, nil
 	}
-	if tx, ok := s.store.(interface {
-		WarnExpiringAcceptancesTx(ctx context.Context, tenantID uuid.UUID, now time.Time, build func(domain.ExpiringAcceptance) *domain.Notification) ([]domain.ExpiringAcceptance, []*domain.Notification, error)
-	}); ok {
-		list, notifs, err := tx.WarnExpiringAcceptancesTx(ctx, tenantID, now, func(e domain.ExpiringAcceptance) *domain.Notification {
-			return expiringAcceptanceNotification(e, now)
-		})
-		if err != nil {
-			return 0, err
-		}
-		if s.router != nil {
-			for _, notif := range notifs {
-				s.logRouteErrors(ctx, tenantID, notif, s.router.RouteInAppNotification(ctx, tenantID, notif))
-			}
-		}
-		return len(list), nil
+	list, notifs, err := nt.WarnExpiringAcceptances(ctx, tenantID, now, func(e domain.ExpiringAcceptance) *domain.Notification {
+		return expiringAcceptanceNotification(e, now)
+	})
+	if err != nil {
+		return 0, err
 	}
-	list, err := nt.WarnExpiringAcceptances(ctx, tenantID, now)
-	for _, e := range list {
-		notif := expiringAcceptanceNotification(e, now)
-		if cerr := nt.CreateNotification(ctx, tenantID, notif); cerr != nil {
-			slog.WarnContext(ctx, "creating expiring-acceptance notification failed", "tenant", tenantID, "kind", notif.Kind, "err", cerr)
-			if err == nil {
-				err = cerr
-			}
-			continue
-		}
-		if s.router != nil {
+	if s.router != nil {
+		for _, notif := range notifs {
 			s.logRouteErrors(ctx, tenantID, notif, s.router.RouteInAppNotification(ctx, tenantID, notif))
 		}
 	}
-	return len(list), err
+	return len(list), nil
 }
 
 // WarnExpiringAttestations announces the attestations of manual controls that end in 14 days, then in 1 day. One

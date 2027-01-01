@@ -522,19 +522,12 @@ func RecomputeChanged(ctx context.Context, sc *Scorer, sys store.Store, log *slo
 	}
 	done := 0
 	for _, t := range changed {
-		var snap int64
-		hasSnap := false
-		if gs, ok := sc.store.(interface {
-			SnapshotSLARecompute(ctx context.Context, tenantID uuid.UUID) (int64, error)
-		}); ok {
-			var serr error
-			snap, serr = gs.SnapshotSLARecompute(ctx, t)
-			if serr != nil {
-				log.Warn("sla recompute: snapshotting generation failed", "tenant", t, "error", serr)
-				schedule.FailFor(ctx, t, serr)
-				continue
-			}
-			hasSnap = true
+		// What is flagged now. A policy that changes while the findings are scored is flagged anew, and that flag has to stay.
+		mark, err := sc.store.SLARecomputeMark(ctx, t)
+		if err != nil {
+			log.Warn("sla recompute: reading what changed failed", "tenant", t, "error", err)
+			schedule.FailFor(ctx, t, err)
+			continue
 		}
 		n, err := sc.RecomputeSLA(ctx, t)
 		if err != nil {
@@ -542,21 +535,7 @@ func RecomputeChanged(ctx context.Context, sc *Scorer, sys store.Store, log *slo
 			schedule.FailFor(ctx, t, err)
 			continue
 		}
-		if hasSnap {
-			if gc, ok := sc.store.(interface {
-				ClearSLARecomputeIfMatch(ctx context.Context, tenantID uuid.UUID, gen int64) error
-			}); ok {
-				if err := gc.ClearSLARecomputeIfMatch(ctx, t, snap); err != nil {
-					log.Warn("sla recompute: clearing the flag failed", "tenant", t, "error", err)
-					schedule.FailFor(ctx, t, err)
-					continue
-				}
-			} else if err := sc.store.ClearSLARecompute(ctx, t); err != nil {
-				log.Warn("sla recompute: clearing the flag failed", "tenant", t, "error", err)
-				schedule.FailFor(ctx, t, err)
-				continue
-			}
-		} else if err := sc.store.ClearSLARecompute(ctx, t); err != nil {
+		if err := sc.store.ClearSLARecompute(ctx, t, mark); err != nil {
 			log.Warn("sla recompute: clearing the flag failed", "tenant", t, "error", err)
 			schedule.FailFor(ctx, t, err)
 			continue

@@ -132,7 +132,7 @@ func TestFinalizers_OnPostgreSQL(t *testing.T) {
 	if _, ok, _ := sys.GetSLAPolicySpec(ctx, tn.ID); !ok {
 		t.Fatal("policy not stored")
 	}
-	if err := sys.ClearSLARecompute(ctx, tn.ID); err != nil {
+	if err := clearRecompute(ctx, sys, tn.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := sys.DeleteSLAPolicy(ctx, tn.ID, "ns", "default"); err != nil {

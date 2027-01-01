@@ -60,11 +60,15 @@ func (m *mockNotifStore) ListNotifications(_ context.Context, _ uuid.UUID, _ str
 func (m *mockNotifStore) MarkNotificationsRead(_ context.Context, _ uuid.UUID, _ string, _ time.Time) error {
 	return nil
 }
-func (m *mockNotifStore) WarnSLADueSoon(_ context.Context, _ uuid.UUID, _ time.Time, _ time.Duration) ([]domain.DueSoon, error) {
-	return m.dueSoon, nil
+func (m *mockNotifStore) WarnSLADueSoon(_ context.Context, _ uuid.UUID, _ time.Time, _ time.Duration, build func([]domain.DueSoon) *domain.Notification) ([]domain.DueSoon, *domain.Notification, error) {
+	return m.dueSoon, build(m.dueSoon), nil
 }
-func (m *mockNotifStore) WarnExpiringAcceptances(_ context.Context, _ uuid.UUID, _ time.Time) ([]domain.ExpiringAcceptance, error) {
-	return m.expiring, nil
+func (m *mockNotifStore) WarnExpiringAcceptances(_ context.Context, _ uuid.UUID, _ time.Time, build func(domain.ExpiringAcceptance) *domain.Notification) ([]domain.ExpiringAcceptance, []*domain.Notification, error) {
+	var notes []*domain.Notification
+	for _, e := range m.expiring {
+		notes = append(notes, build(e))
+	}
+	return m.expiring, notes, nil
 }
 
 func (m *mockNotifStore) WarnExpiringAttestations(_ context.Context, _ uuid.UUID, now time.Time, build func([]domain.ExpiringAttestation) *domain.Notification) ([]domain.ExpiringAttestation, *domain.Notification, error) {

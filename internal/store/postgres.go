@@ -2984,13 +2984,28 @@ func (s *PostgresStore) TenantsNeedingSLARecompute(ctx context.Context) ([]uuid.
 	return out, rows.Err()
 }
 
-// ClearSLARecompute says that the due dates of a tenant now follow its current policy.
-func (s *PostgresStore) ClearSLARecompute(ctx context.Context, tenantID uuid.UUID) error {
+// SLARecomputeMark holds the version (xmin) of every flagged row by its id. Flagging a row again, also one that is flagged, makes a new
+// version of it.
+func (s *PostgresStore) SLARecomputeMark(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	var mark string
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT coalesce(jsonb_object_agg(id, version), '{}')::text FROM (
+				SELECT id::text AS id, xmin::text AS version FROM policy_object WHERE tenant_id = $1 AND kind IN ('sla', 'risk') AND recompute_needed
+				UNION ALL SELECT id::text, xmin::text FROM application WHERE tenant_id = $1 AND rescore_needed) AS flagged`, tenantID).Scan(&mark)
+	})
+	return mark, err
+}
+
+// ClearSLARecompute says that the due dates of a tenant now follow the policies that mark names. A row that was written since then keeps
+// its flag.
+func (s *PostgresStore) ClearSLARecompute(ctx context.Context, tenantID uuid.UUID, mark string) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE policy_object SET recompute_needed = FALSE WHERE tenant_id = $1 AND kind IN ('sla', 'risk')`, tenantID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE policy_object SET recompute_needed = FALSE
+			WHERE tenant_id = $1 AND kind IN ('sla', 'risk') AND recompute_needed AND $2::jsonb ->> id::text = xmin::text`, tenantID, mark); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE application SET rescore_needed = FALSE WHERE tenant_id = $1 AND rescore_needed`, tenantID)
+		_, err := tx.Exec(ctx, `UPDATE application SET rescore_needed = FALSE
+			WHERE tenant_id = $1 AND rescore_needed AND $2::jsonb ->> id::text = xmin::text`, tenantID, mark)
 		return err
 	})
 }

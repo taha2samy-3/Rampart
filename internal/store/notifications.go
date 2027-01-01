@@ -17,30 +17,32 @@ type Notifications interface {
 	// ListNotifications returns the newest first, each marked unread for this user, and the unread count.
 	ListNotifications(ctx context.Context, tenantID uuid.UUID, user string, limit int) ([]domain.Notification, int, error)
 	MarkNotificationsRead(ctx context.Context, tenantID uuid.UUID, user string, at time.Time) error
-	// WarnSLADueSoon marks the findings whose deadline falls within `within` and returns them: each is warned once.
-	WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration) ([]domain.DueSoon, error)
-	// WarnExpiringAcceptances marks the approved acceptances that end within 14 days (then within 1 day) and
-	// returns them: each threshold is announced once.
-	WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID, now time.Time) ([]domain.ExpiringAcceptance, error)
+	// The three below mark what they announce, so each is announced once. The message is written inside the same transaction as the marker
+	// (build makes it from what was found), so a marker never exists without its message. What they return is to be routed.
+
+	// WarnSLADueSoon marks the findings whose deadline falls within `within`.
+	WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration, build func([]domain.DueSoon) *domain.Notification) ([]domain.DueSoon, *domain.Notification, error)
+	// WarnExpiringAcceptances marks the approved acceptances that end within 14 days, then within 1 day, with a message for each.
+	WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID, now time.Time, build func(domain.ExpiringAcceptance) *domain.Notification) ([]domain.ExpiringAcceptance, []*domain.Notification, error)
 	// WarnExpiringAttestations does the same for the current "passed" attestation of each manual control (D123).
-	// The message is written inside the same transaction as the marker (build makes it from what was found), so a marker
-	// never exists without its message: a reminder is not lost between the two, and the one returned is to be routed.
 	WarnExpiringAttestations(ctx context.Context, tenantID uuid.UUID, now time.Time, build func([]domain.ExpiringAttestation) *domain.Notification) ([]domain.ExpiringAttestation, *domain.Notification, error)
 }
 
 func (s *PostgresStore) CreateNotification(ctx context.Context, tenantID uuid.UUID, n *domain.Notification) error {
+	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error { return insertNotification(ctx, tx, tenantID, n) })
+}
+
+func insertNotification(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, n *domain.Notification) error {
 	if n.ID == uuid.Nil {
 		n.ID = domain.NewID()
 	}
 	if n.CreatedAt.IsZero() {
 		n.CreatedAt = time.Now().UTC()
 	}
-	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO notification (id, tenant_id, kind, title, body, link, created_at, recipient)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-			n.ID, tenantID, n.Kind, n.Title, n.Body, n.Link, n.CreatedAt, nonEmpty(strings.ToLower(n.Recipient)))
-		return err
-	})
+	_, err := tx.Exec(ctx, `INSERT INTO notification (id, tenant_id, kind, title, body, link, created_at, recipient)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		n.ID, tenantID, n.Kind, n.Title, n.Body, n.Link, n.CreatedAt, nonEmpty(strings.ToLower(n.Recipient)))
+	return err
 }
 
 // forUser keeps the notifications for everyone and those for this one user ($2, as actorOf names them): a mention of
@@ -86,7 +88,8 @@ func (s *PostgresStore) MarkNotificationsRead(ctx context.Context, tenantID uuid
 	})
 }
 
-func (s *PostgresStore) WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration) ([]domain.DueSoon, error) {
+func (s *PostgresStore) WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration, build func([]domain.DueSoon) *domain.Notification) ([]domain.DueSoon, *domain.Notification, error) {
+	var note *domain.Notification
 	var out []domain.DueSoon
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `UPDATE finding SET sla_warned_at = $2
@@ -105,12 +108,24 @@ func (s *PostgresStore) WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, 
 			}
 			out = append(out, d)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		if build == nil || len(out) == 0 {
+			return nil
+		}
+		note = build(out)
+		return insertNotification(ctx, tx, tenantID, note)
 	})
-	return out, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, note, nil
 }
 
-func (s *PostgresStore) WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID, now time.Time) ([]domain.ExpiringAcceptance, error) {
+func (s *PostgresStore) WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID, now time.Time, build func(domain.ExpiringAcceptance) *domain.Notification) ([]domain.ExpiringAcceptance, []*domain.Notification, error) {
+	var notes []*domain.Notification
 	var out []domain.ExpiringAcceptance
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
@@ -140,9 +155,26 @@ func (s *PostgresStore) WarnExpiringAcceptances(ctx context.Context, tenantID uu
 			}
 			out = append(out, e)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		if build == nil {
+			return nil
+		}
+		for _, e := range out {
+			n := build(e)
+			if err := insertNotification(ctx, tx, tenantID, n); err != nil {
+				return err
+			}
+			notes = append(notes, n)
+		}
+		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, notes, nil
 }
 
 // WarnExpiringAttestations announces the attestations that end within 14 days, then within 1 day, once each. Only the
@@ -191,15 +223,10 @@ func (s *PostgresStore) WarnExpiringAttestations(ctx context.Context, tenantID u
 		rows.Close()
 		if build != nil && len(out) > 0 {
 			note = build(out)
-			if note.ID == uuid.Nil {
-				note.ID = domain.NewID()
-			}
 			if note.CreatedAt.IsZero() {
 				note.CreatedAt = now
 			}
-			_, err := tx.Exec(ctx, `INSERT INTO notification (id, tenant_id, kind, title, body, link, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-				note.ID, tenantID, note.Kind, note.Title, note.Body, note.Link, note.CreatedAt)
-			return err
+			return insertNotification(ctx, tx, tenantID, note)
 		}
 		return nil
 	})

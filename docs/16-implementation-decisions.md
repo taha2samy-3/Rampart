@@ -6655,6 +6655,8 @@ No migration.
 | Of a changed OSV archive, the records are written that changed and those that the database does not hold. | An advisory can come in late with an older date. Writing the whole archive for that replaces hundreds of thousands of rows at every round. |
 | A feed that fails is tried again at the next check, also after a change of the `ClusterFeed`. | Otherwise everything that the change touched is downloaded again every 30 seconds while one feed fails. |
 | The CI gate does not pass a build when records of its report could not be read, or when it cannot tell which scanner a newer run is of. It still names the findings that block. | The records that were not read may hold what the gate looks for, and an older run must not answer for a newer one. |
+| A policy or an application that changes while the findings are scored is scored again: only the flags that were there before the scoring are taken away. | The change that came meanwhile lost its flag, and the old scores and due dates stayed. |
+| The warning of a deadline or of an acceptance that ends is written in the same transaction as its marker, as that of an attestation is (D123). | A warning whose message failed was marked as given and never came. |
 
 **Before the upgrade.**
 
