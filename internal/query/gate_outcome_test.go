@@ -253,7 +253,7 @@ func TestGate_WaitsForWhatCouldNotBeRead(t *testing.T) {
 			older := &domain.IngestRun{ID: uuid.New(), TenantID: tenantID, Format: "trivy", Status: domain.RunCompleted, CreatedAt: now.Add(-time.Hour)}
 			newer := &domain.IngestRun{ID: uuid.New(), TenantID: tenantID, Format: "sarif", Status: domain.RunCompleted, CreatedAt: now}
 			kept := &keepingGate{gateResultsFail: gateResultsFail{mockGateStore: newMockGateStore()}}
-			kept.mockGateStore.runs = []*domain.IngestRun{older, newer}
+			kept.runs = []*domain.IngestRun{older, newer}
 			kept.results[newer.ID] = []*domain.IngestRunResult{{FindingKey: "k", Title: "k", IsNew: true, Severity: "high"}}
 			st := &recovering{keepingGate: kept, runs: tc.runs, scopes: tc.scopes, results: tc.results}
 			authn := auth.NewAuthenticatorWithStore(st)
