@@ -1,0 +1,81 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: exceptions.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: Exception
+    listKind: ExceptionList
+    plural: exceptions
+    singular: exception
+    shortNames:
+      - rex
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Owner, type: string, jsonPath: .spec.owner}
+        - {name: Expires, type: string, jsonPath: .spec.expiresAt}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+        - {name: Reason, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].reason"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: >-
+            Accepts the risk of every finding that matches a condition, until a date. It is a risk acceptance: when the tenant asks
+            for an approval, a person other than the owner gives it on the Workflow page.
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [condition, justification, owner, expiresAt]
+              properties:
+                condition:
+                  type: string
+                  minLength: 1
+                  maxLength: 8192
+                  description: A CEL condition over one finding and its application, with the same fields as in an AutomationPolicy.
+                justification:
+                  type: string
+                  minLength: 1
+                  maxLength: 4000
+                  description: Why the risk is acceptable. The approver and an auditor read it.
+                impactStatement:
+                  type: string
+                  maxLength: 4000
+                owner:
+                  type: string
+                  minLength: 3
+                  maxLength: 254
+                  description: The e-mail of the member of the tenant who answers for the risk. They cannot approve it themselves.
+                expiresAt:
+                  type: string
+                  format: date-time
+                  description: When it ends. The tenant's settings say how far ahead it may be.
+                onExpiry:
+                  type: string
+                  description: reactivate puts the findings back in the queue; notify_only leaves them accepted and says that it ended.
+                  enum: [reactivate, notify_only]
+                  default: reactivate
+                restartSlaOnExpiry:
+                  type: boolean
+                  description: The deadline of each finding starts again when it ends. Otherwise the time it was accepted is not counted.
+                  default: false
+                maxFindings:
+                  type: integer
+                  description: >-
+                    How many findings it may accept. When more than this match at the start, nothing is accepted, because the condition
+                    says more than was meant.
+                  minimum: 1
+                  maximum: 1000
+                  default: 100
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}

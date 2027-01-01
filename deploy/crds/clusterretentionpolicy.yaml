@@ -1,0 +1,104 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: clusterretentionpolicies.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: ClusterRetentionPolicy
+    listKind: ClusterRetentionPolicyList
+    plural: clusterretentionpolicies
+    singular: clusterretentionpolicy
+    shortNames:
+      - cretention
+  scope: Cluster
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Findings, type: integer, jsonPath: .spec.resolvedFindingsDays}
+        - {name: Reports, type: integer, jsonPath: .spec.rawReportsDays}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          description: >-
+            How long data is kept, for every tenant whose RetentionPolicy says nothing else, and for the logs that all tenants share.
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              minProperties: 1
+              description: Days each kind of data is kept; 0 keeps it for ever. What is left out stays as the configuration has it.
+              properties:
+                occurrencesDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 36500
+                  description: >-
+                    An occurrence that no scanner reports any more, counted from when it was last seen. The finding stays.
+                rawReportsDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 36500
+                  description: >-
+                    The report as the scanner wrote it, in object storage.
+                secretReportsDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 36500
+                  description: >-
+                    The report of a run that found secrets. It holds them; the findings do not.
+                resolvedFindingsDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 36500
+                  description: >-
+                    A finding that was fixed this long ago and not reported since, with its timeline.
+                  x-kubernetes-validations:
+                    - {rule: "self == 0 || self >= 180", message: "at least 180 days, or 0 to keep for ever"}
+                runResultsDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 36500
+                  description: >-
+                    What each run found new or fixed, which the CI gate reads.
+                sboms:
+                  type: object
+                  minProperties: 1
+                  description: The newest SBOM of an asset and track always stays.
+                  properties:
+                    keepPerTrack:
+                      type: integer
+                      minimum: 0
+                      description: How many SBOMs of one asset and track are kept. 0 keeps any number.
+                    maxAgeDays:
+                      type: integer
+                      minimum: 0
+                      maximum: 36500
+                      description: An older SBOM goes. 0 keeps it for ever.
+                eventsDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 36500
+                  description: >-
+                    The timelines of findings, which go a month at a time.
+                  x-kubernetes-validations:
+                    - {rule: "self == 0 || self >= 365", message: "at least 365 days, or 0 to keep for ever"}
+                auditDays:
+                  type: integer
+                  minimum: 0
+                  maximum: 36500
+                  description: >-
+                    The audit log, which goes a month at a time.
+                  x-kubernetes-validations:
+                    - {rule: "self == 0 || self >= 365", message: "at least 365 days, or 0 to keep for ever"}
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}

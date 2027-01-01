@@ -1,0 +1,55 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: deduppolicies.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: DedupPolicy
+    listKind: DedupPolicyList
+    plural: deduppolicies
+    singular: deduppolicy
+    shortNames:
+      - dedup
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: CrossTool, type: boolean, jsonPath: .spec.crossTool.enabled}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: >-
+            What is one issue, for the tenant that owns the namespace. The first by name is in force.
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              properties:
+                crossTool:
+                  type: object
+                  description: >-
+                    Makes one issue of what several tools report about the same flaw of the same asset. One finding stands for it; the others
+                    become duplicates of it and are not counted, ticketed or given to the CI gate. Each tool goes on closing its own.
+                  properties:
+                    enabled:
+                      type: boolean
+                      default: false
+                      description: Off gives back everything that was put aside.
+                    categories:
+                      type: array
+                      maxItems: 2
+                      description: >-
+                        sca compares the vulnerability and the package. sast compares the CWE, the file and the function, and only when each
+                        tool found one place in it. Empty means sca only.
+                      items: {type: string, enum: [sca, sast]}
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}

@@ -1,0 +1,63 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: hierarchynodes.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: HierarchyNode
+    listKind: HierarchyNodeList
+    plural: hierarchynodes
+    singular: hierarchynode
+    shortNames:
+      - hnode
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Path, type: string, jsonPath: .status.path}
+        - {name: Applications, type: integer, jsonPath: .status.applications}
+        - {name: Risk, type: integer, jsonPath: .status.riskScore}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          description: >-
+            A unit of the organisation: a business unit, a portfolio or a team, under its parent.
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              x-kubernetes-validations:
+                - rule: "(has(self.parent) ? self.parent : '') == (has(oldSelf.parent) ? oldSelf.parent : '')"
+                  message: parent does not change, because applications and access bindings name the path; make a new node
+                - rule: "(has(self.slug) ? self.slug : '') == (has(oldSelf.slug) ? oldSelf.slug : '')"
+                  message: slug does not change, because applications and access bindings name the path; make a new node
+              properties:
+                parent:
+                  type: string
+                  maxLength: 253
+                  description: The name of another HierarchyNode of the namespace. Left out, the node is a root.
+                slug:
+                  type: string
+                  maxLength: 63
+                  pattern: '^[a-z0-9]([a-z0-9_-]*[a-z0-9])?$'
+                  description: >-
+                    The part of the path that is this node's. Left out, it is the name of the resource. A dash becomes an underscore.
+                displayName:
+                  type: string
+                  maxLength: 200
+                tags:
+                  type: array
+                  maxItems: 50
+                  items: {type: string, minLength: 1, maxLength: 100}
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}

@@ -1,0 +1,71 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: reportingests.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: ReportIngest
+    listKind: ReportIngestList
+    plural: reportingests
+    singular: reportingest
+    shortNames:
+      - ringest
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: App, type: string, jsonPath: .spec.applicationSlug}
+        - {name: Parser, type: string, jsonPath: .spec.parser}
+        - {name: ObjectKey, type: string, jsonPath: .spec.objectKey}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [applicationSlug, parser, objectKey]
+              properties:
+                applicationSlug: {type: string, minLength: 1}
+                parser:
+                  type: string
+                  minLength: 1
+                  description: The parser that reads the report (sarif, trivy, cyclonedx, a parser package...).
+                objectKey:
+                  type: string
+                  minLength: 1
+                  description: The object in Rampart's raw bucket, under tenants/<tenant id>/ (D20).
+                bucket:
+                  type: string
+                  description: When set, the raw bucket's name; another bucket is refused.
+                sha256:
+                  type: string
+                  pattern: '^[0-9a-fA-F]{64}$'
+                  description: When set, the object's SHA-256 must be this, or no run is started.
+                repository: {type: string}
+                branch: {type: string}
+                refType: {type: string, enum: ["", branch, tag]}
+                commitSha: {type: string}
+                imageRef: {type: string}
+                hostname:
+                  type: string
+                  maxLength: 254
+                  description: The machine the report is about, instead of a repository, ref, commit or image (D207).
+                track:
+                  type: string
+                  description: Refused when set; the track comes from branch and the application (D10, D173).
+                ephemeral:
+                  type: boolean
+                  default: false
+                  description: The run adds and updates findings and closes none.
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}

@@ -1,0 +1,382 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: connectors.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: Connector
+    listKind: ConnectorList
+    plural: connectors
+    singular: connector
+    shortNames:
+      - rpconn
+      - conn
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              description: Connector configuration for outbound trackers, notifiers and sources (docs/04, docs/16 D69).
+              required:
+                - type
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - jira
+                    - github
+                    - slack
+                    - teams
+                    - email
+                    - webhook
+                    - externalTracker
+                    - plugin
+                direction:
+                  type: string
+                  enum:
+                    - outbound
+                    - inbound
+                    - bidirectional
+                routing:
+                  type: object
+                  description: Which messages this notifier sends. A part that is left out lets everything through (docs/16 D249).
+                  properties:
+                    minSeverity:
+                      type: string
+                      enum: [critical, high, medium, low, info]
+                      description: The lowest severity that is sent.
+                    applications:
+                      type: array
+                      maxItems: 200
+                      description: Names of applications. With names, a message about no single application is not sent.
+                      items:
+                        type: string
+                        minLength: 1
+                    events:
+                      type: array
+                      description: The events that are sent. finding_created takes the digest of a run with more than 20 new findings too.
+                      items:
+                        type: string
+                        enum:
+                          - finding_created
+                          - digest
+                          - close_held
+                          - sla_due_soon
+                          - sla_breached
+                          - acceptance_requested
+                          - acceptance_expiring
+                          - acceptance_expired
+                          - attestation_expiring
+                          - campaign
+                          - automation_policy
+                          - feed_sync
+                          - feed_sync_failed
+                          - task_failing
+                          - task_recovered
+                          - source_silent
+                ticketing:
+                  type: object
+                  description: Policy for automated ticket opening (docs/16 D70 B3).
+                  properties:
+                    onCritical:
+                      type: boolean
+                      description: A ticket is opened for a finding that is open and in minBand. Without it this tracker opens none by itself. Findings that were open before get none.
+                    minBand:
+                      type: string
+                      description: From which band on, by severity or by risk score. Critical when it is left out. A lower band counts from then on, not for findings that are open already.
+                    project:
+                      type: string
+                      description: Default project key.
+                    projects:
+                      type: object
+                      description: Project per application mapping.
+                      additionalProperties:
+                        type: string
+                    maxPerHour:
+                      type: integer
+                      description: Maximum tickets opened per hour across findings.
+                jira:
+                  type: object
+                  properties:
+                    url:
+                      type: string
+                    credentialsSecretRef:
+                      type: object
+                      required: [name]
+                      properties:
+                        name:
+                          type: string
+                        key:
+                          type: string
+                    defaultProject:
+                      type: string
+                    accountId:
+                      description: The Jira account Rampart calls the API as; its own changes are not read as decisions.
+                      type: string
+                    issueType:
+                      type: string
+                    severityToPriority:
+                      type: object
+                      additionalProperties:
+                        type: string
+                    statusMapping:
+                      type: object
+                      properties:
+                        closedStatuses:
+                          type: array
+                          items:
+                            type: string
+                        resolutionToState:
+                          type: object
+                          additionalProperties:
+                            type: string
+                    webhookSecretRef:
+                      description: Secret the webhook is signed with. Not the API credential. Required when twoWaySync is on.
+                      type: object
+                      required: [name]
+                      properties:
+                        name:
+                          type: string
+                        key:
+                          type: string
+                    twoWaySync:
+                      type: boolean
+                    syncInterval:
+                      type: string
+                    customFields:
+                      type: object
+                      additionalProperties:
+                        type: string
+                github:
+                  type: object
+                  properties:
+                    owner:
+                      type: string
+                    repo:
+                      type: string
+                    credentialsSecretRef:
+                      type: object
+                      required: [name]
+                      properties:
+                        name:
+                          type: string
+                        key:
+                          type: string
+                    severityToLabels:
+                      type: object
+                      additionalProperties:
+                        type: string
+                    defaultLabels:
+                      type: array
+                      items:
+                        type: string
+                    webhookSecretRef:
+                      description: Secret the webhook is signed with. Not the API credential. Required when twoWaySync is on.
+                      type: object
+                      required: [name]
+                      properties:
+                        name:
+                          type: string
+                        key:
+                          type: string
+                    twoWaySync:
+                      type: boolean
+                slack:
+                  type: object
+                  properties:
+                    tokenSecretRef:
+                      type: object
+                      required: [name]
+                      properties:
+                        name:
+                          type: string
+                        key:
+                          type: string
+                    defaultChannel:
+                      type: string
+                teams:
+                  type: object
+                  properties:
+                    webhookSecretRef:
+                      type: object
+                      required: [name]
+                      properties:
+                        name:
+                          type: string
+                        key:
+                          type: string
+                email:
+                  type: object
+                  properties:
+                    smtp:
+                      type: object
+                      properties:
+                        host:
+                          type: string
+                        port:
+                          type: integer
+                        credentialsSecretRef:
+                          type: object
+                          properties:
+                            name:
+                              type: string
+                            key:
+                              type: string
+                        tls:
+                          type: boolean
+                        tlsMode:
+                          type: string
+                          description: starttls (the default) requires STARTTLS; implicit is SMTPS; insecure sends in clear text (docs/16 D69, D190).
+                          enum: [starttls, implicit, insecure]
+                    from:
+                      type: string
+                    to:
+                      type: array
+                      items:
+                        type: string
+                webhook:
+                  type: object
+                  properties:
+                    url:
+                      type: string
+                    secretRef:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        key:
+                          type: string
+                    format:
+                      type: string
+                      enum: [cloudevents, raw]
+                    headers:
+                      type: object
+                      additionalProperties:
+                        type: string
+                plugin:
+                  type: object
+                  description: An IntegrationPackage of this namespace, its config and the Secret key for each secret it declares (docs/16 D94).
+                  required: [name]
+                  properties:
+                    name:
+                      type: string
+                    config:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    secrets:
+                      type: object
+                      additionalProperties:
+                        type: object
+                        required: [name, key]
+                        properties:
+                          name:
+                            type: string
+                          key:
+                            type: string
+                externalTracker:
+                  type: object
+                  description: Binds this tenant connector to a ClusterExternalTracker or ExternalTracker gRPC microservice.
+                  required: [trackerRef]
+                  properties:
+                    trackerRef:
+                      type: object
+                      required: [name]
+                      properties:
+                        scope:
+                          type: string
+                          enum: [cluster, tenant]
+                          default: cluster
+                        namespace:
+                          type: string
+                        name:
+                          type: string
+                    provider:
+                      type: string
+                    defaultProject:
+                      type: string
+                    accountId:
+                      type: string
+                    config:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    secrets:
+                      type: object
+                      additionalProperties:
+                        type: object
+                        required: [name, key]
+                        properties:
+                          name:
+                            type: string
+                          key:
+                            type: string
+                    twoWaySync:
+                      type: boolean
+                    webhookSecretRef:
+                      type: object
+                      required: [name]
+                      properties:
+                        name:
+                          type: string
+                        key:
+                          type: string
+                    statusMapping:
+                      type: object
+                      properties:
+                        closedStatuses:
+                          type: array
+                          items:
+                            type: string
+                        resolutionToState:
+                          type: object
+                          additionalProperties:
+                            type: string
+                    customFields:
+                      type: object
+                      additionalProperties:
+                        type: string
+            status:
+              type: object
+              properties:
+                observedGeneration:
+                  type: integer
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                      - type
+                      - status
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time
+                webhookURL:
+                  type: string
+                accountId:
+                  type: string
+                lastSync:
+                  type: string
+                  format: date-time
