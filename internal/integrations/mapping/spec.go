@@ -112,7 +112,7 @@ func LoadMappingYAML(data []byte) (*MappingPackage, error) {
 	if strings.TrimSpace(pkg.Spec.Map.Remediation) != "" {
 		return nil, fmt.Errorf("mapping: map.remediation is not supported")
 	}
-const maxMappingRecords = 500000
+	const maxMappingRecords = 500000
 
 	if pkg.Spec.Limits.MaxRecords <= 0 {
 		pkg.Spec.Limits.MaxRecords = maxMappingRecords

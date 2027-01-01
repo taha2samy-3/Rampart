@@ -24,8 +24,8 @@ type FeedItemResponse struct {
 	Description string `json:"description"`
 	URL         string `json:"url"`
 	rawURL      string
-	IsMirror    bool   `json:"is_mirror"`
-	Enabled     bool   `json:"enabled"`
+	IsMirror    bool `json:"is_mirror"`
+	Enabled     bool `json:"enabled"`
 	// DisabledReason says why a feed that is not enabled is not run: switched_off (the ClusterFeed says so), egress_denied
 	// (egress is deny and it has no mirror address), no_ecosystem (OSV needs one), server_disabled (the server's own
 	// configuration). Empty when the feed runs.

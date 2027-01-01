@@ -31,39 +31,15 @@ func CleanPath(p string) string {
 	return NFC(clean)
 }
 
-// NormalizeURL strips credentials, query parameters, and fragment and lowercases host to derive a stable DAST URL target (D11).
+// NormalizeURL strips query parameters and fragment to derive a stable DAST URL target (D11).
 func NormalizeURL(rawURL string) string {
-	trimmed := strings.TrimSpace(rawURL)
-	u, err := url.Parse(trimmed)
+	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
-		return NFC(stripUserinfo(trimmed))
+		return NFC(rawURL)
 	}
-	u.User = nil
 	u.RawQuery = ""
 	u.Fragment = ""
-	u.Host = strings.ToLower(u.Host)
 	return NFC(u.String())
-}
-
-// stripUserinfo removes any userinfo@ prefix inside the authority segment (before '/', '?', or '#').
-func stripUserinfo(raw string) string {
-	prefix := ""
-	rest := raw
-	if idx := strings.Index(raw, "://"); idx != -1 {
-		prefix = raw[:idx+3]
-		rest = raw[idx+3:]
-	}
-	end := len(rest)
-	for _, sep := range []string{"/", "?", "#"} {
-		if i := strings.Index(rest, sep); i != -1 && i < end {
-			end = i
-		}
-	}
-	authority := rest[:end]
-	if at := strings.LastIndex(authority, "@"); at != -1 {
-		return prefix + authority[at+1:] + rest[end:]
-	}
-	return raw
 }
 
 // ComputeSnippetHash derives a deterministic hash over whitespace-normalized code snippets (D11).

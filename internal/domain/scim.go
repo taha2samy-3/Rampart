@@ -123,7 +123,7 @@ type SCIMCondition struct {
 	// HasEmailType distinguishes an explicit empty type (`type eq ""`) from an omitted type filter.
 	HasEmailType bool
 	EmailType    string
-	Value     string
+	Value        string
 	// Bool is the value of active.
 	Bool bool
 }

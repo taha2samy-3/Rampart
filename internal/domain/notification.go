@@ -87,7 +87,7 @@ type AccessBinding struct {
 	SubjectKind  string    `json:"subject_kind,omitempty"` // user | group | serviceaccount
 	ExactSubject bool      `json:"-"`                      // true when the binding named an explicit IdP subject (case-sensitive, no email fallback)
 	IdP          string    `json:"idp,omitempty"`
-	Role        string    `json:"role"` // viewer | triager | maintainer | owner | admin | custom:<name>
+	Role         string    `json:"role"` // viewer | triager | maintainer | owner | admin | custom:<name>
 	// Extends is the built-in role under a CustomRole, and Permissions what the role allows in all (D234).
 	Extends     string      `json:"extends,omitempty"`
 	Permissions Permissions `json:"-"`

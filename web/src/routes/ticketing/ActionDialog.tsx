@@ -80,14 +80,14 @@ function Field({ id, name, field: f, value, onChange }: { id: string; name: stri
 /** Something that is searched on the platform and chosen from what it answers. */
 function LookupField({ id, help, name, kind, title, value, onChange }: { id: string; help?: string; name: string; kind: string; title: string; value: string; onChange: (id: string) => void }) {
   const { t } = useTranslation();
-  const [chosen, setChosen] = useState<TrackerChoice | undefined>(() => (value ? { id: value, name: value } : undefined));
+  const [chosen, setChosen] = useState<TrackerChoice | undefined>(() => (value ? { id: value, name: value, exact: false } : undefined));
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
     const h = setTimeout(() => setSearch(text.trim()), 300);
     return () => clearTimeout(h);
   }, [text]);
-  const selected = value ? (chosen?.id === value ? chosen : { id: value, name: value }) : undefined;
+  const selected = value ? (chosen?.id === value ? chosen : { id: value, name: value, exact: false }) : undefined;
   const q = useQuery({ queryKey: qk.tickets.lookup(name, kind, search), queryFn: ({ signal }) => lookupTrackerChoices(name, kind, search, signal), enabled: !selected && search !== '' });
   const choose = (c?: TrackerChoice) => { setChosen(c); onChange(c?.id ?? ''); };
   if (selected) {

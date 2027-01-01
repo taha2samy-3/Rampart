@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ToastProvider } from '@/components';
+import type { FindingRow } from '@/api/types';
 import { finding, mockFetch, renderApp } from '@/test/helpers';
 import { EditDialog } from './EditDialog';
 import { TriageDialog } from './TriageDialog';
@@ -193,18 +194,31 @@ describe('triage', () => {
   it('snapshots initial version and fields in EditDialog and TriageDialog across live refetches (H45)', async () => {
     const calls = mockFetch({ loggedIn: true, findings: [finding(1)] });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const initialRow = finding(1);
-    initialRow.finding.version = 3;
-    initialRow.finding.owner = 'old@acme.example';
-    initialRow.finding.team = 'alpha';
-    initialRow.finding.severity = 'high';
-    initialRow.finding.tags = ['one'];
-    const refreshedRow = finding(1);
-    refreshedRow.finding.version = 4;
-    refreshedRow.finding.owner = 'new@acme.example';
-    refreshedRow.finding.team = 'beta';
-    refreshedRow.finding.severity = 'critical';
-    refreshedRow.finding.tags = ['two'];
+    const base = finding(1);
+    const initialRow: FindingRow = {
+      ...base,
+      finding: {
+        ...base.finding,
+        state: 'open',
+        version: 3,
+        owner: 'old@acme.example',
+        team: 'alpha',
+        severity: 'high',
+        tags: ['one'],
+      },
+    };
+    const refreshedRow: FindingRow = {
+      ...base,
+      finding: {
+        ...base.finding,
+        state: 'open',
+        version: 4,
+        owner: 'new@acme.example',
+        team: 'beta',
+        severity: 'critical',
+        tags: ['two'],
+      },
+    };
 
     const { rerender, unmount } = render(
       <QueryClientProvider client={qc}>

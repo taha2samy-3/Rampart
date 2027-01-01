@@ -51,7 +51,7 @@ type ReportFrameworks interface {
 
 // ReportRequest is what one report is about.
 type ReportRequest struct {
-	ID     uuid.UUID   // its reference is made from it
+	ID     uuid.UUID // its reference is made from it
 	Title  string
 	Names  []string    // of applications; none is all of them
 	AppIDs []uuid.UUID // optional exact application IDs (preferred over Names when supplied)
