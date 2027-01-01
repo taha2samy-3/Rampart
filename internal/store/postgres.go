@@ -731,6 +731,11 @@ func (s *PostgresStore) CountPresentOccurrencesBatch(ctx context.Context, tenant
 
 // CheckScopeOrdering checks whether the incoming scanFinished timestamp is older than the last applied scan (D13 line 204).
 func (s *PostgresStore) CheckScopeOrdering(scope CloseScope, scanFinished time.Time) (bool, error) {
+	return s.CheckScopeOrderingContext(context.Background(), scope, scanFinished)
+}
+
+// CheckScopeOrderingContext propagates ctx so canceled ingest jobs release tenant transactions and scope locks (02-091).
+func (s *PostgresStore) CheckScopeOrderingContext(ctx context.Context, scope CloseScope, scanFinished time.Time) (bool, error) {
 	if scanFinished.IsZero() {
 		return false, nil
 	}
@@ -740,13 +745,13 @@ func (s *PostgresStore) CheckScopeOrdering(scope CloseScope, scanFinished time.T
 		FROM ingest_run r
 		JOIN ingest_run_scope s ON s.ingest_run_id = r.id AND s.tenant_id = r.tenant_id
 		WHERE s.tenant_id = $1 AND s.scan_source_id = $2 AND s.scanner_family = $3
-		  AND s.asset_id = $4 AND s.track = $5 AND r.status = 'completed'`
+		  AND s.asset_id = $4 AND s.track = $5 AND r.status IN ('completed', 'completed_with_errors')`
 
 	// ingest_run and ingest_run_scope are under FORCE RLS: without the tenant
 	// context the query silently sees zero rows and no run is ever stale.
 	var latest *time.Time
-	err := s.withTenantTx(context.Background(), scope.TenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(context.Background(), query,
+	err := s.withTenantTx(ctx, scope.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, query,
 			scope.TenantID, scope.ScanSourceID, scope.ScannerFamily, scope.AssetID, scope.Track).Scan(&latest)
 	})
 	if err != nil {
@@ -1631,6 +1636,30 @@ func (s *PostgresStore) ClaimNamespace(ctx context.Context, tenantID uuid.UUID, 
 	return nil
 }
 
+// SyncTenantNamespaces atomically sets the namespaces owned by tenantID to exactly namespaces (D20, H22).
+// If any requested namespace is owned by another tenant, ErrNamespaceOwned is returned and nothing changes.
+func (s *PostgresStore) SyncTenantNamespaces(ctx context.Context, tenantID uuid.UUID, namespaces []string) error {
+	return s.withSystemTx(ctx, func(tx pgx.Tx) error {
+		keep := make([]string, 0, len(namespaces))
+		for _, ns := range namespaces {
+			var owner uuid.UUID
+			err := tx.QueryRow(ctx, `
+				INSERT INTO tenant_namespace (namespace, tenant_id) VALUES ($1, $2)
+				ON CONFLICT (namespace) DO UPDATE SET namespace = EXCLUDED.namespace
+				RETURNING tenant_id`, ns, tenantID).Scan(&owner)
+			if err != nil {
+				return err
+			}
+			if owner != tenantID {
+				return apply.ErrNamespaceOwned
+			}
+			keep = append(keep, ns)
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM tenant_namespace WHERE tenant_id = $1 AND NOT (namespace = ANY($2::text[]))`, tenantID, keep)
+		return err
+	})
+}
+
 // GetTenantByNamespace returns the tenant that lists the namespace in spec.namespaces (D20).
 func (s *PostgresStore) GetTenantByNamespace(ctx context.Context, namespace string) (*domain.Tenant, error) {
 	var t domain.Tenant
@@ -2158,6 +2187,38 @@ func (s *PostgresStore) ReplaceRunResults(ctx context.Context, tenantID, runID u
 	})
 }
 
+// UpsertRunResults idempotently records fresh/reactivated results for a run inside a committed batch's pass so retries
+// never drop findings already merged by an earlier attempt (H16).
+func (s *PostgresStore) UpsertRunResults(ctx context.Context, tenantID, runID uuid.UUID, results []*domain.IngestRunResult) error {
+	if len(results) == 0 {
+		return nil
+	}
+	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		batch := &pgx.Batch{}
+		for _, r := range results {
+			loc, _ := json.Marshal(r.Location)
+			at := r.CreatedAt
+			if at.IsZero() {
+				at = time.Now().UTC()
+			}
+			batch.Queue(`INSERT INTO ingest_run_result (id, tenant_id, ingest_run_id, finding_key, is_new, is_fixed, severity, category, location, raw_payload, created_at, gate_policy, gate_reason, title)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+				ON CONFLICT (tenant_id, ingest_run_id, finding_key) DO UPDATE SET
+					is_new = ingest_run_result.is_new OR EXCLUDED.is_new,
+					is_fixed = EXCLUDED.is_fixed,
+					severity = EXCLUDED.severity,
+					category = EXCLUDED.category,
+					location = EXCLUDED.location,
+					raw_payload = EXCLUDED.raw_payload,
+					gate_policy = COALESCE(EXCLUDED.gate_policy, ingest_run_result.gate_policy),
+					gate_reason = COALESCE(EXCLUDED.gate_reason, ingest_run_result.gate_reason),
+					title = EXCLUDED.title`,
+				domain.NewID(), tenantID, runID, r.FindingKey, r.IsNew, r.IsFixed, string(r.Severity), string(r.Category), loc, r.RawPayload, at, nonEmpty(r.GatePolicy), nonEmpty(r.GateReason), r.Title)
+		}
+		return sendBatch(ctx, tx, batch, "upsert run results")
+	})
+}
+
 // ListRunResults returns the ephemeral results of a run.
 func (s *PostgresStore) ListRunResults(ctx context.Context, tenantID, runID uuid.UUID) ([]*domain.IngestRunResult, error) {
 	var out []*domain.IngestRunResult
@@ -2669,7 +2730,7 @@ func (s *PostgresStore) UpdateFindingRisk(ctx context.Context, tenantID uuid.UUI
 		for _, f := range fs {
 			batch.Queue(`UPDATE finding SET risk_score = $3, risk_band = $4, kev = $5, epss_bucket = $6, sla_start = $7,
 				sla_warned_at = CASE WHEN sla_due_date IS DISTINCT FROM $8 THEN NULL ELSE sla_warned_at END, sla_due_date = $8, decision = $9
-				WHERE tenant_id = $1 AND id = $2`, tenantID, f.ID, f.RiskScore, riskBand(f), f.KEV, nonEmpty(f.EPSSBucket), f.SLAStart, f.SLADue, nonEmpty(f.Decision))
+				WHERE tenant_id = $1 AND id = $2 AND version = $10`, tenantID, f.ID, f.RiskScore, riskBand(f), f.KEV, nonEmpty(f.EPSSBucket), f.SLAStart, f.SLADue, nonEmpty(f.Decision), f.Version)
 		}
 		return sendBatch(ctx, tx, batch, "update finding risk")
 	})
@@ -2976,7 +3037,9 @@ func (s *PostgresStore) MoveAssetToApplication(ctx context.Context, tenantID, as
 			return err
 		}
 		moved = true
-		tag, err = tx.Exec(ctx, `UPDATE finding SET application_id = $3, updated_at = NOW() WHERE tenant_id = $1 AND asset_id = $2 AND application_id IS DISTINCT FROM $3`,
+		tag, err = tx.Exec(ctx, `UPDATE finding f SET application_id = $3, hierarchy_path = a.hierarchy_path, updated_at = NOW()
+			FROM application a
+			WHERE f.tenant_id = $1 AND f.asset_id = $2 AND a.tenant_id = $1 AND a.id = $3 AND f.application_id IS DISTINCT FROM $3`,
 			tenantID, assetID, appID)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
@@ -3031,7 +3094,7 @@ func (s *PostgresStore) ReassignUnassignedAssets(ctx context.Context, tenantID u
 		if !ok {
 			continue
 		}
-		moved, err := s.MoveAssetToApplication(ctx, tenantID, c.id, appID)
+		moved, err := s.moveAssetIfUnassigned(ctx, tenantID, c.id, appID)
 		if err != nil {
 			return n, err
 		}
@@ -3040,6 +3103,33 @@ func (s *PostgresStore) ReassignUnassignedAssets(ctx context.Context, tenantID u
 		}
 	}
 	return n, nil
+}
+
+// moveAssetIfUnassigned atomically assigns an asset only if it is still unassigned (02-084).
+func (s *PostgresStore) moveAssetIfUnassigned(ctx context.Context, tenantID, assetID, appID uuid.UUID) (bool, error) {
+	moved := false
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE asset a SET application_id = $3
+			WHERE a.tenant_id = $1 AND a.id = $2
+			  AND a.application_id IS DISTINCT FROM $3
+			  AND (a.application_id IS NULL OR EXISTS (SELECT 1 FROM application u WHERE u.tenant_id = $1 AND u.id = a.application_id AND u.slug = 'unassigned'))`,
+			tenantID, assetID, appID)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		moved = true
+		tag, err = tx.Exec(ctx, `UPDATE finding f SET application_id = $3, hierarchy_path = a.hierarchy_path, updated_at = NOW()
+			FROM application a
+			WHERE f.tenant_id = $1 AND f.asset_id = $2 AND a.tenant_id = $1 AND a.id = $3 AND f.application_id IS DISTINCT FROM $3`,
+			tenantID, assetID, appID)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE application SET rescore_needed = TRUE WHERE tenant_id = $1 AND id = $2`, tenantID, appID)
+		return err
+	})
+	return moved, err
 }
 
 // DecisionsOnOtherTracks returns, for each lineage key, a finding of the same asset on another track that a

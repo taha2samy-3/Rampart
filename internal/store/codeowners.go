@@ -30,6 +30,12 @@ type CodeownersApplied struct {
 func (s *PostgresStore) SaveApplicationCodeowners(ctx context.Context, tenantID, appID uuid.UUID, content, by string) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if content == "" {
+			var locked uuid.UUID
+			if err := tx.QueryRow(ctx, `SELECT id FROM application WHERE tenant_id = $1 AND id = $2 FOR SHARE`, tenantID, appID).Scan(&locked); errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			} else if err != nil {
+				return err
+			}
 			_, err := tx.Exec(ctx, `DELETE FROM application_codeowners WHERE tenant_id = $1 AND application_id = $2`, tenantID, appID)
 			return err
 		}

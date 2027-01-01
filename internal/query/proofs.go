@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strconv"
@@ -77,7 +78,7 @@ func (a *API) handleAddProof(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "validation", "The file could not be read")
 		return
 	}
-	name, contentType, err := domain.CheckProof(header.Filename, data[:min(len(data), 64<<10)], int64(len(data)))
+	name, contentType, err := domain.CheckProof(header.Filename, data, int64(len(data)))
 	if err != nil {
 		problem(w, http.StatusUnprocessableEntity, "validation", err.Error())
 		return
@@ -94,7 +95,9 @@ func (a *API) handleAddProof(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := ps.AddProof(r.Context(), tenantID, p); err != nil {
-		_ = a.objects.Delete(context.WithoutCancel(r.Context()), p.ObjectRef) // nothing points at it
+		if derr := a.objects.Delete(context.WithoutCancel(r.Context()), p.ObjectRef); derr != nil {
+			slog.Warn("proofs: failed to clean up orphaned object", "object_ref", p.ObjectRef, "error", derr)
+		}
 		if errors.Is(err, store.ErrTooManyProofs) {
 			problem(w, http.StatusConflict, "conflict-version", fmt.Sprintf("A risk acceptance holds at most %d proof files", domain.MaxProofs))
 			return
@@ -157,11 +160,14 @@ func (a *API) handleGetProof(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = rc.Close() }()
-	_ = a.store.RecordAudit(r.Context(), auth.AuditEvent{
+	if err := a.store.RecordAudit(r.Context(), auth.AuditEvent{
 		TenantID: tenantID, Actor: actorOf(user), Action: "GET /api/v1/risk-acceptances/{id}/proofs/{proof}",
 		ResourceType: "risk-acceptances", ResourceID: id.String(),
 		Detail: map[string]any{"proof": p.ID.String(), "bytes": p.SizeBytes}, RequestID: telemetry.RequestID(r.Context()),
-	})
+	}); err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "Audit logging failed; refusing proof download")
+		return
+	}
 	w.Header().Set("Content-Type", p.ContentType)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": p.Name}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")

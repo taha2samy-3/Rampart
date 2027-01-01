@@ -58,9 +58,13 @@ func (a *API) handleListDedupPolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, decides, perr := workflow.CrossToolPolicy(r.Context(), st, tenantID)
+	if perr != nil {
+		problem(w, http.StatusInternalServerError, "internal", "Could not resolve active dedup policy")
+		return
+	}
 	for _, p := range raw {
 		it := DedupPolicyItem{Origin: p.Origin, Namespace: p.Namespace, Name: p.Name, Ref: automation.Ref(p.Origin, p.Namespace, p.Name), Error: p.Error}
-		it.Decides = perr == nil && it.Ref == decides
+		it.Decides = it.Ref == decides
 		if sp, err := crosstool.Parse(p.Spec); err == nil {
 			it.Spec = sp.CrossTool
 		} else {

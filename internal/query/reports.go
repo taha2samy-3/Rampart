@@ -130,6 +130,7 @@ func (a *API) handleMakeReport(w http.ResponseWriter, r *http.Request) {
 		}
 		days = n
 	}
+	var appIDs []uuid.UUID
 	var names []string
 	if v := r.URL.Query().Get("application"); v != "" {
 		id, err := uuid.Parse(v)
@@ -142,6 +143,7 @@ func (a *API) handleMakeReport(w http.ResponseWriter, r *http.Request) {
 			notFound(w, err, "Application not found")
 			return
 		}
+		appIDs = []uuid.UUID{app.ID}
 		names = []string{app.Name}
 	}
 	now := time.Now().UTC()
@@ -149,7 +151,7 @@ func (a *API) handleMakeReport(w http.ResponseWriter, r *http.Request) {
 	if a.scorer != nil { // a nil *Scorer in the interface would not be nil
 		sc = a.scorer
 	}
-	pdf, err := workflow.MakeReport(r.Context(), st, sc, a, tenantID, workflow.ReportRequest{ID: domain.NewID(), Names: names, Days: days, Link: a.publicURL}, now)
+	pdf, err := workflow.MakeReport(r.Context(), st, sc, a, tenantID, workflow.ReportRequest{ID: domain.NewID(), AppIDs: appIDs, Names: names, Days: days, Link: a.publicURL}, now)
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "internal", "Could not make the report")
 		return

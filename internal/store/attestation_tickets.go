@@ -137,7 +137,7 @@ func (s *PostgresStore) ListAttestationTicketsToClose(ctx context.Context, now t
 		WHERE t.status = 'opened'
 		  AND EXISTS (SELECT 1 FROM compliance_attestation n
 		              WHERE n.tenant_id = a.tenant_id AND n.framework_id = a.framework_id AND n.control_id = a.control_id
-		                AND n.application_id IS NOT DISTINCT FROM a.application_id AND n.id <> a.id
+		                AND (n.application_id IS NOT DISTINCT FROM a.application_id OR n.application_id IS NULL) AND n.id <> a.id
 		                AND n.status = 'passed' AND n.expires_at > $1 AND (n.attested_at, n.id) > (a.attested_at, a.id)
 		                AND NOT EXISTS (SELECT 1 FROM compliance_attestation m
 		                                WHERE m.tenant_id = n.tenant_id AND m.framework_id = n.framework_id AND m.control_id = n.control_id

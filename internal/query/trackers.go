@@ -135,22 +135,25 @@ func (a *API) handleListTrackers(w http.ResponseWriter, r *http.Request) {
 
 	// Count how many tenant connectors bind to each tracker container.
 	boundCounts := map[string]int{}
-	if conns, err := a.store.ListConnectors(r.Context(), tenantID); err == nil {
-		for _, c := range conns {
-			if c.Type != domain.ConnectorTypeExternalTracker || c.Spec.ExternalTracker == nil {
-				continue
-			}
-			ref := c.Spec.ExternalTracker.TrackerRef
-			sc := strings.ToLower(strings.TrimSpace(ref.Scope))
-			if sc == "" {
-				sc = "cluster"
-			}
-			ns := ref.Namespace
-			if sc == "cluster" {
-				ns = ""
-			}
-			boundCounts[sc+"|"+ns+"|"+ref.Name]++
+	conns, cerr := a.store.ListConnectors(r.Context(), tenantID)
+	if cerr != nil {
+		problem(w, http.StatusInternalServerError, "internal", "Could not list tracker connectors")
+		return
+	}
+	for _, c := range conns {
+		if c.Type != domain.ConnectorTypeExternalTracker || c.Spec.ExternalTracker == nil {
+			continue
 		}
+		ref := c.Spec.ExternalTracker.TrackerRef
+		sc := strings.ToLower(strings.TrimSpace(ref.Scope))
+		if sc == "" {
+			sc = "cluster"
+		}
+		ns := ref.Namespace
+		if sc == "cluster" {
+			ns = ""
+		}
+		boundCounts[sc+"|"+ns+"|"+ref.Name]++
 	}
 
 	ev, hasEv := a.store.(trackerEventStore)
@@ -162,7 +165,9 @@ func (a *API) handleListTrackers(w http.ResponseWriter, r *http.Request) {
 		}
 		it := trackerItemOf(o, boundCounts[o.Origin+"|"+ns+"|"+o.Name])
 		if hasEv {
-			if last, err := ev.ListTrackerEvents(r.Context(), tenantID, it.Scope, it.Namespace, it.Name, 1); err == nil && len(last) > 0 {
+			if last, lerr := ev.ListTrackerEvents(r.Context(), tenantID, it.Scope, it.Namespace, it.Name, 1); lerr != nil {
+				slog.Warn("trackers: failed to read latest tracker event", "tracker", it.Name, "error", lerr)
+			} else if len(last) > 0 {
 				e := trackerEventItemOf(last[0])
 				it.Last = &e
 			}

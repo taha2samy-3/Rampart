@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -51,17 +52,40 @@ func (a *API) handleRequestAcceptance(w http.ResponseWriter, r *http.Request) {
 		Justification: body.Justification, ImpactStatement: body.ImpactStatement, Owner: body.Owner, ExpiresAt: body.ExpiresAt,
 		OnExpiry: body.OnExpiry, RestartSLAOnExpiry: body.RestartSLAOnExpiry,
 	}
+	if len(body.FindingIDs) > 1000 {
+		problem(w, http.StatusBadRequest, "validation", "findingIds exceeds the maximum of 1000 findings per request")
+		return
+	}
+	seenIDs := make(map[uuid.UUID]bool, len(body.FindingIDs))
 	for _, s := range body.FindingIDs {
 		id, err := uuid.Parse(s)
-		if err != nil {
+		if err != nil || id == uuid.Nil {
 			problem(w, http.StatusBadRequest, "validation", "findingIds holds a value that is not a finding id")
 			return
 		}
+		if seenIDs[id] {
+			continue
+		}
+		seenIDs[id] = true
 		req.FindingIDs = append(req.FindingIDs, id)
 	}
 	if !a.allowedOnFindings(r.Context(), tenantID, scope, domain.PermRequestAcceptance, req.FindingIDs) {
 		problem(w, http.StatusForbidden, "forbidden", "Your role does not allow this on the application of at least one of these findings")
 		return
+	}
+	if owner := strings.TrimSpace(req.Owner); owner != "" {
+		email := strings.TrimPrefix(strings.ToLower(owner), "user:")
+		if strings.Contains(email, "@") && !strings.HasPrefix(strings.ToLower(owner), "team:") {
+			ok, merr := a.isMember(r.Context(), tenantID, email)
+			if merr != nil {
+				problem(w, http.StatusInternalServerError, "internal", "Failed to verify acceptance owner membership")
+				return
+			}
+			if !ok {
+				problem(w, http.StatusUnprocessableEntity, "validation", "The specified owner is not a member of this tenant")
+				return
+			}
+		}
 	}
 	out, err := a.workflow().Request(r.Context(), tenantID, actorOf(user), req)
 	if err != nil {
@@ -138,7 +162,18 @@ func (a *API) decide(action string) http.HandlerFunc {
 			return
 		}
 		var body decisionBody
-		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body)
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
+		dec.DisallowUnknownFields()
+		if derr := dec.Decode(&body); derr != nil && !errors.Is(derr, io.EOF) {
+			problem(w, http.StatusBadRequest, "validation", "Invalid JSON request body")
+			return
+		} else if derr == nil {
+			var extra any
+			if terr := dec.Decode(&extra); !errors.Is(terr, io.EOF) {
+				problem(w, http.StatusBadRequest, "validation", "Unexpected trailing data in request body")
+				return
+			}
+		}
 		svc := a.workflow()
 		actor := actorOf(user)
 		if action != "revoke" {

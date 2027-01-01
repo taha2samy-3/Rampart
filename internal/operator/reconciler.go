@@ -81,7 +81,11 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, cr *TenantCR) (*Tenant
 		return status, fmt.Errorf("metadata.name cannot be empty")
 	}
 
-	existing, _ := r.store.GetTenantBySlug(ctx, slug)
+	existing, err := r.store.GetTenantBySlug(ctx, slug)
+	if err != nil {
+		status.SetCondition("Ready", "False", "StorageError", err.Error())
+		return status, err
+	}
 	tenantID := domain.NewID()
 	if existing != nil {
 		tenantID = existing.ID
@@ -112,15 +116,29 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, cr *TenantCR) (*Tenant
 			return status, nil
 		}
 	}
-	for _, ns := range cr.Spec.Namespaces {
-		if err := r.store.ClaimNamespace(ctx, tenant.ID, ns); err != nil {
+	if syncer, ok := r.store.(interface {
+		SyncTenantNamespaces(ctx context.Context, tenantID uuid.UUID, namespaces []string) error
+	}); ok {
+		if err := syncer.SyncTenantNamespaces(ctx, tenant.ID, cr.Spec.Namespaces); err != nil {
 			if errors.Is(err, apply.ErrNamespaceOwned) {
 				status.SetCondition("Ready", "False", "NamespaceOwnedByOtherTenant",
-					fmt.Sprintf("namespace %q is already listed by another tenant", ns))
+					"one or more namespaces are already listed by another tenant")
 				return status, nil
 			}
 			status.SetCondition("Ready", "False", "StorageError", err.Error())
 			return status, err
+		}
+	} else {
+		for _, ns := range cr.Spec.Namespaces {
+			if err := r.store.ClaimNamespace(ctx, tenant.ID, ns); err != nil {
+				if errors.Is(err, apply.ErrNamespaceOwned) {
+					status.SetCondition("Ready", "False", "NamespaceOwnedByOtherTenant",
+						fmt.Sprintf("namespace %q is already listed by another tenant", ns))
+					return status, nil
+				}
+				status.SetCondition("Ready", "False", "StorageError", err.Error())
+				return status, err
+			}
 		}
 	}
 
@@ -174,7 +192,11 @@ func (r *ApplicationReconciler) Reconcile(ctx context.Context, cr *ApplicationCR
 		return status, nil
 	}
 
-	existing, _ := r.store.GetApplicationBySlug(ctx, tenant.ID, cr.Metadata.Name)
+	existing, err := r.store.GetApplicationBySlug(ctx, tenant.ID, cr.Metadata.Name)
+	if err != nil {
+		status.SetCondition("Ready", "False", "StorageError", err.Error())
+		return status, err
+	}
 	appID := domain.NewID()
 	if existing != nil {
 		appID = existing.ID
@@ -288,7 +310,11 @@ func (r *ScanSourceReconciler) Reconcile(ctx context.Context, cr *ScanSourceCR) 
 		secretKey = cr.Spec.SecretRef.Key
 	}
 
-	if secretName != "" && secretKey != "" && r.secrets != nil && r.secretStore != nil {
+	if secretName != "" && secretKey != "" {
+		if r.secrets == nil || r.secretStore == nil {
+			status.SetCondition("Ready", "False", "SecretStoreUnavailable", "secretRef cannot be synced because secret reader or encrypted secret store is not configured")
+			return status, nil
+		}
 		secretBytes, err := r.secrets.GetSecret(ctx, cr.Metadata.Namespace, secretName, secretKey)
 		if err != nil {
 			status.SetCondition("Ready", "False", "SecretNotFound", fmt.Sprintf("failed to resolve secretRef %s/%s: %v", secretName, secretKey, err))
@@ -585,8 +611,16 @@ func NewPackageRegistryReconciler(store apply.ConfigStore, secrets SecretProvide
 		parse: func(b []byte) error { _, err := domain.ParsePackageRegistrySpec(b); return err }}
 	r.syncSecrets = func(ctx context.Context, tenantID uuid.UUID, namespace, name string, raw []byte) error {
 		spec, err := domain.ParsePackageRegistrySpec(raw)
-		if err != nil || !spec.HasCredentials() {
+		if err != nil {
 			return err
+		}
+		if !spec.HasCredentials() {
+			if secretStore != nil {
+				if err := secretStore.DeleteSecretMaterialPrefix(ctx, tenantID, domain.PackageRegistrySecretStorageKey(namespace, name, "")); err != nil {
+					return fmt.Errorf("clearing removed credentials: %w", err)
+				}
+			}
+			return nil
 		}
 		if secrets == nil || secretStore == nil {
 			return fmt.Errorf("credentialsSecretRef cannot be read: the operator runs without secret storage")
@@ -603,6 +637,12 @@ func NewPackageRegistryReconciler(store apply.ConfigStore, secrets SecretProvide
 			}
 		}
 		return nil
+	}
+	r.forget = func(ctx context.Context, tenantID uuid.UUID, namespace, name string) error {
+		if secretStore == nil {
+			return nil
+		}
+		return secretStore.DeleteSecretMaterialPrefix(ctx, tenantID, domain.PackageRegistrySecretStorageKey(namespace, name, ""))
 	}
 	return r
 }
@@ -1018,12 +1058,15 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 	if r.cluster {
 		if obj.Error == "" && (r.kind == domain.AnalyzerKindExternal || r.kind == domain.AnalyzerKindSBOM) {
 			if as, ok := r.store.(domain.AnalyzerStore); ok {
-				if existing, lerr := as.ListAnalyzers(ctx, uuid.Nil); lerr == nil {
-					for _, a := range existing {
-						if a.Origin == "cluster" && a.Error == "" && a.Name == cr.Metadata.Name && a.Kind != r.kind {
-							obj.Error = fmt.Sprintf("analyzer name %q is already used by %s (both share scanner family analyzer:%s)", cr.Metadata.Name, a.Kind, cr.Metadata.Name)
-							break
-						}
+				existing, lerr := as.ListAnalyzers(ctx, uuid.Nil)
+				if lerr != nil {
+					status.SetCondition("Ready", "False", "StorageError", lerr.Error())
+					return status, lerr
+				}
+				for _, a := range existing {
+					if a.Origin == "cluster" && a.Error == "" && a.Name == cr.Metadata.Name && a.Kind != r.kind {
+						obj.Error = fmt.Sprintf("analyzer name %q is already used by %s (both share scanner family analyzer:%s)", cr.Metadata.Name, a.Kind, cr.Metadata.Name)
+						break
 					}
 				}
 			}
@@ -1041,12 +1084,15 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (*Policy
 		}
 		if obj.Error == "" && (r.kind == domain.AnalyzerKindExternal || r.kind == domain.AnalyzerKindSBOM) {
 			if as, ok := r.store.(domain.AnalyzerStore); ok {
-				if existing, lerr := as.ListAnalyzers(ctx, tenant.ID); lerr == nil {
-					for _, a := range existing {
-						if a.Origin == "tenant" && a.Namespace == cr.Metadata.Namespace && a.Error == "" && a.Name == cr.Metadata.Name && a.Kind != r.kind {
-							obj.Error = fmt.Sprintf("analyzer name %q is already used by %s (both share scanner family analyzer:%s/%s)", cr.Metadata.Name, a.Kind, cr.Metadata.Namespace, cr.Metadata.Name)
-							break
-						}
+				existing, lerr := as.ListAnalyzers(ctx, tenant.ID)
+				if lerr != nil {
+					status.SetCondition("Ready", "False", "StorageError", lerr.Error())
+					return status, lerr
+				}
+				for _, a := range existing {
+					if a.Origin == "tenant" && a.Namespace == cr.Metadata.Namespace && a.Error == "" && a.Name == cr.Metadata.Name && a.Kind != r.kind {
+						obj.Error = fmt.Sprintf("analyzer name %q is already used by %s (both share scanner family analyzer:%s/%s)", cr.Metadata.Name, a.Kind, cr.Metadata.Namespace, cr.Metadata.Name)
+						break
 					}
 				}
 			}
@@ -1224,22 +1270,38 @@ func (r *IdentityProviderReconciler) Reconcile(ctx context.Context, cr *Identity
 	}
 	idp.SealedSecrets = sealed
 
-	// Preserve existing domain approvals if already present (D27)
+	// Preserve existing domain approvals only when bound to the same provider trust fingerprint (D27, H53).
+	currentFP := idp.TrustFingerprint()
 	existingApproved := make(map[string]domain.DomainClaimStatus)
+	existingMatchesFP := false
 	if existing, _ := r.store.GetIdentityProvider(ctx, &tenant.ID, cr.Metadata.Name); existing != nil {
-		for _, d := range existing.Status.Domains {
-			clean := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d.Domain), "@"))
-			if d.Approved {
-				existingApproved[clean] = d
+		existingMatchesFP = existing.TrustFingerprint() == currentFP
+		if existingMatchesFP {
+			for _, d := range existing.Status.Domains {
+				clean := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d.Domain), "@"))
+				if d.Approved && d.TrustFingerprint == currentFP {
+					existingApproved[clean] = d
+				}
 			}
 		}
 	}
 	// status.domains is where a platform admin approves or withdraws a domain: the tenant can write the resource, not
-	// its status. What it says about a domain wins over what was stored (D227).
+	// its status. What it says about a domain wins over what was stored (D227), but an approval is accepted only if
+	// it carries the current trust fingerprint, or if a platform admin approved the current generation without one
+	// while the trust settings match what was already stored.
+	sameGeneration := cr.Status.ObservedGeneration == cr.Metadata.Generation
+	_ = sameGeneration
 	for _, d := range cr.Status.Domains {
 		clean := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d.Domain), "@"))
 		if d.Approved {
-			existingApproved[clean] = d
+			if d.TrustFingerprint == currentFP {
+				existingApproved[clean] = d
+			} else if d.TrustFingerprint == "" && existingMatchesFP {
+				d.TrustFingerprint = currentFP
+				existingApproved[clean] = d
+			} else {
+				delete(existingApproved, clean)
+			}
 		} else {
 			delete(existingApproved, clean)
 		}
@@ -1304,6 +1366,10 @@ func (r *ClusterIdentityProviderReconciler) Reconcile(ctx context.Context, cr *C
 	if displayName == "" {
 		displayName = cr.Metadata.Name
 	}
+	redirectURI := fmt.Sprintf("/auth/oidc/%s/callback", cr.Metadata.Name)
+	if cr.Spec.Type == "saml" {
+		redirectURI = fmt.Sprintf("/auth/saml/%s/acs", cr.Metadata.Name)
+	}
 	idp := domain.IdentityProvider{
 		TenantID:    nil, // Cluster-wide
 		Name:        cr.Metadata.Name,
@@ -1312,7 +1378,7 @@ func (r *ClusterIdentityProviderReconciler) Reconcile(ctx context.Context, cr *C
 		Spec:        cr.Spec,
 		Status: domain.IdentityProviderStatus{
 			ObservedGeneration: cr.Metadata.Generation,
-			RedirectURI:        fmt.Sprintf("/auth/oidc/%s/callback", cr.Metadata.Name),
+			RedirectURI:        redirectURI,
 		},
 	}
 	if err := idp.Validate(); err != nil {
@@ -1753,7 +1819,11 @@ func (r *TicketTrackerReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (
 		status.SetCondition("Ready", "False", "InvalidSpec", err.Error())
 		return status, nil
 	}
-	if r.secrets != nil && r.secretStore != nil {
+	if spec.CredentialsSecretRef.Name != "" || spec.WebhookSecretRef.Name != "" {
+		if r.secrets == nil || r.secretStore == nil {
+			status.SetCondition("Ready", "False", "SecretStoreUnavailable", "secret references cannot be synced because secret reader or encrypted secret store is not configured")
+			return status, nil
+		}
 		syncSlot := func(slot string, ref domain.SecretKeyRef) (bool, error) {
 			if ref.Name == "" {
 				return true, nil
@@ -1767,7 +1837,7 @@ func (r *TicketTrackerReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (
 				status.SetCondition("Ready", "False", "SecretNotFound", fmt.Sprintf("failed to resolve secret %s/%s (%s): %v", ref.Name, key, slot, serr))
 				return false, nil
 			}
-			if err := r.secretStore.SaveSecretMaterial(ctx, tenant.ID, domain.TicketTrackerSecretStorageKey(cr.Metadata.Name, slot), raw); err != nil {
+			if err := r.secretStore.SaveSecretMaterial(ctx, tenant.ID, domain.TicketTrackerSecretStorageKey(cr.Metadata.Namespace, cr.Metadata.Name, slot), raw); err != nil {
 				status.SetCondition("Ready", "False", "SecretSyncFailed", err.Error())
 				return false, err
 			}
@@ -1826,6 +1896,12 @@ func (r *TicketTrackerReconciler) Finalize(ctx context.Context, cr *PolicyCR) (*
 	}
 	if ts, ok := r.store.(domain.TicketTrackerStore); ok {
 		if err := ts.DeleteTicketTracker(ctx, tenant.ID, cr.Metadata.Namespace, cr.Metadata.Name); err != nil {
+			return status, false, err
+		}
+	}
+	if r.secretStore != nil {
+		prefix := "ticket-tracker:" + cr.Metadata.Namespace + ":" + cr.Metadata.Name + ":"
+		if err := r.secretStore.DeleteSecretMaterialPrefix(ctx, tenant.ID, prefix); err != nil {
 			return status, false, err
 		}
 	}

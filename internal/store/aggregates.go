@@ -211,6 +211,9 @@ func (s *PostgresStore) Overview(ctx context.Context, tenantID uuid.UUID, since 
 			o.Open[b] = n
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `SELECT
 			(SELECT count(*) FROM finding WHERE tenant_id = $1 AND first_seen >= $2),
 			(SELECT count(DISTINCT finding_id) FROM finding_event WHERE tenant_id = $1 AND type = 'reactivated' AND at >= $2),
@@ -238,6 +241,9 @@ func (s *PostgresStore) Overview(ctx context.Context, tenantID uuid.UUID, since 
 			o.Overdue = append(o.Overdue, f)
 		}
 		od.Close()
+		if err := od.Err(); err != nil {
+			return err
+		}
 		o.SLA, err = slaStanding(ctx, tx, tenantID, nil)
 		return err
 	})

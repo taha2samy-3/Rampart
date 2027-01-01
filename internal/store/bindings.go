@@ -35,6 +35,13 @@ type AccessBindings interface {
 	RetireAppliedBindings(ctx context.Context, tenantID uuid.UUID, subjects []string) error
 }
 
+// AccessBindingsAuthorized performs check against the locked current row (or nil when absent)
+// inside the same transaction as the upsert or delete so concurrent upgrades cannot be erased (02-004).
+type AccessBindingsAuthorized interface {
+	UpsertAccessBindingIf(ctx context.Context, tenantID uuid.UUID, b *domain.AccessBinding, check func(existing *domain.AccessBinding) error) error
+	DeleteAccessBindingIf(ctx context.Context, tenantID, id uuid.UUID, check func(existing *domain.AccessBinding) error) error
+}
+
 const bindingCols = `b.id, b.subject, b.role, coalesce(b.application_id, '00000000-0000-0000-0000-000000000000'::uuid), coalesce(a.name, ''), b.managed_by, b.created_by, b.created_at, coalesce(b.hierarchy_path, ''), b.tenant_scope, b.subject_kind, b.idp`
 
 // bindingSame keeps an upsert to the row of the same subject. The unique indexes know the name in lower case only, not
@@ -50,6 +57,10 @@ func scanBinding(row pgx.Row) (domain.AccessBinding, error) {
 }
 
 func (s *PostgresStore) UpsertAccessBinding(ctx context.Context, tenantID uuid.UUID, b *domain.AccessBinding) error {
+	return s.UpsertAccessBindingIf(ctx, tenantID, b, nil)
+}
+
+func (s *PostgresStore) UpsertAccessBindingIf(ctx context.Context, tenantID uuid.UUID, b *domain.AccessBinding, check func(existing *domain.AccessBinding) error) error {
 	if b.ID == uuid.Nil {
 		b.ID = domain.NewID()
 	}
@@ -63,6 +74,46 @@ func (s *PostgresStore) UpsertAccessBinding(ctx context.Context, tenantID uuid.U
 		b.SubjectKind = "user"
 	}
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if check != nil {
+			// Serialize absent-row creates for the same subject + place so concurrent writes cannot race past check.
+			lockKey := tenantID.String() + "|" + strings.ToLower(b.Subject) + "|"
+			switch {
+			case b.TenantScope:
+				lockKey += "tenant"
+			case b.HierarchyPath != "":
+				lockKey += "path:" + b.HierarchyPath
+			default:
+				lockKey += "app:" + b.ApplicationID.String()
+			}
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
+				return err
+			}
+			var cur domain.AccessBinding
+			var qerr error
+			if b.TenantScope {
+				qerr = scanBindingInto(tx.QueryRow(ctx, `SELECT `+bindingCols+` FROM access_binding b LEFT JOIN application a ON a.id = b.application_id
+					WHERE b.tenant_id = $1 AND lower(b.subject) = lower($2) AND b.tenant_scope = TRUE FOR UPDATE OF b`, tenantID, b.Subject), &cur)
+			} else if b.HierarchyPath != "" {
+				qerr = scanBindingInto(tx.QueryRow(ctx, `SELECT `+bindingCols+` FROM access_binding b LEFT JOIN application a ON a.id = b.application_id
+					WHERE b.tenant_id = $1 AND lower(b.subject) = lower($2) AND b.hierarchy_path = $3 FOR UPDATE OF b`, tenantID, b.Subject, b.HierarchyPath), &cur)
+			} else {
+				qerr = scanBindingInto(tx.QueryRow(ctx, `SELECT `+bindingCols+` FROM access_binding b LEFT JOIN application a ON a.id = b.application_id
+					WHERE b.tenant_id = $1 AND lower(b.subject) = lower($2) AND b.application_id = $3 FOR UPDATE OF b`, tenantID, b.Subject, b.ApplicationID), &cur)
+			}
+			var existing *domain.AccessBinding
+			if qerr == nil {
+				one := []domain.AccessBinding{cur}
+				if rerr := resolveRoles(ctx, tx, tenantID, one); rerr != nil {
+					return rerr
+				}
+				existing = &one[0]
+			} else if !errors.Is(qerr, pgx.ErrNoRows) {
+				return qerr
+			}
+			if cerr := check(existing); cerr != nil {
+				return cerr
+			}
+		}
 		var err error
 		if b.TenantScope {
 			err = tx.QueryRow(ctx, `INSERT INTO access_binding (id, tenant_id, subject, role, application_id, managed_by, created_by, created_at, tenant_scope, subject_kind, idp)
@@ -78,10 +129,16 @@ func (s *PostgresStore) UpsertAccessBinding(ctx context.Context, tenantID uuid.U
 				RETURNING id`, b.ID, tenantID, b.Subject, string(b.Role), b.ManagedBy, b.CreatedBy, b.CreatedAt, b.HierarchyPath, b.SubjectKind, b.IdP).Scan(&b.ID)
 		} else {
 			err = tx.QueryRow(ctx, `INSERT INTO access_binding (id, tenant_id, subject, role, application_id, managed_by, created_by, created_at, subject_kind, idp)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+				SELECT $1,$2,$3,$4,a.id,$6,$7,$8,$9,$10 FROM application a WHERE a.tenant_id = $2 AND a.id = $5
 				ON CONFLICT (tenant_id, lower(subject), application_id) WHERE application_id IS NOT NULL
 				DO UPDATE SET role = EXCLUDED.role, created_by = EXCLUDED.created_by`+bindingSame+`
 				RETURNING id`, b.ID, tenantID, b.Subject, string(b.Role), b.ApplicationID, b.ManagedBy, b.CreatedBy, b.CreatedAt, b.SubjectKind, b.IdP).Scan(&b.ID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				var exists bool
+				if cerr := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM application WHERE tenant_id = $1 AND id = $2)`, tenantID, b.ApplicationID).Scan(&exists); cerr == nil && !exists {
+					return ErrNotFound
+				}
+			}
 		}
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23503" { // foreign key: the application is not there
@@ -148,8 +205,33 @@ func (s *PostgresStore) GetAccessBinding(ctx context.Context, tenantID, id uuid.
 	return out, err
 }
 
+func scanBindingInto(row pgx.Row, b *domain.AccessBinding) error {
+	return row.Scan(&b.ID, &b.Subject, &b.Role, &b.ApplicationID, &b.ApplicationName, &b.ManagedBy, &b.CreatedBy, &b.CreatedAt, &b.HierarchyPath, &b.TenantScope, &b.SubjectKind, &b.IdP)
+}
+
 func (s *PostgresStore) DeleteAccessBinding(ctx context.Context, tenantID, id uuid.UUID) error {
+	return s.DeleteAccessBindingIf(ctx, tenantID, id, nil)
+}
+
+func (s *PostgresStore) DeleteAccessBindingIf(ctx context.Context, tenantID, id uuid.UUID, check func(existing *domain.AccessBinding) error) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if check != nil {
+			b, err := scanBinding(tx.QueryRow(ctx, `SELECT `+bindingCols+` FROM access_binding b LEFT JOIN application a ON a.id = b.application_id
+				WHERE b.tenant_id = $1 AND b.id = $2 FOR UPDATE OF b`, tenantID, id))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			one := []domain.AccessBinding{b}
+			if err := resolveRoles(ctx, tx, tenantID, one); err != nil {
+				return err
+			}
+			if cerr := check(&one[0]); cerr != nil {
+				return cerr
+			}
+		}
 		tag, err := tx.Exec(ctx, `DELETE FROM access_binding WHERE tenant_id = $1 AND id = $2`, tenantID, id)
 		if err == nil && tag.RowsAffected() == 0 {
 			return ErrNotFound

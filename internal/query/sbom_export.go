@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -55,8 +56,16 @@ func (a *API) exportAssetSBOM(w http.ResponseWriter, r *http.Request, tenantID, 
 		return
 	}
 	sbom, comps, err := a.store.GetSBOM(r.Context(), tenantID, assetID)
-	if err != nil || sbom == nil {
-		notFound(w, err, "No SBOM for this asset")
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			notFound(w, err, "No SBOM for this asset")
+			return
+		}
+		problem(w, http.StatusInternalServerError, "internal", "Failed to read the SBOM")
+		return
+	}
+	if sbom == nil {
+		notFound(w, nil, "No SBOM for this asset")
 		return
 	}
 	name := "asset " + assetID.String()
@@ -97,7 +106,15 @@ func (a *API) handleApplicationSBOM(w http.ResponseWriter, r *http.Request) {
 	}
 	var parts []sbomexport.Part
 	for _, as := range assets {
-		if sbom, comps, err := a.store.GetSBOM(r.Context(), tenantID, as.ID); err == nil && sbom != nil {
+		sbom, comps, err := a.store.GetSBOM(r.Context(), tenantID, as.ID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			}
+			problem(w, http.StatusInternalServerError, "internal", "Failed to read an asset SBOM")
+			return
+		}
+		if sbom != nil {
 			parts = append(parts, sbomexport.Part{AssetName: as.Name, SBOM: sbom, Components: comps})
 		}
 	}

@@ -41,7 +41,7 @@ func vexRequest(method, server, path, token string, body io.Reader) (*http.Respo
 
 func runVEXExport(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("vex export", flag.ContinueOnError)
-	server := fs.String("server", "http://localhost:8080", "Rampart server URL")
+	server := fs.String("server", "", "Rampart server URL")
 	token := fs.String("token", "", "API token")
 	app := fs.String("app", "", "Application id")
 	asset := fs.String("asset", "", "Asset id (instead of --app)")
@@ -56,7 +56,7 @@ func runVEXExport(args []string, stdout io.Writer) error {
 	if *asset != "" {
 		path = "/api/v1/assets/" + url.PathEscape(*asset) + "/vex"
 	}
-	resp, err := vexRequest("GET", *server, path+"?format="+url.QueryEscape(*format), *token, nil)
+	resp, err := vexRequest("GET", resolveServer(*server), path+"?format="+url.QueryEscape(*format), *token, nil)
 	if err != nil {
 		return fmt.Errorf("vex export failed: %w", err)
 	}
@@ -71,7 +71,7 @@ func runVEXExport(args []string, stdout io.Writer) error {
 
 func runVEXImport(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("vex import", flag.ContinueOnError)
-	server := fs.String("server", "http://localhost:8080", "Rampart server URL")
+	server := fs.String("server", "", "Rampart server URL")
 	token := fs.String("token", "", "API token")
 	app := fs.String("app", "", "Only decide findings of this application")
 	dry := fs.Bool("dry-run", false, "Say what would change and change nothing")
@@ -98,7 +98,7 @@ func runVEXImport(args []string, stdout io.Writer) error {
 	if *dry {
 		q.Set("dryRun", "true")
 	}
-	resp, err := vexRequest("POST", *server, "/api/v1/vex?"+q.Encode(), *token, bytes.NewReader(data))
+	resp, err := vexRequest("POST", resolveServer(*server), "/api/v1/vex?"+q.Encode(), *token, bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("vex import failed: %w", err)
 	}

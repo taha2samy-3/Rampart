@@ -116,7 +116,13 @@ func ifMatch(r *http.Request) (int, bool) {
 // triageOne applies a decision to one finding and stores it. The error is one the API maps to a status.
 func (a *API) triageOne(ctx context.Context, tenantID uuid.UUID, id uuid.UUID, p PatchFindingRequest, expected *int, actor string, allow func(app uuid.UUID) bool) (*domain.Finding, []*domain.Occurrence, error) {
 	finding, occs, err := a.store.GetFinding(ctx, tenantID, id)
-	if err != nil || finding == nil {
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, nil, store.ErrNotFound
+		}
+		return nil, nil, err
+	}
+	if finding == nil {
 		return nil, nil, store.ErrNotFound
 	}
 	if allow != nil && !allow(finding.ApplicationID) {
@@ -421,6 +427,9 @@ func (a *API) matchIDs(ctx context.Context, tenantID uuid.UUID, q, callerEmail s
 	pq, err := grammar.Parse(q)
 	if err != nil {
 		return nil, &grammarError{"Invalid query syntax: " + err.Error()}
+	}
+	if len(pq.Terms) == 0 {
+		return nil, &grammarError{"A filter with at least one search term is required"}
 	}
 	expandMe(&pq, callerEmail)
 	var found []*domain.Finding

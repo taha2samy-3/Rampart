@@ -102,7 +102,8 @@ func (a *API) handleRefreshVulnerabilities(w http.ResponseWriter, r *http.Reques
 				hasSBOM = true
 				if analyses, err := st.ListSBOMAnalyses(r.Context(), tenantID, s.ID); err == nil {
 					for _, an := range analyses {
-						if an.State == domain.AnalysisPending || an.State == domain.AnalysisRunning {
+						if (an.State == domain.AnalysisPending || an.State == domain.AnalysisRunning) &&
+							time.Since(an.UpdatedAt) <= domain.AnalysisStaleAfter {
 							runningCount++
 						}
 						// The last time a person asked, kept apart from the trigger the next claim overwrites (docs/51 step 2.2).
@@ -169,12 +170,15 @@ func (a *API) handleRefreshVulnerabilities(w http.ResponseWriter, r *http.Reques
 
 	// 3. Dispatch to analyzers.
 	totalQueued := 0
+	totalFailed := 0
 	var dispatchErr error
 	for _, asID := range assetIDs {
 		n, err := a.analysis.DispatchAsset(r.Context(), tenantID, asID, domain.TriggerManual)
 		totalQueued += n
 		if err != nil {
+			totalFailed++
 			dispatchErr = err
+			slog.Warn("refresh: failed to queue analysis for asset", "application", appID, "asset", asID, "error", err)
 		}
 	}
 	if dispatchErr != nil && totalQueued == 0 {
@@ -189,12 +193,16 @@ func (a *API) handleRefreshVulnerabilities(w http.ResponseWriter, r *http.Reques
 		if totalQueued == 1 {
 			word = "analysis"
 		}
+		msg := fmt.Sprintf("Queued %d %s for application", totalQueued, word)
+		if totalFailed > 0 {
+			msg = fmt.Sprintf("Queued %d %s for application (%d asset(s) failed)", totalQueued, word, totalFailed)
+		}
 		writeJSON(w, http.StatusAccepted, RefreshResponse{
 			Status:    "started",
 			Queued:    totalQueued,
 			Analyzers: activeAnalyzers,
 			Projects:  len(assetIDs),
-			Message:   fmt.Sprintf("Queued %d %s for application", totalQueued, word),
+			Message:   msg,
 		})
 		return
 	}

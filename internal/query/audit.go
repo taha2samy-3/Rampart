@@ -1,6 +1,7 @@
 package query
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
@@ -51,9 +52,17 @@ func (a *API) Audited(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		var caller *auth.ContextUser
+		if u, ok := auth.FromContext(r.Context()); ok && u != nil && u.TenantID != uuid.Nil {
+			caller = u
+		} else if a.authn != nil {
+			if u, err := a.authn.AuthenticateRequest(r); err == nil && u != nil && u.TenantID != uuid.Nil {
+				caller = u
+			}
+		}
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
-		a.recordCall(r, sw.status)
+		a.recordCall(r, caller, sw.status)
 	})
 }
 
@@ -61,14 +70,16 @@ func isMutation(m string) bool {
 	return m == http.MethodPost || m == http.MethodPut || m == http.MethodPatch || m == http.MethodDelete
 }
 
-func (a *API) recordCall(r *http.Request, status int) {
+func (a *API) recordCall(r *http.Request, user *auth.ContextUser, status int) {
 	if a.authn == nil {
 		return
 	}
-	user, ok := auth.FromContext(r.Context())
-	if !ok {
-		var err error
-		if user, err = a.authn.AuthenticateRequest(r); err != nil || user == nil || user.TenantID == uuid.Nil {
+	if user == nil {
+		if u, ok := auth.FromContext(r.Context()); ok && u != nil && u.TenantID != uuid.Nil {
+			user = u
+		} else if u, err := a.authn.AuthenticateRequest(r); err == nil && u != nil && u.TenantID != uuid.Nil {
+			user = u
+		} else {
 			return
 		}
 	}
@@ -80,7 +91,9 @@ func (a *API) recordCall(r *http.Request, status int) {
 	if len(ua) > 200 {
 		ua = ua[:200]
 	}
-	err := a.store.RecordAudit(r.Context(), auth.AuditEvent{
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+	defer cancel()
+	err := a.store.RecordAudit(ctx, auth.AuditEvent{
 		TenantID: user.TenantID, Actor: actorOf(user), Action: firstNonEmptyStr(r.Pattern, r.Method+" "+r.URL.Path),
 		ResourceType: rt, ResourceID: r.PathValue("id"),
 		Detail: map[string]any{"method": r.Method, "path": r.URL.Path, "status": status},
@@ -177,7 +190,7 @@ func (a *API) handleListAudit(w http.ResponseWriter, r *http.Request) {
 		cw := csv.NewWriter(w)
 		_ = cw.Write([]string{"at", "actor", "action", "resource_type", "resource_id", "ip", "request_id", "detail"})
 		for _, e := range rows {
-			_ = cw.Write([]string{e.At.Format(time.RFC3339Nano), csvSafe(e.Actor), e.Action, e.ResourceType, csvSafe(e.ResourceID), e.IP, e.RequestID, string(e.Detail)})
+			_ = cw.Write([]string{e.At.Format(time.RFC3339Nano), csvSafe(e.Actor), csvSafe(e.Action), csvSafe(e.ResourceType), csvSafe(e.ResourceID), csvSafe(e.IP), csvSafe(e.RequestID), csvSafe(string(e.Detail))})
 		}
 		cw.Flush()
 	case "ndjson":

@@ -76,15 +76,19 @@ func (a *API) handleCreateView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	owner := a.callerEmail(r)
 	scope := req.Scope
 	if scope != "user" {
 		scope = "tenant"
+	} else if owner == "" {
+		writeJSONProblem(w, http.StatusBadRequest, "https://rampart.aspm.dev/problems/validation", "Personal saved views require a caller email")
+		return
 	}
 
 	view := &domain.SavedView{
 		ID:       uuid.New(),
 		TenantID: tenantID,
-		Owner:    a.callerEmail(r),
+		Owner:    owner,
 		Name:     req.Name,
 		Query:    req.Query,
 		Sort:     req.Sort,

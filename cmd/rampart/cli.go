@@ -133,17 +133,48 @@ func saveCredentials(server, token string) error {
 		return fmt.Errorf("login: failed to locate home directory: %w", err)
 	}
 	cfgDir := filepath.Join(homeDir, ".rampart")
-	_ = os.MkdirAll(cfgDir, 0700)
+	if err := os.MkdirAll(cfgDir, 0700); err != nil {
+		return fmt.Errorf("login: failed to create config directory: %w", err)
+	}
+	if err := os.Chmod(cfgDir, 0700); err != nil {
+		return fmt.Errorf("login: failed to secure config directory: %w", err)
+	}
 	cfgPath := filepath.Join(cfgDir, "credentials.json")
 
 	creds := map[string]string{
 		"server": server,
 		"token":  token,
 	}
-	data, _ := json.MarshalIndent(creds, "", "  ")
-	if err := os.WriteFile(cfgPath, data, 0600); err != nil {
+	data, err := json.MarshalIndent(creds, "", "  ")
+	if err != nil {
+		return fmt.Errorf("login: failed to encode credentials: %w", err)
+	}
+	tmp, err := os.CreateTemp(cfgDir, "credentials-*.tmp")
+	if err != nil {
 		return fmt.Errorf("login: failed to write credentials: %w", err)
 	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("login: failed to secure credentials file: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("login: failed to write credentials: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("login: failed to close credentials file: %w", err)
+	}
+	if err := os.Rename(tmpPath, cfgPath); err != nil {
+		return fmt.Errorf("login: failed to save credentials: %w", err)
+	}
+	cleanup = false
 
 	fmt.Printf("Successfully logged into Rampart server at %s\n", server)
 	return nil
@@ -365,6 +396,9 @@ func runUpload(args []string) error {
 	fmt.Printf("Report uploaded successfully!\n  Run ID:  %s\n  Status:  %s\n", res.IngestRunID, res.Status)
 	printParser(res.Parser, res.Detected)
 	fmt.Printf("  Staged:  %d\n  Created: %d\n  Updated: %d\n  Closed:  %d\n", res.Staged, res.Created, res.Updated, res.Closed)
+	if res.Status == "stale" {
+		return fmt.Errorf("upload was marked stale (older than the latest applied scan for this scope)")
+	}
 	return nil
 }
 
@@ -495,6 +529,7 @@ func runSBOMUpload(args []string) error {
 
 	var res struct {
 		IngestRunID    string `json:"ingestRunId"`
+		Status         string `json:"status"`
 		ComponentCount int    `json:"componentCount"`
 		Created        int    `json:"created"`
 		Parser         string `json:"parser"`
@@ -508,6 +543,9 @@ func runSBOMUpload(args []string) error {
 		fmt.Printf("  Findings:   %d\n", res.Created)
 	}
 	printParser(res.Parser, res.Detected)
+	if res.Status == "stale" {
+		return fmt.Errorf("sbom upload was marked stale (older than the latest applied scan for this scope)")
+	}
 	return nil
 }
 
@@ -655,12 +693,6 @@ func runApply(args []string) error {
 	if targetDB == "" {
 		targetDB = os.Getenv("RAMPART_DATABASE_SYSTEM_URL")
 	}
-	if targetDB == "" {
-		targetDB = os.Getenv("RAMPART_DATABASE_URL")
-	}
-	if targetDB == "" {
-		targetDB = os.Getenv("DATABASE_URL")
-	}
 
 	if targetDB != "" {
 		pg, err := store.ConnectPostgres(context.Background(), targetDB)
@@ -670,7 +702,7 @@ func runApply(args []string) error {
 		defer pg.Close()
 		configStore = pg
 	} else {
-		configStore = apply.NewMemoryConfigStore()
+		return fmt.Errorf("apply: system database URL is required (set --db-url or RAMPART_DATABASE_SYSTEM_URL)")
 	}
 
 	applier := apply.NewApplier(configStore)

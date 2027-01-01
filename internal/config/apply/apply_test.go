@@ -2,9 +2,11 @@ package apply_test
 
 import (
 	"context"
-	"github.com/google/uuid"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"rampart/internal/config/apply"
 	"rampart/internal/domain"
@@ -295,7 +297,9 @@ func TestApplyIdentityProvider_PreservesApprovedDomains(t *testing.T) {
 	if err != nil || idp == nil {
 		t.Fatal(err)
 	}
-	idp.Status.Domains[0].Approved = true
+	if err := idp.ApproveDomain("acme.org", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
 	_ = store.SaveIdentityProvider(ctx, &tn.ID, *idp)
 
 	// 3. Re-apply with additional domain "subsidiary.com"

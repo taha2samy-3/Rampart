@@ -50,6 +50,7 @@ func (a *API) handleListRegistries(w http.ResponseWriter, r *http.Request) {
 	for _, p := range raw {
 		var sp domain.PackageRegistrySpec
 		_ = json.Unmarshal(p.Spec, &sp)
+		sp.URL = domain.RedactFeedURL(sp.URL)
 		out = append(out, item{Origin: p.Origin, Namespace: p.Namespace, Name: p.Name, Spec: sp, Error: p.Error})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out, "configured": true})

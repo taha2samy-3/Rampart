@@ -57,8 +57,8 @@ func scimWhere(alias string, conds []domain.SCIMCondition, args []any) (string, 
 			fmt.Fprintf(&b, " AND u.active = $%d", n(c.Bool))
 		case c.Attribute == "emails" && alias == "u":
 			fmt.Fprintf(&b, " AND EXISTS (SELECT 1 FROM jsonb_array_elements(u.emails) e WHERE lower(e->>'value') = lower($%d)", n(c.Value))
-			if c.EmailType != "" {
-				fmt.Fprintf(&b, " AND lower(e->>'type') = lower($%d)", n(c.EmailType))
+			if c.HasEmailType || c.EmailType != "" {
+				fmt.Fprintf(&b, " AND lower(coalesce(e->>'type', '')) = lower($%d)", n(c.EmailType))
 			}
 			b.WriteString(")")
 		default:
@@ -550,7 +550,7 @@ func (s *PostgresStore) SCIMSignInOf(ctx context.Context, c domain.SCIMConnectio
 			WHERE u.tenant_id = $1 AND u.idp_id = $2 AND (
 			      u.user_id = (SELECT id FROM person)
 			   OR u.external_id = $4 OR lower(u.user_name) = lower($4)
-			   OR ($5 <> '' AND (lower(u.user_name) = lower($5) OR EXISTS (SELECT 1 FROM jsonb_array_elements(u.emails) e WHERE lower(e->>'value') = lower($5)))))
+			   OR ((u.user_id IS NULL OR u.user_id = (SELECT id FROM person)) AND $5 <> '' AND (lower(u.user_name) = lower($5) OR EXISTS (SELECT 1 FROM jsonb_array_elements(u.emails) e WHERE lower(e->>'value') = lower($5)))))
 			ORDER BY (u.user_id IS NOT NULL AND u.user_id = (SELECT id FROM person)) DESC NULLS LAST,
 			         (u.external_id = $4) DESC, (lower(u.user_name) = lower($4)) DESC,
 			         (u.deleted_at IS NULL) DESC, (u.user_id IS NULL) DESC, u.active DESC, u.created_at DESC
@@ -582,7 +582,7 @@ func (s *PostgresStore) SCIMSignInOf(ctx context.Context, c domain.SCIMConnectio
 // between the check of the sign-in and the session did not see that session, so it is applied here. in is false when they were switched off.
 func (s *PostgresStore) LinkSCIMUser(ctx context.Context, c domain.SCIMConnection, id, userID uuid.UUID) (in bool, err error) {
 	err = s.withTenantTx(ctx, c.TenantID, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE scim_user SET user_id = $4 WHERE tenant_id = $1 AND idp_id = $2 AND id = $3 AND active AND deleted_at IS NULL`, c.TenantID, c.IdPID, id, userID)
+		tag, err := tx.Exec(ctx, `UPDATE scim_user SET user_id = $4 WHERE tenant_id = $1 AND idp_id = $2 AND id = $3 AND active AND deleted_at IS NULL AND (user_id IS NULL OR user_id = $4)`, c.TenantID, c.IdPID, id, userID)
 		if err != nil {
 			return err
 		}

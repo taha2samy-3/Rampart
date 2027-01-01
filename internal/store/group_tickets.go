@@ -52,10 +52,23 @@ func (s *PostgresStore) ListPendingGroupTickets(ctx context.Context, now time.Ti
 }
 
 func (s *PostgresStore) MarkGroupTicketCalled(ctx context.Context, tenantID, groupID uuid.UUID, at time.Time) error {
-	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE finding_group SET ticket_called_at = $3 WHERE tenant_id = $1 AND id = $2 AND ticket_called_at IS NULL`, tenantID, groupID, at)
-		return err
+	_, err := s.MarkGroupTicketCalledOnce(ctx, tenantID, groupID, at)
+	return err
+}
+
+// MarkGroupTicketCalledOnce atomically claims ticket creation for a group so concurrent workers cannot both call
+// CreateIssue (03-058).
+func (s *PostgresStore) MarkGroupTicketCalledOnce(ctx context.Context, tenantID, groupID uuid.UUID, at time.Time) (bool, error) {
+	claimed := false
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE finding_group SET ticket_called_at = $3 WHERE tenant_id = $1 AND id = $2 AND ticket_called_at IS NULL`, tenantID, groupID, at)
+		if err != nil {
+			return err
+		}
+		claimed = tag.RowsAffected() > 0
+		return nil
 	})
+	return claimed, err
 }
 
 func (s *PostgresStore) CompleteGroupTicket(ctx context.Context, tenantID, groupID uuid.UUID, connector, ticketRef, url string) error {

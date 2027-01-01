@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -358,6 +359,17 @@ func readFramework(fw compliance.Framework, app *uuid.UUID, apps []uuid.UUID, fa
 			cs.Overdue, cs.EarliestDue, cs.noDeadline = d.Overdue, d.Earliest, d.NoDeadline
 		}
 		cs.Query, cs.QueryExact = c.Query()
+		if cs.Query != "" {
+			if app != nil {
+				cs.Query += " app:" + app.String()
+			} else if len(apps) > 0 && len(apps) <= 50 {
+				ids := make([]string, len(apps))
+				for i, id := range apps {
+					ids[i] = id.String()
+				}
+				cs.Query += " app:" + strings.Join(ids, ",")
+			}
+		}
 		cs.Needs = c.EvidenceCategories()
 		for _, cat := range cs.Needs {
 			for _, fam := range byCat[cat] {
@@ -715,9 +727,9 @@ func (a *API) handleTaxonomyStatus(w http.ResponseWriter, r *http.Request) {
 		if c.EarliestDue != nil {
 			due = c.EarliestDue.UTC().Format(time.RFC3339)
 		}
-		_ = cw.Write([]string{res.Name, res.Version, appCell, c.ID, csvCell(c.Name), c.Status, csvCell(c.Reason), strconv.Itoa(c.Open),
+		_ = cw.Write([]string{csvCell(res.Name), csvCell(res.Version), appCell, csvCell(c.ID), csvCell(c.Name), c.Status, csvCell(c.Reason), strconv.Itoa(c.Open),
 			strconv.Itoa(c.Bands["critical"]), strconv.Itoa(c.Bands["high"]), strconv.Itoa(c.Bands["medium"]), strconv.Itoa(c.Bands["low"]),
-			strconv.Itoa(c.Accepted), strconv.Itoa(c.AssessedApps), strconv.Itoa(c.TotalApps), strings.Join(c.Evidence, " "),
+			strconv.Itoa(c.Accepted), strconv.Itoa(c.AssessedApps), strconv.Itoa(c.TotalApps), csvCell(strings.Join(c.Evidence, " ")),
 			csvCell(by), at, exp, res.EvaluatedAt.Format(time.RFC3339), strconv.Itoa(c.Overdue), due, owner})
 	}
 	cw.Flush()
@@ -851,11 +863,13 @@ func (a *API) handleAttest(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusInternalServerError, "internal", "The attestation could not be recorded")
 		return
 	}
-	_ = a.store.RecordAudit(r.Context(), auth.AuditEvent{
+	if err := a.store.RecordAudit(r.Context(), auth.AuditEvent{
 		TenantID: tenantID, Actor: actorOf(user), Action: "POST /api/v1/taxonomies/{id}/controls/{control}/attestations",
 		ResourceType: "compliance-frameworks", ResourceID: fw.ID,
 		Detail: map[string]any{"control": ctl.ID, "status": req.Status, "application": req.ApplicationID, "expires_at": expires}, RequestID: telemetry.RequestID(r.Context()),
-	})
+	}); err != nil {
+		slog.Error("compliance: failed to record attestation audit event", "framework", fw.ID, "control", ctl.ID, "error", err)
+	}
 	writeJSON(w, http.StatusCreated, att)
 }
 

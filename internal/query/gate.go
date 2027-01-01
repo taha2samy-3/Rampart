@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/httpjson"
 )
@@ -84,9 +85,38 @@ func (a *API) handleGate(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "validation", "failOn must be critical, high, medium or low")
 		return
 	}
+	var caller *auth.ContextUser
+	if u, ok := auth.FromContext(r.Context()); ok && u != nil {
+		caller = u
+	} else if a.authn != nil {
+		if u, uerr := a.authn.AuthenticateRequest(r); uerr == nil && u != nil {
+			caller = u
+		}
+	}
+	if caller != nil && caller.ScanSourceID != nil {
+		boundID := *caller.ScanSourceID
+		if strings.TrimSpace(req.Source) == "" {
+			req.Source = boundID.String()
+		} else {
+			bound, berr := a.store.GetScanSource(r.Context(), tenantID, boundID)
+			if berr != nil || bound == nil {
+				problem(w, http.StatusForbidden, "forbidden", "Token scan source is not available")
+				return
+			}
+			if !strings.EqualFold(strings.TrimSpace(req.Source), bound.Name) && strings.TrimSpace(req.Source) != bound.ID.String() {
+				problem(w, http.StatusForbidden, "forbidden", "Token is bound to a different scan source")
+				return
+			}
+			req.Source = bound.ID.String()
+		}
+	}
 	source, err := a.store.EnsureScanSource(r.Context(), tenantID, req.Source)
 	if err != nil {
 		notFound(w, err, "Scan source not found")
+		return
+	}
+	if caller != nil && caller.ScanSourceID != nil && source != *caller.ScanSourceID {
+		problem(w, http.StatusForbidden, "forbidden", "Token is bound to a different scan source")
 		return
 	}
 	timeout := time.Duration(req.TimeoutSeconds) * time.Second
@@ -164,6 +194,10 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 			resp.Pass, build.failed = false, true
 			resp.Runs = append(resp.Runs, run.ID.String())
 			resp.Reasons = append(resp.Reasons, fmt.Sprintf("%s: the run %s (%s)", want, run.Status, run.Error))
+		case run.Status == domain.RunCompletedWithErrors && run.Stats.RecordErrors > 0:
+			resp.Pass, build.failed = false, true
+			resp.Runs = append(resp.Runs, run.ID.String())
+			resp.Reasons = append(resp.Reasons, fmt.Sprintf("%s: %d record(s) could not be read", want, run.Stats.RecordErrors))
 		default:
 			resp.Runs = append(resp.Runs, run.ID.String())
 			if !a.gateRun(ctx, tenantID, run, failOn, &resp) {
@@ -215,11 +249,14 @@ func (a *API) runMatches(ctx context.Context, tenantID uuid.UUID, r *domain.Inge
 		return strings.Contains(fmtLower, "sbom")
 	}
 	// A report can carry several scanner families (a SARIF file by Trivy): the run records which.
-	if fams, err := a.store.ListRunScopes(ctx, tenantID, r.ID); err == nil {
-		for _, f := range fams {
-			if strings.EqualFold(f, want) {
-				return true
-			}
+	fams, err := a.store.ListRunScopes(ctx, tenantID, r.ID)
+	if err != nil {
+		slog.Error("gate: could not read the scopes of a run", "run", r.ID, "tenant", tenantID, "error", err)
+		return false
+	}
+	for _, f := range fams {
+		if strings.EqualFold(f, want) {
+			return true
 		}
 	}
 	return false
@@ -237,6 +274,7 @@ func (a *API) gateRun(ctx context.Context, tenantID uuid.UUID, run *domain.Inges
 		return false
 	}
 	if len(results) > 0 {
+		runExisting := 0
 		for _, res := range results {
 			switch {
 			case res.IsFixed:
@@ -247,12 +285,13 @@ func (a *API) gateRun(ctx context.Context, tenantID uuid.UUID, run *domain.Inges
 					resp.Blocking = append(resp.Blocking, GateFinding{Key: res.FindingKey, Title: res.Title, Severity: string(res.Severity), Path: res.Location.PrimaryPath(), Run: run.ID.String(), Policy: res.GatePolicy, Reason: res.GateReason})
 				}
 			default:
-				resp.Summary.Existing++
+				runExisting++
 			}
 		}
 		if run.Stats.Parsed > 0 && !isEphemeralRun(results) {
-			resp.Summary.Existing = max(resp.Summary.Existing, run.Stats.Parsed-countNew(results))
+			runExisting = max(runExisting, run.Stats.Parsed-countNew(results))
 		}
+		resp.Summary.Existing += runExisting
 		return true
 	}
 	// A run with no stored results has nothing new (a tracked run with only existing findings).

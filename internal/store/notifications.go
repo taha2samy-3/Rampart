@@ -53,7 +53,7 @@ func (s *PostgresStore) ListNotifications(ctx context.Context, tenantID uuid.UUI
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT n.id, n.kind, n.title, n.body, n.link, n.created_at,
-			       n.created_at > coalesce((SELECT read_at FROM notification_marker WHERE tenant_id = $1 AND user_ref = $2), '-infinity')
+			       n.created_at > coalesce((SELECT read_at FROM notification_marker WHERE tenant_id = $1 AND user_ref = lower($2)), '-infinity')
 			FROM notification n WHERE n.tenant_id = $1 AND `+forUser+`
 			ORDER BY n.created_at DESC, n.id LIMIT $3`, tenantID, user, limit)
 		if err != nil {
@@ -72,7 +72,7 @@ func (s *PostgresStore) ListNotifications(ctx context.Context, tenantID uuid.UUI
 		}
 		// The count is of all unread, not only of the page returned.
 		return tx.QueryRow(ctx, `SELECT count(*) FROM notification n WHERE n.tenant_id = $1 AND `+forUser+`
-			AND created_at > coalesce((SELECT read_at FROM notification_marker WHERE tenant_id = $1 AND user_ref = $2), '-infinity')`,
+			AND created_at > coalesce((SELECT read_at FROM notification_marker WHERE tenant_id = $1 AND user_ref = lower($2)), '-infinity')`,
 			tenantID, user).Scan(&unread)
 	})
 	return out, unread, err
@@ -80,7 +80,7 @@ func (s *PostgresStore) ListNotifications(ctx context.Context, tenantID uuid.UUI
 
 func (s *PostgresStore) MarkNotificationsRead(ctx context.Context, tenantID uuid.UUID, user string, at time.Time) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO notification_marker (tenant_id, user_ref, read_at) VALUES ($1,$2,$3)
+		_, err := tx.Exec(ctx, `INSERT INTO notification_marker (tenant_id, user_ref, read_at) VALUES ($1,lower($2),$3)
 			ON CONFLICT (tenant_id, user_ref) DO UPDATE SET read_at = GREATEST(notification_marker.read_at, EXCLUDED.read_at)`, tenantID, user, at)
 		return err
 	})
@@ -113,11 +113,20 @@ func (s *PostgresStore) WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, 
 func (s *PostgresStore) WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID, now time.Time) ([]domain.ExpiringAcceptance, error) {
 	var out []domain.ExpiringAcceptance
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `UPDATE risk_acceptance ra SET expiry_warned_days =
+		rows, err := tx.Query(ctx, `
+			WITH due AS (
+				SELECT id FROM risk_acceptance
+				WHERE tenant_id = $1 AND status = 'approved' AND expires_at > $2 AND expires_at <= $2 + interval '14 days'
+				  AND (expiry_warned_days IS NULL
+				       OR expiry_warned_days > CASE WHEN expires_at <= $2 + interval '1 day' THEN 1 ELSE 14 END)
+				ORDER BY expires_at, id
+				LIMIT 500
+				FOR UPDATE SKIP LOCKED
+			)
+			UPDATE risk_acceptance ra SET expiry_warned_days =
 				CASE WHEN ra.expires_at <= $2 + interval '1 day' THEN 1 ELSE 14 END
-			WHERE ra.tenant_id = $1 AND ra.status = 'approved' AND ra.expires_at > $2 AND ra.expires_at <= $2 + interval '14 days'
-			  AND (ra.expiry_warned_days IS NULL
-			       OR ra.expiry_warned_days > CASE WHEN ra.expires_at <= $2 + interval '1 day' THEN 1 ELSE 14 END)
+			FROM due
+			WHERE ra.tenant_id = $1 AND ra.id = due.id
 			RETURNING ra.id, ra.justification, ra.owner, ra.expires_at, ra.expiry_warned_days,
 			          (SELECT count(*) FROM risk_acceptance_finding f WHERE f.risk_acceptance_id = ra.id)`, tenantID, now)
 		if err != nil {
@@ -148,7 +157,7 @@ func (s *PostgresStore) WarnExpiringAttestations(ctx context.Context, tenantID u
 				SELECT DISTINCT ON (framework_id, control_id, application_id)
 				       id, tenant_id, framework_id, control_id, application_id, status, owner, attested_by, expires_at
 				FROM compliance_attestation WHERE tenant_id = $1
-				ORDER BY framework_id, control_id, application_id, attested_at DESC, id
+				ORDER BY framework_id, control_id, application_id, attested_at DESC, id DESC
 			), due AS (
 				SELECT id, framework_id, control_id, application_id, owner, attested_by, expires_at,
 				       CASE WHEN expires_at <= $2::timestamptz + interval '1 day' THEN 1 ELSE 14 END AS d

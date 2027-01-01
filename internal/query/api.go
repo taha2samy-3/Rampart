@@ -518,7 +518,7 @@ func (a *API) handleListFindings(w http.ResponseWriter, r *http.Request) {
 	if qParam != "" {
 		pq, err := grammar.Parse(qParam)
 		if err != nil {
-			http.Error(w, fmt.Sprintf(`{"type":"https://rampart.aspm.dev/problems/validation","title":"Invalid query syntax: %v"}`, err), http.StatusBadRequest)
+			problem(w, http.StatusBadRequest, "validation", "Invalid query syntax: "+err.Error())
 			return
 		}
 		parsedQuery = &pq

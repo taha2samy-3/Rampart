@@ -307,7 +307,7 @@ func (s *PostgresStore) ListSavedViews(ctx context.Context, tenantID uuid.UUID, 
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		query := `SELECT id, tenant_id, owner, name, query, COALESCE(sort, ''), scope, created_at, updated_at
 		          FROM saved_view
-		          WHERE tenant_id = $1 AND (scope = 'tenant' OR owner = $2)
+		          WHERE tenant_id = $1 AND (scope = 'tenant' OR ($2 <> '' AND owner = $2))
 		          ORDER BY created_at DESC`
 		rows, err := tx.Query(ctx, query, tenantID, owner)
 		if err != nil {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -125,8 +126,9 @@ func (s *ServerConfig) UnmarshalYAML(value *yaml.Node) error {
 		Ops struct {
 			Addr string `yaml:"addr"`
 		} `yaml:"ops"`
-		PublicURL  string        `yaml:"publicUrl"`
-		DrainDelay time.Duration `yaml:"drainDelay"`
+		PublicURL      string        `yaml:"publicUrl"`
+		TrustedProxies []string      `yaml:"trustedProxies"`
+		DrainDelay     time.Duration `yaml:"drainDelay"`
 	}
 	if err := value.Decode(&raw); err != nil {
 		return err
@@ -139,6 +141,9 @@ func (s *ServerConfig) UnmarshalYAML(value *yaml.Node) error {
 	}
 	if raw.PublicURL != "" {
 		s.PublicURL = raw.PublicURL
+	}
+	if len(raw.TrustedProxies) > 0 {
+		s.TrustedProxies = raw.TrustedProxies
 	}
 	if raw.DrainDelay != 0 {
 		s.DrainDelay = raw.DrainDelay
@@ -400,10 +405,14 @@ func Load(args []string) (*Config, error) {
 	cfg := DefaultConfig()
 
 	// 1. Load config file (/etc/rampart/config.yaml or RAMPART_CONFIG_FILE)
-	loadConfigFile(cfg)
+	if err := loadConfigFile(cfg); err != nil {
+		return nil, err
+	}
 
 	// 2. Apply environment variables
-	applyEnv(cfg)
+	if err := applyEnv(cfg); err != nil {
+		return nil, err
+	}
 
 	// 3. Parse command-line flags
 	fs := flag.NewFlagSet("rampart", flag.ContinueOnError)
@@ -411,10 +420,11 @@ func Load(args []string) (*Config, error) {
 	targetFlag := fs.String("target", cfg.Target, "What this process runs, separated by commas: "+targetNames)
 	httpAddrFlag := fs.String("http-addr", cfg.Server.HTTPAddr, "HTTP listener address (:8080)")
 	opsAddrFlag := fs.String("ops-addr", cfg.Server.OpsAddr, "Ops listener address (:9090 for :healthz, :readyz, :metrics)")
-	dbURLFlag := fs.String("db-url", cfg.Database.URL, "PostgreSQL pooled URL")
-	dbDirectURLFlag := fs.String("db-direct-url", cfg.Database.DirectURL, "PostgreSQL direct URL for River/NOTIFY")
-	dbMigrateURLFlag := fs.String("db-migrate-url", cfg.Database.MigrateURL, "PostgreSQL URL of rampart_owner, used only for migrations")
-	dbSystemURLFlag := fs.String("db-system-url", cfg.Database.SystemURL, "PostgreSQL URL of rampart_system, used for tenant bootstrap and maintenance")
+	// Register database URL flags with empty defaults so --help / invalid-flag usage output never leaks credentials from env or YAML.
+	dbURLFlag := fs.String("db-url", "", "PostgreSQL pooled URL (overrides config/env)")
+	dbDirectURLFlag := fs.String("db-direct-url", "", "PostgreSQL direct URL for River/NOTIFY (overrides config/env)")
+	dbMigrateURLFlag := fs.String("db-migrate-url", "", "PostgreSQL URL of rampart_owner, used only for migrations (overrides config/env)")
+	dbSystemURLFlag := fs.String("db-system-url", "", "PostgreSQL URL of rampart_system, used for tenant bootstrap and maintenance (overrides config/env)")
 	logLevelFlag := fs.String("log-level", cfg.Telemetry.LogLevel, "Log level: debug, info, warn, error")
 	logFormatFlag := fs.String("log-format", cfg.Telemetry.LogFormat, "Log format: json or text")
 	operatorModeFlag := fs.String("operator", cfg.Operator.Mode, "Operator mode: auto, on, off")
@@ -588,19 +598,28 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-func loadConfigFile(cfg *Config) {
+func loadConfigFile(cfg *Config) error {
 	filePath := "/etc/rampart/config.yaml"
+	explicit := false
 	if envPath := os.Getenv("RAMPART_CONFIG_FILE"); envPath != "" {
 		filePath = envPath
+		explicit = true
 	}
 
 	data, err := os.ReadFile(filePath)
-	if err == nil {
-		_ = yaml.Unmarshal(data, cfg)
+	if err != nil {
+		if !explicit && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("config: reading %s: %w", filePath, err)
 	}
+	if err := yaml.Unmarshal(data, cfg); err != nil {
+		return fmt.Errorf("config: parsing %s: %w", filePath, err)
+	}
+	return nil
 }
 
-func applyEnv(cfg *Config) {
+func applyEnv(cfg *Config) error {
 	get := func(key string) string {
 		return os.Getenv("RAMPART_" + key)
 	}
@@ -676,7 +695,11 @@ func applyEnv(cfg *Config) {
 		cfg.Auth.OIDC.DefaultRole = v
 	}
 	if v := get("AUTH_OIDC_REQUIRE_EMAIL_VERIFIED"); v != "" {
-		cfg.Auth.OIDC.RequireEmailVerified = strings.ToLower(v) == "true" || v == "1"
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("config: RAMPART_AUTH_OIDC_REQUIRE_EMAIL_VERIFIED=%q is not a valid boolean", v)
+		}
+		cfg.Auth.OIDC.RequireEmailVerified = b
 	}
 	if v := get("AUTH_OIDC_BINDINGS"); v != "" { // user:alice@example.com=admin,group:sec=triager
 		cfg.Auth.OIDC.Bindings = parseBindings(v)
@@ -731,13 +754,21 @@ func applyEnv(cfg *Config) {
 		cfg.ObjectStorage.SecretKeyFile = v
 	}
 	if v := get("OBJECT_STORAGE_USE_PATH_STYLE"); v != "" {
-		cfg.ObjectStorage.UsePathStyle = strings.ToLower(v) == "true" || v == "1"
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("config: RAMPART_OBJECT_STORAGE_USE_PATH_STYLE=%q is not a valid boolean", v)
+		}
+		cfg.ObjectStorage.UsePathStyle = b
 	}
 	if v := get("OBJECT_STORAGE_BUCKET_RAW"); v != "" {
 		cfg.ObjectStorage.BucketRaw = v
 	}
 	if v := get("FEEDS_ENABLED"); v != "" {
-		cfg.Feeds.Enabled = strings.ToLower(v) == "true" || v == "1"
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("config: RAMPART_FEEDS_ENABLED=%q is not a valid boolean", v)
+		}
+		cfg.Feeds.Enabled = b
 	}
 	if v := get("FEEDS_INTERVAL"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
@@ -765,7 +796,11 @@ func applyEnv(cfg *Config) {
 		cfg.Feeds.NVDAPIKeyFile = v
 	}
 	if v := get("FEEDS_NVD_DISABLED"); v != "" {
-		cfg.Feeds.NVDDisabled = strings.ToLower(v) == "true" || v == "1"
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("config: RAMPART_FEEDS_NVD_DISABLED=%q is not a valid boolean", v)
+		}
+		cfg.Feeds.NVDDisabled = b
 	}
 	if v := get("FEEDS_OSV_ECOSYSTEMS"); v != "" {
 		cfg.Feeds.OSVEcosystems = nil
@@ -776,7 +811,11 @@ func applyEnv(cfg *Config) {
 		}
 	}
 	if v := get("RETENTION_ENABLED"); v != "" {
-		cfg.Retention.Enabled = strings.ToLower(v) == "true" || v == "1"
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("config: RAMPART_RETENTION_ENABLED=%q is not a valid boolean", v)
+		}
+		cfg.Retention.Enabled = b
 	}
 	if v := get("RETENTION_INTERVAL"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
@@ -813,7 +852,11 @@ func applyEnv(cfg *Config) {
 		}
 	}
 	if v := get("ANALYSIS_ENABLED"); v != "" {
-		cfg.Analysis.Enabled = strings.ToLower(v) == "true" || v == "1"
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("config: RAMPART_ANALYSIS_ENABLED=%q is not a valid boolean", v)
+		}
+		cfg.Analysis.Enabled = b
 	}
 	if v := get("ANALYSIS_MAX_AGE"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
@@ -867,10 +910,18 @@ func applyEnv(cfg *Config) {
 		cfg.Provenance.TrustedRootsFile = v
 	}
 	if v := get("MCP_ENABLED"); v != "" {
-		cfg.MCP.Enabled = strings.ToLower(v) == "true" || v == "1"
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("config: RAMPART_MCP_ENABLED=%q is not a valid boolean", v)
+		}
+		cfg.MCP.Enabled = b
 	}
 	if v := get("MCP_CLIENT_DOCUMENTS"); v != "" {
-		cfg.MCP.ClientDocuments = strings.ToLower(v) == "true" || v == "1"
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("config: RAMPART_MCP_CLIENT_DOCUMENTS=%q is not a valid boolean", v)
+		}
+		cfg.MCP.ClientDocuments = b
 	}
 	if v := get("CONNECTORS_SSRF_ALLOWLIST_CIDRS"); v != "" {
 		cfg.Connectors.SSRFAllowlist.CIDRs = splitList(v)
@@ -879,7 +930,11 @@ func applyEnv(cfg *Config) {
 		cfg.Connectors.SSRFAllowlist.Hosts = splitList(v)
 	}
 	if v := get("CONNECTORS_SSRF_ALLOWLIST_ALLOW_INTERNAL_HTTP"); v != "" {
-		cfg.Connectors.SSRFAllowlist.AllowInternalHTTP = strings.ToLower(v) == "true" || v == "1"
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("config: RAMPART_CONNECTORS_SSRF_ALLOWLIST_ALLOW_INTERNAL_HTTP=%q is not a valid boolean", v)
+		}
+		cfg.Connectors.SSRFAllowlist.AllowInternalHTTP = b
 	}
 	if v := get("CONNECTORS_SSRF_ALLOWLIST_TENANTS"); v != "" {
 		cfg.Connectors.SSRFAllowlist.Tenants = splitList(v)
@@ -907,6 +962,7 @@ func applyEnv(cfg *Config) {
 			cfg.Limits.WebhookPerMinute = val
 		}
 	}
+	return nil
 }
 
 // cleanList trims each entry and drops the empty ones.

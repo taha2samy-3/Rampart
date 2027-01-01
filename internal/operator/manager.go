@@ -267,7 +267,7 @@ func NewManager(cfg ManagerConfig) (manager.Manager, error) {
 	reportIngests := policyCR(gvkReportIngest, NewReportIngestReconciler(cfg.Store))
 	pkgR := NewIntegrationPackageReconciler(cfg.Store)
 	packages := &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvkIntegrationPackage, reconcile: pkgR.Reconcile, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: pkgR.Finalize}
-	parsers := &cr[PolicyCR, PolicyStatus]{k: k, gvk: gvkParser, reconcile: pkgR.Reconcile, status: func(c *PolicyCR) *PolicyStatus { return &c.Status }, finalize: pkgR.Finalize}
+	parsers := policyCR(gvkParser, NewParserReconciler(cfg.Store))
 
 	gen := builder.WithPredicates(predicate.GenerationChangedPredicate{}) // status writes do not retrigger
 	// Cluster policies belong to no namespace and wait for no tenant.
@@ -427,8 +427,23 @@ func (k *kube) ensureTenantNamespaces(ctx context.Context, t *TenantCR) error {
 			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: k.cfg.SecretReaderClusterRole},
 			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: k.cfg.ServiceAccountName, Namespace: k.cfg.ServiceAccountNamespace}},
 		}
-		if err := k.c.Create(ctx, rb); err != nil && !apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("binding the secret reader in %q: %w", name, err)
+		if err := k.c.Create(ctx, rb); err != nil {
+			if !apierrors.IsAlreadyExists(err) {
+				return fmt.Errorf("binding the secret reader in %q: %w", name, err)
+			}
+			var existing rbacv1.RoleBinding
+			if gerr := k.c.Get(ctx, client.ObjectKey{Namespace: name, Name: rb.Name}, &existing); gerr != nil {
+				return fmt.Errorf("reading existing secret reader RoleBinding in %q: %w", name, gerr)
+			}
+			if existing.RoleRef != rb.RoleRef {
+				return fmt.Errorf("existing secret reader RoleBinding in %q has unexpected RoleRef %v", name, existing.RoleRef)
+			}
+			if existing.Labels["app.kubernetes.io/managed-by"] == "rampart-operator" && !reflect.DeepEqual(existing.Subjects, rb.Subjects) {
+				existing.Subjects = rb.Subjects
+				if uerr := k.c.Update(ctx, &existing); uerr != nil {
+					return fmt.Errorf("updating secret reader RoleBinding in %q: %w", name, uerr)
+				}
+			}
 		}
 	}
 	return nil

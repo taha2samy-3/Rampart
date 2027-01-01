@@ -434,7 +434,10 @@ func runLogout(args []string, out io.Writer) error {
 	_ = json.Unmarshal(data, &creds)
 	server := creds["server"]
 	// The token is good for 30 days wherever it was copied to, so it ends at the server and not only here (D268).
-	ended := endToken(server, creds["token"])
+	if ended := endToken(server, creds["token"]); ended != nil {
+		_, _ = fmt.Fprintf(out, "The token was not ended at the server: %v.\nStored credentials were kept so you can retry logout, or revoke the token in Administration -> API tokens.\n", ended)
+		return fmt.Errorf("logout: failed to revoke token at server: %w", ended)
+	}
 
 	if err := os.Remove(cfgPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("logout: failed to remove credentials file: %w", err)
@@ -444,9 +447,6 @@ func runLogout(args []string, out io.Writer) error {
 		_, _ = fmt.Fprintf(out, "Successfully logged out. Removed credentials for %s.\n", server)
 	} else {
 		_, _ = fmt.Fprintln(out, "Successfully logged out. Removed stored credentials.")
-	}
-	if ended != nil {
-		_, _ = fmt.Fprintf(out, "The token was not ended at the server: %v.\nEnd it in the web application: Administration, API tokens.\n", ended)
 	}
 	return nil
 }

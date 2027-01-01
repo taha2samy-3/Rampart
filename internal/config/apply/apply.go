@@ -220,9 +220,17 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		if err := a.store.SaveTenantQuotas(ctx, t.ID, spec.Quotas); err != nil {
 			return "", err
 		}
-		for _, ns := range spec.Namespaces {
-			if err := a.store.ClaimNamespace(ctx, t.ID, ns); err != nil {
-				return "", fmt.Errorf("apply: tenant %q cannot claim namespace %q: %w", t.Slug, ns, err)
+		if syncer, ok := a.store.(interface {
+			SyncTenantNamespaces(ctx context.Context, tenantID uuid.UUID, namespaces []string) error
+		}); ok {
+			if err := syncer.SyncTenantNamespaces(ctx, t.ID, spec.Namespaces); err != nil {
+				return "", fmt.Errorf("apply: tenant %q cannot sync namespaces: %w", t.Slug, err)
+			}
+		} else {
+			for _, ns := range spec.Namespaces {
+				if err := a.store.ClaimNamespace(ctx, t.ID, ns); err != nil {
+					return "", fmt.Errorf("apply: tenant %q cannot claim namespace %q: %w", t.Slug, ns, err)
+				}
 			}
 		}
 		return fmt.Sprintf("tenant.rampart.aspm.dev/%s configured", t.Slug), nil
@@ -523,6 +531,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		var spec struct {
 			ScannerFamily   string                  `json:"scannerFamily"`
 			Type            string                  `json:"type"`
+			Categories      []string                `json:"categories"`
 			IngestionPolicy *domain.IngestionPolicy `json:"ingestionPolicy"`
 			TrackedRefs     []string                `json:"trackedRefs"`
 			TrustRules      []domain.TrustRule      `json:"trustRules"`
@@ -564,7 +573,27 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			rules = append(rules, fed.TrustRule())
 		}
 
-		id, err := a.store.SaveScanSource(ctx, tenant.ID, header.Metadata.Name, spec.ScannerFamily, spec.IngestionPolicy)
+		var id uuid.UUID
+		if len(spec.Categories) > 0 || strings.TrimSpace(spec.Type) != "" {
+			cats := spec.Categories
+			if len(cats) == 0 {
+				cats = []string{"all"}
+			}
+			src := &domain.ScanSource{
+				TenantID:        tenant.ID,
+				Name:            header.Metadata.Name,
+				ScannerFamily:   spec.ScannerFamily,
+				Type:            spec.Type,
+				Categories:      cats,
+				IngestionPolicy: spec.IngestionPolicy,
+			}
+			if err := src.Validate(); err != nil {
+				return "", fmt.Errorf("apply: invalid ScanSource: %w", err)
+			}
+			id, err = a.store.SaveScanSourceRecord(ctx, src)
+		} else {
+			id, err = a.store.SaveScanSource(ctx, tenant.ID, header.Metadata.Name, spec.ScannerFamily, spec.IngestionPolicy)
+		}
 		if err != nil {
 			return "", err
 		}
@@ -595,6 +624,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		if err := json.Unmarshal(header.Spec, &spec); err != nil {
 			return "", fmt.Errorf("apply: invalid identityprovider spec: %w", err)
 		}
+		if spec.OIDC != nil && strings.TrimSpace(spec.OIDC.ClientSecret) != "" {
+			return "", fmt.Errorf("apply: inline oidc.clientSecret is not allowed; use oidc.clientSecretRef with the operator")
+		}
 		displayName := spec.DisplayName
 		if displayName == "" {
 			displayName = header.Metadata.Name
@@ -614,13 +646,14 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			return "", fmt.Errorf("apply: identityprovider validation failed: %w", err)
 		}
 
-		// Preserve existing domain approvals if already present (D27)
+		// Preserve existing domain approvals only when the trust configuration fingerprint matches (D27, H53).
+		currentFP := idp.TrustFingerprint()
 		existing, _ := a.store.GetIdentityProvider(ctx, &tenant.ID, header.Metadata.Name)
 		existingApproved := make(map[string]domain.DomainClaimStatus)
-		if existing != nil {
+		if existing != nil && existing.TrustFingerprint() == currentFP {
 			for _, d := range existing.Status.Domains {
 				clean := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d.Domain), "@"))
-				if d.Approved {
+				if d.Approved && d.TrustFingerprint == currentFP {
 					existingApproved[clean] = d
 				}
 			}
@@ -646,6 +679,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		var spec domain.IdentityProviderSpec
 		if err := json.Unmarshal(header.Spec, &spec); err != nil {
 			return "", fmt.Errorf("apply: invalid clusteridentityprovider spec: %w", err)
+		}
+		if spec.OIDC != nil && strings.TrimSpace(spec.OIDC.ClientSecret) != "" {
+			return "", fmt.Errorf("apply: inline oidc.clientSecret is not allowed; use oidc.clientSecretRef with the operator")
 		}
 		displayName := spec.DisplayName
 		if displayName == "" {
@@ -999,6 +1035,22 @@ func (m *MemoryConfigStore) PurgeTenant(ctx context.Context, tenantID uuid.UUID)
 		}
 	}
 	return nil
+}
+
+// PurgeTenantIfEmpty atomically checks for data and deletes the tenant in memory (H21).
+func (m *MemoryConfigStore) PurgeTenantIfEmpty(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.withData[tenantID] {
+		return false, nil
+	}
+	m.purged[tenantID] = true
+	for slug, t := range m.tenants {
+		if t.ID == tenantID {
+			delete(m.tenants, slug)
+		}
+	}
+	return true, nil
 }
 
 // SetHasData makes TenantHasData answer true for a tenant, for tests.
@@ -1460,6 +1512,26 @@ func (m *MemoryConfigStore) ClaimNamespace(ctx context.Context, tenantID uuid.UU
 		return ErrNamespaceOwned
 	}
 	m.namespaces[namespace] = tenantID
+	return nil
+}
+
+// SyncTenantNamespaces atomically sets the namespaces owned by tenantID in memory (H22).
+func (m *MemoryConfigStore) SyncTenantNamespaces(ctx context.Context, tenantID uuid.UUID, namespaces []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ns := range namespaces {
+		if owner, ok := m.namespaces[ns]; ok && owner != tenantID {
+			return ErrNamespaceOwned
+		}
+	}
+	for ns, owner := range m.namespaces {
+		if owner == tenantID {
+			delete(m.namespaces, ns)
+		}
+	}
+	for _, ns := range namespaces {
+		m.namespaces[ns] = tenantID
+	}
 	return nil
 }
 
