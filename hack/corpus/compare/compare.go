@@ -157,6 +157,7 @@ func names(ids []string) []string {
 }
 
 // Aliases joins the ids that any scanner says are one vulnerability.
+// Distinct canonical CVEs are never unioned together, even indirectly via a shared advisory ID.
 type Aliases struct{ parent map[string]string }
 
 func (a *Aliases) root(id string) string {
@@ -175,15 +176,32 @@ func better(x, y string) bool {
 	return x < y
 }
 
-// Add says that the ids are one vulnerability.
+// Add says that the ids are one vulnerability. Multi-CVE advisories (more than one distinct CVE in ids)
+// are not treated as alias equivalences so one CVE can never absorb credit for another.
 func (a *Aliases) Add(ids []string) {
 	if a.parent == nil {
 		a.parent = map[string]string{}
 	}
 	ids = names(ids)
+	if len(ids) < 2 {
+		return
+	}
+	var cves []string
 	for _, id := range ids {
+		if strings.HasPrefix(id, "CVE-") && !slices.Contains(cves, id) {
+			cves = append(cves, id)
+		}
+	}
+	if len(cves) > 1 {
+		return
+	}
+	for _, id := range ids[1:] {
 		x, y := a.root(ids[0]), a.root(id)
 		if x == y {
+			continue
+		}
+		if strings.HasPrefix(x, "CVE-") && strings.HasPrefix(y, "CVE-") {
+			// Never merge two distinct canonical CVEs through a shared advisory alias.
 			continue
 		}
 		if better(y, x) {
@@ -195,11 +213,40 @@ func (a *Aliases) Add(ids []string) {
 
 // Name is the one name of the vulnerability.
 func (a *Aliases) Name(ids []string) string {
-	n := names(ids)
-	if len(n) == 0 {
+	ns := a.Names(ids)
+	if len(ns) == 0 {
 		return ""
 	}
-	return a.root(n[0])
+	return ns[0]
+}
+
+// Names returns the distinct canonical vulnerability names represented by a hit.
+// If a hit names one or more CVEs, those CVEs are emitted distinctly (advisory IDs are not merged over them).
+func (a *Aliases) Names(ids []string) []string {
+	raw := names(ids)
+	if len(raw) == 0 {
+		return nil
+	}
+	var cves []string
+	for _, id := range raw {
+		r := a.root(id)
+		if strings.HasPrefix(r, "CVE-") && !slices.Contains(cves, r) {
+			cves = append(cves, r)
+		}
+	}
+	if len(cves) > 0 {
+		sort.Strings(cves)
+		return cves
+	}
+	var out []string
+	for _, id := range raw {
+		r := a.root(id)
+		if !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Row is the outcome for one SBOM and one type of package.
@@ -284,7 +331,7 @@ func Compare(sbom string, ix *Index, ours []Hit, tools map[string][]Hit) (rows [
 				unplaced[tool]++
 				continue
 			}
-			if v := al.Name(h.IDs); v != "" {
+			for _, v := range al.Names(h.IDs) {
 				out[Pair{pkg, v}] = true
 			}
 		}

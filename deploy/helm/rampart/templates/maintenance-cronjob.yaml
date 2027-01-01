@@ -22,7 +22,8 @@ spec:
       template:
         metadata:
           labels:
-            {{- include "rampart.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/name: {{ include "rampart.name" . }}-maintenance
+            app.kubernetes.io/instance: {{ .Release.Name }}
             app.kubernetes.io/component: maintenance
         spec:
           restartPolicy: OnFailure

@@ -7,33 +7,63 @@ metadata:
   labels:
     {{- include "rampart.labels" . | nindent 4 }}
 spec:
-  egress: {{ $m.egress | default "allow" | quote }}
+  {{- $egress := $m.egress | default "allow" }}
+  {{- $publicRe := "^https?://(raw\\.githubusercontent\\.com|github\\.com|gitlab\\.com|epss\\.cyentia\\.com|services\\.nvd\\.nist\\.gov|osv-vulnerabilities\\.storage\\.googleapis\\.com|euvdservices\\.enisa\\.europa\\.eu|spdx\\.org|www\\.cisa\\.gov)(/|$)" }}
+  egress: {{ $egress | quote }}
   storageMode: {{ $m.storageMode | default "lightweight" | quote }}
   {{- if and (not .Values.feeds.tokenSecret) (or $m.nvd.tokenFile $m.vulncheckKev.tokenFile) }}
   {{- fail "a feed tokenFile is set but feeds.tokenSecret is empty: the Secret holding the tokens is what is mounted at /etc/rampart/feed-secrets" }}
   {{- end }}
   {{- /* The four built-in feeds run when their block is absent, so a block is written for each: it carries the switch. */}}
+  {{- $kevEnabled := ne (toString $m.kev.enabled) "false" }}
   {{- $kevUrl := or $m.kev.url .Values.feeds.kevUrl }}
+  {{- if and $kevEnabled (eq $egress "deny") (or (not $kevUrl) (regexMatch $publicRe $kevUrl)) }}
+  {{- fail "feeds.defaultMirror.egress is deny, but kev is enabled with a public or default URL; set a mirror URL or disable kev" }}
+  {{- end }}
   kev:
-    enabled: {{ ne (toString $m.kev.enabled) "false" }}
-    url: {{ required "feeds.defaultMirror.kev.url is required (the kev block needs an address)" $kevUrl | quote }}
+    enabled: {{ $kevEnabled }}
+    {{- if $kevEnabled }}
+    url: {{ required "feeds.defaultMirror.kev.url is required when kev is enabled" $kevUrl | quote }}
+    {{- else }}
+    {{- with $kevUrl }}
+    url: {{ . | quote }}
+    {{- end }}
+    {{- end }}
+  {{- $epssEnabled := ne (toString $m.epss.enabled) "false" }}
   {{- $epssUrl := or $m.epss.url .Values.feeds.epssUrl }}
+  {{- if and $epssEnabled (eq $egress "deny") (or (not $epssUrl) (regexMatch $publicRe $epssUrl)) }}
+  {{- fail "feeds.defaultMirror.egress is deny, but epss is enabled with a public or default URL; set a mirror URL or disable epss" }}
+  {{- end }}
   epss:
-    enabled: {{ ne (toString $m.epss.enabled) "false" }}
-    url: {{ required "feeds.defaultMirror.epss.url is required (the epss block needs an address)" $epssUrl | quote }}
+    enabled: {{ $epssEnabled }}
+    {{- if $epssEnabled }}
+    url: {{ required "feeds.defaultMirror.epss.url is required when epss is enabled" $epssUrl | quote }}
+    {{- else }}
+    {{- with $epssUrl }}
+    url: {{ . | quote }}
+    {{- end }}
+    {{- end }}
+  {{- $nvdEnabled := ne (toString $m.nvd.enabled) "false" }}
   {{- $nvdUrl := or $m.nvd.url .Values.feeds.nvdUrl }}
+  {{- if and $nvdEnabled (eq $egress "deny") (or (not $nvdUrl) (regexMatch $publicRe $nvdUrl)) }}
+  {{- fail "feeds.defaultMirror.egress is deny, but nvd is enabled with a public or default URL; set a mirror URL or disable nvd" }}
+  {{- end }}
   nvd:
-    enabled: {{ ne (toString $m.nvd.enabled) "false" }}
+    enabled: {{ $nvdEnabled }}
     {{- with $nvdUrl }}
     url: {{ . | quote }}
     {{- end }}
     {{- with $m.nvd.tokenFile }}
     tokenFile: {{ . | quote }}
     {{- end }}
+  {{- $osvEnabled := ne (toString $m.osv.enabled) "false" }}
   {{- $osvUrl := or $m.osv.url .Values.feeds.osvBaseUrl }}
   {{- $osvEcosystems := or $m.osv.ecosystems .Values.feeds.osvEcosystems }}
+  {{- if and $osvEnabled (eq $egress "deny") (or (not $osvUrl) (regexMatch $publicRe $osvUrl)) }}
+  {{- fail "feeds.defaultMirror.egress is deny, but osv is enabled with a public or default URL; set a mirror URL or disable osv" }}
+  {{- end }}
   osv:
-    enabled: {{ ne (toString $m.osv.enabled) "false" }}
+    enabled: {{ $osvEnabled }}
     {{- with $osvUrl }}
     url: {{ . | quote }}
     {{- end }}
@@ -45,6 +75,9 @@ spec:
   {{- range $name := list "vulnrichment" "exploitdb" "metasploit" "euvd" "vulncheckKev" "spdxLicenses" }}
   {{- $src := index $m $name }}
   {{- if and $src (ne (toString $src.enabled) "false") }}
+  {{- if and (eq $egress "deny") (or (not $src.url) (regexMatch $publicRe $src.url)) }}
+  {{- fail (printf "feeds.defaultMirror.egress is deny, but %s is enabled with a public or default URL; set a mirror URL or disable %s" $name $name) }}
+  {{- end }}
   {{- if and (eq $name "vulncheckKev") (not $src.tokenFile) }}
   {{- fail "feeds.defaultMirror.vulncheckKev is enabled but has no tokenFile: VulnCheck answers no request without a token. Set tokenFile (under /etc/rampart/feed-secrets) or switch it off." }}
   {{- end }}

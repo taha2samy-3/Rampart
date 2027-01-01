@@ -37,7 +37,7 @@ dump() {
   kubectl -n "$NS" logs -l "app.kubernetes.io/name=rampart,app.kubernetes.io/instance=$REL" --all-containers --tail=80 2>&1 || true
   kubectl -n "$NS" get events --sort-by=.lastTimestamp 2>&1 | tail -40 || true
 }
-trap 'dump' ERR
+trap '[ "$?" -eq 0 ] || dump' EXIT   # EXIT, not ERR: fail exits, and subshells do not inherit ERR
 
 wait_until() { # wait_until <seconds> <description> <command...>
   local t=$1 d=$2; shift 2

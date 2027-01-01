@@ -14,7 +14,7 @@ docker compose up -d --build
 - `.env` (mode 0600): a random value for every secret, the first administrator's password, and the two demo users' passwords. Never commit it (it is git-ignored).
 - `dex/config.yaml`: Dex's configuration with bcrypt hashes of the demo passwords (git-ignored, rendered from `dex/config.yaml.tpl`).
 
-Then open http://localhost:8080. `init.sh` prints the accounts; they are also in `.env`.
+Then open http://localhost:8080. `init.sh` prints the account usernames; generated passwords are stored in `.env` (mode 0600) and are never printed to stdout.
 
 ## Parsers
 
@@ -24,12 +24,11 @@ start, `RAMPART_PARSERS_DIR` (the manifests) and `RAMPART_WASM_DIR` (the WASM mo
 `./parsers` and `./wasm`. Fill them once, before `docker compose up`, and again to update:
 
 ```bash
-./fetch-parsers.sh                                   # clones Rampart-Aspm/parsers and Rampart-Aspm/sbom-parsers and builds the modules (needs git and Go)
-./fetch-parsers.sh ~/src/parsers ~/src/sbom-parsers  # or use checkouts you already have
+./fetch-parsers.sh                                   # fetches pinned commits from .github/parser-modules.env and builds the modules (needs git and Go)
+./fetch-parsers.sh ~/src/parsers ~/src/sbom-parsers  # or use checkouts you already have (dev option)
 ```
 
-Until then the server starts and answers an upload with `Unknown parser` and an empty list. To use only some parsers, delete the others' files
-from `./parsers`; to add your own, put its manifest there (and its module in `./wasm/<name>/parser.wasm`).
+Until then the server starts and answers an upload with `Unknown parser` and an empty list. To add your own, put its manifest in `./parsers` and its module in `./wasm/<name>/parser.wasm`; `fetch-parsers.sh` tracks only its own managed files in `.parsers-managed.txt` and preserves locally added files. To use only some built-in parsers, delete their files from `./parsers`.
 
 ## Signing in
 
@@ -63,6 +62,8 @@ Edit `dex/config.yaml` (`staticPasswords`: `email`, `username`, `userID`, and a 
 - **The first administrator's password** is a Docker secret read at first start; it is never logged.
 
 ## Reset everything
+
+`init.sh --force` refuses to overwrite `.env` if the Compose `pgdata` volume still exists (otherwise Rampart's new credentials would not match PostgreSQL). Run `docker compose down -v` first when you explicitly want to delete persisted data and start over:
 
 ```bash
 docker compose down -v && ./init.sh --force

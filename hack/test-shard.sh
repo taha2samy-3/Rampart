@@ -17,11 +17,23 @@ declare -A mine
 i=0
 for pkg in "$@"; do
   # go test -list prints the test names, then "ok <pkg>"; only names that are Go identifiers starting with Test are kept.
+  list=$(go test -list '^Test' "$pkg") || { echo "listing $pkg failed" >&2; exit 1; }
+  names=$(printf '%s\n' "$list" | grep -E '^Test[A-Za-z0-9_]*$' | sort || true)
+  if [[ -z "$names" ]]; then
+    if [[ "${ALLOW_EMPTY_PACKAGE:-0}" == "1" ]]; then
+      echo "warning: $pkg listed zero tests (allowed by ALLOW_EMPTY_PACKAGE=1)" >&2
+      continue
+    fi
+    echo "listing $pkg produced zero tests" >&2
+    exit 1
+  fi
   while read -r name; do
+    [[ -n "$name" ]] || continue
     if (( i % shards == shard )); then mine[$pkg]+="${mine[$pkg]:+|}$name"; fi
     i=$((i + 1))
-  done < <(go test -list '^Test' "$pkg" | grep -E '^Test[A-Za-z0-9_]*$' | sort)
+  done <<< "$names"
 done
+(( i > 0 )) || { echo "no tests listed across all packages" >&2; exit 1; }
 echo "shard $shard of $shards: $i tests in all"
 
 tmp=$(mktemp -d)

@@ -41,7 +41,7 @@ spec:
                   default: true
                 protocol:
                   type: string
-                  enum: [grpc, http]
+                  enum: [grpc]
                   default: grpc
                 endpoint:
                   type: string
@@ -64,6 +64,7 @@ spec:
                   properties:
                     insecure:
                       type: boolean
+                      description: Set to false to enable TLS. When omitted, connections currently use plaintext gRPC.
                     caSecretRef:
                       type: object
                       properties:

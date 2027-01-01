@@ -145,3 +145,21 @@ func TestMarkGaps(t *testing.T) {
 		t.Error("nothing agreed is no miss")
 	}
 }
+
+func TestSharedAdvisoryDoesNotMergeDistinctCVEs(t *testing.T) {
+	ix := NewIndex([]string{"pkg:npm/shared@1.0.0"})
+	hit := func(ids ...string) Hit { return Hit{Purl: "pkg:npm/shared@1.0.0", IDs: ids} }
+	// Both scanners report a shared advisory naming two distinct CVEs; our matcher reports only one.
+	rows, _ := Compare("shared", ix,
+		[]Hit{hit("CVE-2024-1")},
+		map[string][]Hit{
+			"grype": {hit("GHSA-shared-0001", "CVE-2024-1", "CVE-2024-2")},
+			"trivy": {hit("GHSA-shared-0001", "CVE-2024-1"), hit("GHSA-shared-0001", "CVE-2024-2")},
+		})
+	if len(rows) != 1 || rows[0].Agreed != 2 || rows[0].Found != 1 || rows[0].Recall() != 0.5 {
+		t.Fatalf("expected 2 agreed, 1 found (recall 0.5), got %+v", rows)
+	}
+	if len(rows[0].Missed) != 1 || rows[0].Missed[0].Vulnerability != "CVE-2024-2" {
+		t.Fatalf("expected CVE-2024-2 missed, got %+v", rows[0].Missed)
+	}
+}

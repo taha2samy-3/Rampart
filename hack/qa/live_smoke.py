@@ -66,7 +66,7 @@ for fmt in ("trivy", "cluster:trivy", "semgrep", "checkov", "grype"):
 check("a refused upload changes nothing", get("/api/v1/findings", params={"q": f"app:{APP}", "limit": 1}).json()["total"] == n0)
 
 # 2. NUL bytes are a bad request or are replaced, never a 500.
-r = upload(sarif(message="nul \\u0000 here", rule="U\\u0000N"), "sarif")
+r = upload(sarif(message="nul \x00 here", rule="U\x00N"), "sarif")
 check("a NUL in a report is replaced", r.status_code == 201, f"{r.status_code} {r.text[:120]}")
 check("%00 in a query is 400", get("/api/v1/findings", params={"q": "a\x00b"}).status_code == 400)
 fid = get("/api/v1/findings", params={"q": f"app:{APP}", "limit": 1}).json()["items"][0]["finding"]["id"]
@@ -121,7 +121,7 @@ if app:
     r = get(f"/api/v1/applications/{app['id']}/compliance")
     comp = r.json() if r.ok else {}
     check("GET /applications/{id}/compliance", r.status_code == 200 and comp.get("frameworks"), f"{r.status_code} {r.text[:100]}")
-    check("every verdict is meets, gaps or partial", all(f["verdict"] in ("meets", "gaps", "partial") for f in comp.get("frameworks", [])))
+    check("every verdict is meets, at_risk, gaps or partial", all(f["verdict"] in ("meets", "at_risk", "gaps", "partial") for f in comp.get("frameworks", [])))
 tax = get("/api/v1/taxonomies").json().get("items") or []
 check("a built-in framework has no logo path", all(not t.get("logo") for t in tax if t.get("origin") == "builtin"))
 check("a framework with no logoUrl has no logo", get("/api/v1/taxonomies/owasp-top10-2021/logo").status_code == 404)

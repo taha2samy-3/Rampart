@@ -21,7 +21,7 @@ spec:
 {{- if gt (int $keda.minReplicas) (int $keda.maxReplicas) }}
 {{- fail "workers.keda.minReplicas is more than workers.keda.maxReplicas" }}
 {{- end }}
-{{- $backlog := printf "http://%s.%s.svc:%v/backlog" (include "rampart.fullname" .) .Release.Namespace .Values.service.opsPort }}
+{{- $backlog := printf "http://%s-ops.%s.svc:%v/backlog" (include "rampart.fullname" .) .Release.Namespace .Values.service.opsPort }}
 ---
 # As many workers as the jobs need (D243). KEDA asks the server how many jobs are due or running: it needs no access to the
 # database. When it gets no answer it keeps the workers there are, and at least one.
@@ -65,6 +65,7 @@ metadata:
   name: {{ include "rampart.fullname" . }}-worker
   labels:
     {{- include "rampart.workerLabels" . | nindent 4 }}
+    app.kubernetes.io/component: ops
 spec:
   clusterIP: None
   ports:

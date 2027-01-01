@@ -90,8 +90,10 @@ assert_eq "$(kubectl -n "$NS" get pod "$pod" -o jsonpath='{.spec.containers[0].s
 assert_eq "$(kubectl -n "$NS" get pod "$pod" -o jsonpath='{.spec.containers[0].securityContext.allowPrivilegeEscalation}')" "false" "allowPrivilegeEscalation"
 
 log "HTTP surface through the Service"
-kubectl -n "$NS" port-forward "svc/$REL" 18080:8080 19090:9090 >/tmp/pf.log 2>&1 &
-pf=$!; trap 'kill $pf 2>/dev/null || true; dump' ERR
+kubectl -n "$NS" port-forward "svc/$REL" 18080:8080 >/tmp/pf.log 2>&1 &
+pf=$!
+kubectl -n "$NS" port-forward "svc/$REL-ops" 19090:9090 >/tmp/pf-ops.log 2>&1 &
+pf_ops=$!; trap 'kill $pf $pf_ops 2>/dev/null || true; dump' ERR
 wait_until 30 "port-forward" curl -fsS http://127.0.0.1:19090/healthz
 assert_eq "$(curl -fsS http://127.0.0.1:19090/readyz)" "ready" "/readyz"
 assert_contains "$(curl -fsS http://127.0.0.1:19090/metrics)" "go_goroutines" "/metrics is real"
@@ -690,9 +692,11 @@ kubectl -n "$TEAM_NS" wait --for=condition=Ready application/after-failover --ti
 kubectl -n "$NS" rollout status "deploy/$REL" --timeout=300s
 assert_eq "$(kubectl -n "$NS" get deploy "$REL" -o jsonpath='{.status.readyReplicas}')" "3" "ready replicas after the failover"
 # A port-forward holds one pod, which may be the one deleted: start it again on the Service.
-kill "$pf" 2>/dev/null || true
-kubectl -n "$NS" port-forward "svc/$REL" 18080:8080 19090:9090 >/tmp/pf.log 2>&1 &
-pf=$!; trap 'kill $pf 2>/dev/null || true; dump' ERR
+kill "$pf" "$pf_ops" 2>/dev/null || true
+kubectl -n "$NS" port-forward "svc/$REL" 18080:8080 >/tmp/pf.log 2>&1 &
+pf=$!
+kubectl -n "$NS" port-forward "svc/$REL-ops" 19090:9090 >/tmp/pf-ops.log 2>&1 &
+pf_ops=$!; trap 'kill $pf $pf_ops 2>/dev/null || true; dump' ERR
 wait_until 30 "port-forward after the failover" curl -fsS http://127.0.0.1:19090/readyz
 
 log "An AI assistant is connected by a person, reads, and is disconnected (D242)"

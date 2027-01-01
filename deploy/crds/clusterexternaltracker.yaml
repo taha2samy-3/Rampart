@@ -40,7 +40,7 @@ spec:
                   default: true
                 protocol:
                   type: string
-                  enum: [grpc, http]
+                  enum: [grpc]
                   default: grpc
                 endpoint:
                   type: string

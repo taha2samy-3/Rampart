@@ -181,9 +181,13 @@ assert_eq "$(pg "$DST_NS" "$RCLUSTER" "select pg_is_in_recovery()")" "f" "the re
 kubectl -n "$DST_NS" get secret "$RCLUSTER-app" >/dev/null || fail "no $RCLUSTER-app Secret: the migration job cannot sign in"
 ready="$(kubectl -n "$DST_NS" get deploy -l "app.kubernetes.io/instance=$DST" -o jsonpath='{range .items[*]}{.status.readyReplicas}{" "}{end}')"
 [ -n "${ready// /}" ] || fail "no ready Rampart deployment on the restored database"
-# The source keeps archiving: the restore did not write into its folder.
-wait_for 120 "the source still archiving" archiving
+# The source keeps archiving: write a new marker, switch WAL, and wait for that new segment to be archived.
+pg "$SRC_NS" "$CLUSTER" "insert into drill_marker (n) values (4)"
+wal2="$(pg "$SRC_NS" "$CLUSTER" "select pg_walfile_name(pg_switch_wal())")"
+echo "post-restore check: waiting for source WAL $wal2 to be archived"
+archived_wal2() { local last; last="$(pg "$SRC_NS" "$CLUSTER" "select coalesce(last_archived_wal, '') from pg_stat_archiver")"; [[ ! "$last" < "$wal2" ]]; }
+wait_for 300 "source WAL $wal2 archived after restore" archived_wal2
 
-trap - ERR
+trap - EXIT
 echo
 echo "PASS: backup and point-in-time recovery drill"

@@ -79,8 +79,10 @@ helm install "$REL" "$CHART" --namespace "$NS" --create-namespace -f "$CHART/val
   --wait --wait-for-jobs --timeout 12m
 kubectl -n "$NS" wait --for=condition=Ready "scaledobject/$REL-worker" --timeout=120s
 wait_until 180 "no worker while there is nothing to do" is_workers 0
-kubectl -n "$NS" port-forward "svc/$REL" 18080:8080 19090:9090 >/tmp/pf.log 2>&1 &
+kubectl -n "$NS" port-forward "svc/$REL" 18080:8080 >/tmp/pf.log 2>&1 &
 pf=$!
+kubectl -n "$NS" port-forward "svc/$REL-ops" 19090:9090 >/tmp/pf-ops.log 2>&1 &
+pf="$pf $!"
 kubectl -n "$NS" port-forward "svc/$REL-objectstore" 18333:8333 >/tmp/pf-objects.log 2>&1 &
 pf="$pf $!"
 wait_until 60 "the server answers" curl -fsS http://127.0.0.1:18080/api/v1/ui-config

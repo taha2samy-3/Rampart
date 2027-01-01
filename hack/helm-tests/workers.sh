@@ -62,7 +62,7 @@ is "$(q Deployment t-rampart-worker '.spec | has("replicas")' <<<"$out")" false 
 so() { q ScaledObject t-rampart-worker "$1" <<<"$out"; }
 is "$(so .spec.scaleTargetRef.name)" '"t-rampart-worker"' "what KEDA scales"
 is "$(so '[.spec.minReplicaCount, .spec.maxReplicaCount, .spec.fallback.replicas]')" '[0,8,1]' "least, most, and with no answer"
-is "$(so '[.spec.triggers[].metadata.url] | unique')" '["http://t-rampart.rampart.svc:9090/backlog"]' "where KEDA asks"
+is "$(so '[.spec.triggers[].metadata.url] | unique')" '["http://t-rampart-ops.rampart.svc:9090/backlog"]' "where KEDA asks"
 is "$(so '[.spec.triggers[].metadata | [.valueLocation, .targetValue]]')" '[["reports","3"],["other","40"]]' "what KEDA reads"
 ok "KEDA"
 

@@ -251,6 +251,14 @@ spec:
                   items:
                     type: string
                     pattern: '^[a-z0-9][a-z0-9:._-]{0,63}$'
+                hierarchy:
+                  description: Ordered hierarchy path segments used for hierarchy-based access grants.
+                  type: array
+                  items:
+                    type: string
+                lifecycle:
+                  description: Application lifecycle stage (defaults to production when omitted).
+                  type: string
                 selectors:
                   description: Attach repositories and images to this application automatically. A pattern is an exact key or a prefix ending in * (docs/16 D56).
                   type: object
@@ -437,6 +445,14 @@ spec:
                   items:
                     type: string
                     pattern: '^[a-z0-9][a-z0-9:._-]{0,63}$'
+                hierarchy:
+                  description: Ordered hierarchy path segments used for hierarchy-based access grants.
+                  type: array
+                  items:
+                    type: string
+                lifecycle:
+                  description: Application lifecycle stage (defaults to production when omitted).
+                  type: string
                 selectors:
                   description: Attach repositories and images to this application automatically. A pattern is an exact key or a prefix ending in * (docs/16 D56).
                   type: object
@@ -1352,7 +1368,7 @@ spec:
                   default: true
                 protocol:
                   type: string
-                  enum: [grpc, http]
+                  enum: [grpc]
                   default: grpc
                 endpoint:
                   type: string
@@ -1375,6 +1391,7 @@ spec:
                   properties:
                     insecure:
                       type: boolean
+                      description: Set to false to enable TLS. When omitted, connections currently use plaintext gRPC.
                     caSecretRef:
                       type: object
                       properties:
@@ -1441,7 +1458,7 @@ spec:
                   default: true
                 protocol:
                   type: string
-                  enum: [grpc, http]
+                  enum: [grpc]
                   default: grpc
                 endpoint:
                   type: string
@@ -2576,7 +2593,7 @@ spec:
                   type: string
                 runtime:
                   type: string
-                  enum: [wasm, lua, mapping]
+                  enum: [wasm]
                   default: wasm
                 detect:
                   type: object
@@ -4038,7 +4055,7 @@ spec:
                   default: true
                 protocol:
                   type: string
-                  enum: [grpc, http]
+                  enum: [grpc]
                   default: grpc
                 endpoint:
                   type: string
@@ -4061,23 +4078,7 @@ spec:
                   properties:
                     insecure:
                       type: boolean
-                    caSecretRef:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        key:
-                          type: string
-                auth:
-                  type: object
-                  properties:
-                    secretRef:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        key:
-                          type: string
+                      description: Set to false to enable TLS. When omitted, connections currently use plaintext gRPC.
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true
@@ -4127,7 +4128,7 @@ spec:
                   default: true
                 protocol:
                   type: string
-                  enum: [grpc, http]
+                  enum: [grpc]
                   default: grpc
                 endpoint:
                   type: string
@@ -4150,23 +4151,6 @@ spec:
                   properties:
                     insecure:
                       type: boolean
-                    caSecretRef:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        key:
-                          type: string
-                auth:
-                  type: object
-                  properties:
-                    secretRef:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        key:
-                          type: string
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true
@@ -4445,6 +4429,8 @@ spec:
                         type: string
                       approved:
                         type: boolean
+                      trustFingerprint:
+                        type: string
                       verifiedAt:
                         type: string
                         format: date-time
@@ -6052,9 +6038,9 @@ spec:
                             maxLength: 1024
                           days:
                             type: integer
-                            minimum: 1
+                            minimum: 0
                             maximum: 3650
-                            description: 'How long the finding may stay open. Without it the matrix says so.'
+                            description: 'How long the finding may stay open. 0 or omitted falls back to the matrix.'
                           noDeadline:
                             type: boolean
                           reason:
@@ -6172,9 +6158,9 @@ spec:
                             maxLength: 1024
                           days:
                             type: integer
-                            minimum: 1
+                            minimum: 0
                             maximum: 3650
-                            description: 'How long the finding may stay open. Without it the matrix says so.'
+                            description: 'How long the finding may stay open. 0 or omitted falls back to the matrix.'
                           noDeadline:
                             type: boolean
                           reason:
@@ -6528,8 +6514,6 @@ spec:
                     maxPerHour:
                       type: integer
                       minimum: 0
-                    template:
-                      type: string
                 mappings:
                   type: object
                   description: What on the platform stands for people, teams and severities of Rampart, as the ids that the platform uses. They count before what is chosen on the screen of the tracker, and are shown there as locked. The project of an application is in ticketing.projects.

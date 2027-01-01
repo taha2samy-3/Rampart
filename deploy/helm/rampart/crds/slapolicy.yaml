@@ -82,9 +82,9 @@ spec:
                             maxLength: 1024
                           days:
                             type: integer
-                            minimum: 1
+                            minimum: 0
                             maximum: 3650
-                            description: 'How long the finding may stay open. Without it the matrix says so.'
+                            description: 'How long the finding may stay open. 0 or omitted falls back to the matrix.'
                           noDeadline:
                             type: boolean
                           reason:
@@ -202,9 +202,9 @@ spec:
                             maxLength: 1024
                           days:
                             type: integer
-                            minimum: 1
+                            minimum: 0
                             maximum: 3650
-                            description: 'How long the finding may stay open. Without it the matrix says so.'
+                            description: 'How long the finding may stay open. 0 or omitted falls back to the matrix.'
                           noDeadline:
                             type: boolean
                           reason:

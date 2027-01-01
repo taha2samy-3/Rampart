@@ -5,17 +5,28 @@ generated once into a Secret and kept across upgrades; they never go through val
 */}}
 {{- if .Values.seaweedfs.enabled }}
 {{- $name := printf "%s-objectstore" (include "rampart.fullname" .) }}
+{{- $secretName := .Values.seaweedfs.existingSecret | default $name }}
+{{- if not .Values.seaweedfs.existingSecret }}
 {{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
+{{- $existingData := dict }}
+{{- if and $existing $existing.data }}{{- $existingData = $existing.data }}{{- end }}
 apiVersion: v1
 kind: Secret
 metadata:
   name: {{ $name }}
   labels:
     {{- include "rampart.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/resource-policy": keep
+    "argocd.argoproj.io/compare-options": IgnoreExtraneous
+    "argocd.argoproj.io/sync-options": Prune=false
 data:
-  accessKey: {{ if and $existing $existing.data }}{{ index $existing.data "accessKey" }}{{ else }}{{ randAlphaNum 20 | b64enc }}{{ end }}
-  secretKey: {{ if and $existing $existing.data }}{{ index $existing.data "secretKey" }}{{ else }}{{ randAlphaNum 40 | b64enc }}{{ end }}
+  accessKey: {{ index $existingData "accessKey" | default (randAlphaNum 20 | b64enc) }}
+  secretKey: {{ index $existingData "secretKey" | default (randAlphaNum 40 | b64enc) }}
+  jwtSigningKey: {{ index $existingData "jwtSigningKey" | default (randAlphaNum 48 | b64enc) }}
+  jwtFilerSigningKey: {{ index $existingData "jwtFilerSigningKey" | default (randAlphaNum 48 | b64enc) }}
 ---
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -30,6 +41,40 @@ spec:
   selector:
     app.kubernetes.io/name: {{ include "rampart.name" . }}-objectstore
     app.kubernetes.io/instance: {{ .Release.Name }}
+---
+# Restrict bundled SeaweedFS ingress to port 8333 from Rampart API/worker pods (and bundled CNPG backups when enabled).
+# `weed server` shares one -ip.bind across master, volume, filer and S3, so this NetworkPolicy blocks direct pod access
+# to SeaweedFS internal ports (9333/19333/8080/18080/8888/18888).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "rampart.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "rampart.name" . }}-objectstore
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "rampart.selectorLabels" . | nindent 14 }}
+        {{- if .Values.workers.enabled }}
+        - podSelector:
+            matchLabels:
+              {{- include "rampart.workerSelectorLabels" . | nindent 14 }}
+        {{- end }}
+        {{- if and .Values.database.cnpg.enabled .Values.database.cnpg.backup.enabled }}
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ include "rampart.cnpgName" . }}
+        {{- end }}
+      ports:
+        - port: 8333
+          protocol: TCP
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -62,12 +107,25 @@ spec:
         - name: seaweedfs
           image: {{ .Values.seaweedfs.image }}
           # master, volume, filer and the S3 gateway in one process (standalone).
+          # -ip.bind=0.0.0.0 is required because weed server applies it to S3 as well; the NetworkPolicy above restricts ingress to port 8333.
           args: ["server", "-dir=/data", "-s3", "-ip.bind=0.0.0.0"]
           env:
             - name: AWS_ACCESS_KEY_ID
-              valueFrom: {secretKeyRef: {name: {{ $name }}, key: accessKey}}
+              valueFrom: {secretKeyRef: {name: {{ $secretName }}, key: accessKey}}
             - name: AWS_SECRET_ACCESS_KEY
-              valueFrom: {secretKeyRef: {name: {{ $name }}, key: secretKey}}
+              valueFrom: {secretKeyRef: {name: {{ $secretName }}, key: secretKey}}
+            - name: WEED_JWT_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: jwtSigningKey
+                  optional: {{ ternary true false (ne .Values.seaweedfs.existingSecret "") }}
+            - name: WEED_JWT_FILER_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: jwtFilerSigningKey
+                  optional: {{ ternary true false (ne .Values.seaweedfs.existingSecret "") }}
           ports:
             - name: s3
               containerPort: 8333

@@ -40,7 +40,7 @@ spec:
                   default: true
                 protocol:
                   type: string
-                  enum: [grpc, http]
+                  enum: [grpc]
                   default: grpc
                 endpoint:
                   type: string
@@ -63,23 +63,6 @@ spec:
                   properties:
                     insecure:
                       type: boolean
-                    caSecretRef:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        key:
-                          type: string
-                auth:
-                  type: object
-                  properties:
-                    secretRef:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        key:
-                          type: string
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true
