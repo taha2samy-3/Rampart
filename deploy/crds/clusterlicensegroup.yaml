@@ -1,0 +1,60 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: clusterlicensegroups.rampart.aspm.dev
+spec:
+  group: rampart.aspm.dev
+  names:
+    kind: ClusterLicenseGroup
+    listKind: ClusterLicenseGroupList
+    plural: clusterlicensegroups
+    singular: clusterlicensegroup
+    shortNames:
+      - clustlicgroup
+      - clicgroup
+  scope: Cluster
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Basis, type: string, jsonPath: .spec.basis}
+        - {name: Ready, type: string, jsonPath: ".status.conditions[?(@.type=='Ready')].status"}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              description: >-
+                ClusterLicenseGroup is a named set of SPDX licences every tenant sees (docs/16 D158). A component is in the group when
+                every way of complying with its licence expression involves a licence of the group: for A OR B both must be in the
+                group, for A AND B one is enough.
+              required: [licenses]
+              properties:
+                description:
+                  type: string
+                  description: What the group means, in a sentence a reader of the Licenses tab understands.
+                licenses:
+                  type: array
+                  minItems: 1
+                  description: >-
+                    SPDX licence ids of the SPDX licence list (active or deprecated, any case), or LicenseRef-... references. An id
+                    Rampart does not know is refused with its reason, and the last valid spec stays in force.
+                  items:
+                    type: string
+                    minLength: 1
+                basis:
+                  type: string
+                  description: Where the grouping comes from, for example "Standard", "Convention" or "Ours", with the source.
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}
