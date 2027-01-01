@@ -73,7 +73,7 @@ export function ApplicationFreshnessSection({ appId }: { appId: string }) {
             </THead>
             <TBody>
               {analyzers.map((a) => (
-                <Tr key={`${a.kind}-${a.name}`} className="h-11 align-top [&>td]:py-2.5">
+                <Tr key={`${a.kind}-${a.scope ?? ''}-${a.name}`} className="h-11 align-top [&>td]:py-2.5">
                   <Td className="whitespace-normal font-medium [overflow-wrap:anywhere]">{a.name}</Td>
                   <Td className="whitespace-normal">
                     <State

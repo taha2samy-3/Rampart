@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { getFinding, qk, toProblem } from '@/api';
 import type { Finding, Occurrence } from '@/api/types';
 import { Button, MarkdownView, ProblemMessage, Spinner } from '@/components';
 import { absoluteDate } from '@/lib/format';
+import { locationOf } from '@/lib/location';
 
 function formatLabel(key: string): string {
   // Convert camelCase or snake_case to Title Case
@@ -121,6 +123,7 @@ function AttributeValue({ value }: { value: unknown }) {
  * occurrences from it. A caller that already holds them passes `occurrences` and nothing is fetched.
  */
 export function ScannerEvidenceSection({ finding, occurrences: given }: { finding: Finding; occurrences?: Occurrence[] }) {
+  const { t } = useTranslation();
   const [selectedIdx, setSelectedIdx] = useState(0);
 
   const q = useQuery({
@@ -157,13 +160,58 @@ export function ScannerEvidenceSection({ finding, occurrences: given }: { findin
 
   const normalized = (activeOcc.normalized && typeof activeOcc.normalized === 'object' ? activeOcc.normalized : {}) as Record<string, unknown>;
   const raw = activeOcc.raw;
+  const occLoc = locationOf(activeOcc.location);
+  const isSecret = finding.category === 'secret';
+  const occLines = occLoc.start_line
+    ? occLoc.end_line && occLoc.end_line !== occLoc.start_line
+      ? t('evidence.linesRange', { from: occLoc.start_line, to: occLoc.end_line })
+      : String(occLoc.start_line)
+    : '';
+  const occLocRows: [string, React.ReactNode][] = [];
+  if (occLoc.file_path) occLocRows.push([t('evidence.file'), <span key="f" className="font-mono text-14">{occLoc.file_path}</span>]);
+  if (occLines) occLocRows.push([t('evidence.lines'), occLines]);
+  if (occLoc.start_column) occLocRows.push([t('evidence.column'), String(occLoc.start_column)]);
+  if (occLoc.logical_location) occLocRows.push([t('evidence.in'), <span key="i" className="font-mono text-14">{occLoc.logical_location}</span>]);
+  if (occLoc.purl) occLocRows.push(['Package', <span key="purl" className="font-mono text-14">{occLoc.purl}</span>]);
+  else if (occLoc.component_name) {
+    occLocRows.push([
+      'Package',
+      <span key="pkg" className="font-mono text-14">{occLoc.installed_version ? `${occLoc.component_name} ${occLoc.installed_version}` : occLoc.component_name}</span>,
+    ]);
+  }
+  if (occLoc.manifest_path) occLocRows.push([t('evidence.manifest'), <span key="m" className="font-mono text-14">{occLoc.manifest_path}</span>]);
+  if (occLoc.url) occLocRows.push([t('evidence.address'), <span key="u" className="font-mono text-14">{occLoc.url}</span>]);
+  if (occLoc.method) occLocRows.push([t('evidence.method'), occLoc.method]);
+  if (occLoc.param) occLocRows.push([t('evidence.parameter'), <span key="p" className="font-mono text-14">{occLoc.param}</span>]);
+  if (occLoc.resource_address || occLoc.resource_key) {
+    occLocRows.push([t('evidence.resource'), <span key="r" className="font-mono text-14">{occLoc.resource_address || occLoc.resource_key}</span>]);
+  }
+  if (occLoc.resource_type) occLocRows.push([t('evidence.resourceType'), occLoc.resource_type]);
+  if (occLoc.image) occLocRows.push([t('evidence.image'), <span key="im" className="font-mono text-14">{occLoc.image}</span>]);
+  const occSnippet = !isSecret ? occLoc.snippet : undefined;
 
-  // Filter out redundant location fields already shown in basic EvidenceSection
+  // Suppress normalized location fields only when their occurrence-level equivalent is shown above.
   const ignoredKeys = new Set([
-    'description', 'rule_id', 'ruleid', 'file', 'file_path', 'filepath',
-    'start_line', 'startline', 'end_line', 'endline', 'start_column', 'startcolumn',
-    'end_column', 'endcolumn', 'snippet', 'secret_value', 'secret',
+    'description', 'rule_id', 'ruleid', 'secret_value', 'secret',
   ]);
+  if (occLoc.file_path) {
+    ignoredKeys.add('file');
+    ignoredKeys.add('file_path');
+    ignoredKeys.add('filepath');
+  }
+  if (occLines) {
+    ignoredKeys.add('start_line');
+    ignoredKeys.add('startline');
+    ignoredKeys.add('end_line');
+    ignoredKeys.add('endline');
+  }
+  if (occLoc.start_column) {
+    ignoredKeys.add('start_column');
+    ignoredKeys.add('startcolumn');
+    ignoredKeys.add('end_column');
+    ignoredKeys.add('endcolumn');
+  }
+  if (occSnippet || isSecret) ignoredKeys.add('snippet');
 
   const attributes = Object.entries(normalized).filter(
     ([k, v]) => !ignoredKeys.has(k.toLowerCase()) && v !== null && v !== undefined && v !== ''
@@ -223,6 +271,27 @@ export function ScannerEvidenceSection({ finding, occurrences: given }: { findin
           </div>
         )}
       </div>
+
+      {/* Occurrence-specific location */}
+      {(occLocRows.length > 0 || occSnippet) && (
+        <div className="mb-3">
+          {occLocRows.length > 0 && (
+            <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-14">
+              {occLocRows.map(([label, value]) => (
+                <React.Fragment key={label}>
+                  <dt className="font-medium text-ink-2">{label}</dt>
+                  <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">{value}</dd>
+                </React.Fragment>
+              ))}
+            </dl>
+          )}
+          {occSnippet && (
+            <pre className="m-0 mt-2 max-h-40 overflow-auto border border-rule bg-chrome p-2 font-mono text-14">
+              {occSnippet}
+            </pre>
+          )}
+        </div>
+      )}
 
       {/* Extracted Attributes Key-Value Grid */}
       {attributes.length > 0 && (

@@ -1,4 +1,4 @@
-import type { ScoreBreakdown } from '@/api/types';
+import type { RiskFactor, ScoreBreakdown } from '@/api/types';
 
 export type SegmentKind = 'severity' | 'threat' | 'context' | 'reduction';
 export interface Segment {
@@ -13,7 +13,8 @@ export const SCORE_SCALE = 1000;
 
 const THREAT = new Set(['KEV', 'EPSS_HIGH', 'EPSS_MODERATE', 'SECRET_VERIFIED']);
 
-export function factorKind(name: string, points: number): SegmentKind {
+export function factorKind(name: string, points: number, group?: RiskFactor['group']): SegmentKind {
+  if (group === 'severity' || group === 'threat' || group === 'context' || group === 'reduction') return group;
   if (points < 0) return 'reduction';
   return THREAT.has(name) || name.startsWith('EPSS') || name.startsWith('EXPLOIT') ? 'threat' : 'context';
 }
@@ -33,8 +34,8 @@ export function scoreSegments(b: ScoreBreakdown | undefined | null): Segment[] {
     reduction: 0,
   };
   for (const f of b.factors ?? []) {
-    const kind = factorKind(f.name, f.points);
-    sums[kind] += kind === 'reduction' ? Math.abs(f.points) : f.points;
+    const kind = factorKind(f.name, f.points, f.group);
+    sums[kind] += kind === 'reduction' ? Math.abs(f.points) : Math.max(0, f.points);
   }
   return (['severity', 'threat', 'context', 'reduction'] as const)
     .filter((k) => sums[k] > 0)

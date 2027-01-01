@@ -142,6 +142,8 @@ export interface RiskFactor {
   name: string;
   points: number;
   reason: string;
+  /** Places the factor in the score bar: severity, threat, context, or reduction (D62). */
+  group?: 'severity' | 'threat' | 'context' | 'reduction';
 }
 export interface ScoreBreakdown {
   base_severity: Severity;
@@ -1340,6 +1342,8 @@ export interface FeedMirrorSpec {
   metasploit?: { url?: string; tokenFile?: string; enabled?: boolean };
   euvd?: { url?: string; tokenFile?: string; enabled?: boolean };
   vulncheckKev?: { url?: string; tokenFile?: string; enabled?: boolean };
+  spdxLicenses?: { url?: string; tokenFile?: string; enabled?: boolean };
+  sourcePrecedence?: string[];
   custom?: Array<{
     name: string;
     url?: string;

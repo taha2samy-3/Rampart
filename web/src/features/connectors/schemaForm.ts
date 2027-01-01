@@ -144,13 +144,48 @@ function yamlLines(v: ConfigObject, indent: number): string[] {
   return out;
 }
 
-/** The Connector resource the form describes, followed by the example's Secret template when it has one. */
+function collectSecretRefs(obj: ConfigObject | undefined, prefix = ''): Array<{ path: string; name: string; key?: string }> {
+  if (!obj) return [];
+  const refs: Array<{ path: string; name: string; key?: string }> = [];
+  for (const [k, v] of Object.entries(obj)) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const p = prefix ? `${prefix}.${k}` : k;
+    const rec = v as ConfigObject;
+    const isRefParent = /secretref$/i.test(k) || prefix === 'secrets';
+    if (isRefParent && typeof rec.name === 'string') {
+      refs.push({ path: p, name: rec.name, key: typeof rec.key === 'string' ? rec.key : undefined });
+    } else {
+      refs.push(...collectSecretRefs(rec, p));
+    }
+  }
+  return refs;
+}
+
+function secretRefsChanged(exampleConfig: ConfigObject | undefined, config: ConfigObject): string[] | null {
+  if (!exampleConfig) return null;
+  const before = new Map(collectSecretRefs(exampleConfig).map((r) => [r.path, r]));
+  const after = new Map(collectSecretRefs(config).map((r) => [r.path, r]));
+  const changed: string[] = [];
+  const paths = new Set([...before.keys(), ...after.keys()]);
+  for (const p of paths) {
+    const b = before.get(p);
+    const a = after.get(p);
+    if (b?.name !== a?.name || b?.key !== a?.key) {
+      if (a?.name) changed.push(a.key ? `${a.name} (key: ${a.key})` : a.name);
+      else changed.push(p);
+    }
+  }
+  return changed.length > 0 ? changed : null;
+}
+
+/** The Connector resource the form describes, followed by the example's Secret template when its refs still match. */
 export function connectorYaml(opts: {
   name: string;
   type: string;
   configKey: string;
   config: ConfigObject;
   secretTemplate?: string;
+  exampleConfig?: ConfigObject;
 }): string {
   const config = (prune(opts.config) ?? {}) as ConfigObject;
   const lines = [
@@ -165,7 +200,14 @@ export function connectorYaml(opts: {
   if (Object.keys(config).length) lines.push(`  ${yamlKey(opts.configKey)}:`, ...yamlLines(config, 4));
   else lines.push(`  ${yamlKey(opts.configKey)}: {}`);
   let out = lines.join('\n') + '\n';
-  if (opts.secretTemplate?.trim()) out += '---\n' + opts.secretTemplate.replace(/^\n+/, '');
+  if (opts.secretTemplate?.trim()) {
+    const changed = secretRefsChanged(opts.exampleConfig, config);
+    if (changed) {
+      out += `# Secret template omitted because Secret references were changed; create separately: ${changed.join(', ')}\n`;
+    } else {
+      out += '---\n' + opts.secretTemplate.replace(/^\n+/, '');
+    }
+  }
   return out;
 }
 

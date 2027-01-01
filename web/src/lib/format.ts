@@ -86,9 +86,14 @@ export function dueShort(iso: string | undefined | null, now = Date.now()): { te
   if (!iso) return { text: '', late: false };
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return { text: '', late: false };
-  const days = Math.ceil((t - now) / DAY);
+  const diff = t - now;
+  if (diff < 0) {
+    const daysLate = Math.max(1, Math.ceil(-diff / DAY));
+    return { text: `${daysLate}d late`, late: true };
+  }
+  const days = Math.ceil(diff / DAY);
   if (days === 0) return { text: 'today', late: false };
-  return days > 0 ? { text: `in ${days}d`, late: false } : { text: `${-days}d late`, late: true };
+  return { text: `in ${days}d`, late: false };
 }
 
 /** Recent times at the scale of a sync schedule: "just now", "12 min ago", "3 h ago", then days. */

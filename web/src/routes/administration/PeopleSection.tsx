@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { listPeople, qk, toProblem } from '@/api';
-import type { Person } from '@/api/types';
+import { listPeople, listRoles, qk, toProblem } from '@/api';
+import type { Person, RoleItem } from '@/api/types';
 import { Button, EmptyState, Input, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr } from '@/components';
 import { formatDateTime } from '@/lib/format';
 import { useRoleName } from './useRoleName';
@@ -12,6 +12,8 @@ export function PeopleSection() {
   const { t } = useTranslation();
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState('');
+  const roles = useQuery({ queryKey: qk.roles(), queryFn: ({ signal }) => listRoles(signal), staleTime: 5 * 60_000, retry: false });
+  const roleItems = roles.data?.items ?? [];
   const q = useInfiniteQuery({
     queryKey: qk.people(search),
     queryFn: ({ pageParam, signal }) => listPeople({ q: search, cursor: pageParam || undefined, signal }),
@@ -54,7 +56,7 @@ export function PeopleSection() {
                 <Th>{t('admin.personState')}</Th>
               </tr>
             </THead>
-            <TBody>{people.map((p) => <Row key={p.id} person={p} />)}</TBody>
+            <TBody>{people.map((p) => <Row key={p.id} person={p} roles={roleItems} />)}</TBody>
           </Table>
         )}
         {q.hasNextPage && (
@@ -67,9 +69,9 @@ export function PeopleSection() {
   );
 }
 
-function Row({ person: p }: { person: Person }) {
+function Row({ person: p, roles }: { person: Person; roles: RoleItem[] }) {
   const { t } = useTranslation();
-  const roleName = useRoleName();
+  const roleName = useRoleName(roles);
   const groups = p.groups.join(', ');
   const away = p.state !== 'active';
   return (

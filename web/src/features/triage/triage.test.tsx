@@ -1,8 +1,12 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { ToastProvider } from '@/components';
 import { finding, mockFetch, renderApp } from '@/test/helpers';
+import { EditDialog } from './EditDialog';
+import { TriageDialog } from './TriageDialog';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -184,5 +188,65 @@ describe('triage', () => {
   it('an empty timeline says so', async () => {
     const { insp } = await openDialog({});
     expect(await within(insp).findByText('Nothing has happened to this finding yet.')).toBeInTheDocument();
+  });
+
+  it('snapshots initial version and fields in EditDialog and TriageDialog across live refetches (H45)', async () => {
+    const calls = mockFetch({ loggedIn: true, findings: [finding(1)] });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const initialRow = finding(1);
+    initialRow.finding.version = 3;
+    initialRow.finding.owner = 'old@acme.example';
+    initialRow.finding.team = 'alpha';
+    initialRow.finding.severity = 'high';
+    initialRow.finding.tags = ['one'];
+    const refreshedRow = finding(1);
+    refreshedRow.finding.version = 4;
+    refreshedRow.finding.owner = 'new@acme.example';
+    refreshedRow.finding.team = 'beta';
+    refreshedRow.finding.severity = 'critical';
+    refreshedRow.finding.tags = ['two'];
+
+    const { rerender, unmount } = render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <EditDialog row={initialRow} open onOpenChange={() => {}} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    const editDialog = await screen.findByRole('dialog', { name: 'Edit finding' });
+    await userEvent.clear(within(editDialog).getByLabelText('Owner'));
+    await userEvent.type(within(editDialog).getByLabelText('Owner'), 'me@acme.example');
+    rerender(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <EditDialog row={refreshedRow} open onOpenChange={() => {}} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await userEvent.click(within(editDialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1));
+    const editPatch = calls.filter((c) => c.method === 'PATCH')[0]!;
+    expect(editPatch.headers['If-Match']).toBe('"3"');
+    expect(JSON.parse(editPatch.body!)).toEqual({ owner: 'me@acme.example' });
+    unmount();
+
+    const { rerender: rerenderTriage } = render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <TriageDialog row={initialRow} open onOpenChange={() => {}} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    rerenderTriage(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <TriageDialog row={refreshedRow} open onOpenChange={() => {}} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    const triageDialog = await screen.findByRole('dialog', { name: 'Change state' });
+    await userEvent.click(within(triageDialog).getByRole('button', { name: 'Change state' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2));
+    expect(calls.filter((c) => c.method === 'PATCH')[1]!.headers['If-Match']).toBe('"3"');
   });
 });

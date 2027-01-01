@@ -6,6 +6,7 @@ import { BandMixBar, BandShape, BAND_TEXT_CLASS, HoverBox, ScoreBar } from '@/co
 import { openText, whereText, worstBand } from '@/lib/apps';
 import { cn } from '@/lib/cn';
 import { absoluteDate, shortAge } from '@/lib/format';
+import { quoteValue } from '@/lib/grammar';
 
 /** Compact live overview card for one Business unit (`HierarchyNode`). Bound strictly to GET /api/v1/hierarchy. */
 export function UnitSummaryCard({ unit: u, maxOpen }: { unit: HierarchyUnit; maxOpen: number }) {
@@ -83,7 +84,7 @@ export function AppSummaryCard({ app, maxOpen }: { app: AppSummary; maxOpen: num
   const band = worstBand(app.open);
   const text = openText(app.open, t);
   const where = whereText(app, t);
-  const appFilter = app.slug || `"${app.name}"`;
+  const appFilter = quoteValue(app.slug || app.name);
   return (
     <div className="flex flex-col gap-3">
       <div>

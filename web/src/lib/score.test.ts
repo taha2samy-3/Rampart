@@ -24,6 +24,17 @@ describe('score bar math', () => {
     expect(factorKind('EPSS_MODERATE', 60)).toBe('threat');
     expect(factorKind('PRODUCTION_ENV', 60)).toBe('context');
     expect(factorKind('UNREACHABLE', -200)).toBe('reduction');
+    expect(factorKind('CUSTOM_THREAT', 50, 'threat')).toBe('threat');
+    expect(factorKind('CUSTOM_SEVERITY', 50, 'severity')).toBe('severity');
+    expect(factorKind('CUSTOM_REDUCTION', -20, 'context')).toBe('context');
+    expect(factorKind('CUSTOM_NEG', 30, 'reduction')).toBe('reduction');
+  });
+  it('uses explicit server group when computing segments', () => {
+    const custom: ScoreBreakdown = {
+      ...b,
+      factors: [{ name: 'MY_RULE', points: 120, reason: '', group: 'threat' }],
+    };
+    expect(scoreSegments(custom).map((x) => [x.kind, x.points])).toEqual([['severity', 600], ['threat', 120]]);
   });
   it('tolerates null factors and a missing breakdown', () => {
     expect(scoreSegments({ ...b, factors: null }).map((x) => x.kind)).toEqual(['severity']);

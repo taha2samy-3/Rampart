@@ -210,6 +210,7 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
         onToggleSort={toggleSort}
         hasMore={!!hasNextPage}
         loadingMore={isFetchingNextPage}
+        loadError={query.isFetchNextPageError}
         onLoadMore={loadMore}
         checked={checked}
         onToggleChecked={canTriageAny ? toggleChecked : undefined}
@@ -276,6 +277,8 @@ export function FindingsRoute({ search, deepLinkId }: { search: FindingsSearch; 
             <Inspector
               row={selectedRow}
               loading={query.isPending || singleFindingQuery.isFetching}
+              error={selectedRow ? undefined : singleFindingQuery.error}
+              onRetry={() => void singleFindingQuery.refetch()}
               onTriage={canTriage && selectedRow ? () => setTriageOpen(true) : undefined}
               onAccept={canTriage && selectedRow ? () => setAcceptOpen(true) : undefined}
               onEdit={canTriage && selectedRow ? () => setEditOpen(true) : undefined}

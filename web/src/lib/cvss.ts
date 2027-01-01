@@ -99,8 +99,17 @@ function subscores(given: Map<string, string>): Pick<CvssReading, 'impact' | 'ex
 
 const oneDecimal = (n: number) => Math.round(n * 10) / 10;
 
-/** The word for a score, by the rating scale of the CVSS 3.1 and 4.0 specifications. */
-export function cvssRating(score: number): 'critical' | 'high' | 'medium' | 'low' | 'none' {
+/** The word for a score, by the rating scale of its CVSS version (2.0 has no critical rating). */
+export function cvssRating(score: number, vector?: string): 'critical' | 'high' | 'medium' | 'low' | 'none' {
+  const v = vector?.trim() ?? '';
+  const isV2 =
+    /^CVSS:2\.0\//i.test(v) ||
+    (!/^CVSS:/i.test(v) && /(?:^|\/)AV:[LAN]\//.test(v) && /(?:^|\/)AC:[HML]\//.test(v) && /(?:^|\/)Au:[MSN]\//.test(v));
+  if (isV2) {
+    if (score >= 7) return 'high';
+    if (score >= 4) return 'medium';
+    return score > 0 ? 'low' : 'none';
+  }
   if (score >= 9) return 'critical';
   if (score >= 7) return 'high';
   if (score >= 4) return 'medium';

@@ -2,9 +2,11 @@ import {
   createRootRoute, createRoute, createRouter, createMemoryHistory, Outlet, redirect,
   useLocation, useNavigate, type RouterHistory,
 } from '@tanstack/react-router';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EmptyState } from '@/components';
+import { switchTenant, toProblem } from '@/api';
+import { Button, EmptyState, ProblemMessage } from '@/components';
 import { FindingsRoute, type FindingsSearch } from '@/routes/findings/FindingsRoute';
 import { LoginPage, type LoginSearch } from '@/routes/login/LoginPage';
 import type { ApplicationsSearch } from '@/routes/applications/ApplicationsRoute';
@@ -19,8 +21,9 @@ import { ParsersRoute, type ParsersSearch } from '@/routes/parsers/ParsersRoute'
 import { Bootstrap } from './Bootstrap';
 import { ErrorView } from './ErrorBoundary';
 import { NAV_ITEMS } from './nav';
-import { useApp } from './session';
+import { useApp, useSession } from './session';
 import { Shell } from './Shell';
+import { resetForTenantSwitch } from './TopBar';
 import { FINDING_TABS, type FindingTab } from '@/routes/findings/tabs';
 import { VULNERABILITY_TABS, type VulnerabilityTab } from '@/routes/vulnerabilities/tabs';
 import type { TrackerSearch } from '@/routes/ticketing/TrackerRoute';
@@ -75,8 +78,15 @@ function Guard() {
   useEffect(() => {
     if (session || sent.current) return;
     sent.current = true;
-    void navigate({ to: '/login', search: { return_to: href }, replace: true });
-  }, [session, href, navigate]);
+    const m = /^\/t\/([^/]+)(?:\/|$)/.exec(loc.pathname);
+    if (m?.[1]) {
+      let tenant = m[1];
+      try { tenant = decodeURIComponent(m[1]); } catch { /* keep raw segment */ }
+      void navigate({ to: '/t/$tenant/login', params: { tenant }, search: { return_to: href }, replace: true });
+    } else {
+      void navigate({ to: '/login', search: { return_to: href }, replace: true });
+    }
+  }, [session, href, loc.pathname, navigate]);
   if (!session) return null;
   return <Shell />;
 }
@@ -136,13 +146,47 @@ const findingDetailRoute = createRoute({
     return <FindingDetailRoute id={findingDetailRoute.useParams().id} tab={findingDetailRoute.useSearch().tab} />;
   },
 });
+function DeepFindingGate({ tenant, id, search }: { tenant: string; id: string; search: FindingsSearch }) {
+  const { session } = useSession();
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => switchTenant(tenant),
+    onSuccess: async () => {
+      await resetForTenantSwitch(qc);
+    },
+  });
+  if (session.tenant.slug === tenant) {
+    return <FindingsRoute search={search} deepLinkId={id} />;
+  }
+  return (
+    <div className="p-6">
+      <EmptyState
+        title={`Finding link is for tenant "${tenant}"`}
+        action={(
+          <Button variant="primary" loading={m.isPending} onClick={() => m.mutate()}>
+            Switch to {tenant}
+          </Button>
+        )}
+      >
+        You are currently viewing {session.tenant.name} ({session.tenant.slug}). Switch tenants to open this finding.
+      </EmptyState>
+      {m.isError && (
+        <div className="mx-auto mt-4 max-w-[526px]">
+          <ProblemMessage problem={toProblem(m.error)} title={`Could not switch to "${tenant}"`} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Deep link used in tickets and chat: /t/<tenant>/findings/<id>. */
 const deepFindingRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/t/$tenant/findings/$id',
   validateSearch: validateFindings,
   component: function DeepFinding() {
-    return <FindingsRoute search={deepFindingRoute.useSearch()} deepLinkId={deepFindingRoute.useParams().id} />;
+    const { tenant, id } = deepFindingRoute.useParams();
+    return <DeepFindingGate tenant={tenant} id={id} search={deepFindingRoute.useSearch()} />;
   },
 });
 

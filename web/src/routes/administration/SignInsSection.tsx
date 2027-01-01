@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { endSession, endToken, listSessions, listTokens, qk, toProblem } from '@/api';
+import { endSession, endToken, listRoles, listSessions, listTokens, qk, toProblem } from '@/api';
 import type { AccessToken, SignIn } from '@/api/types';
 import { Button, Dialog, DialogContent, EmptyState, ProblemMessage, Skeleton, Table, TBody, Td, Th, THead, Tr, useToast } from '@/components';
 import { formatDateTime } from '@/lib/format';
@@ -113,7 +113,8 @@ export function SessionsSection() {
 /** The API tokens that are good now, whose they are, and a way to end them (docs/16 D268). The token itself is never shown: Rampart does not keep it. */
 export function TokensSection() {
   const { t } = useTranslation();
-  const role = useRoleName();
+  const roles = useQuery({ queryKey: qk.roles(), queryFn: ({ signal }) => listRoles(signal), staleTime: 5 * 60_000, retry: false });
+  const role = useRoleName(roles.data?.items ?? []);
   return (
     <EndableList<AccessToken>
       id="tokens-h" title={t('admin.tokensTitle')} intro={t('admin.tokensIntro')} failed={t('admin.tokensFailed')} none={t('admin.tokensNone')}

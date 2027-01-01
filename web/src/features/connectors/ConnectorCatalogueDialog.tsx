@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { get, listIntegrationPackages, post, qk } from '@/api';
 import { ProblemError } from '@/api/client';
@@ -65,8 +65,17 @@ export function ConnectorCatalogueDialog({
   const [mode, setMode] = useState<'form' | 'yaml'>('form');
   const [name, setName] = useState('');
   const [config, setConfig] = useState<ConfigObject>({});
+  const yamlRef = useRef('');
+  const validateSeq = useRef(0);
   const yamlId = useId();
   const nameId = useId();
+
+  const updateYaml = (next: string) => {
+    yamlRef.current = next;
+    validateSeq.current += 1;
+    setChecking(false);
+    setYaml(next);
+  };
 
   const catalogue = useQuery({
     queryKey: [...qk.connectors.all(), 'catalogue'],
@@ -93,7 +102,14 @@ export function ConnectorCatalogueDialog({
   const formable = hasForm(schema);
 
   const write = (entry: CatalogueEntry, nextName: string, nextConfig: ConfigObject) =>
-    setYaml(connectorYaml({ name: nextName, type: entry.type, configKey: entry.config_key, config: nextConfig, secretTemplate: secretTemplateOf(entry.example) }));
+    updateYaml(connectorYaml({
+      name: nextName,
+      type: entry.type,
+      configKey: entry.config_key,
+      config: nextConfig,
+      secretTemplate: secretTemplateOf(entry.example),
+      exampleConfig: entry.example_config,
+    }));
 
   const changeField = (path: string[], v: ConfigValue | undefined) => {
     if (!selected) return;
@@ -132,19 +148,24 @@ export function ConnectorCatalogueDialog({
       write(e, startName, startConfig);
     } else {
       setMode('yaml');
-      setYaml(e.example);
+      updateYaml(e.example);
     }
   };
 
   const validate = async () => {
+    const sent = yamlRef.current;
+    const seq = ++validateSeq.current;
     setChecking(true);
     setResult(null);
     try {
-      setResult(await post<ValidateResult>('/api/v1/connectors/validate', { resource: yaml }));
+      const res = await post<ValidateResult>('/api/v1/connectors/validate', { resource: sent });
+      if (seq === validateSeq.current && yamlRef.current === sent) setResult(res);
     } catch (err) {
-      setResult({ valid: false, error: err instanceof ProblemError ? err.problem.title : 'The server could not check the resource.' });
+      if (seq === validateSeq.current && yamlRef.current === sent) {
+        setResult({ valid: false, error: err instanceof ProblemError ? err.problem.title : 'The server could not check the resource.' });
+      }
     } finally {
-      setChecking(false);
+      if (seq === validateSeq.current) setChecking(false);
     }
   };
 
@@ -246,7 +267,7 @@ export function ConnectorCatalogueDialog({
                   spellCheck={false}
                   value={yaml}
                   onChange={(ev) => {
-                    setYaml(ev.target.value);
+                    updateYaml(ev.target.value);
                     setResult(null);
                   }}
                   className="resize-y rounded-ctl border border-rule bg-surface px-3 py-2 font-mono text-14 text-ink focus:outline-none focus:ring-1 focus:ring-accent"

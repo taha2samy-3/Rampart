@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from '@tanstack/react-router';
+import { toProblem } from '@/api';
 import type { FindingRow } from '@/api/types';
-import { BAND_LABEL, EmptyState, PaneLoading } from '@/components';
+import { BAND_LABEL, EmptyState, PaneLoading, ProblemMessage } from '@/components';
 import { toBand } from '@/lib/band';
 import { deadline, isOpen } from '@/lib/deadline';
 import { RunsIn } from '@/features/running/RunsIn';
@@ -16,9 +17,19 @@ import { VulnerabilitySection } from './VulnerabilitySection';
 import { FindingActions, FindingFacts, ReportedBy, Timeline, WhatWasDecided, WhyScore } from './parts';
 
 /** Docked inspector: the same score bar at full width, then the ledger of factors. */
-export function Inspector({ row, loading, onTriage, onAccept, onEdit }: { row: FindingRow | undefined; loading?: boolean; onTriage?: () => void; onAccept?: () => void; onEdit?: () => void }) {
+export function Inspector({ row, loading, error, onRetry, onTriage, onAccept, onEdit }: { row: FindingRow | undefined; loading?: boolean; error?: unknown; onRetry?: () => void; onTriage?: () => void; onAccept?: () => void; onEdit?: () => void }) {
   const { t } = useTranslation();
   if (!row && loading) return <PaneLoading />;
+  if (!row && error) {
+    const problem = toProblem(error);
+    if (problem.status !== 404) {
+      return (
+        <div className="p-4">
+          <ProblemMessage problem={problem} title={t('findings.loadFailed')} onRetry={onRetry} />
+        </div>
+      );
+    }
+  }
   if (!row) return <EmptyState title={t('findings.inspectorMissingTitle')}>{t('findings.inspectorMissing')}</EmptyState>;
 
   const f = row.finding;

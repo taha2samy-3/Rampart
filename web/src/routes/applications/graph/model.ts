@@ -61,8 +61,13 @@ export interface GraphIndex {
   byId: Map<string, GraphNodeData>;
   children: Map<string, string[]>;
   parents: Map<string, string[]>;
-  /** How many components in the subtree of a component (itself included) have open findings. Cycle safe. */
+  /** 1 when a component or any descendant has open findings, 0 otherwise. Cycle safe. */
   riskBelow: Map<string, number>;
+}
+
+/** Collision-free key for a directed edge between two component IDs. */
+export function edgeKey(from: string, to: string): string {
+  return `${from.length}:${from}>${to.length}:${to}`;
 }
 
 const rank = (n: GraphNodeData) => {
@@ -85,28 +90,43 @@ export function buildIndex(data: GraphResponse): GraphIndex {
   const parents = new Map<string, string[]>();
   for (const e of data.edges) {
     if (!byId.has(e.from) || !byId.has(e.to)) continue;
-    children.set(e.from, [...(children.get(e.from) ?? []), e.to]);
-    parents.set(e.to, [...(parents.get(e.to) ?? []), e.from]);
+    let ch = children.get(e.from);
+    if (!ch) {
+      ch = [];
+      children.set(e.from, ch);
+    }
+    ch.push(e.to);
+    let pa = parents.get(e.to);
+    if (!pa) {
+      pa = [];
+      parents.set(e.to, pa);
+    }
+    pa.push(e.from);
   }
   const order = byAttention(byId);
   for (const list of children.values()) list.sort(order);
   for (const list of parents.values()) list.sort(order);
 
-  // Subtree risk with a visited set per call: a component in a cycle counts once.
-  const riskBelow = new Map<string, number>();
-  for (const id of byId.keys()) {
-    const seen = new Set<string>();
-    const stack = [id];
-    let n = 0;
-    while (stack.length) {
-      const cur = stack.pop()!;
-      if (seen.has(cur)) continue;
-      seen.add(cur);
-      if (riskTotal(byId.get(cur)!.vulnerabilities) > 0) n++;
-      for (const ch of children.get(cur) ?? []) stack.push(ch);
+  // Single reverse-edge reachability walk from all components with findings: O(N + E), cycle safe.
+  const hasRisk = new Set<string>();
+  const stack: string[] = [];
+  for (const [id, n] of byId) {
+    if (riskTotal(n.vulnerabilities) > 0) {
+      hasRisk.add(id);
+      stack.push(id);
     }
-    riskBelow.set(id, n);
   }
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    for (const parent of parents.get(cur) ?? []) {
+      if (!hasRisk.has(parent)) {
+        hasRisk.add(parent);
+        stack.push(parent);
+      }
+    }
+  }
+  const riskBelow = new Map<string, number>();
+  for (const id of byId.keys()) riskBelow.set(id, hasRisk.has(id) ? 1 : 0);
   return { root: data.root, byId, children, parents, riskBelow };
 }
 
@@ -190,6 +210,7 @@ export interface VisibleTree {
   root: TreeItem | null;
   items: TreeItem[];
   truncated: boolean;
+  pathTooLong?: boolean;
 }
 
 export const MAX_ITEMS = 1500;
@@ -199,22 +220,34 @@ export const MAX_ITEMS = 1500;
  * at its first appearance only; where it appears again it is a pointer ("again"). With onlyRisk, a component is shown
  * only if it or something below it has open findings, and what is shown is opened.
  */
-export function visibleTree(index: GraphIndex, expanded: Set<string>, onlyRisk: boolean, max = MAX_ITEMS): VisibleTree {
+export function visibleTree(
+  index: GraphIndex,
+  expanded: Set<string>,
+  onlyRisk: boolean,
+  max = MAX_ITEMS,
+  priorityPath?: string[] | null,
+): VisibleTree {
   if (!index.root || !index.byId.has(index.root)) return { root: null, items: [], truncated: false };
   const items: TreeItem[] = [];
   const opened = new Set<string>();
-  let truncated = false;
+  const pathTooLong = Boolean(priorityPath && priorityPath.length > max);
+  const remainingPriority = new Set<string>(pathTooLong ? [] : (priorityPath ?? []));
+  let truncated = pathTooLong;
 
   const make = (id: string, depth: number, parentKey: string | null, ancestors: Set<string>): TreeItem | null => {
-    if (items.length >= max) {
+    if (items.length >= max || (!remainingPriority.has(id) && items.length + remainingPriority.size >= max)) {
       truncated = true;
       return null;
     }
+    remainingPriority.delete(id);
     const kids = (index.children.get(id) ?? []).filter((c) => !onlyRisk || (index.riskBelow.get(c) ?? 0) > 0);
     const again = opened.has(id) || ancestors.has(id);
     const isOpen = !again && kids.length > 0 && (onlyRisk || expanded.has(id));
+    // Length-prefixed segment encoding keeps occurrence keys collision-free even when component IDs contain "/".
+    const seg = `${id.length}:${id}`;
+    const key = parentKey === null ? seg : `${parentKey},${seg}`;
     const item: TreeItem = {
-      key: `${parentKey ?? ''}/${id}`, id, depth, parentKey, children: [], expandable: kids.length > 0 && !again, expanded: isOpen, again, x: 0, y: 0,
+      key, id, depth, parentKey, children: [], expandable: kids.length > 0 && !again, expanded: isOpen, again, x: 0, y: 0,
     };
     items.push(item);
     opened.add(id);
@@ -228,7 +261,7 @@ export function visibleTree(index: GraphIndex, expanded: Set<string>, onlyRisk: 
     return item;
   };
   const root = make(index.root, 0, null, new Set());
-  return { root, items, truncated };
+  return { root, items, truncated, pathTooLong };
 }
 
 export const COL_WIDTH = 302;

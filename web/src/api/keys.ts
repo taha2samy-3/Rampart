@@ -45,7 +45,7 @@ export const qk = {
     sboms: (id: string, track: string) => ['applications', id, 'sboms', track] as const,
     sbomDiff: (id: string, from: string, to: string) => ['applications', id, 'sboms', 'diff', from, to] as const,
     components: (id: string) => ['applications', id, 'components'] as const,
-    packageFindings: (id: string, purlBase: string) => ['findings', 'package', id, purlBase] as const,
+    packageFindings: (id: string, purlBase: string, assetId = '', track = '') => ['findings', 'package', id, purlBase, assetId, track] as const,
     componentHistory: (id: string, purlBase: string) => ['applications', id, 'components', 'history', purlBase] as const,
   },
   teams: () => ['teams'] as const,
@@ -76,6 +76,7 @@ export const qk = {
     running: (id: string) => ['findings', 'running', id] as const,
     controls: (id: string) => ['findings', 'controls', id] as const,
     list: (q: string, sort: string) => ['findings', 'list', { q, sort }] as const,
+    page: (q: string, sort: string) => ['findings', 'page', { q, sort }] as const,
     count: (q: string) => ['findings', 'count', q] as const,
   },
   vulns: {
@@ -174,6 +175,7 @@ export const qk = {
     list: (appId?: string, days = 14) => ['snapshots', 'list', appId ?? 'tenant', days] as const,
   },
   coverage: {
+    all: () => ['coverage'] as const,
     list: (days = 30) => ['coverage', 'list', days] as const,
   },
   identityProviders: {

@@ -31,7 +31,13 @@ export function Bootstrap({ children }: { children: ReactNode }) {
     staleTime: 60_000,
   });
   const signedIn = !!session.data;
-  const perms = useQuery({ queryKey: qk.permissions(), queryFn: getPermissions, enabled: signedIn, staleTime: 60_000 });
+  const tenantSlug = session.data?.tenant.slug ?? '';
+  const perms = useQuery({
+    queryKey: [...qk.permissions(), tenantSlug],
+    queryFn: getPermissions,
+    enabled: signedIn,
+    staleTime: 60_000,
+  });
 
   const value = useMemo(
     () =>
@@ -52,11 +58,11 @@ export function Bootstrap({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  if (failed && signedIn && !perms.data) {
+  if (signedIn && perms.error) {
     return (
       <div className="grid min-h-dvh place-items-center p-6">
         <div className="w-full max-w-[526px]">
-          <ProblemMessage problem={toProblem(failed)} title={t('boot.failedTitle')} onRetry={() => void perms.refetch()} />
+          <ProblemMessage problem={toProblem(perms.error)} title={t('boot.failedTitle')} onRetry={() => void perms.refetch()} />
         </div>
       </div>
     );

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { locationOf, whereText } from '@/lib/location';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +6,7 @@ import { createColumnHelper, getCoreRowModel, useReactTable } from '@tanstack/re
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { listApplications, qk } from '@/api';
 import type { FindingRow } from '@/api/types';
-import { BandShape, ScoreBar, Table, Td, TBody, Th, THead, Tr } from '@/components';
+import { BandShape, Button, ScoreBar, Table, Td, TBody, Th, THead, Tr } from '@/components';
 import { UpgradeCell } from '@/features/packages/NewestVersion';
 import { toBand } from '@/lib/band';
 import { cn } from '@/lib/cn';
@@ -37,6 +37,7 @@ export function FindingsTable({
   onToggleSort,
   hasMore,
   loadingMore,
+  loadError,
   onLoadMore,
   checked,
   onToggleChecked,
@@ -49,6 +50,7 @@ export function FindingsTable({
   onToggleSort: () => void;
   hasMore: boolean;
   loadingMore: boolean;
+  loadError?: boolean;
   onLoadMore: () => void;
   /** Findings picked for a bulk change (docs/13: x selects); absent when the caller may not triage. */
   checked?: ReadonlySet<string>;
@@ -91,18 +93,30 @@ export function FindingsTable({
   const padTop = items.length ? (items[0]?.start ?? 0) : 0;
   const padBottom = items.length ? virt.getTotalSize() - (items[items.length - 1]?.end ?? 0) : 0;
 
-  // Infinite scroll: ask for the next page when the last rows come into view.
+  // Invalidate cached virtual row offsets when density changes while mounted.
+  useLayoutEffect(() => {
+    virt.measure();
+  }, [rowH, virt]);
+
+  // Infinite scroll: ask for the next page when the last rows come into view, stopping on error until retried.
   const lastIndex = items.length ? (items[items.length - 1]?.index ?? 0) : -1;
   useEffect(() => {
-    if (hasMore && !loadingMore && lastIndex >= modelRows.length - 8) onLoadMore();
-  }, [hasMore, loadingMore, lastIndex, modelRows.length, onLoadMore]);
+    if (hasMore && !loadingMore && !loadError && lastIndex >= modelRows.length - 8) onLoadMore();
+  }, [hasMore, loadingMore, loadError, lastIndex, modelRows.length, onLoadMore]);
 
   // Keyboard: j/k and arrows move, selection follows focus.
   const focusAfter = useRef<string | null>(null);
   const move = (delta: number) => {
     if (!modelRows.length) return;
-    const cur = modelRows.findIndex((r) => r.id === selectedId);
-    const next = Math.min(modelRows.length - 1, Math.max(0, cur < 0 ? 0 : cur + delta));
+    let next: number;
+    if (delta === -Infinity) {
+      next = 0;
+    } else if (delta === Infinity) {
+      next = modelRows.length - 1;
+    } else {
+      const cur = modelRows.findIndex((r) => r.id === selectedId);
+      next = Math.min(modelRows.length - 1, Math.max(0, cur < 0 ? 0 : cur + delta));
+    }
     const id = modelRows[next]?.id;
     if (!id) return;
     focusAfter.current = id;
@@ -251,9 +265,16 @@ export function FindingsTable({
           )}
         </TBody>
       </Table>
-      <p className="px-3 py-3 text-14 text-ink-2" aria-live="polite">
-        {loadingMore ? t('findings.loadingMore') : hasMore ? '' : t('findings.reachedEnd')}
-      </p>
+      <div className="flex items-center gap-3 px-3 py-3 text-14 text-ink-2" aria-live="polite">
+        {loadError ? (
+          <>
+            <span role="alert" className="text-critical">{t('findings.loadFailed')}</span>
+            <Button onClick={onLoadMore}>{t('common.retry')}</Button>
+          </>
+        ) : (
+          <span>{loadingMore ? t('findings.loadingMore') : hasMore ? '' : t('findings.reachedEnd')}</span>
+        )}
+      </div>
     </div>
   );
 }

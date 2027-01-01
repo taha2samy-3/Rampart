@@ -15,7 +15,18 @@ import { useSession } from './session';
 
 /** What outlives a change of tenant: how to sign in, and who is signed in. Bootstrap shows those, so they are read again in place. */
 const KEPT = [qk.uiConfig(), qk.session(), qk.permissions(), qk.tenants()];
-const ofTheTenant = { predicate: ({ queryKey }: Query) => !KEPT.some((k) => k.every((part, i) => queryKey[i] === part)) };
+export const ofTheTenant = { predicate: ({ queryKey }: Query) => !KEPT.some((k) => k.every((part, i) => queryKey[i] === part)) };
+
+/** Clear tenant-scoped caches and refresh session, permissions, and tenant membership after switching tenants. */
+export async function resetForTenantSwitch(qc: ReturnType<typeof useQueryClient>, onBeforeReset?: () => Promise<void>) {
+  await qc.cancelQueries(ofTheTenant);
+  qc.removeQueries({ queryKey: qk.permissions() });
+  if (onBeforeReset) await onBeforeReset();
+  void qc.resetQueries(ofTheTenant);
+  await qc.invalidateQueries({ queryKey: qk.session() });
+  await qc.invalidateQueries({ queryKey: qk.permissions() });
+  await qc.invalidateQueries({ queryKey: qk.tenants() });
+}
 
 function TenantSwitcher() {
   const { t } = useTranslation();
@@ -23,30 +34,31 @@ function TenantSwitcher() {
   const router = useRouter();
   const qc = useQueryClient();
   const toast = useToast();
+  const switching = useRef(false);
   const tenants = useQuery({ queryKey: qk.tenants(), queryFn: getTenants, staleTime: 60_000 });
   const m = useMutation({
     mutationFn: (slug: string) => switchTenant(slug),
     onSuccess: async (_d, slug) => {
-      // Everything on the screen and in the cache is the other tenant's: it goes at once, and what is shown is read again.
-      await qc.cancelQueries(ofTheTenant);
-      // An id in the address belongs to the other tenant too: back to the section it is in.
-      const [first, , third] = router.state.location.pathname.split('/').filter(Boolean);
-      await router.navigate({ to: `/${(first === 't' ? third : first) ?? 'overview'}` });
-      void qc.resetQueries(ofTheTenant);
-      await qc.invalidateQueries({ queryKey: qk.session() });
-      await qc.invalidateQueries({ queryKey: qk.permissions() });
-      await qc.invalidateQueries({ queryKey: qk.tenants() });
+      await resetForTenantSwitch(qc, async () => {
+        // An id in the address belongs to the other tenant too: back to the section it is in.
+        const [first, , third] = router.state.location.pathname.split('/').filter(Boolean);
+        await router.navigate({ to: `/${(first === 't' ? third : first) ?? 'overview'}` });
+      });
       const name = tenants.data?.find((x) => x.slug === slug)?.name ?? slug;
       toast.info(t('shell.tenantSwitched', { name }));
     },
     onError: (e) => toast.problem(toProblem(e)),
+    onSettled: () => {
+      switching.current = false;
+    },
   });
   const list = tenants.data ?? [];
   return (
     <Menu>
       <MenuTrigger
+        disabled={m.isPending}
         aria-label={`${t('shell.tenant')}: ${session.tenant.name}`}
-        className="inline-flex h-10 items-center gap-1.5 rounded-ctl px-2 text-16 hover:bg-chrome"
+        className="inline-flex h-10 items-center gap-1.5 rounded-ctl px-2 text-16 hover:bg-chrome disabled:opacity-60"
       >
         <span className="max-w-[16ch] truncate font-medium">{session.tenant.name}</span>
         <IconChevronDown width={16} height={16} className="text-ink-2" />
@@ -56,9 +68,16 @@ function TenantSwitcher() {
         {list.length === 0 ? (
           <MenuItem disabled>{t('shell.noTenants')}</MenuItem>
         ) : (
-          <MenuRadioGroup value={session.tenant.slug} onValueChange={(slug) => slug !== session.tenant.slug && m.mutate(slug)}>
+          <MenuRadioGroup
+            value={session.tenant.slug}
+            onValueChange={(slug) => {
+              if (switching.current || m.isPending || slug === session.tenant.slug) return;
+              switching.current = true;
+              m.mutate(slug);
+            }}
+          >
             {list.map((x) => (
-              <MenuRadioItem key={x.id} value={x.slug}>
+              <MenuRadioItem key={x.id} value={x.slug} disabled={m.isPending}>
                 {x.name}
               </MenuRadioItem>
             ))}

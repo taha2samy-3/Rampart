@@ -32,8 +32,9 @@ export function SavedViewsBar({
     queryFn: ({ signal }) => listSavedViews(signal),
   });
 
+  const trimmedQ = q.trim();
   const createMutation = useMutation({
-    mutationFn: () => createSavedView({ name: viewName, query: q, sort, scope }),
+    mutationFn: () => createSavedView({ name: viewName, query: trimmedQ, sort, scope }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.views.all() });
       toast.info(t('views.saved', { defaultValue: 'View saved successfully' }));
@@ -115,6 +116,16 @@ export function SavedViewsBar({
         </MenuContent>
       </Menu>
 
+      {deleteMutation.isError && (
+        <div className="flex items-center gap-2">
+          <ProblemMessage
+            problem={toProblem(deleteMutation.error)}
+            title={t('views.deleteFailed', { defaultValue: 'Could not delete view' })}
+            onRetry={deleteMutation.variables ? () => deleteMutation.mutate(deleteMutation.variables!) : undefined}
+          />
+        </div>
+      )}
+
       {/* Export Menu (docs/21 §6.3) */}
       <Menu>
         <MenuTrigger asChild>
@@ -182,7 +193,7 @@ export function SavedViewsBar({
                 value={viewName}
                 onChange={(e) => setViewName(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && viewName.trim() && !createMutation.isPending) {
+                  if (e.key === 'Enter' && viewName.trim() && trimmedQ && !createMutation.isPending) {
                     createMutation.mutate();
                   }
                 }}
@@ -194,8 +205,13 @@ export function SavedViewsBar({
                 {t('views.query', { defaultValue: 'Query' })}
               </label>
               <pre className="overflow-x-auto rounded border border-rule bg-chrome p-2 text-14 text-ink-2 font-mono">
-                {q || 'status:open'}
+                {trimmedQ || 'No filter entered'}
               </pre>
+              {!trimmedQ && (
+                <p role="alert" className="m-0 text-14 text-critical">
+                  Enter at least one filter term to save a view.
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -237,7 +253,7 @@ export function SavedViewsBar({
               <Button
                 variant="primary"
                 loading={createMutation.isPending}
-                disabled={!viewName.trim()}
+                disabled={!viewName.trim() || !trimmedQ}
                 onClick={() => createMutation.mutate()}
               >
                 {t('common.save', { defaultValue: 'Save View' })}

@@ -1,6 +1,7 @@
 import { PageTitle } from '@/app/PageTitle';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { get, post, qk, toProblem } from '@/api';
 import type { FeedItem, FeedsResponse, FeedSyncResponse, FeedTestConnectionResponse, FeedTestResult } from '@/api/types';
@@ -27,14 +28,16 @@ type Tab = 'feeds' | 'registries';
  */
 export function FeedsRoute({ tab: given }: { tab?: Tab }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { can } = useAccess();
   const mayManage = can(undefined, 'feeds.sync'); // a sync is for every tenant
-  const [tab, setTab] = useState<Tab>(given ?? 'feeds');
+  const tab: Tab = given ?? 'feeds';
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [selected, setSelected] = useState<string | null>(null);
   const [probes, setProbes] = useState<Record<string, FeedTestResult>>({});
-  const [probing, setProbing] = useState<string | null>(null); // a feed name, or '*' for all
+  const [probing, setProbing] = useState<ReadonlySet<string>>(() => new Set()); // feed names, or '*' for all
+  const probeGen = useRef(0);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [manifestOpen, setManifestOpen] = useState(false);
@@ -57,6 +60,7 @@ export function FeedsRoute({ tab: given }: { tab?: Tab }) {
     if (busy) return;
     setStarting(true);
     setError(null);
+    probeGen.current += 1;
     setProbes({}); // what a probe said before this sync says nothing about the sync
     try {
       await post<FeedSyncResponse>(`/api/v1/feeds/sync${feed ? `?feed=${encodeURIComponent(feed)}` : ''}`, {});
@@ -70,16 +74,26 @@ export function FeedsRoute({ tab: given }: { tab?: Tab }) {
   };
 
   const test = async (feed?: string) => {
-    setProbing(feed ?? '*');
+    const key = feed ?? '*';
+    const gen = probeGen.current;
+    setProbing((cur) => new Set(cur).add(key));
     setError(null);
     try {
       const res = await post<FeedTestConnectionResponse>(`/api/v1/feeds/test-connection${feed ? `?feed=${encodeURIComponent(feed)}` : ''}`, {});
-      setProbes((cur) => ({ ...cur, ...Object.fromEntries(res.results.map((r) => [r.name, r])) }));
+      if (gen === probeGen.current) {
+        setProbes((cur) => ({ ...cur, ...Object.fromEntries(res.results.map((r) => [r.name, r])) }));
+      }
     } catch (e) {
-      const p = toProblem(e);
-      setError(p.detail ?? p.title ?? t('feeds.testFailed'));
+      if (gen === probeGen.current) {
+        const p = toProblem(e);
+        setError(p.detail ?? p.title ?? t('feeds.testFailed'));
+      }
     } finally {
-      setProbing(null);
+      setProbing((cur) => {
+        const next = new Set(cur);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
@@ -110,7 +124,11 @@ export function FeedsRoute({ tab: given }: { tab?: Tab }) {
   };
 
   return (
-    <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex h-full min-h-0 flex-col overflow-auto px-6 py-5">
+    <Tabs
+      value={tab}
+      onValueChange={(v) => void navigate({ to: '/feeds', search: { tab: v === 'registries' ? 'registries' : undefined }, replace: true })}
+      className="flex h-full min-h-0 flex-col overflow-auto px-6 py-5"
+    >
       <header className="mb-4">
         <PageTitle nav="feeds">{t('feeds.title')}</PageTitle>
         <p className="mt-1 text-15 text-ink-2">{t('feeds.subtitle')}</p>
@@ -161,13 +179,15 @@ export function FeedsRoute({ tab: given }: { tab?: Tab }) {
             />
             <div className="ms-auto flex flex-wrap items-center gap-2">
               <Button variant="ghost" onClick={() => setManifestOpen(true)}>{t('feeds.viewManifest')}</Button>
-              <Button onClick={() => void test()} disabled={probing !== null} loading={probing === '*'}>
-                {probing === '*' ? t('feeds.testing') : t('feeds.testAll')}
-              </Button>
               {mayManage && (
-                <Button variant="primary" onClick={() => void sync()} disabled={busy} loading={busy}>
-                  {busy ? t('feeds.syncing') : t('feeds.syncAll')}
-                </Button>
+                <>
+                  <Button onClick={() => void test()} disabled={probing.size > 0} loading={probing.has('*')}>
+                    {probing.has('*') ? t('feeds.testing') : t('feeds.testAll')}
+                  </Button>
+                  <Button variant="primary" onClick={() => void sync()} disabled={busy} loading={busy}>
+                    {busy ? t('feeds.syncing') : t('feeds.syncAll')}
+                  </Button>
+                </>
               )}
             </div>
           </div>
@@ -205,7 +225,7 @@ export function FeedsRoute({ tab: given }: { tab?: Tab }) {
                   mayManage={mayManage}
                   busy={busy}
                   retrySeconds={q.data.retry_seconds}
-                  probing={probing === selectedFeed.name || probing === '*'}
+                  probing={probing.has(selectedFeed.name) || probing.has('*')}
                   onSync={(n) => void sync(n)}
                   onTest={(n) => void test(n)}
                 />
@@ -221,6 +241,9 @@ export function FeedsRoute({ tab: given }: { tab?: Tab }) {
           <div className="flex flex-col gap-3">
             <pre className="max-h-72 overflow-auto border border-rule bg-chrome p-3 font-mono text-14">{manifest}</pre>
             <p className="text-14 text-ink-2">{t('feeds.storageHelp')}</p>
+            <p role="note" className="text-14 text-ink-2">
+              Signed URLs, query credentials, and mounted token paths are redacted by the server. Restore every <code>&lt;restore-original-*&gt;</code> placeholder before applying this manifest.
+            </p>
             <p className="text-14 text-ink-2">{t('feeds.kubectl')} <code className="font-mono">kubectl get clusterfeeds</code></p>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => void copy()}><IconCopy className="size-4" />{copied ? t('feeds.manifestCopied') : t('feeds.manifestCopy')}</Button>

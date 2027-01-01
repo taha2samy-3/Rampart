@@ -27,13 +27,15 @@ export function AskForTickets({ target, count, onDone }: { target: { ids: string
   }
 
   const tooMany = count > MOST;
+  const emptyFilter = 'q' in target && !target.q.trim();
   return (
     <div className="flex flex-col gap-3 text-15">
+      {emptyFilter && <p className="m-0" role="alert">Add a filter before requesting tickets for all matching findings.</p>}
       {tooMany && <p className="m-0" role="alert">{t('ticketing.ask.tooMany', { most: MOST })}</p>}
       {ask.isError && <ProblemMessage problem={toProblem(ask.error)} title={t('ticketing.ask.failedTitle')} />}
       <div className="flex justify-end gap-2 pt-1">
         <DialogClose asChild><Button>{t('edit.cancel')}</Button></DialogClose>
-        <Button variant="primary" onClick={() => ask.mutate()} loading={ask.isPending} disabled={tooMany}>{t('ticketing.ask.action')}</Button>
+        <Button variant="primary" onClick={() => { if (!emptyFilter) ask.mutate(); }} loading={ask.isPending} disabled={tooMany || emptyFilter}>{t('ticketing.ask.action')}</Button>
       </div>
     </div>
   );

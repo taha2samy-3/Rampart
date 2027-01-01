@@ -56,7 +56,7 @@ export function ApplicationRoute({ id, search }: { id: string; search?: { tab?: 
       </div>
     );
   }
-  return <Page app={q.data} search={search} />;
+  return <Page key={q.data.id} app={q.data} search={search} />;
 }
 
 function Page({ app, search }: { app: ApplicationPage; search?: { tab?: string } }) {

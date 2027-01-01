@@ -9,6 +9,7 @@ import { InstalledVersion, LatestVersion } from '@/features/packages/VersionCell
 import { NotComparedWhy } from '@/features/packages/NotCompared';
 import { purlBase, type PackageRow } from '@/features/packages/packages';
 import { toBand } from '@/lib/band';
+import { quoteValue } from '@/lib/grammar';
 import { isNotRecognised, licenceLabel } from '@/lib/license';
 import { locationOf } from '@/lib/location';
 import { ApplicationPackageSeen } from './ApplicationSBOMHistorySection';
@@ -19,13 +20,21 @@ const OPEN = 'state:open,under_investigation,affected';
 const LIMIT = 50;
 
 /** The query of an application in the findings filter. */
-export const appQuery = (app: ApplicationPage) => `app:${app.slug || `"${app.name}"`}`;
+export const appQuery = (app: ApplicationPage) => `app:${quoteValue(app.slug || app.name)}`;
 
 /** One package of an application: its versions, what its SBOM states of it, and its open vulnerabilities. */
 export function PackageDetail({ app, pkg, compared = true, onSelectFinding }: { app: ApplicationPage; pkg: PackageRow; compared?: boolean; onSelectFinding: (f: FindingDetailTarget) => void }) {
   const { t } = useTranslation();
   const base = purlBase(pkg.purl);
-  const q = `${appQuery(app)} ${OPEN} purl:"${base}"`;
+  const assetId = pkg.asset_id ?? '';
+  const track = pkg.track ?? '';
+  const q = [
+    appQuery(app),
+    assetId ? `asset:${quoteValue(assetId)}` : '',
+    track ? `track:${quoteValue(track)}` : '',
+    OPEN,
+    `purl:${quoteValue(base)}`,
+  ].filter(Boolean).join(' ');
   const facts: { term: string; value: ReactNode }[] = [
     { term: t('appSbom.colInstalled'), value: <InstalledVersion p={pkg} /> },
     { term: t('appSbom.colLatest'), value: <LatestVersion p={pkg} /> },
@@ -61,17 +70,17 @@ export function PackageDetail({ app, pkg, compared = true, onSelectFinding }: { 
 
       <section aria-labelledby="pkg-vulns" className="mt-5">
         <h4 id="pkg-vulns" className="m-0 text-15 font-semibold">{t('appSbom.openVulns')}</h4>
-        {pkg.vulnerabilities === 0 ? <p className="m-0 mt-1 text-15 text-ink-2">{compared && pkg.not_compared ? <NotComparedWhy gap={pkg.not_compared} /> : t(compared ? 'appSbom.noneOpen' : 'appSbom.notComparedWhy')}</p> : <Vulnerabilities q={q} appId={app.id} base={base} asset={pkg.asset_name} onSelectFinding={onSelectFinding} />}
+        {pkg.vulnerabilities === 0 ? <p className="m-0 mt-1 text-15 text-ink-2">{compared && pkg.not_compared ? <NotComparedWhy gap={pkg.not_compared} /> : t(compared ? 'appSbom.noneOpen' : 'appSbom.notComparedWhy')}</p> : <Vulnerabilities q={q} appId={app.id} base={base} assetId={assetId} assetName={pkg.asset_name} track={track} onSelectFinding={onSelectFinding} />}
       </section>
     </div>
   );
 }
 
-function Vulnerabilities({ q, appId, base, asset, onSelectFinding }: { q: string; appId: string; base: string; asset?: string; onSelectFinding: (f: FindingDetailTarget) => void }) {
+function Vulnerabilities({ q, appId, base, assetId, assetName, track, onSelectFinding }: { q: string; appId: string; base: string; assetId: string; assetName?: string; track: string; onSelectFinding: (f: FindingDetailTarget) => void }) {
   const { t } = useTranslation();
   const query = useQuery({
-    queryKey: qk.applications.packageFindings(appId, base),
-    queryFn: () => listFindings({ q, sort: '-score', limit: LIMIT }),
+    queryKey: qk.applications.packageFindings(appId, base, assetId, track),
+    queryFn: ({ signal }) => listFindings({ q, sort: '-score', limit: LIMIT, signal }),
     retry: false,
   });
   if (query.isPending) return <div role="status" aria-busy="true" aria-label={t('appSbom.drawerLoading')} className="mt-2 space-y-2"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-1/2" /></div>;
@@ -83,7 +92,7 @@ function Vulnerabilities({ q, appId, base, asset, onSelectFinding }: { q: string
         <p className="m-0 mt-1 text-15 text-ink-2">{t('appSbom.drawerEmpty')}</p>
       ) : (
         <ul className="m-0 mt-1 list-none divide-y divide-rule p-0">
-          {rows.map((r) => <Vulnerability key={r.finding.id} row={r} asset={asset} onSelect={onSelectFinding} />)}
+          {rows.map((r) => <Vulnerability key={r.finding.id} row={r} assetId={assetId} assetName={assetName} onSelect={onSelectFinding} />)}
         </ul>
       )}
       <Link to="/findings" search={{ q }} className="mt-2 inline-block text-15">{t('appSbom.drawerAll')}</Link>
@@ -91,10 +100,11 @@ function Vulnerabilities({ q, appId, base, asset, onSelectFinding }: { q: string
   );
 }
 
-function Vulnerability({ row, asset, onSelect }: { row: FindingRow; asset?: string; onSelect: (f: FindingDetailTarget) => void }) {
+function Vulnerability({ row, assetId, assetName, onSelect }: { row: FindingRow; assetId: string; assetName?: string; onSelect: (f: FindingDetailTarget) => void }) {
   const { t } = useTranslation();
   const f = row.finding;
   const fixed = locationOf(f.location).fixed_version;
+  const asset = f.asset_id && f.asset_id === assetId && assetName ? assetName : f.asset_id;
   return (
     <li className="py-2">
       <button

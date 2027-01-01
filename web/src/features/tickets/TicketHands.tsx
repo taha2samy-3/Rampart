@@ -137,9 +137,11 @@ export function LinkTicketForm({ target, onDone }: { target: { ids: string[] } |
   const [ticket, setTicket] = useState('');
   const link = useMutation({ mutationFn: () => linkTicket({ ticket: ticket.trim(), ...target }), onSuccess: () => void refresh() });
   if (link.data) return <Linked result={link.data} onDone={onDone} />;
-  const ready = !!ticket.trim();
+  const emptyFilter = 'q' in target && !target.q.trim();
+  const ready = !!ticket.trim() && !emptyFilter;
   return (
     <form onSubmit={submit(ready, link.mutate)} className="flex flex-col gap-3 text-15">
+      {emptyFilter && <p className="m-0" role="alert">Add a filter before linking a ticket to all matching findings.</p>}
       <div className="flex flex-col gap-1">
         <label htmlFor={id} className="font-medium">{t('ticketing.link.ticket')}</label>
         <Input id={id} autoComplete="off" maxLength={2048} value={ticket} onChange={(e) => setTicket(e.target.value)} aria-describedby={`${id}-help`} />

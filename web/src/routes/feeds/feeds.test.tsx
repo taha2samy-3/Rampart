@@ -81,8 +81,9 @@ describe('the Feeds page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'View ClusterFeed' }));
     const dialog = await screen.findByRole('dialog');
     const yaml = within(dialog).getByText(/kind: ClusterFeed/).textContent ?? '';
-    expect(yaml).toContain('egress: allow');
+    expect(yaml).toContain('egress: "allow"');
     expect(yaml).not.toMatch(/cisa\.gov|cyentia|nvd\.nist|googleapis|vulnrichment|exploitdb/);
+    expect(within(dialog).getByText(/redacted by the server/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/kubectl get clusterfeeds/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -192,14 +193,15 @@ describe('Sync', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('offers neither Sync nor a failing click to someone who is not an administrator, and says so', async () => {
+  it('offers neither Sync nor Test to someone who is not an administrator, and says so', async () => {
     withFeeds(() => [feed({})], { role: 'triager' });
     renderApp('/feeds');
     await userEvent.click(await screen.findByRole('button', { name: /CISA KEV/ }));
     expect(screen.queryByRole('button', { name: 'Sync all' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Test all connections' })).toBeNull();
     const inspector = screen.getByRole('complementary', { name: 'Feed details' });
     expect(within(inspector).queryByRole('button', { name: 'Sync' })).toBeNull();
-    expect(within(inspector).getByRole('button', { name: 'Test' })).toBeInTheDocument(); // testing is read-only
+    expect(within(inspector).queryByRole('button', { name: 'Test' })).toBeNull();
     expect(within(inspector).getByText('Only an administrator can start a sync.')).toBeInTheDocument();
   });
 

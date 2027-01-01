@@ -44,6 +44,26 @@ describe('ScoreBar', () => {
     rerender(<ScoreBar breakdown={null} score={0} />);
     expect(container.querySelectorAll('[data-segment]')).toHaveLength(0);
   });
+  it('scales over-cap breakdowns proportionally so later segments stay visible (06-004)', () => {
+    const over = {
+      base_severity: 'critical' as const,
+      base_points: 600,
+      total_score: 970,
+      band: 'critical' as const,
+      factors: [
+        { name: 'KEV', points: 400, reason: '' },
+        { name: 'INTERNET_FACING', points: 200, reason: '' },
+        { name: 'COMPENSATING_CONTROL', points: -100, reason: '' },
+      ],
+    };
+    const { container } = render(<ScoreBar breakdown={over} score={970} />);
+    const seg = [...container.querySelectorAll<HTMLElement>('[data-segment]')];
+    expect(seg.map((s) => s.dataset.segment)).toEqual(['severity', 'threat', 'context', 'reduction']);
+    const totalPct = seg.reduce((sum, s) => sum + parseFloat(s.style.inlineSize), 0);
+    expect(totalPct).toBeLessThanOrEqual(100.05);
+    expect(parseFloat(seg[2]!.style.inlineSize)).toBeGreaterThan(0);
+    expect(parseFloat(seg[3]!.style.inlineSize)).toBeGreaterThan(0);
+  });
 });
 
 describe('base components pass axe', () => {
@@ -57,6 +77,12 @@ describe('base components pass axe', () => {
     );
     expect(await axe(container)).toHaveNoViolations();
     expect(screen.getByText('req_1')).toBeInTheDocument();
+  });
+
+  it('survives malformed non-array problem.errors without throwing (06-008)', () => {
+    const problem = { type: 't', title: 'Bad request', status: 400, detail: 'Check input', errors: { length: 2 } as unknown as Array<{ field: string; message: string }> };
+    render(<ProblemMessage problem={problem} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Bad request.*Check input/);
   });
 
   it('keeps the reason of the server when the caller says itself what failed', () => {

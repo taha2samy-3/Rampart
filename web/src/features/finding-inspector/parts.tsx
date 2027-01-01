@@ -81,7 +81,7 @@ export function WhyScore({ row, className }: { row: FindingRow; className?: stri
           <span className="tnum text-ink-2">{t('findings.points', { points: row.risk?.base_points ?? 0 })}</span>
         </li>
         {factors.map((fa) => {
-          const kind = factorKind(fa.name, fa.points);
+          const kind = factorKind(fa.name, fa.points, fa.group);
           return (
             <li key={fa.name} className="border-b border-rule py-1.5">
               <div className="flex items-center gap-2">

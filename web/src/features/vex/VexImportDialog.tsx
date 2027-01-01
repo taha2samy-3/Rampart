@@ -43,6 +43,8 @@ function ImportForm({ app }: { app: VexImportDialogProps['app'] }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
+  const pickSeq = useRef(0);
+  const [readingFile, setReadingFile] = useState(false);
   const fileId = useId();
   const [refused, setRefused] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -58,26 +60,33 @@ function ImportForm({ app }: { app: VexImportDialogProps['app'] }) {
 
   const choose = async (file: File | undefined) => {
     if (!file) return;
+    const seq = ++pickSeq.current;
     preview.reset();
     apply.reset();
     setRefused('');
     if (file.size > MAX_BYTES) {
+      setReadingFile(false);
       setRefused(t('vexImport.tooLarge', { name: file.name, size: formatBytes(file.size), max: formatBytes(MAX_BYTES) }));
       return;
     }
+    setReadingFile(true);
     let document: Blob;
     try {
       document = new Blob([await file.arrayBuffer()]);
     } catch {
+      if (seq !== pickSeq.current) return;
+      setReadingFile(false);
       setRefused(t('vexImport.unreadable', { name: file.name }));
       return;
     }
+    if (seq !== pickSeq.current) return;
+    setReadingFile(false);
     preview.mutate({ name: file.name, document });
   };
 
   const chosen = preview.variables;
   const report = apply.data ?? preview.data;
-  const busy = preview.isPending || apply.isPending;
+  const busy = readingFile || preview.isPending || apply.isPending;
   const count = preview.data?.applied ?? 0;
 
   return (
@@ -86,6 +95,7 @@ function ImportForm({ app }: { app: VexImportDialogProps['app'] }) {
         ref={input}
         id={fileId}
         type="file"
+        disabled={busy}
         className="hidden"
         aria-label={t('vexImport.file')}
         accept=".json,.vex,application/json"
@@ -97,12 +107,12 @@ function ImportForm({ app }: { app: VexImportDialogProps['app'] }) {
 
       {!report && !busy && (
         <div
-          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+          onDragOver={(e) => { if (busy) return; e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
-          onDrop={(e) => { e.preventDefault(); setDragging(false); void choose(e.dataTransfer.files[0]); }}
+          onDrop={(e) => { e.preventDefault(); setDragging(false); if (!busy) void choose(e.dataTransfer.files[0]); }}
           className={cn('flex flex-col items-center gap-2 rounded-ctl border-2 border-dashed p-6 text-center', dragging ? 'border-accent' : 'border-rule')}
         >
-          <Button onClick={() => input.current?.click()}>{t('vexImport.choose')}</Button>
+          <Button disabled={busy} onClick={() => input.current?.click()}>{t('vexImport.choose')}</Button>
           <span className="text-15 text-ink-2">{t('vexImport.drop', { max: formatBytes(MAX_BYTES) })}</span>
         </div>
       )}

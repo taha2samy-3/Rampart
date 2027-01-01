@@ -27,7 +27,7 @@ export function ApplicationOwnershipSection({ app }: { app: ApplicationPage }) {
       <section aria-labelledby="own-assign">
         <h2 id="own-assign" className="text-16 font-semibold">{t('ownership.assign')}</h2>
         <Loaded q={assign} title={t('ownership.assignFailed')}>
-          {(o) => (can(app.id, 'applications.edit') ? <AssignForm o={o} id={app.id} /> : <AssignText o={o} />)}
+          {(o) => (can(app.id, 'applications.edit') ? <AssignForm key={app.id} o={o} id={app.id} /> : <AssignText o={o} />)}
         </Loaded>
       </section>
       <section aria-labelledby="own-team">

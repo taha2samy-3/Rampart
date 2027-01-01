@@ -59,6 +59,10 @@ describe('CVSS vectors in words', () => {
     }
   });
   it('rates a score by the scale of the specification', () => {
-    expect([10, 9, 8.9, 7, 6.9, 4, 3.9, 0.1, 0].map(cvssRating)).toEqual(['critical', 'critical', 'high', 'high', 'medium', 'medium', 'low', 'low', 'none']);
+    expect([10, 9, 8.9, 7, 6.9, 4, 3.9, 0.1, 0].map((s) => cvssRating(s))).toEqual(['critical', 'critical', 'high', 'high', 'medium', 'medium', 'low', 'low', 'none']);
+    expect(cvssRating(10, 'AV:N/AC:L/Au:N/C:C/I:C/A:C')).toBe('high');
+    expect(cvssRating(9.3, 'CVSS:2.0/AV:N/AC:M/Au:N/C:C/I:C/A:C')).toBe('high');
+    expect(cvssRating(6.9, 'AV:N/AC:L/Au:N/C:P/I:P/A:P')).toBe('medium');
+    expect(cvssRating(9.3, 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H')).toBe('critical');
   });
 });

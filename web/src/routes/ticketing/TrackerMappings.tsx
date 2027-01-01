@@ -52,15 +52,27 @@ function MappingTable({ name, kind }: { name: string; kind: TrackerScreenKind })
   const qc = useQueryClient();
   const [pages, setPages] = useState(1);
   const [choosing, setChoosing] = useState<string>();
+  const [savingSources, setSavingSources] = useState<ReadonlySet<string>>(() => new Set());
   const rows = kind.rows.slice(0, pages * PAGE);
   const [found, setFound] = useState<Record<string, TrackerSuggestion>>({});
 
   const save = useMutation({
     mutationFn: (m: { source: string; target: string | null; target_name?: string }) => setTrackerMapping(name, { kind: kind.kind, ...m }),
-    onSuccess: async () => {
-      setChoosing(undefined);
+    onMutate: (vars) => {
+      setSavingSources((cur) => new Set(cur).add(vars.source));
+    },
+    onSuccess: async (_data, vars) => {
+      // Only close the chooser if it belongs to the row whose save finished.
+      setChoosing((cur) => (cur === vars.source ? undefined : cur));
       qc.removeQueries({ queryKey: qk.tickets.previews(name) }); // they were drawn with the choice before this one
       await qc.invalidateQueries({ queryKey: qk.tickets.screen(name), exact: true });
+    },
+    onSettled: (_data, _err, vars) => {
+      setSavingSources((cur) => {
+        const next = new Set(cur);
+        next.delete(vars.source);
+        return next;
+      });
     },
   });
   const label = t(`ticketing.screen.kind.${kind.kind}`);
@@ -90,7 +102,7 @@ function MappingTable({ name, kind }: { name: string; kind: TrackerScreenKind })
               kind={kind}
               rows={rows.slice(i * PAGE, (i + 1) * PAGE)}
               known={found}
-              busy={save.isPending ? save.variables.source : undefined}
+              busySources={savingSources}
               onFound={setFound}
               onChoose={(source) => { save.reset(); setChoosing(source); }}
               onSave={save.mutate}
@@ -107,8 +119,8 @@ function MappingTable({ name, kind }: { name: string; kind: TrackerScreenKind })
           kind={kind}
           source={choosing}
           suggested={fitting(kind.kind, found[choosing])}
-          saving={save.isPending}
-          error={save.isError ? (toProblem(save.error).detail ?? t('ticketing.screen.notSaved')) : undefined}
+          saving={savingSources.has(choosing)}
+          error={save.isError && save.variables?.source === choosing ? (toProblem(save.error).detail ?? t('ticketing.screen.notSaved')) : undefined}
           onClose={() => setChoosing(undefined)}
           onChoose={(c) => save.mutate({ source: choosing, target: c?.id ?? '', target_name: c?.name })}
         />
@@ -124,7 +136,7 @@ function fitting(kind: MappingKind, s?: TrackerSuggestion): TrackerChoice[] {
 }
 
 interface RowActions {
-  busy?: string;
+  busySources: ReadonlySet<string>;
   onChoose: (source: string) => void;
   onSave: (m: { source: string; target: string | null; target_name?: string }) => void;
 }
@@ -168,7 +180,7 @@ function Rows({ name, kind, rows, known, onFound, ...actions }: RowActions & {
   );
 }
 
-function MappingRow({ kind, row, suggestion, asking, failed, busy, onChoose, onSave }: RowActions & {
+function MappingRow({ kind, row, suggestion, asking, failed, busySources, onChoose, onSave }: RowActions & {
   kind: TrackerScreenKind; row: Row; suggestion?: TrackerSuggestion; asking: boolean; failed?: string;
 }) {
   const { t } = useTranslation();
@@ -201,7 +213,7 @@ function MappingRow({ kind, row, suggestion, asking, failed, busy, onChoose, onS
           : t('ticketing.screen.noAccount');
   }
 
-  const loading = busy === row.source;
+  const loading = busySources.has(row.source);
   return (
     <Tr className="align-top">
       <Td className="whitespace-normal break-words py-2">

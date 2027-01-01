@@ -12,7 +12,8 @@ const NAME: Record<string, string> = {
  */
 export function toolName(family: string): string {
   const bare = family.replace(/^(cluster|sarif|generic|mapping):/, '');
-  return NAME[bare.toLowerCase()] ?? (bare || family);
+  const key = bare.toLowerCase();
+  return (Object.hasOwn(NAME, key) ? NAME[key] : undefined) ?? (bare || family);
 }
 
 /** The tools of a list, each once, in the order given. */
