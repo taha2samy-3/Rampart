@@ -1,24 +1,9 @@
 package domain
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
-
-func TestRecordError_HostMessage(t *testing.T) {
-	seen := map[string]bool{}
-	for _, code := range []string{RecordWrongShape, RecordMissingField, RecordUnsupported, RecordIncomplete, RecordScanFailed, ""} {
-		m := RecordError{Code: code, Message: "AKIA-SECRET"}.HostMessage()
-		if m == "" || seen[m] || strings.Contains(m, "SECRET") {
-			t.Errorf("%q: %q", code, m)
-		}
-		seen[m] = true
-	}
-	if got := (RecordError{Code: "AKIA-SECRET"}).HostMessage(); got != (RecordError{}).HostMessage() {
-		t.Errorf("an unknown code: %q", got)
-	}
-}
 
 func TestIdentityProvider_NeedsReapproval(t *testing.T) {
 	tenant := NewID()

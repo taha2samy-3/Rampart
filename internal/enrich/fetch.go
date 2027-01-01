@@ -544,8 +544,8 @@ func (s *FeedSyncer) noteAddedEcosystems(ctx context.Context, cfg FeedConfig) {
 
 // syncOSVEcosystem downloads <base>/<ecosystem>/all.zip to a temporary file (a zip needs random access), then streams
 // its JSON files into the database a thousand records at a time. It asks the server whether the archive changed since
-// the last round, and writes only the records whose `modified` is newer than the last round's. It returns the number of
-// records the archive holds.
+// the last round, and writes the records whose `modified` is newer than the last round's, and those that the database does not
+// hold: an advisory can come into the archive with an older date. It returns the number of records the archive holds.
 func (s *FeedSyncer) syncOSVEcosystem(ctx context.Context, cfg FeedConfig, eco string) (int, error) {
 	u := strings.TrimRight(cfg.OSVBaseURL, "/") + "/" + url.PathEscape(eco) + "/all.zip"
 	cur := s.loadOSVCursor(ctx, cfg.StorageFull)
@@ -573,11 +573,7 @@ func (s *FeedSyncer) syncOSVEcosystem(ctx context.Context, cfg FeedConfig, eco s
 	if _, err := io.Copy(tmp, movingReader{ctx, body}); err != nil {
 		return 0, err
 	}
-	// On a 200 OK changed archive, upsert every record instead of skipping on an ecosystem high-watermark so
-	// backfilled or repaired advisories with older modified timestamps are never missed (H25). Unchanged archives
-	// are still skipped via ETag/Last-Modified 304 responses.
-	_ = prev
-	res, err := s.syncOSVZip(ctx, tmp.Name(), osvZipOptions{write: osvWrite{source: SourceOSV, full: cfg.StorageFull}})
+	res, err := s.syncOSVZip(ctx, tmp.Name(), osvZipOptions{write: osvWrite{source: SourceOSV, full: cfg.StorageFull}, since: prev.Modified})
 	if err != nil {
 		return res.Written + res.Skipped, err
 	}
@@ -591,7 +587,7 @@ func (s *FeedSyncer) syncOSVEcosystem(ctx context.Context, cfg FeedConfig, eco s
 
 type osvZipOptions struct {
 	write osvWrite
-	since time.Time // zero writes every record; otherwise a record whose modified is not after it is skipped
+	since time.Time // zero writes every record; otherwise a record whose modified is not after it is written only when the database does not hold it
 }
 
 type osvZipResult struct {
@@ -634,6 +630,32 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 		chunkBytes = 0
 		return nil
 	}
+	add := func(rec OSVRecord) error {
+		chunk = append(chunk, rec)
+		chunkBytes += len(rec.raw)
+		if len(chunk) == chunkSize || chunkBytes >= maxChunkRawBytes {
+			return flush()
+		}
+		return nil
+	}
+	// The records that did not change since the last round. Most are in the database; the ones that are not are written.
+	old, oldBytes := make([]OSVRecord, 0, chunkSize), 0
+	settle := func() error {
+		held, err := s.heldAdvisories(ctx, old)
+		if err != nil {
+			return err
+		}
+		for _, rec := range old {
+			if held[strings.TrimSpace(rec.ID)] {
+				res.Skipped++
+			} else if err := add(rec); err != nil {
+				return err
+			}
+		}
+		clear(old)
+		old, oldBytes = old[:0], 0
+		return nil
+	}
 	for _, f := range zr.File {
 		if !strings.HasSuffix(f.Name, ".json") || f.UncompressedSize64 > 32<<20 {
 			continue
@@ -656,22 +678,63 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 				res.MaxModified = *mod
 			}
 			if !opt.since.IsZero() && !mod.After(opt.since) {
-				res.Skipped++ // written by an earlier round, and not changed since
+				if opt.write.full {
+					rec.raw = b
+				}
+				old = append(old, rec)
+				if oldBytes += len(b); len(old) == chunkSize || oldBytes >= maxChunkRawBytes {
+					if err := settle(); err != nil {
+						return res, err
+					}
+				}
 				continue
 			}
 		}
 		if opt.write.full {
 			rec.raw = b
-			chunkBytes += len(b)
 		}
-		chunk = append(chunk, rec)
-		if len(chunk) == chunkSize || chunkBytes >= maxChunkRawBytes {
-			if err := flush(); err != nil {
-				return res, err
-			}
+		if err := add(rec); err != nil {
+			return res, err
 		}
 	}
+	if err := settle(); err != nil {
+		return res, err
+	}
 	return res, flush()
+}
+
+// heldAdvisories says which of recs the database holds. One that names packages is held when its ranges are there, since those are what
+// packages are compared with; one that names none is held when its id is known.
+func (s *FeedSyncer) heldAdvisories(ctx context.Context, recs []OSVRecord) (map[string]bool, error) {
+	held := map[string]bool{}
+	var ranged, bare []string
+	for _, rec := range recs {
+		id := strings.TrimSpace(rec.ID)
+		if len(affectedRows(rec.Affected, nil)) > 0 {
+			ranged = append(ranged, id)
+		} else {
+			bare = append(bare, id)
+		}
+	}
+	if len(ranged)+len(bare) == 0 {
+		return held, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id FROM unnest($1::text[]) AS n(id) WHERE EXISTS (SELECT 1 FROM vulnerability_affected a WHERE a.source_id = n.id)
+		UNION ALL
+		SELECT id FROM unnest($2::text[]) AS n(id)
+		WHERE EXISTS (SELECT 1 FROM vulnerability v WHERE v.id = n.id) OR EXISTS (SELECT 1 FROM vulnerability_alias a WHERE a.alias = n.id)`, ranged, bare)
+	if err != nil {
+		return nil, fmt.Errorf("enrich: which advisories are held: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("enrich: which advisories are held: %w", err)
+	}
+	for _, id := range ids {
+		held[id] = true
+	}
+	return held, nil
 }
 
 // Lookup returns the intelligence for the given vulnerability ids as a small FeedStore, which
@@ -802,11 +865,12 @@ func RunScheduler(ctx context.Context, pool *pgxpool.Pool, cfg FeedConfig, log *
 		}
 		defer unlockAndRelease(ctx, conn, lockKey)
 		syncer.clearStaleSyncing(ctx)
-		syncErr := syncer.SyncAll(ctx, cfg, log)
-		if syncErr != nil {
-			log.Warn("feed sync finished with errors", "error", syncErr)
+		// A feed that failed is due again at the next check (due). Were the round said not to have run, a changed ClusterFeed would
+		// be looked at as new every 30 seconds, and all it changed downloaded again, for as long as one feed fails.
+		ran = true // also when it panics: the same round again would do the same
+		if err := syncer.SyncAll(ctx, cfg, log); err != nil {
+			log.Warn("feed sync finished with errors", "error", err)
 		}
-		ran = syncErr == nil
 		if ctx.Err() != nil {
 			syncer.clearStaleSyncing(ctx) // the server stops: the feeds that were waiting are what they were
 			return false

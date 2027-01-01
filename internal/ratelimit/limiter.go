@@ -110,6 +110,15 @@ func (l *Limiter) Allow(key string, rate float64, burst int) (bool, time.Duratio
 	return false, waitDur, int(r), 0
 }
 
+// Refund gives back the event that Allow counted under key.
+func (l *Limiter) Refund(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if b := l.buckets[key]; b != nil {
+		b.tokens = math.Min(b.capacity, b.tokens+1)
+	}
+}
+
 func (l *Limiter) pruneLocked(now time.Time) {
 	for k, b := range l.buckets {
 		// Prune buckets that have been full for more than 5 minutes

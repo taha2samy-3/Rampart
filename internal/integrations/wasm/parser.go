@@ -251,7 +251,10 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 
 			if bytes.HasPrefix(line, recordErrorPrefix) {
 				var env struct {
-					RecordError domain.RecordError `json:"__record_error"`
+					RecordError struct {
+						Where string `json:"where"`
+						Code  string `json:"code"`
+					} `json:"__record_error"`
 				}
 				if err := json.Unmarshal(line, &env); err != nil {
 					if !reportErr(fmt.Sprintf("wasm.stdout:line %d", lineNum), "malformed record_error envelope emitted by parser") {
@@ -263,7 +266,7 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 				if where == "" || len(where) > 128 {
 					where = fmt.Sprintf("wasm.stdout:line %d", lineNum)
 				}
-				if !reportErr(where, env.RecordError.HostMessage()) {
+				if !reportErr(where, recordReason(env.RecordError.Code)) {
 					return
 				}
 				continue

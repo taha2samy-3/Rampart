@@ -17,6 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 // S3Config configures the S3 client.
@@ -153,46 +154,28 @@ func (s *S3) Delete(ctx context.Context, key string) error {
 			if isBucketNotFound(err) {
 				return nil
 			}
+			if noVersions(err) {
+				break // the store keeps one version of an object, and a plain delete removes it
+			}
 			return fmt.Errorf("objectstore: listing versions for %q: %w", key, err)
 		}
-		var del []types.ObjectIdentifier
+		var ids []*string
 		for _, v := range out.Versions {
 			if aws.ToString(v.Key) == key {
-				del = append(del, types.ObjectIdentifier{Key: v.Key, VersionId: v.VersionId})
+				ids = append(ids, v.VersionId)
 			}
 		}
 		for _, m := range out.DeleteMarkers {
 			if aws.ToString(m.Key) == key {
-				del = append(del, types.ObjectIdentifier{Key: m.Key, VersionId: m.VersionId})
+				ids = append(ids, m.VersionId)
 			}
 		}
-		if len(del) > 0 {
+		// One request for each: not every S3-compatible store has DeleteObjects, and a report has one version as a rule.
+		for _, id := range ids {
 			deletedVersioned = true
-			delOut, derr := s.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
-				Bucket: aws.String(s.bucket),
-				Delete: &types.Delete{Objects: del, Quiet: aws.Bool(true)},
-			})
-			if derr != nil {
-				if isBucketNotFound(derr) {
-					return nil
-				}
-				if !isNotFound(derr) {
-					return fmt.Errorf("objectstore: deleting versions for %q: %w", key, derr)
-				}
-			}
-			if delOut != nil {
-				var failed []string
-				for _, e := range delOut.Errors {
-					code := aws.ToString(e.Code)
-					if code == "NoSuchKey" || code == "NoSuchVersion" {
-						continue
-					}
-					failed = append(failed, fmt.Sprintf("%s (version %s): %s: %s",
-						aws.ToString(e.Key), aws.ToString(e.VersionId), code, aws.ToString(e.Message)))
-				}
-				if len(failed) > 0 {
-					return fmt.Errorf("objectstore: failed deleting object versions for %q: %s", key, strings.Join(failed, "; "))
-				}
+			_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key), VersionId: id})
+			if err != nil && !isNotFound(err) && !isBucketNotFound(err) {
+				return fmt.Errorf("objectstore: deleting version %s of %q: %w", aws.ToString(id), key, err)
 			}
 		}
 		if !aws.ToBool(out.IsTruncated) {
@@ -209,6 +192,20 @@ func (s *S3) Delete(ctx context.Context, key string) error {
 		return err
 	}
 	return nil
+}
+
+// noVersions reports that an S3-compatible store does not know object versions at all. A refusal (AccessDenied) is not that: versions may
+// be there, and the report would stay in them.
+func noVersions(err error) bool {
+	var ae smithy.APIError
+	if errors.As(err, &ae) {
+		switch ae.ErrorCode() {
+		case "NotImplemented", "MethodNotAllowed":
+			return true
+		}
+	}
+	var re *smithyhttp.ResponseError
+	return errors.As(err, &re) && (re.HTTPStatusCode() == http.StatusNotImplemented || re.HTTPStatusCode() == http.StatusMethodNotAllowed)
 }
 
 // isBucketNotFound reports an explicit NoSuchBucket error on delete paths so removed buckets do not stall cleanup.
@@ -249,7 +246,7 @@ func isNotFound(err error) bool {
 	var ae smithy.APIError
 	if errors.As(err, &ae) {
 		switch ae.ErrorCode() {
-		case "NoSuchKey", "NotFound":
+		case "NoSuchKey", "NoSuchVersion", "NotFound":
 			return true
 		}
 	}

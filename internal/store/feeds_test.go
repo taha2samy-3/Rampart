@@ -444,17 +444,31 @@ func TestFeeds_OSVAffectedRangesAliasesAndIncrementalRounds(t *testing.T) {
 		t.Errorf("an unchanged round must keep the count: %+v", st)
 	}
 
-	// 6. the archive changed (a new ETag): every record is upserted again (H25) so backfilled/repaired advisories
-	// with older modified timestamps are not missed, repairing the tampered row.
+	// 6. the archive changed (a new ETag) but this record did not: it is skipped, so the marker stays. An advisory that comes into
+	// the archive with an older date is written, and so is one that names no package; a record whose modified moved is rewritten.
+	late, bare := "GHSA-"+strings.ToLower(sfx)+"-late-0000", "GHSA-"+strings.ToLower(sfx)+"-bare-0000"
+	archive.Store(osvArchive(t, map[string]string{ghsa + ".json": record("2024-03-01T00:00:00Z"), gone + ".json": withdrawn,
+		late + ".json": strings.Replace(strings.Replace(withdrawn, gone, late, 1), "2024-01-01", "2023-01-01", 1),
+		bare + ".json": `{"id":"` + bare + `","modified":"2023-01-01T00:00:00Z","summary":"no package"}`}))
 	etag.Store(`"v2"`)
 	if err := syncer.SyncAll(ctx, cfg, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 	_ = pool.QueryRow(ctx, `SELECT count(*) FROM vulnerability_affected WHERE introduced = 'tampered'`).Scan(&tampered)
-	if tampered != 0 {
-		t.Error("a changed archive did not repair the tampered row")
+	if tampered == 0 {
+		t.Error("a record that did not change was written again")
 	}
-	_, _ = pool.Exec(ctx, `UPDATE vulnerability_affected SET introduced = 'tampered' WHERE source_id = $1 AND range_type = 'ECOSYSTEM'`, ghsa)
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM vulnerability_affected WHERE source_id = $1`, late).Scan(&n)
+	if n != 1 {
+		t.Errorf("an advisory that came late with an older date has %d rows, want 1", n)
+	}
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM vulnerability WHERE id = $1`, bare).Scan(&n)
+	if n != 1 {
+		t.Error("an advisory without packages that came late was not written")
+	}
+	if st, _ = syncer.GetFeedState(ctx, "osv"); st.Records != 4 {
+		t.Errorf("the archive holds 4 records, the feed says %d", st.Records)
+	}
 	archive.Store(osvArchive(t, map[string]string{ghsa + ".json": record("2024-04-01T00:00:00Z"), gone + ".json": withdrawn}))
 	etag.Store(`"v3"`)
 	if err := syncer.SyncAll(ctx, cfg, slog.Default()); err != nil {

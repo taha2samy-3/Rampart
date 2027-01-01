@@ -206,6 +206,14 @@ func TestFeedScheduler_WaitsForTheClusterFeedAndFollowsIt(t *testing.T) {
 	if oneEPSS.Load() != 1 || twoKEV.Load() != 1 {
 		t.Errorf("only the feed that changed is read, and once: epss %d, kev %d", oneEPSS.Load(), twoKEV.Load())
 	}
+	// A change of which one feed fails is still one round: the failure waits for the next check, and the other is not read again.
+	down, downKEV, downEPSS := scheduledUpstream(t, 1000)
+	mirror.Store(spec(down.URL, down.URL))
+	until("the round after both addresses changed", func() bool { return downKEV.Load() >= 1 && downEPSS.Load() >= 1 })
+	time.Sleep(400 * time.Millisecond)
+	if downKEV.Load() != 1 || downEPSS.Load() != 1 {
+		t.Errorf("a feed that fails makes the round run again and again: kev %d, epss %d", downKEV.Load(), downEPSS.Load())
+	}
 	if earlyKEV.Load() != 0 {
 		t.Error("the server's default address was read although the resource names one")
 	}

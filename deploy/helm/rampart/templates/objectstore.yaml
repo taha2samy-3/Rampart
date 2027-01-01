@@ -117,18 +117,19 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ $secretName }}, key: accessKey}}
             - name: AWS_SECRET_ACCESS_KEY
               valueFrom: {secretKeyRef: {name: {{ $secretName }}, key: secretKey}}
+            # Optional: a Secret of an earlier release that a GitOps tool keeps as it is has no such keys, and the store must still start.
             - name: WEED_JWT_SIGNING_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ $secretName }}
                   key: jwtSigningKey
-                  optional: {{ ternary true false (ne .Values.seaweedfs.existingSecret "") }}
+                  optional: true
             - name: WEED_JWT_FILER_SIGNING_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ $secretName }}
                   key: jwtFilerSigningKey
-                  optional: {{ ternary true false (ne .Values.seaweedfs.existingSecret "") }}
+                  optional: true
           ports:
             - name: s3
               containerPort: 8333

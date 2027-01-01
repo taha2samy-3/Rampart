@@ -6649,12 +6649,22 @@ No migration.
 | The claim on the ticket of a group ends with a failure, and by itself after 5 minutes. | It never ended, so a ticket whose first try failed was never opened. |
 | A score is not written over a finding that changed meanwhile. The page is read and scored again, up to three times. | The due dates of a changed SLA policy are computed once. A finding that was left out kept the old one. |
 | The link of a control always holds the applications that were counted. When they do not fit in 4096 bytes, there is no link. `query_exact` is about `query`, and the new `queries_exact` about `queries`. | A link without them lists findings that the count leaves out. |
+| A request of somebody known does not count against the limit of its address. | A whole company can come from one address. The limit of the address is there for credentials that nobody knows. |
+| A deleted report is deleted in every version. A store that answers "not implemented" to the list of versions gets a plain delete; a refused list is an error. | Not every S3-compatible store has versions. Where the list is refused there may be versions, and the report would stay in them. |
+| The codes of a parser live in `internal/integrations/wasm`, not in `contract.go`. | The parser repositories hold a copy of `contract.go`, and CI compares them (D223). |
+| Of a changed OSV archive, the records are written that changed and those that the database does not hold. | An advisory can come in late with an older date. Writing the whole archive for that replaces hundreds of thousands of rows at every round. |
+| A feed that fails is tried again at the next check, also after a change of the `ClusterFeed`. | Otherwise everything that the change touched is downloaded again every 30 seconds while one feed fails. |
 
 **Before the upgrade.**
 
 1. Run `rampart admin approve-domain --list --tenant <slug>` of the new version against the database, and approve again what it names with `--provider` and `--domain`. The version that is running ignores what is added, so nobody is locked out.
 2. A tenant's `IdentityProvider` with a private address has to become a `ClusterIdentityProvider` with `allowedTenants`.
-3. Requests to identity providers no longer go through `HTTPS_PROXY`. The server needs a direct way to them.
+3. Requests to identity providers no longer go through `HTTPS_PROXY`. The server needs a direct way to them. The same holds for the vulnerability feeds.
+4. With an object store of your own, the access key also needs `s3:ListBucketVersions` and `s3:DeleteObjectVersion`. Without them old reports are not deleted.
+5. The bundled object store has a NetworkPolicy now. When reports are uploaded from outside the cluster (`objectStorage.externalEndpoint`), name the ingress controller in `seaweedfs.networkPolicy.extraIngressPeers`.
+6. `/metrics`, `/healthz`, `/readyz` and `/backlog` moved from the Service `<release>` to `<release>-ops`, same port. The ServiceMonitor and the KEDA triggers of the chart follow; a scrape job of your own has to be changed.
+7. With `feeds.defaultMirror.egress: deny`, a feed that is switched on with a public address stops the installation. Give it the address of a mirror, or switch it off.
+8. The bundled PostgreSQL goes from 16.4 to 16.15, so its instances restart one after the other.
 
 **Limits.** The parsers do not write a `code` yet, so their errors read "unreadable record reported by parser" until they do.
 

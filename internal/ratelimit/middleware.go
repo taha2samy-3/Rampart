@@ -119,10 +119,29 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 	})
 }
 
+func preAuthKey(r *http.Request, scope string) string {
+	return "preauth:" + scope + ":ip:" + clientip.Of(r)
+}
+
+// authenticate finds who sent the request. A request of somebody known does not count against the address: a whole company can come from
+// one address, and every person and token has a limit of its own (D294).
+func (m *Middleware) authenticate(r *http.Request, scope string) (*http.Request, *auth.ContextUser) {
+	if m.authn == nil {
+		return r, nil
+	}
+	user, _ := m.authn.AuthenticateRequest(r)
+	if user == nil {
+		return r, nil
+	}
+	m.limiter.Refund(preAuthKey(r, scope))
+	return auth.WithVerifiedUser(r, user), user
+}
+
+// allowPreAuth stops an address that keeps sending requests nobody is known for, before their credentials are looked up again.
 func (m *Middleware) allowPreAuth(w http.ResponseWriter, r *http.Request, scope string) bool {
 	preRate := math.Max(m.apiRate*2, 20)
 	preBurst := int(math.Max(float64(m.apiBurst)*2, 40))
-	allowed, retryAfter, limit, remaining := m.limiter.Allow("preauth:"+scope+":ip:"+clientip.Of(r), preRate, preBurst)
+	allowed, retryAfter, limit, remaining := m.limiter.Allow(preAuthKey(r, scope), preRate, preBurst)
 	if !allowed {
 		WriteRateLimitHeaders(w, limit, remaining, retryAfter)
 		Problem429(
@@ -141,13 +160,7 @@ func (m *Middleware) handleAPIRateLimit(w http.ResponseWriter, r *http.Request) 
 	if !m.allowPreAuth(w, r, "api") {
 		return r, false
 	}
-	var user *auth.ContextUser
-	if m.authn != nil {
-		user, _ = m.authn.AuthenticateRequest(r)
-		if user != nil {
-			r = auth.WithVerifiedUser(r, user)
-		}
-	}
+	r, user := m.authenticate(r, "api")
 	return r, m.AllowUser(w, r, user)
 }
 
@@ -188,13 +201,7 @@ func (m *Middleware) handleIngestRateLimitAndQuota(w http.ResponseWriter, r *htt
 	if !m.allowPreAuth(w, r, "ingest") {
 		return r, false
 	}
-	var user *auth.ContextUser
-	if m.authn != nil {
-		user, _ = m.authn.AuthenticateRequest(r)
-		if user != nil {
-			r = auth.WithVerifiedUser(r, user)
-		}
-	}
+	r, user := m.authenticate(r, "ingest")
 
 	// 1. In-memory token bucket rate limit on /ingest/v1.
 	// Keep the tenant bucket at platform rate/burst so tokens with distinct limits cannot
