@@ -1,0 +1,11 @@
+{{- range .Values.packageRegistries }}
+---
+apiVersion: rampart.aspm.dev/v1alpha1
+kind: ClusterPackageRegistry
+metadata:
+  name: {{ .name | default .ecosystem }}
+  labels:
+    {{- include "rampart.labels" $ | nindent 4 }}
+spec:
+  {{- toYaml (omit . "name") | nindent 2 }}
+{{- end }}

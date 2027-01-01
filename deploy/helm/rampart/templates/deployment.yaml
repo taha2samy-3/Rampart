@@ -1,0 +1,20 @@
+{{- if and (not .Values.operator.enabled) (eq .Values.operator.mode "on") }}
+{{- fail "operator.mode is on and operator.enabled is false: the pod has no access to the Kubernetes API, so the operator cannot start" }}
+{{- end }}
+{{- if and .Values.mcp.enabled (not (regexMatch "^(https://|http://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?/?$)" .Values.server.publicUrl)) }}
+{{- fail "mcp.enabled needs server.publicUrl, an https address: assistants are sent there, and a person agrees there" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rampart.fullname" . }}
+  labels:
+    {{- include "rampart.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "rampart.selectorLabels" . | nindent 6 }}
+  {{- include "rampart.podTemplate" (dict "worker" false "Values" .Values "Chart" .Chart "Release" .Release "Capabilities" .Capabilities "Template" .Template) | nindent 2 }}

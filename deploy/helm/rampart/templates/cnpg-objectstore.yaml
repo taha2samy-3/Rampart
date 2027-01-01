@@ -1,0 +1,14 @@
+{{- /* The Barman Cloud plugin's object store (D183): where the cluster archives, and where a recovery reads from. */}}
+{{- $c := .Values.database.cnpg -}}
+{{- if and $c.enabled (or $c.backup.enabled $c.recovery.enabled) (eq (include "rampart.cnpgBackupMethod" .) "plugin") -}}
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ include "rampart.cnpgObjectStoreName" . }}
+  labels:
+    {{- include "rampart.labels" . | nindent 4 }}
+spec:
+  retentionPolicy: {{ $c.backup.retentionPolicy | quote }}
+  configuration:
+    {{- include "rampart.cnpgObjectStoreConfig" . | nindent 4 }}
+{{- end }}
