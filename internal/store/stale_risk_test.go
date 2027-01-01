@@ -20,7 +20,7 @@ func TestUpdateFindingRisk_OneThatChangedMeanwhile(t *testing.T) {
 	if err := sys.CreateTenant(ctx, tn); err != nil {
 		t.Fatal(err)
 	}
-	seedFindings(t, ctx, app, tn.ID, 2)
+	seedFindings(t, ctx, app, tn.ID, 3) // the first of them is fixed
 	fs, err := app.ListActiveFindings(ctx, tn.ID, uuid.Nil, 10)
 	if err != nil || len(fs) != 2 {
 		t.Fatalf("%d findings, %v", len(fs), err)
