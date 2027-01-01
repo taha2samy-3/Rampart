@@ -383,6 +383,22 @@ func TestTrackerByHook_OnPostgreSQL(t *testing.T) {
 			t.Errorf("%s: %+v %v", what, h, err)
 		}
 	}
+	// A TicketTracker and legacy externalTracker Connector sharing a name must fail closed (CWE-863).
+	sharedTT := save("shared", &on, both)
+	sharedConn := uuid.New()
+	l.must(l.sys.SaveConnector(l.ctx, l.id, domain.Connector{ID: sharedConn, Name: "shared", TenantID: l.id, Type: domain.ConnectorTypeExternalTracker, Spec: domain.ConnectorSpec{
+		Type: domain.ConnectorTypeExternalTracker, ExternalTracker: &domain.ExternalTrackerConnectorConfig{TwoWaySync: true}}}))
+	for _, id := range []uuid.UUID{sharedTT, sharedConn} {
+		if h, err := l.app.TrackerByHook(l.ctx, id); !errors.Is(err, store.ErrAmbiguousTrackerHook) || h != nil {
+			t.Errorf("ambiguous %s: got %+v, %v", id, h, err)
+		}
+	}
+	if ok, err := l.app.HookTicket(l.ctx, l.id, "shared", "SEC-1"); !errors.Is(err, store.ErrAmbiguousTrackerHook) || ok {
+		t.Errorf("ambiguous HookTicket: got %v, %v", ok, err)
+	}
+	if err := l.app.NoteHook(l.ctx, l.id, "shared", "", l.now); !errors.Is(err, store.ErrAmbiguousTrackerHook) {
+		t.Errorf("ambiguous NoteHook: got %v", err)
+	}
 	// The lookup does not outlive its transaction: another tenant still sees nothing.
 	for range 5 {
 		if ts, err := other.app.ListTicketTrackers(l.ctx, other.id); err != nil || len(ts) != 0 {

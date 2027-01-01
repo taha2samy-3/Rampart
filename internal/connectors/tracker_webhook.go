@@ -74,6 +74,10 @@ func (h *TrackerWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hook, err := h.hooks.TrackerByHook(r.Context(), id)
+	if errors.Is(err, store.ErrAmbiguousTrackerHook) {
+		http.Error(w, "ambiguous tracker binding name: rename the conflicting TicketTracker or Connector", http.StatusConflict)
+		return
+	}
 	if err != nil {
 		h.log.Error("tracker webhook: looking the tracker up failed", "error", err)
 		http.Error(w, "try again later", http.StatusInternalServerError)
@@ -135,6 +139,10 @@ func (h *TrackerWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	said := "nothing to read"
 	if ref := strings.TrimSpace(msg.GetExternalRef()); ref != "" {
 		found, err := h.hooks.HookTicket(r.Context(), hook.TenantID, hook.Name, ref)
+		if errors.Is(err, store.ErrAmbiguousTrackerHook) {
+			http.Error(w, "ambiguous tracker binding name: rename the conflicting TicketTracker or Connector", http.StatusConflict)
+			return
+		}
 		if err != nil {
 			h.log.Error("tracker webhook: the ticket could not be marked", "tenant", hook.TenantID, "tracker", hook.Name, "error", err)
 			http.Error(w, "try again later", http.StatusInternalServerError)
@@ -156,7 +164,7 @@ func (h *TrackerWebhook) refuse(ctx context.Context, w http.ResponseWriter, hook
 }
 
 func (h *TrackerWebhook) note(ctx context.Context, hook *domain.TrackerHook, refused string) {
-	if err := h.hooks.NoteHook(ctx, hook.TenantID, hook.Name, refused, h.now().UTC()); err != nil {
+	if err := h.hooks.NoteHook(ctx, hook.TenantID, hook.Name, refused, h.now().UTC()); err != nil && !errors.Is(err, store.ErrAmbiguousTrackerHook) {
 		h.log.Warn("tracker webhook: noting that it came failed", "tenant", hook.TenantID, "tracker", hook.Name, "error", err)
 	}
 }

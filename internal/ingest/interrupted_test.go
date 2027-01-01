@@ -65,13 +65,15 @@ func TestHandleParse_TheServerStops(t *testing.T) {
 	for name, c := range map[string]struct {
 		attempt   int
 		cancel    bool
+		corrupt   bool
 		permanent bool
 		status    domain.IngestRunStatus
 		reason    string
 	}{
-		"it stops":                         {1, true, false, domain.RunQueued, ""},
-		"it stops at the last attempt":     {jobs.ParseMaxAttempts, true, true, domain.RunFailed, ingest.ErrCodeRetriesExhausted},
-		"the report itself cannot be read": {1, false, true, domain.RunFailed, ingest.ErrCodeParse},
+		"it stops":                         {1, true, false, false, domain.RunQueued, ""},
+		"it stops at the last attempt":     {jobs.ParseMaxAttempts, true, false, true, domain.RunFailed, ingest.ErrCodeRetriesExhausted},
+		"storage read fails transiently":   {1, false, false, false, domain.RunQueued, ""},
+		"the report itself cannot be read": {1, false, true, true, domain.RunFailed, ingest.ErrCodeParse},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -81,7 +83,7 @@ func TestHandleParse_TheServerStops(t *testing.T) {
 			objects := &cutOff{Memory: objectstore.NewMemory(), from: 1, stop: func() {}, why: errors.New("broken")}
 			if c.cancel {
 				objects.stop, objects.why = cancel, context.Canceled
-			} else {
+			} else if c.corrupt {
 				// With verifyAndSpoolUpload pinning the stream before parsing, test a truncated report that fails in Process.
 				src = report[:500]
 				objects.from = 1000

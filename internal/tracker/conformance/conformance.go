@@ -618,8 +618,9 @@ func (t *run) ticket() {
 		return
 	}
 	t.check("Close", problem)
+	firstCloseOK := problem == ""
 	_, closeProblem := shut()
-	closeOK := closeProblem == ""
+	closeOK := firstCloseOK
 	t.check("Close of a closed ticket is a success", closeProblem)
 	if reads {
 		t.check("PollStates reads the closed ticket", t.until(func() string {

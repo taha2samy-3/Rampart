@@ -855,10 +855,12 @@ func (r *Runner) buildAuthHandlers(st, sys store.Store, authn *auth.Authenticato
 	if err != nil {
 		return nil, fmt.Errorf("connectors.ssrfAllowlist: %w", err)
 	}
+	// Do not pass connectors.ssrfAllowlist to tenant-managed IdPs (deps.IdPSSRFAllowlist stays nil, public-only);
+	// only the deployment-configured platform OIDC client below uses allowlist.
 	deps := auth.HandlerDeps{
 		Identity: st, Tenants: tenants, Authn: authn, Logger: r.logger,
 		Product: "Rampart", Version: version.Version, Local: st, Audit: st,
-		IdPs: st, PublicURL: r.cfg.Server.PublicURL, IdPSSRFAllowlist: allowlist,
+		IdPs: st, PublicURL: r.cfg.Server.PublicURL,
 	}
 	// An identity provider ends sessions in any tenant (D199): only the system connection can, since row-level
 	// security hides other tenants' sessions from the application role. Without it those requests are refused.

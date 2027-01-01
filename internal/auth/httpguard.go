@@ -23,6 +23,8 @@ func NewIdPHTTPClient(timeout time.Duration, allowlist *domain.PlatformSSRFAllow
 		KeepAlive: 30 * time.Second,
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	// Never inherit ambient HTTP(S)_PROXY: a proxy would connect to the IdP without passing our dial guard.
+	tr.Proxy = nil
 	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {

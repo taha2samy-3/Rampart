@@ -38,6 +38,10 @@ type TrackerHooks interface {
 	NoteHook(ctx context.Context, tenantID uuid.UUID, connector, refused string, at time.Time) error
 }
 
+// ErrAmbiguousTrackerHook is returned when a TicketTracker and a legacy externalTracker Connector
+// share the same name inside one tenant, so name-keyed ticket/status updates cannot tell them apart.
+var ErrAmbiguousTrackerHook = errors.New("store: tracker webhook binding name is ambiguous")
+
 // SeenTicket is a ticket as it was seen, and when it was as it was.
 type SeenTicket struct {
 	domain.TicketReading
@@ -224,12 +228,33 @@ func (s *PostgresStore) TrackerByHook(ctx context.Context, id uuid.UUID) (*domai
 	if err != nil {
 		return nil, err
 	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, h.TenantID.String()); err != nil {
+		return nil, err
+	}
+	if conflict, err := trackerNameAmbiguous(ctx, tx, h.TenantID, h.Name); err != nil {
+		return nil, err
+	} else if conflict {
+		return nil, ErrAmbiguousTrackerHook
+	}
 	return &h, nil
+}
+
+func trackerNameAmbiguous(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, name string) (bool, error) {
+	var conflict bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM ticket_tracker WHERE tenant_id = $1 AND name = $2)
+		AND EXISTS (SELECT 1 FROM connector WHERE tenant_id = $1 AND type = 'externalTracker' AND name = $2)`,
+		tenantID, name).Scan(&conflict)
+	return conflict, err
 }
 
 func (s *PostgresStore) HookTicket(ctx context.Context, tenantID uuid.UUID, connector, ref string) (bool, error) {
 	found := false
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if conflict, err := trackerNameAmbiguous(ctx, tx, tenantID, connector); err != nil {
+			return err
+		} else if conflict {
+			return ErrAmbiguousTrackerHook
+		}
 		// The time is long ago, so that it comes before the others, and never the same twice, so that a reading that is under way sees it.
 		tag, err := tx.Exec(ctx, `UPDATE ticket SET read_due = clock_timestamp() - INTERVAL '10 years' WHERE tenant_id = $1 AND connector = $2 AND external_ref = $3`,
 			tenantID, connector, ref)
@@ -241,6 +266,11 @@ func (s *PostgresStore) HookTicket(ctx context.Context, tenantID uuid.UUID, conn
 
 func (s *PostgresStore) NoteHook(ctx context.Context, tenantID uuid.UUID, connector, refused string, at time.Time) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if conflict, err := trackerNameAmbiguous(ctx, tx, tenantID, connector); err != nil {
+			return err
+		} else if conflict {
+			return ErrAmbiguousTrackerHook
+		}
 		q := `INSERT INTO tracker_state (tenant_id, connector, last_hook_at) VALUES ($1, $2, $3) ON CONFLICT (tenant_id, connector) DO UPDATE
 			SET last_hook_at = EXCLUDED.last_hook_at, hook_error = '', hook_error_at = NULL
 			WHERE tracker_state.hook_error <> '' OR tracker_state.last_hook_at IS NULL OR tracker_state.last_hook_at < $3::timestamptz - INTERVAL '1 minute'`
