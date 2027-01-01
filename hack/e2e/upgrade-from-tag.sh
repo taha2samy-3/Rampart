@@ -143,9 +143,29 @@ for _ in $(seq 1 120); do wait_crit && break; sleep 1; done
 wait_crit || fail "the release's operator did not reconcile after the rollback"
 assert_eq "$(pg "select count(*) from application where slug in ('payments','made-after-upgrade')")" "2" "data kept through the rollback"
 
-log "No crash loops"
-restarts="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$REL" -o jsonpath='{range .items[*]}{.status.containerStatuses[*].restartCount}{" "}{end}')"
-for n in $restarts; do [ "$n" -le 1 ] || fail "a container restarted $n times: $restarts"; done
+# The database goes back to the image of the release too, and a server that starts while it restarts ends and is started again. That is no
+# crash loop. So the database settles first, and from then on nothing may restart.
+log "No crash loops once the database is back"
+want_image="$(kubectl -n "$NS" get "clusters.postgresql.cnpg.io/$REL-postgres" -o jsonpath='{.spec.imageName}')"
+settled() {
+  [ "$(kubectl -n "$NS" get pod "$REL-postgres-1" -o jsonpath='{.spec.containers[?(@.name=="postgres")].image}' 2>/dev/null)" = "$want_image" ] \
+    && [ "$(kubectl -n "$NS" get "clusters.postgresql.cnpg.io/$REL-postgres" -o jsonpath='{.status.phase}')" = "Cluster in healthy state" ] \
+    && [ "$(pg "select 1" 2>/dev/null)" = 1 ]
+}
+for _ in $(seq 1 150); do settled && break; sleep 2; done
+settled || fail "the database did not settle on $want_image"
+kubectl -n "$NS" rollout status "deploy/$REL" --timeout=300s
+kubectl -n "$NS" rollout status "statefulset/$REL-objectstore" --timeout=120s
+restarts() { kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$REL" -o jsonpath='{range .items[*]}{.metadata.name}={.status.containerStatuses[*].restartCount}{"\n"}{end}'; }
+before="$(restarts)"
+echo "$before"
+sleep 60
+after="$(restarts)"
+if [ "$after" != "$before" ]; then
+  kubectl -n "$NS" logs -l "app.kubernetes.io/name=rampart" --all-containers --previous --tail=60 2>&1 || true
+  fail "restarted although the database is there:"$'\n'"$after"
+fi
+kubectl -n "$NS" rollout status "deploy/$REL" --timeout=10s
 
 trap - ERR
 log "OK: $OLD_IMAGE_TAG (schema $old_version) -> this commit (schema $want_version) -> rollback"

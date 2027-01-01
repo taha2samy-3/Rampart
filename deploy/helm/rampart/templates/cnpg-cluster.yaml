@@ -8,6 +8,10 @@ metadata:
 spec:
   instances: {{ .Values.database.cnpg.instances }}
   imageName: {{ .Values.database.cnpg.image }}
+  # A restart disconnects at once instead of waiting for the connections to end: Rampart keeps its own open, so the wait always took all of
+  # its time, and no new connection is let in meanwhile. It is the default of CloudNativePG 1.31, but a cluster that an earlier
+  # version created holds the old one, 180 seconds (docs/16 D294).
+  smartShutdownTimeout: 0
   bootstrap:
     {{- if .Values.database.cnpg.recovery.enabled }}
     recovery:

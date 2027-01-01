@@ -118,6 +118,8 @@ Raw reports are kept in S3-compatible storage. SeaweedFS is the bundled one.
 | `seaweedfs.enabled` | `true` | | Runs SeaweedFS in the release. With `false`, `objectStorage.endpoint` and `objectStorage.existingSecret` are required. |
 | `seaweedfs.image` | `chrislusf/seaweedfs:4.53` | | Its image. |
 | `seaweedfs.persistence.size` | `50Gi` | | Its volume. |
+| `seaweedfs.networkPolicy.extraIngressPeers` | `[]` | | Who else may reach its S3 port: an ingress controller that passes uploads on, or the namespace of a restore. Without it only the pods of the release may. |
+| `seaweedfs.existingSecret` | `""` | | A Secret of your own with `accessKey` and `secretKey`. Empty: the chart makes one. |
 | `objectStorage.endpoint` | `""` | endpoint | The S3 API. Used only with `seaweedfs.enabled: false`; required then. |
 | `objectStorage.existingSecret` | `""` | credentials | With `seaweedfs.enabled: false`, a Secret with the keys `accessKey` and `secretKey`. |
 | `objectStorage.externalEndpoint` | `""` | external endpoint | The address clients outside the cluster use to `PUT` reports. Presigned URLs are signed for it. Empty means the in-cluster address, which only clients inside the cluster can reach. |

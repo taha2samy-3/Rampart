@@ -6663,6 +6663,8 @@ No migration.
 | The warning of a deadline or of an acceptance that ends is written in the same transaction as its marker, as that of an attestation is (D123). | A warning whose message failed was marked as given and never came. |
 | An external analyzer with an `endpoint` is called with TLS unless `tls.insecure: true` is written. A `service` stays without TLS when nothing is written. | An endpoint is outside the cluster, and the list of packages of an application went there in clear text. Inside the cluster most analyzers speak plain gRPC, and they would stop working. |
 | `tls.caSecretRef` and `auth.secretRef` of analyzers and trackers stay in the CRDs, and the API server refuses them with the reason. | Without the fields in the schema they are dropped without a word, and the connection is not the one that was asked for (D143, D152). |
+| The bundled PostgreSQL disconnects at once when it restarts (`smartShutdownTimeout: 0`). | Rampart keeps its connections open, so a restart always waited the whole 180 seconds, and no new connection was let in meanwhile. CloudNativePG 1.31 has 0 as its default, but a cluster that an earlier version created still holds 180. |
+| The NetworkPolicy of the bundled object store is not opened by itself for a restore in another namespace. The runbook says to name that namespace. | The chart cannot know where somebody restores to. CI restores that way, and found it. |
 | The web application keeps the permissions it has read while a later read fails. | One failed answer replaced the page that somebody was working on. |
 
 **Before the upgrade.**
@@ -6671,10 +6673,10 @@ No migration.
 2. A tenant's `IdentityProvider` with a private address has to become a `ClusterIdentityProvider` with `allowedTenants`.
 3. Requests to identity providers no longer go through `HTTPS_PROXY`. The server needs a direct way to them. The same holds for the vulnerability feeds.
 4. With an object store of your own, the access key also needs `s3:ListBucketVersions` and `s3:DeleteObjectVersion`. Without them old reports are not deleted.
-5. The bundled object store has a NetworkPolicy now. When reports are uploaded from outside the cluster (`objectStorage.externalEndpoint`), name the ingress controller in `seaweedfs.networkPolicy.extraIngressPeers`.
+5. The bundled object store has a NetworkPolicy now. When reports are uploaded from outside the cluster (`objectStorage.externalEndpoint`), name the ingress controller in `seaweedfs.networkPolicy.extraIngressPeers`. Name there also the namespace in which you restore a backup that lies in this store.
 6. `/metrics`, `/healthz`, `/readyz` and `/backlog` moved from the Service `<release>` to `<release>-ops`, same port. The ServiceMonitor and the KEDA triggers of the chart follow; a scrape job of your own has to be changed.
 7. With `feeds.defaultMirror.egress: deny`, a feed that is switched on with a public address stops the installation. Give it the address of a mirror, or switch it off.
-8. The bundled PostgreSQL goes from 16.4 to 16.15, so its instances restart one after the other.
+8. The bundled PostgreSQL goes from 16.4 to 16.15, so its instances restart one after the other. With one instance the database is away meanwhile, and a server that starts then is started again until it is back.
 9. A build whose report has records that Rampart cannot read passed the gate until now and is stopped after the upgrade. The page of the run lists those records.
 10. An external analyzer with an `endpoint` that speaks plain gRPC needs `tls.insecure: true`.
 11. `rampart upload` and `rampart sbom upload` end with an error when a newer scan was already applied, so an older build that finishes late fails at this step.
