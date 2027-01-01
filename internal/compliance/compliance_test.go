@@ -1,6 +1,7 @@
 package compliance
 
 import (
+	"rampart/internal/query/grammar"
 	"strings"
 	"testing"
 )
@@ -396,5 +397,21 @@ func TestControlQueries_MultiFamilyPairing(t *testing.T) {
 	c.CWEs = []int{89}
 	if fqs, _ := c.Queries(); len(fqs) != 0 {
 		t.Errorf("expected nil queries for mixed control, got %+v", fqs)
+	}
+}
+
+// A link holds only values that the findings list reads back as they are. What is left out makes it "part of the findings".
+func TestControlQueries_ValuesThatTheListCannotRead(t *testing.T) {
+	for _, id := range []string{`say "no"`, `a"b`, "two words", "a,b", `back\\slash`, "", "AVD-*"} {
+		c := Control{Rules: []RuleMatch{{ScannerFamily: "one", RuleID: "R1"}, {ScannerFamily: "two", RuleID: "R2"}, {ScannerFamily: "two", RuleID: id}}}
+		qs, exact := c.Queries()
+		if exact || len(qs) != 2 || qs[1].Query != "scanner:two rule:R2 state:open,under_investigation,affected" {
+			t.Errorf("%q: exact=%v %+v", id, exact, qs)
+		}
+		for _, q := range qs {
+			if _, err := grammar.Parse(q.Query); err != nil {
+				t.Errorf("%q: %v", id, err)
+			}
+		}
 	}
 }

@@ -79,3 +79,38 @@ func TestTicketTracker_ReconciledRefusedAndFinalized(t *testing.T) {
 		t.Fatalf("FinalizeTicketTracker: done=%v err=%v", done, err)
 	}
 }
+
+// A container may take all its secrets under names of its own, as a GitHub App does. What an earlier version stored goes with the tracker.
+func TestTicketTracker_OnlySecretsOfItsOwn(t *testing.T) {
+	ctx := context.Background()
+	store, kept := apply.NewMemoryConfigStore(), newMemorySecretStore()
+	op := operator.NewOperator(store, ttSecretProv{"acme-ns/app/key": []byte("pem")}, kept, nil)
+	if _, err := op.ReconcileTenant(ctx, &operator.TenantCR{Metadata: operator.Metadata{Name: "acme"}, Spec: operator.TenantSpec{Namespaces: []string{"acme-ns"}}}); err != nil {
+		t.Fatal(err)
+	}
+	tn, err := store.GetTenantByNamespace(ctx, "acme-ns")
+	if err != nil || tn == nil {
+		t.Fatal(err)
+	}
+	cr := &operator.PolicyCR{Metadata: operator.Metadata{Name: "gh", Namespace: "acme-ns", Generation: 1}, Spec: map[string]any{
+		"trackerRef": map[string]any{"scope": "cluster", "name": "github"},
+		"secrets":    map[string]any{"privateKey": map[string]any{"name": "app", "key": "key"}},
+	}}
+	st, err := op.ReconcileTicketTracker(ctx, cr)
+	if err != nil || st.GetCondition("Ready") == nil || st.GetCondition("Ready").Status != "True" {
+		t.Fatalf("%v %+v", err, st)
+	}
+	id := tn.ID.String() + ":"
+	if got := string(kept.secrets[id+"ticket-tracker:acme-ns:gh:privateKey"]); got != "pem" {
+		t.Errorf("the key of the app was not stored: %q", got)
+	}
+	kept.secrets[id+"ticket-tracker:gh:privateKey"] = []byte("old")
+	kept.secrets[id+"ticket-tracker:gh:credentials"] = []byte("old")
+	kept.secrets[id+"ticket-tracker:gh:other:token"] = []byte("of the tracker 'other' in the namespace 'gh'")
+	if _, done, err := op.FinalizeTicketTracker(ctx, cr); err != nil || !done {
+		t.Fatal(done, err)
+	}
+	if len(kept.secrets) != 1 || kept.secrets[id+"ticket-tracker:gh:other:token"] == nil {
+		t.Errorf("left: %v", kept.secrets)
+	}
+}

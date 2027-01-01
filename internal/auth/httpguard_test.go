@@ -1,12 +1,16 @@
 package auth
 
 import (
+	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"rampart/internal/domain"
 )
@@ -39,5 +43,39 @@ func TestNewIdPHTTPClient_DisablesAmbientProxy(t *testing.T) {
 	}
 	if proxied.Load() {
 		t.Fatal("request was routed through ambient HTTP_PROXY")
+	}
+}
+
+// A provider that a platform admin wrote may have a private address. A tenant's may not, and nobody's may be the address of cloud metadata.
+func TestIdPClient_WhoMayHaveAPrivateAddress(t *testing.T) {
+	tenant := domain.NewID()
+	_, lan, _ := net.ParseCIDR("10.9.0.0/16")
+	for name, c := range map[string]struct {
+		tenant  *uuid.UUID
+		url     string
+		to      string
+		blocked bool
+	}{
+		"platform, private":             {nil, "http://10.1.2.3:1/x", "http://10.1.2.3:1/x", false},
+		"platform, another private one": {nil, "http://10.1.2.3:1/x", "http://10.1.2.4:1/x", true},
+		"platform, in the allow list":   {nil, "https://idp.example", "http://10.9.0.1:1/x", false},
+		"platform, metadata":            {nil, "http://169.254.169.254/x", "http://169.254.169.254/x", true},
+		"platform, loopback":            {nil, "http://127.0.0.1:1/x", "http://127.0.0.1:1/x", true},
+		"tenant, private":               {&tenant, "http://10.1.2.3:1/x", "http://10.1.2.3:1/x", true},
+		"tenant, in the allow list":     {&tenant, "http://10.9.0.1:1/x", "http://10.9.0.1:1/x", true},
+	} {
+		h := &Handlers{HandlerDeps: HandlerDeps{IdPSSRFAllowlist: &domain.PlatformSSRFAllowlist{AllowedCIDRs: []*net.IPNet{lan}}}}
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.to, nil)
+		_, err := h.idpClient(&domain.IdentityProvider{TenantID: c.tenant}, c.url).Do(req)
+		cancel()
+		if errors.Is(err, domain.ErrSSRFBlocked) != c.blocked {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	base := &domain.PlatformSSRFAllowlist{AllowedHosts: make([]string, 1, 8)}
+	PlatformIdPAllowlist(base, "https://one.example")
+	if got := PlatformIdPAllowlist(base, "https://two.example").AllowedHosts; len(base.AllowedHosts) != 1 || len(got) != 2 || got[1] != "two.example" {
+		t.Errorf("one provider's host got into the list of all: %v %v", base.AllowedHosts, got)
 	}
 }

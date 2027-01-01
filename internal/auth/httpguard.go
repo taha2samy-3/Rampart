@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"rampart/internal/domain"
@@ -61,6 +64,28 @@ func NewIdPHTTPClient(timeout time.Duration, allowlist *domain.PlatformSSRFAllow
 		return nil, lastErr
 	}
 	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: idpRedirectPolicy}
+}
+
+// PlatformIdPAllowlist is the allow list for a provider that a platform admin configured: the platform's own, and the host that the admin
+// named. A company's provider often has a private address, and the admin who writes the configuration may open it (D294). Loopback and the
+// addresses of cloud metadata stay refused, and a tenant's own provider never gets this.
+func PlatformIdPAllowlist(base *domain.PlatformSSRFAllowlist, rawURL string) *domain.PlatformSSRFAllowlist {
+	out := domain.PlatformSSRFAllowlist{}
+	if base != nil {
+		out = *base
+	}
+	if u, err := url.Parse(strings.TrimSpace(rawURL)); err == nil && u.Hostname() != "" {
+		out.AllowedHosts = append(slices.Clone(out.AllowedHosts), u.Hostname())
+	}
+	return &out
+}
+
+// idpClient is the client for what a stored provider is asked at rawURL.
+func (h *Handlers) idpClient(idpObj *domain.IdentityProvider, rawURL string) *http.Client {
+	if idpObj.TenantID == nil {
+		return NewIdPHTTPClient(10*time.Second, PlatformIdPAllowlist(h.IdPSSRFAllowlist, rawURL), false)
+	}
+	return NewIdPHTTPClient(10*time.Second, nil, false)
 }
 
 func idpRedirectPolicy(req *http.Request, via []*http.Request) error {

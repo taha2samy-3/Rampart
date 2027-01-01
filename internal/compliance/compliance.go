@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 )
 
 //go:embed data/*.json
@@ -264,13 +265,19 @@ type FamilyQuery struct {
 	Query   string `json:"query"`
 }
 
+// filterable says whether the findings grammar reads v back as the one value it is: a comma splits it, a quote is taken away, a space ends the
+// term. Such a value is left out of the link, and the link is not exact.
+func filterable(v string) bool {
+	return v != "" && !strings.ContainsAny(v, ",\"\\") && !strings.ContainsFunc(v, unicode.IsSpace)
+}
+
 func (c Control) ruleQueries() (families []FamilyQuery, exact bool) {
 	exact = c.MinSeverity == ""
 	var byFam [][]string
 	famIdx := map[string]int{}
 	var famOrder []string
 	for _, r := range c.Rules {
-		if strings.HasSuffix(r.RuleID, "*") || strings.Contains(r.RuleID, ",") {
+		if strings.HasSuffix(r.RuleID, "*") || !filterable(r.RuleID) || !filterable(r.ScannerFamily) {
 			exact = false
 			continue
 		}

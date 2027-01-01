@@ -237,3 +237,22 @@ func trapped(code []byte) []byte {
 	out[i+2] = 0x00
 	return out
 }
+
+// A module says why it could not read a record with a code. Its own words may quote the report and are not shown.
+func TestParser_WhyARecordWasNotRead(t *testing.T) {
+	for code, want := range map[string]string{
+		`"code":"missing_field",`: "the record lacks a field it must have",
+		`"code":"unsupported",`:   "the record is of a kind or version this parser does not read",
+		`"code":"s3cr3t",`:        "unreadable record reported by parser",
+		``:                        "unreadable record reported by parser",
+	} {
+		var got []domain.RecordError
+		p := guest{fd: 1, text: `{"__record_error":{` + code + `"where":"record 3","message":"s3cr3t"}}` + "\n", times: 1}.parser(t, "{}")
+		for _, err := range p.Parse(t.Context(), strings.NewReader("{}"), domain.ParseContext{RecordError: func(e domain.RecordError) { got = append(got, e) }}) {
+			t.Errorf("%s: %v", code, err)
+		}
+		if len(got) != 1 || got[0].Message != want || got[0].Where != "record 3" {
+			t.Errorf("%s: %+v", code, got)
+		}
+	}
+}

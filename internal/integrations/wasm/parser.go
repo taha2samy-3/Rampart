@@ -165,12 +165,13 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 		ctx, clock := startClock(ctx, limits.time)
 		defer clock.stop()
 
-		// Initialize wazero runtime with zero network, cached compilation, and sandboxed memory.
-		// WithCloseOnContextDone ensures even pure-CPU loops stop when the context deadline fires (H35).
+		// Initialize wazero runtime with zero network, cached compilation, and sandboxed memory. Looking at every turn of every loop makes a
+		// parser five times slower, so it is done only for a report whose first reading did not end (D285).
 		cfg := compiled.Config(wazero.NewRuntimeConfig().
-			WithCloseOnContextDone(true).
+			WithCloseOnContextDone(careful).
 			WithMemoryLimitPages(uint32(limits.memoryMB) * 16)) // one page is 64 KiB
 		rt := wazero.NewRuntimeWithConfig(ctx, cfg)
+		defer func() { _ = rt.Close(context.WithoutCancel(ctx)) }()
 
 		// Instantiate WASI snapshot preview 1
 		wasi_snapshot_preview1.MustInstantiate(ctx, rt)
@@ -212,11 +213,11 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 			defer func() { _ = outWriter.Close() }()
 			_, modErr = rt.InstantiateModule(ctx, module, modConfig)
 		}()
-		// Close the runtime before waiting for the guest goroutine to exit so cleanup never deadlocks (H35).
+		// The module has to end before its runtime is closed: closing frees the memory and the code that the module is still using. A module
+		// that is still working ends at its next call of the server, or at its next loop when it is read carefully.
 		defer func() {
 			clock.stop()
 			_ = outReader.Close()
-			_ = rt.Close(context.WithoutCancel(ctx))
 			<-ended
 		}()
 
@@ -262,7 +263,7 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 				if where == "" || len(where) > 128 {
 					where = fmt.Sprintf("wasm.stdout:line %d", lineNum)
 				}
-				if !reportErr(where, "unreadable record reported by parser") {
+				if !reportErr(where, env.RecordError.HostMessage()) {
 					return
 				}
 				continue

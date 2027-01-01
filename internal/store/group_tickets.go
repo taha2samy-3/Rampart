@@ -56,12 +56,16 @@ func (s *PostgresStore) MarkGroupTicketCalled(ctx context.Context, tenantID, gro
 	return err
 }
 
-// MarkGroupTicketCalledOnce atomically claims ticket creation for a group so concurrent workers cannot both call
-// CreateIssue (03-058).
+// groupTicketClaim is how long a pass that asked a tracker for the ticket of a group is left alone with it.
+const groupTicketClaim = 5 * time.Minute
+
+// MarkGroupTicketCalledOnce claims the ticket of a group for one attempt, so that two passes at once cannot both open it (03-058). The claim
+// ends with RetryGroupTicket, and by itself when the pass ended without a word or the tracker was down: the ticket is then tried again.
 func (s *PostgresStore) MarkGroupTicketCalledOnce(ctx context.Context, tenantID, groupID uuid.UUID, at time.Time) (bool, error) {
 	claimed := false
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE finding_group SET ticket_called_at = $3 WHERE tenant_id = $1 AND id = $2 AND ticket_called_at IS NULL`, tenantID, groupID, at)
+		tag, err := tx.Exec(ctx, `UPDATE finding_group SET ticket_called_at = $3 WHERE tenant_id = $1 AND id = $2
+			AND (ticket_called_at IS NULL OR ticket_called_at <= $4)`, tenantID, groupID, at, at.Add(-groupTicketClaim))
 		if err != nil {
 			return err
 		}
@@ -103,7 +107,7 @@ func (s *PostgresStore) RetryGroupTicket(ctx context.Context, tenantID, groupID 
 		status = "failed"
 	}
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE finding_group SET ticket_status = $3, ticket_attempts = ticket_attempts + 1,
+		_, err := tx.Exec(ctx, `UPDATE finding_group SET ticket_status = $3, ticket_attempts = ticket_attempts + 1, ticket_called_at = NULL,
 			ticket_error = $4, ticket_next_at = $5, updated_at = NOW() WHERE tenant_id = $1 AND id = $2`,
 			tenantID, groupID, status, errMsg, next)
 		return err

@@ -18,6 +18,7 @@ import (
 	"rampart/internal/auth"
 	"rampart/internal/compliance"
 	"rampart/internal/domain"
+	"rampart/internal/query/grammar"
 	"rampart/internal/store"
 	"rampart/internal/telemetry"
 )
@@ -132,17 +133,20 @@ func (a *API) handleListTaxonomies(w http.ResponseWriter, r *http.Request) {
 
 // ControlStatus is one control's reading, with what it rests on and a sentence that says why.
 type ControlStatus struct {
-	ID          string                   `json:"id"`
-	Name        string                   `json:"name"`
-	Description string                   `json:"description,omitempty"`
-	Status      string                   `json:"status"` // open | clear | not_assessed
-	Reason      string                   `json:"reason"` // the status in one sentence a reader can act on
-	Open        int                      `json:"open"`
-	Bands       map[string]int           `json:"bands"`
-	Accepted    int                      `json:"accepted"` // risk-accepted findings: approved exceptions, not counted as open
-	Query       string                   `json:"query,omitempty"`
-	QueryExact  bool                     `json:"query_exact"`
-	Queries     []compliance.FamilyQuery `json:"queries,omitempty"`
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	Description string         `json:"description,omitempty"`
+	Status      string         `json:"status"` // open | clear | not_assessed
+	Reason      string         `json:"reason"` // the status in one sentence a reader can act on
+	Open        int            `json:"open"`
+	Bands       map[string]int `json:"bands"`
+	Accepted    int            `json:"accepted"` // risk-accepted findings: approved exceptions, not counted as open
+	Query       string         `json:"query,omitempty"`
+	QueryExact  bool           `json:"query_exact"`
+	// Queries has one filter for each scanner of a control that several scanners evidence. Query is then only the first of them, so each has
+	// its own word on whether it lists all that is counted.
+	Queries      []compliance.FamilyQuery `json:"queries,omitempty"`
+	QueriesExact bool                     `json:"queries_exact,omitempty"`
 	// Overdue is how many of the open findings are past their SLA due date, and EarliestDue the soonest due date of them all:
 	// a control is out of compliance when one is overdue, and at risk while they are only open (docs/28 §13).
 	Overdue     int        `json:"overdue,omitempty"`
@@ -301,6 +305,33 @@ type controlFacts struct {
 	atts       []store.Attestation
 }
 
+// errNoLink: the findings list cannot be asked for exactly these applications.
+var errNoLink = errors.New("the filter is too long for the findings list")
+
+// scopedQuery narrows a filter to the applications that the control was counted for: one, or those of the framework (nil: all). A filter that
+// gets too long is left out. Without the applications it would list findings that the count leaves out.
+func scopedQuery(q string, app *uuid.UUID, apps []uuid.UUID) (string, error) {
+	if q == "" {
+		return "", nil
+	}
+	if app != nil {
+		q += " app:" + app.String()
+	} else if apps != nil {
+		ids := make([]string, len(apps))
+		for i, id := range apps {
+			ids[i] = id.String()
+		}
+		if len(ids) == 0 {
+			return "", errNoLink
+		}
+		q += " app:" + strings.Join(ids, ",")
+	}
+	if len(q) > grammar.MaxQueryLen {
+		return "", errNoLink
+	}
+	return q, nil
+}
+
 // readFramework says where each control stands. It asks nobody anything, so the pages and the security report (D284) read a framework alike.
 func readFramework(fw compliance.Framework, app *uuid.UUID, apps []uuid.UUID, facts *controlFacts, now time.Time) *TaxonomyStatus {
 	window := fw.Window()
@@ -359,26 +390,20 @@ func readFramework(fw compliance.Framework, app *uuid.UUID, apps []uuid.UUID, fa
 			cs.deadlines = true
 			cs.Overdue, cs.EarliestDue, cs.noDeadline = d.Overdue, d.Earliest, d.NoDeadline
 		}
+		var err error
 		cs.Query, cs.QueryExact = c.Query()
-		appSuffix := ""
-		if app != nil {
-			appSuffix = " app:" + app.String()
-		} else if len(apps) > 0 && len(apps) <= 50 {
-			ids := make([]string, len(apps))
-			for i, id := range apps {
-				ids[i] = id.String()
-			}
-			appSuffix = " app:" + strings.Join(ids, ",")
+		if cs.Query, err = scopedQuery(cs.Query, app, apps); err != nil {
+			cs.QueryExact = false
 		}
-		if cs.Query != "" {
-			cs.Query += appSuffix
-		}
-		if fqs, fqsExact := c.Queries(); len(fqs) > 1 {
-			for i := range fqs {
-				fqs[i].Query += appSuffix
+		if fqs, exact := c.Queries(); len(fqs) > 1 {
+			for _, fq := range fqs {
+				if fq.Query, err = scopedQuery(fq.Query, app, apps); err != nil {
+					exact = false
+					continue
+				}
+				cs.Queries = append(cs.Queries, fq)
 			}
-			cs.Queries = fqs
-			cs.QueryExact = fqsExact
+			cs.QueriesExact = len(cs.Queries) > 0 && exact
 		}
 		cs.Needs = c.EvidenceCategories()
 		for _, cat := range cs.Needs {

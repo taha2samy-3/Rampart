@@ -86,12 +86,19 @@ describe('compliance', () => {
         {
           ...ctl('SC-6', 'Cluster checks', 'open', bands(0, 2, 0, 0)),
           query: 'scanner:kube-bench rule:1.1.1 state:open,under_investigation,affected',
-          query_exact: true,
+          query_exact: false,
+          queries_exact: true,
           queries: [
             { scanner: 'kube-bench', query: 'scanner:kube-bench rule:1.1.1 state:open,under_investigation,affected' },
             { scanner: 'checkov', query: 'scanner:checkov rule:CKV_K8S_1 state:open,under_investigation,affected' },
           ],
           reason: '2 open findings break it.',
+        },
+        {
+          ...ctl('SC-7', 'Cluster patterns', 'open', bands(0, 1, 0, 0)),
+          query: 'scanner:kube-bench rule:1.1.1 state:open,under_investigation,affected', query_exact: false,
+          queries: [{ scanner: 'kube-bench', query: 'scanner:kube-bench rule:1.1.1 state:open,under_investigation,affected' }],
+          reason: '1 open finding breaks it.',
         },
       ] } },
     });
@@ -100,12 +107,14 @@ describe('compliance', () => {
     expect(screen.getByRole('combobox', { name: 'Framework' })).toHaveTextContent('ACME secure coding 2026.1 (your own)');
     expect(screen.getByText('Not applied')).toBeInTheDocument();
     expect(screen.getByText(/unknown category "sasst"/)).toBeInTheDocument();
-    const [, sc1, sc3, sc5, sc6] = within(table).getAllByRole('row');
+    const [, sc1, sc3, sc5, sc6, sc7] = within(table).getAllByRole('row');
     expect(within(sc1!).getByText(/2 findings are risk-accepted/)).toBeInTheDocument();
     expect(within(sc1!).getByRole('link', { name: '2 accepted exceptions' }).getAttribute('href')).toContain('state%3Arisk_accepted');
     expect(within(sc5!).getByRole('link', { name: 'See part of the findings' })).toBeInTheDocument();
     expect(within(sc6!).getByRole('link', { name: 'See kube-bench findings' }).getAttribute('href')).toContain('scanner%3Akube-bench');
     expect(within(sc6!).getByRole('link', { name: 'See checkov findings' }).getAttribute('href')).toContain('scanner%3Acheckov');
+    expect(within(sc6!).getByRole('link', { name: 'See checkov findings' })).not.toHaveAttribute('title');
+    expect(within(sc7!).getByRole('link', { name: 'See kube-bench findings' })).toHaveAttribute('title');
     expect(screen.getByRole('combobox', { name: 'As of' })).toBeInTheDocument();
     expect(await axe(table)).toHaveNoViolations();
 

@@ -70,6 +70,12 @@ func TicketTrackerSecretStorageKey(namespace, name, slot string) string {
 	return "ticket-tracker:" + namespace + ":" + name + ":" + slot
 }
 
+// LegacyTicketTrackerSecretStorageKey is where versions before schema 121 stored it, without the namespace. It is read only until the operator
+// has stored the secret under its new key, and only when one tracker of the tenant has the name (D294).
+func LegacyTicketTrackerSecretStorageKey(name, slot string) string {
+	return "ticket-tracker:" + name + ":" + slot
+}
+
 // ParseTicketTrackerSpec validates a TicketTracker spec and normalizes trackerRef.scope.
 func ParseTicketTrackerSpec(raw []byte, namespace string) (TicketTrackerSpec, error) {
 	var s TicketTrackerSpec

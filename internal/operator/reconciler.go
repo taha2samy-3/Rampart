@@ -1824,7 +1824,7 @@ func (r *TicketTrackerReconciler) Reconcile(ctx context.Context, cr *PolicyCR) (
 		status.SetCondition("Ready", "False", "InvalidSpec", err.Error())
 		return status, nil
 	}
-	if spec.CredentialsSecretRef.Name != "" || spec.WebhookSecretRef.Name != "" {
+	if spec.CredentialsSecretRef.Name != "" || spec.WebhookSecretRef.Name != "" || len(spec.Secrets) > 0 {
 		if r.secrets == nil || r.secretStore == nil {
 			status.SetCondition("Ready", "False", "SecretStoreUnavailable", "secret references cannot be synced because secret reader or encrypted secret store is not configured")
 			return status, nil
@@ -1905,9 +1905,22 @@ func (r *TicketTrackerReconciler) Finalize(ctx context.Context, cr *PolicyCR) (*
 		}
 	}
 	if r.secretStore != nil {
-		prefix := "ticket-tracker:" + cr.Metadata.Namespace + ":" + cr.Metadata.Name + ":"
-		if err := r.secretStore.DeleteSecretMaterialPrefix(ctx, tenant.ID, prefix); err != nil {
-			return status, false, err
+		keys := []string{domain.TicketTrackerSecretStorageKey(cr.Metadata.Namespace, cr.Metadata.Name, "")}
+		// What an earlier version stored under the name alone goes too: a tracker of this name that is made later must not find it (D294). Each
+		// slot by its name, because the keys of a namespace that is called like the tracker start in the same way.
+		slots := []string{"credentials", "webhook"}
+		if own, ok := cr.Spec["secrets"].(map[string]any); ok {
+			for slot := range own {
+				slots = append(slots, slot)
+			}
+		}
+		for _, slot := range slots {
+			keys = append(keys, domain.LegacyTicketTrackerSecretStorageKey(cr.Metadata.Name, slot))
+		}
+		for _, key := range keys {
+			if err := r.secretStore.DeleteSecretMaterialPrefix(ctx, tenant.ID, key); err != nil {
+				return status, false, err
+			}
 		}
 	}
 	return status, true, nil

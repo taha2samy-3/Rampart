@@ -6631,3 +6631,31 @@ Migration 119 adds two columns to `tracker_state`.
 **Limits.** It cannot see whether a `@name` calls a stranger, whether a public project is refused, or whether an account that was found is the right one. The containers test that themselves.
 
 No migration.
+
+## D294: the findings of the whole-code review, and what an upgrade to them needs (2027-01-01)
+
+**Context.** The whole code was reviewed in 43 parts (#94 to #136). #137 fixes what was found. This records what was decided on the way, and what was corrected in the fixes themselves.
+
+| Decision | Why |
+|---|---|
+| The approval of an e-mail domain is bound to what the provider trusts: issuer, client, SAML metadata. | A tenant could have a domain approved and then point the provider at another issuer. |
+| An approval from before that lets nobody in until it is given again. `rampart admin approve-domain --list` names them with what each provider trusts, and a new `rampart apply` keeps them on that list. | Nobody knows which settings were looked at then. Binding the old approval to the settings of today would approve them unseen. |
+| With the operator, an old approval in `status.domains` is taken over when the resource has not changed since it was reconciled. | The approval is then about these settings. |
+| The secrets of a `TicketTracker` are stored with its namespace. The old key is read only while the new one is missing, and only when one tracker of the tenant has the name. | Two trackers of one name shared a secret. An old key that two could own is used for neither. |
+| A provider that a platform admin configured (`auth.oidc`, `ClusterIdentityProvider`) may have a private address: the host that is configured, and `connectors.ssrfAllowlist`. A tenant's `IdentityProvider` reaches public addresses only. | The provider of a company often stands in its own network, and the admin who writes the configuration may open it. A tenant may not make the server call addresses inside the network. |
+| A parser says why it could not read a record with a `code`: `wrong_shape`, `missing_field`, `unsupported`, `incomplete`, `scan_failed`. The server shows its own sentence for it. | The words of a parser may quote the report, and a report can hold secrets. |
+| D285 stays: a report is read at full speed, and carefully only when its first reading did not end. | The careful reading is five times slower. |
+| The runtime of a parser is closed after the module has ended. | Closing it first frees the memory that the module still uses. The race detector found it. |
+| The claim on the ticket of a group ends with a failure, and by itself after 5 minutes. | It never ended, so a ticket whose first try failed was never opened. |
+| A score is not written over a finding that changed meanwhile. The page is read and scored again, up to three times. | The due dates of a changed SLA policy are computed once. A finding that was left out kept the old one. |
+| The link of a control always holds the applications that were counted. When they do not fit in 4096 bytes, there is no link. `query_exact` is about `query`, and the new `queries_exact` about `queries`. | A link without them lists findings that the count leaves out. |
+
+**Before the upgrade.**
+
+1. Run `rampart admin approve-domain --list --tenant <slug>` of the new version against the database, and approve again what it names with `--provider` and `--domain`. The version that is running ignores what is added, so nobody is locked out.
+2. A tenant's `IdentityProvider` with a private address has to become a `ClusterIdentityProvider` with `allowedTenants`.
+3. Requests to identity providers no longer go through `HTTPS_PROXY`. The server needs a direct way to them.
+
+**Limits.** The parsers do not write a `code` yet, so their errors read "unreadable record reported by parser" until they do.
+
+Migrations 120 and 121.

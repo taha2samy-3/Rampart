@@ -116,7 +116,7 @@ func (h *Handlers) samlIdPMetadata(ctx context.Context, idpObj *domain.IdentityP
 	} else {
 		client := h.MetadataClient
 		if client == nil {
-			client = NewIdPHTTPClient(10*time.Second, h.IdPSSRFAllowlist, false)
+			client = h.idpClient(idpObj, cfg.MetadataURL)
 		} else {
 			client = withIdPRedirects(client)
 		}

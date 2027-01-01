@@ -530,3 +530,46 @@ func TestApplyScanSource_ApplicationRefResolution(t *testing.T) {
 		t.Fatalf("expected ErrAmbiguousApplicationRef error, got %v", err)
 	}
 }
+
+// An approval of a version before D294 stays listed as one to give again, and lets nobody in, however often the same file is applied.
+func TestApplyDocument_AnApprovalOfAnEarlierVersion(t *testing.T) {
+	ctx := context.Background()
+	st := apply.NewMemoryConfigStore()
+	a := apply.NewApplier(st)
+	if _, err := a.ApplyDocument(ctx, []byte(`{"apiVersion":"rampart.aspm.dev/v1alpha1","kind":"Tenant","metadata":{"name":"acme"},"spec":{"displayName":"Acme","namespaces":["acme-ns"]}}`)); err != nil {
+		t.Fatal(err)
+	}
+	tn, _ := st.GetTenantBySlug(ctx, "acme")
+	doc := func(issuer string) []byte {
+		return []byte(`{"apiVersion":"rampart.aspm.dev/v1alpha1","kind":"IdentityProvider","metadata":{"name":"okta","namespace":"acme-ns"},"spec":{"type":"oidc",` +
+			`"login":{"emailDomains":["acme.org"]},"oidc":{"issuer":"` + issuer + `","clientId":"id1"}}}`)
+	}
+	read := func() *domain.IdentityProvider {
+		t.Helper()
+		idp, err := st.GetIdentityProvider(ctx, &tn.ID, "okta")
+		if err != nil || idp == nil {
+			t.Fatal(err)
+		}
+		return idp
+	}
+	if _, err := a.ApplyDocument(ctx, doc("https://one.example")); err != nil {
+		t.Fatal(err)
+	}
+	idp := read()
+	idp.Status.Domains = []domain.DomainClaimStatus{{Domain: "acme.org", Approved: true}}
+	_ = st.SaveIdentityProvider(ctx, &tn.ID, *idp)
+	for range 2 {
+		if _, err := a.ApplyDocument(ctx, doc("https://one.example")); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(); got.IsDomainApproved("acme.org") || len(got.NeedsReapproval()) != 1 {
+			t.Fatalf("%+v", got.Status.Domains)
+		}
+	}
+	if _, err := a.ApplyDocument(ctx, doc("https://two.example")); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got.IsDomainApproved("acme.org") || len(got.NeedsReapproval()) != 0 {
+		t.Errorf("another issuer: %+v", got.Status.Domains)
+	}
+}

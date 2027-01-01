@@ -73,7 +73,8 @@ type HandlerDeps struct {
 	MetadataClient *http.Client
 	// IdPHTTPClient overrides outbound HTTP for OIDC IdP clients (tests/private deployments); nil uses SSRF-guarded NewIdPHTTPClient.
 	IdPHTTPClient *http.Client
-	// IdPSSRFAllowlist permits platform-approved private/on-prem IdP destinations (never metadata/link-local/unspecified).
+	// IdPSSRFAllowlist permits platform-approved private/on-prem destinations (never metadata/link-local/unspecified) to the providers that a
+	// platform admin wrote (ClusterIdentityProvider). A tenant's own provider reaches public addresses only.
 	IdPSSRFAllowlist *domain.PlatformSSRFAllowlist
 	// OpenIdPSecrets opens the secrets the operator sealed for an identity provider (D198). Without it, a provider
 	// with sealed secrets cannot be used.
@@ -147,7 +148,7 @@ func (h *Handlers) getOrInitOIDCClient(idpObj *domain.IdentityProvider, redirect
 		groupsClaim := idpObj.Spec.OIDC.Claims.Groups
 		oidcHTTP := h.IdPHTTPClient
 		if oidcHTTP == nil {
-			oidcHTTP = NewIdPHTTPClient(10*time.Second, h.IdPSSRFAllowlist, false)
+			oidcHTTP = h.idpClient(idpObj, idpObj.Spec.OIDC.Issuer)
 		}
 		newClient := NewOIDCClient(OIDCConfig{
 			Issuer:               idpObj.Spec.OIDC.Issuer,

@@ -12199,6 +12199,9 @@
               "$ref": "#/components/schemas/FamilyQuery"
             },
             "type": "array"
+          },
+          "queries_exact": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -14766,6 +14769,9 @@
             "type": "string"
           },
           "where": {
+            "type": "string"
+          },
+          "code": {
             "type": "string"
           }
         },

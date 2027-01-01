@@ -71,6 +71,35 @@ type ParseContext struct {
 type RecordError struct {
 	Where   string `json:"where"`
 	Message string `json:"message"`
+	// Code is why, as one of the RecordError codes. A parser module is not trusted with the text a person reads, so the server shows the
+	// sentence it has for the code (HostMessage).
+	Code string `json:"code,omitempty"`
+}
+
+// The codes of a RecordError. An unknown one reads as no code.
+const (
+	RecordWrongShape   = "wrong_shape"   // the record is not built as this tool writes it
+	RecordMissingField = "missing_field" // something the record cannot do without is not there
+	RecordUnsupported  = "unsupported"   // the record is of a kind or version that the parser does not read
+	RecordIncomplete   = "incomplete"    // the report says that results are missing from it
+	RecordScanFailed   = "scan_failed"   // the scanner says that it could not check this
+)
+
+var recordMessages = map[string]string{
+	RecordWrongShape:   "the record does not have the shape this tool writes",
+	RecordMissingField: "the record lacks a field it must have",
+	RecordUnsupported:  "the record is of a kind or version this parser does not read",
+	RecordIncomplete:   "the report does not hold all results",
+	RecordScanFailed:   "the scanner could not check this",
+}
+
+// HostMessage is what a person is told about a record that a parser module could not read: the server's own sentence for its code. What the
+// module wrote is never part of it, since it may quote the report, and a report can hold secrets.
+func (e RecordError) HostMessage() string {
+	if m, ok := recordMessages[e.Code]; ok {
+		return m
+	}
+	return "unreadable record reported by parser"
 }
 
 func (e *RecordError) Error() string {

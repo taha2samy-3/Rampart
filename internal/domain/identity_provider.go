@@ -257,6 +257,21 @@ func (idp *IdentityProvider) TrustFingerprint() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// NeedsReapproval are the domains that a platform admin approved before approvals were bound to the provider's trust settings (D294). Nobody
+// knows which settings they looked at then, so nobody of these domains signs in until the approval is given again.
+func (idp *IdentityProvider) NeedsReapproval() []string {
+	if idp.TenantID == nil {
+		return nil
+	}
+	var out []string
+	for _, d := range idp.Status.Domains {
+		if d.Approved && d.TrustFingerprint == "" {
+			out = append(out, normalDomain(d.Domain))
+		}
+	}
+	return out
+}
+
 // IsTenantAllowed checks if a tenant slug is permitted by a ClusterIdentityProvider (docs/16 D27).
 // An empty AllowedTenants list allows all tenants.
 func (idp *IdentityProvider) IsTenantAllowed(tenantSlug string) bool {

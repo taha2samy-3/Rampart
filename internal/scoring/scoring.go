@@ -408,8 +408,9 @@ func (s *Scorer) RecomputeSLA(ctx context.Context, tenantID uuid.UUID) (int, err
 
 func (s *Scorer) rescoreAll(ctx context.Context, tenantID uuid.UUID, list func(ctx context.Context, tenantID, after uuid.UUID, limit int) ([]*domain.Finding, error)) (int, error) {
 	changed := 0
-	after := uuid.Nil
+	after, again := uuid.Nil, 0
 	for {
+		from := after
 		page, err := list(ctx, tenantID, after, 500)
 		if err != nil {
 			return changed, err
@@ -439,21 +440,18 @@ func (s *Scorer) rescoreAll(ctx context.Context, tenantID uuid.UUID, list func(c
 			}
 		}
 		if len(dirty) > 0 {
-			if vs, ok := s.store.(interface {
-				UpdateFindingRiskVersioned(ctx context.Context, tenantID uuid.UUID, fs []*domain.Finding, expected map[uuid.UUID]int) error
-			}); ok {
-				expected := make(map[uuid.UUID]int, len(dirty))
-				for _, f := range dirty {
-					expected[f.ID] = before[f.ID].Version
-				}
-				if err := vs.UpdateFindingRiskVersioned(ctx, tenantID, dirty, expected); err != nil {
-					return changed, err
-				}
-			} else if err := s.store.UpdateFindingRisk(ctx, tenantID, dirty); err != nil {
+			err := s.store.UpdateFindingRisk(ctx, tenantID, dirty)
+			if errors.Is(err, domain.ErrStaleFindings) && again < 3 {
+				again++ // somebody changed one of them meanwhile: the page is read and scored again, and what is stored already is no change
+				after = from
+				continue
+			}
+			if err != nil {
 				return changed, err
 			}
 			changed += len(dirty)
 		}
+		again = 0
 	}
 }
 

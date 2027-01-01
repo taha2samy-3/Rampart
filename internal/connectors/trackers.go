@@ -248,6 +248,9 @@ func (r *DefaultTrackerResolver) resolveTicketTracker(ctx context.Context, tenan
 			return fmt.Errorf("ticketTracker %q: no secret resolver for secret %q", tt.Name, slot)
 		}
 		b, serr := r.secretResolver.GetSecretMaterial(ctx, tenantID, domain.TicketTrackerSecretStorageKey(tt.Namespace, tt.Name, slot))
+		if (serr != nil || len(b) == 0) && r.onlyOneNamed(ctx, tenantID, tt.Name) {
+			b, serr = r.secretResolver.GetSecretMaterial(ctx, tenantID, domain.LegacyTicketTrackerSecretStorageKey(tt.Name, slot))
+		}
 		if serr != nil || len(b) == 0 {
 			return fmt.Errorf("ticketTracker %q: secret %q (%s) could not be read", tt.Name, slot, ref.Name)
 		}
@@ -266,6 +269,23 @@ func (r *DefaultTrackerResolver) resolveTicketTracker(ctx context.Context, tenan
 		}
 	}
 	return r.dialExternalTracker(ctx, tenantID, slug, "ticketTracker", tt.Name, cfg, secrets, tt.Status.AcceptedFields, tt.Spec.Ticketing, tt.Spec.Mappings)
+}
+
+// onlyOneNamed says whether no other TicketTracker of the tenant has this name. Only then does a secret that was stored without the namespace
+// belong to it for certain.
+func (r *DefaultTrackerResolver) onlyOneNamed(ctx context.Context, tenantID uuid.UUID, name string) bool {
+	tts, ok := r.store.(domain.TicketTrackerStore)
+	if !ok {
+		return false
+	}
+	list, err := tts.ListTicketTrackers(ctx, tenantID)
+	n := 0
+	for _, tt := range list {
+		if tt.Name == name {
+			n++
+		}
+	}
+	return err == nil && n == 1
 }
 
 func (r *DefaultTrackerResolver) resolveExternalTracker(ctx context.Context, tenantID uuid.UUID, slug string, conn domain.Connector) (Tracker, error) {

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -1242,6 +1243,38 @@ func runAdmin(args []string, stdin io.Reader) error {
 	return nil
 }
 
+// writeDomainApprovals lists the domains that tenants' own providers claim, with what is trusted to sign their people in. An approval from
+// before D294 has to be given again, by somebody who has looked at that.
+func writeDomainApprovals(w io.Writer, idps []domain.IdentityProvider) error {
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintln(tw, "PROVIDER\tDOMAIN\tSTATE\tTRUSTS")
+	for _, idp := range idps {
+		if idp.TenantID == nil {
+			continue // a platform admin wrote it: its domains need no approval
+		}
+		trusts := ""
+		switch {
+		case idp.Spec.OIDC != nil:
+			trusts = idp.Spec.OIDC.Issuer + " (client " + idp.Spec.OIDC.ClientID + ")"
+		case idp.Spec.SAML != nil && idp.Spec.SAML.MetadataURL != "":
+			trusts = idp.Spec.SAML.MetadataURL
+		case idp.Spec.SAML != nil:
+			trusts = "SAML metadata in the resource"
+		}
+		again := idp.NeedsReapproval()
+		for _, d := range idp.Spec.Login.EmailDomains {
+			state := "waits for approval"
+			if idp.IsDomainApproved(d) {
+				state = "approved"
+			} else if slices.ContainsFunc(again, func(a string) bool { return strings.EqualFold(a, strings.TrimPrefix(strings.TrimSpace(d), "@")) }) {
+				state = "approve again: it was approved by an earlier version"
+			}
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", idp.Name, d, state, trusts)
+		}
+	}
+	return tw.Flush()
+}
+
 // runApproveDomain implements `rampart admin approve-domain`: a platform admin approves an email domain that a tenant's
 // IdentityProvider claims in login.emailDomains (D27, D227). It is for an installation whose configuration comes from
 // `rampart apply`; with the operator, the approval is in the resource's status, which the operator reads.
@@ -1250,11 +1283,12 @@ func runApproveDomain(args []string) error {
 	tenantSlug := fs.String("tenant", "default", "tenant slug")
 	provider := fs.String("provider", "", "name of the tenant's IdentityProvider")
 	name := fs.String("domain", "", "domain to approve, as login.emailDomains lists it")
+	list := fs.Bool("list", false, "list the domains of the tenant's own providers and whether each is approved, and change nothing")
 	dbURL := fs.String("db-system-url", "", "PostgreSQL URL of rampart_system (default: $RAMPART_DATABASE_SYSTEM_URL)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *provider == "" || *name == "" {
+	if !*list && (*provider == "" || *name == "") {
 		return errors.New("admin approve-domain: --provider and --domain are required")
 	}
 	conn := firstNonEmptyCLI(*dbURL, os.Getenv("RAMPART_DATABASE_SYSTEM_URL"))
@@ -1271,6 +1305,13 @@ func runApproveDomain(args []string) error {
 	tenant, err := st.GetTenantBySlug(ctx, *tenantSlug)
 	if err != nil || tenant == nil {
 		return fmt.Errorf("admin approve-domain: tenant %q not found", *tenantSlug)
+	}
+	if *list {
+		idps, err := st.ListIdentityProviders(ctx, &tenant.ID)
+		if err != nil {
+			return fmt.Errorf("admin approve-domain: %w", err)
+		}
+		return writeDomainApprovals(os.Stdout, idps)
 	}
 	idp, err := st.GetIdentityProvider(ctx, &tenant.ID, *provider)
 	switch {

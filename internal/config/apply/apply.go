@@ -677,7 +677,9 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 		if existing != nil && existing.TrustFingerprint() == currentFP {
 			for _, d := range existing.Status.Domains {
 				clean := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d.Domain), "@"))
-				if d.Approved && d.TrustFingerprint == currentFP {
+				// One from before approvals had a fingerprint is kept as it is: it lets nobody in, and `rampart admin approve-domain --list`
+				// still names it as one to confirm (D294).
+				if d.Approved && (d.TrustFingerprint == currentFP || d.TrustFingerprint == "") {
 					existingApproved[clean] = d
 				}
 			}

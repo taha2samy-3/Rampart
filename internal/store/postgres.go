@@ -2720,20 +2720,37 @@ func (s *PostgresStore) ListFindingsForRescore(ctx context.Context, tenantID, af
 	return out, err
 }
 
-// UpdateFindingRisk stores the scoring fields of findings, and nothing else (no version bump: a re-score is not a decision).
+// UpdateFindingRisk stores the scoring fields of findings, and nothing else (no version bump: a re-score is not a decision). A finding that
+// somebody changed since it was read is left as it is, and domain.ErrStaleFindings says so after the others are stored.
 func (s *PostgresStore) UpdateFindingRisk(ctx context.Context, tenantID uuid.UUID, fs []*domain.Finding) error {
 	if len(fs) == 0 {
 		return nil
 	}
-	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+	stale := 0
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		batch := &pgx.Batch{}
 		for _, f := range fs {
 			batch.Queue(`UPDATE finding SET risk_score = $3, risk_band = $4, kev = $5, epss_bucket = $6, sla_start = $7,
 				sla_warned_at = CASE WHEN sla_due_date IS DISTINCT FROM $8 THEN NULL ELSE sla_warned_at END, sla_due_date = $8, decision = $9
 				WHERE tenant_id = $1 AND id = $2 AND version = $10`, tenantID, f.ID, f.RiskScore, riskBand(f), f.KEV, nonEmpty(f.EPSSBucket), f.SLAStart, f.SLADue, nonEmpty(f.Decision), f.Version)
 		}
-		return sendBatch(ctx, tx, batch, "update finding risk")
+		br := tx.SendBatch(ctx, batch)
+		for range batch.Len() {
+			tag, err := br.Exec()
+			if err != nil {
+				_ = br.Close()
+				return fmt.Errorf("store: update finding risk: %w", err)
+			}
+			if tag.RowsAffected() == 0 {
+				stale++
+			}
+		}
+		return br.Close()
 	})
+	if err == nil && stale > 0 {
+		err = fmt.Errorf("%w: %d of %d", domain.ErrStaleFindings, stale, len(fs))
+	}
+	return err
 }
 
 // MarkSLABreaches marks active, unpaused findings whose due date has passed.
