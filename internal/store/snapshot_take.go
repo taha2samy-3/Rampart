@@ -96,14 +96,14 @@ func (s *PostgresStore) componentCounts(ctx context.Context, tenantID uuid.UUID,
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			WITH latest AS (
-				SELECT DISTINCT ON (asset_id, track) id, asset_id, track FROM sbom WHERE tenant_id = $1 ORDER BY asset_id, track, created_at DESC
+				SELECT DISTINCT ON (asset_id, track) id, asset_id, track FROM sbom WHERE tenant_id = $1 ORDER BY asset_id, track, created_at DESC, id DESC
 			), vulnerable AS (
 				SELECT DISTINCT o.asset_id, o.track, o.location->'package'->>'purl_base' AS purl_base
 				FROM occurrence o JOIN finding f ON f.id = o.finding_id AND f.tenant_id = o.tenant_id
 				WHERE o.tenant_id = $1 AND o.location ? 'package' AND f.state IN `+activeStates+` AND f.detection = 'present'
 				  AND f.category NOT IN `+notVulnerabilities+`
 			)
-			SELECT a.application_id, COALESCE(pl.ecosystem, ''), CASE WHEN pl.latest_version > '' THEN c.version ELSE '' END,
+			SELECT a.application_id, COALESCE(pl.ecosystem, ''), c.version,
 			       COALESCE(pl.latest_version, ''), COALESCE(pl.latest_commit, ''),
 			       COALESCE(pv.resolved_tag, ''), COALESCE(pv.compare_status, ''),
 			       COALESCE(c.licenses, '{}'), count(*), count(*) FILTER (WHERE c.direct),

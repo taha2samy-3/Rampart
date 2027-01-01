@@ -176,9 +176,19 @@ func TestNuGet_ServiceIndexLeadsToTheFlatContainer(t *testing.T) {
 }
 
 func TestCredentials_BasicBearerOrNone(t *testing.T) {
-	srv := newFake(t, map[string]route{"/api/v1/versions/rake/latest.json": {body: `{"version":"1.0"}`}})
+	var mu sync.Mutex
+	var auths []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auths = append(auths, r.Header.Get("Authorization"))
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"version":"1.0"}`))
+	}))
+	defer srv.Close()
 	p := Package{Ecosystem: "rubygems", Name: "rake"}
-	for _, c := range []struct {
+	res := NewResolver()
+	res.HTTP = srv.Client()
+	for i, c := range []struct {
 		reg  Registry
 		want string
 	}{
@@ -186,13 +196,15 @@ func TestCredentials_BasicBearerOrNone(t *testing.T) {
 		{Registry{Key: "token", Ecosystem: "rubygems", URL: srv.URL, Token: "tok"}, "Bearer tok"},
 		{Registry{Key: "none", Ecosystem: "rubygems", URL: srv.URL}, ""},
 	} {
-		before := len(srv.asked())
-		if _, err := resolve(t, []Registry{c.reg}, p); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, err := res.Resolve(ctx, []Registry{c.reg}, p)
+		cancel()
+		if err != nil {
 			t.Fatal(err)
 		}
-		srv.mu.Lock()
-		got := srv.auth[before]
-		srv.mu.Unlock()
+		mu.Lock()
+		got := auths[i]
+		mu.Unlock()
 		if got != c.want {
 			t.Errorf("%s: Authorization %q, want %q", c.reg.Key, got, c.want)
 		}

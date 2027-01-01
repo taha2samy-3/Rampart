@@ -45,9 +45,10 @@ func (d *DecryptingSecretResolver) GetSecretMaterial(ctx context.Context, tenant
 	}
 	if d.Cipher != nil && len(raw) > 0 {
 		decrypted, err := d.Cipher.Decrypt(tenantID, key, raw)
-		if err == nil {
-			return decrypted, nil
+		if err != nil {
+			return nil, fmt.Errorf("decrypt secret %q: %w", key, err)
 		}
+		return decrypted, nil
 	}
 	return raw, nil
 }
@@ -215,7 +216,9 @@ func (r *NotificationRouter) route(ctx context.Context, tenantID uuid.UUID, msg 
 		if r.queue != nil {
 			if IsNotifier(conn) {
 				if err := r.enqueue(ctx, tenantID, conn.Name, msg); err != nil {
+					mu.Lock()
 					errs = append(errs, err)
+					mu.Unlock()
 				}
 			}
 			continue
@@ -223,7 +226,9 @@ func (r *NotificationRouter) route(ctx context.Context, tenantID uuid.UUID, msg 
 
 		notifier, err := r.buildNotifier(ctx, tenantID, conn)
 		if err != nil {
+			mu.Lock()
 			errs = append(errs, fmt.Errorf("connector %q build error: %w", conn.Name, err))
+			mu.Unlock()
 			continue
 		}
 		if notifier == nil {
@@ -232,7 +237,9 @@ func (r *NotificationRouter) route(ctx context.Context, tenantID uuid.UUID, msg 
 
 		mine := msg
 		if err := r.attach(ctx, tenantID, &mine, conn); err != nil {
+			mu.Lock()
 			errs = append(errs, fmt.Errorf("connector %q: %w", conn.Name, err))
+			mu.Unlock()
 			continue
 		}
 

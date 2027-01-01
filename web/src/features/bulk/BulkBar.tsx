@@ -51,6 +51,7 @@ export function BulkBar({
   const trackers = useQuery({ queryKey: qk.tickets.trackers(), queryFn: ({ signal }) => listTicketTrackers(signal), enabled: canTriage, retry: false });
   const tracker = trackers.data?.states.find((s) => s.active);
   const connection = tracker?.connector;
+  const emptyFilter = all && !q.trim();
   const count = all ? (total ?? ids.length) : ids.length;
   return (
     <div role="region" aria-label={t('bulk.action')} className="flex flex-wrap items-center gap-2 border-t border-rule bg-chrome px-3 py-2 text-15">
@@ -62,8 +63,16 @@ export function BulkBar({
       )}
       <span className="flex-1" />
       {canCampaign && <Button onClick={() => setStarting(true)}>{t('campaign.startOne')}</Button>}
-      {canTriage && connection && <Button onClick={() => setAsking(true)}>{t('ticketing.ask.action')}</Button>}
-      {canTriage && connection && tracker?.can_find && <Button onClick={() => setLinking(true)}>{t('ticketing.link.action')}</Button>}
+      {canTriage && connection && (
+        <Button onClick={() => setAsking(true)} disabled={emptyFilter} title={emptyFilter ? 'Add a filter before requesting tickets for all matching findings' : undefined}>
+          {t('ticketing.ask.action')}
+        </Button>
+      )}
+      {canTriage && connection && tracker?.can_find && (
+        <Button onClick={() => setLinking(true)} disabled={emptyFilter} title={emptyFilter ? 'Add a filter before linking a ticket to all matching findings' : undefined}>
+          {t('ticketing.link.action')}
+        </Button>
+      )}
       {canTriage && <Button variant="primary" onClick={() => setOpen(true)}>{t('bulk.action')}</Button>}
       <Button onClick={onClear}>{t('bulk.clear')}</Button>
       <Dialog open={starting} onOpenChange={setStarting}>
@@ -133,7 +142,7 @@ function BulkForm({ target, onDone }: { target: { ids: string[] } | { q: string 
   if (splitTags(addTags).length) patch.addTags = splitTags(addTags);
   if (splitTags(removeTags).length) patch.removeTags = splitTags(removeTags);
   if (note.trim()) patch.note = note.trim();
-  const changed = Object.keys(patch).some((k) => k !== 'note' && k !== 'justification');
+  const changed = Object.keys(patch).some((k) => k !== 'justification');
 
   const mutation = useMutation({
     mutationFn: () => bulkTriage({ ...target, patch }),

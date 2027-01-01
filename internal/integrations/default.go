@@ -31,35 +31,39 @@ var (
 
 // defaultParserAdapter wraps a parser contract with lazy runtime loading and declarative detection.
 type defaultParserAdapter struct {
-	name     string
-	raw      []byte
-	runtime  string
-	desc     Descriptor
-	detect   domain.DetectSpec
-	parser   ParserContract
-	loadErr  error // why the runtime could not be built: a missing module, a spec the runtime refuses
-	loadOnce sync.Once
+	name    string
+	raw     []byte
+	runtime string
+	desc    Descriptor
+	detect  domain.DetectSpec
+	mu      sync.Mutex
+	parser  ParserContract
+	loadErr error // last error when building the runtime; retried on the next Parse
 }
 
-func (a *defaultParserAdapter) getParser() ParserContract {
-	a.loadOnce.Do(func() {
-		var p ParserContract
-		var err error
-		switch {
-		case a.runtime == "lua" && LuaParserLoader != nil:
-			p, err = LuaParserLoader(a.name, a.raw)
-		case a.runtime == "wasm" && WasmParserLoader != nil:
-			p, err = WasmParserLoader(a.name, a.raw)
-		default:
-			err = fmt.Errorf("no %s runtime is linked into this process", a.runtime)
-		}
-		if err != nil {
-			a.loadErr = err
-			return
-		}
-		a.parser = p
-	})
-	return a.parser
+func (a *defaultParserAdapter) getParser() (ParserContract, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.parser != nil {
+		return a.parser, nil
+	}
+	var p ParserContract
+	var err error
+	switch {
+	case a.runtime == "lua" && LuaParserLoader != nil:
+		p, err = LuaParserLoader(a.name, a.raw)
+	case a.runtime == "wasm" && WasmParserLoader != nil:
+		p, err = WasmParserLoader(a.name, a.raw)
+	default:
+		err = fmt.Errorf("no %s runtime is linked into this process", a.runtime)
+	}
+	if err != nil {
+		a.loadErr = err
+		return nil, err
+	}
+	a.parser = p
+	a.loadErr = nil
+	return p, nil
 }
 
 func (a *defaultParserAdapter) Descriptor() Descriptor {
@@ -71,12 +75,12 @@ func (a *defaultParserAdapter) Detect(head []byte, filename string, contentType 
 }
 
 func (a *defaultParserAdapter) Parse(ctx context.Context, r io.Reader, pc domain.ParseContext) iter.Seq2[domain.RawFinding, error] {
-	p := a.getParser()
+	p, err := a.getParser()
 	if p != nil {
 		return p.Parse(ctx, r, pc)
 	}
 	return func(yield func(domain.RawFinding, error) bool) {
-		yield(domain.RawFinding{}, fmt.Errorf("runtime not loaded for %s: %w", a.desc.ID, a.loadErr))
+		yield(domain.RawFinding{}, fmt.Errorf("runtime not loaded for %s: %w", a.desc.ID, err))
 	}
 }
 

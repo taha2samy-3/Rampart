@@ -293,8 +293,12 @@ func (m *MemoryStore) LastRunByParser(_ context.Context, tenantID uuid.UUID) (ma
 			cur = domain.ParserLastRun{RunID: r.ID, Status: r.Status, Error: r.Error, At: r.CreatedAt, LastSuccess: ok}
 		}
 		if r.Status == domain.RunCompleted || r.Status == domain.RunCompletedWithErrors {
-			if cur.LastSuccess == nil || r.CreatedAt.After(*cur.LastSuccess) {
-				t := r.CreatedAt
+			done := r.CreatedAt
+			if r.FinishedAt != nil {
+				done = *r.FinishedAt
+			}
+			if cur.LastSuccess == nil || done.After(*cur.LastSuccess) {
+				t := done
 				cur.LastSuccess = &t
 			}
 		}

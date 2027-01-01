@@ -55,6 +55,41 @@ func (s *Service) reread(ctx context.Context, st store.Store, ra *domain.RiskAcc
 	return nil
 }
 
+func (s *Service) loadExceptionForApproval(ctx context.Context, st store.Store, tenantID uuid.UUID, ra *domain.RiskAcceptance) (*exception.Exception, error) {
+	if ra.ExceptionRef == "" {
+		return nil, nil
+	}
+	es, ok := st.(ExceptionStore)
+	if !ok {
+		return nil, nil
+	}
+	objs, err := es.ListPoliciesByKind(ctx, tenantID, exception.Kind)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range objs {
+		if !o.InForce {
+			continue
+		}
+		if exception.Ref(o.Namespace, o.Name) == ra.ExceptionRef {
+			return exception.Parse(o.Spec)
+		}
+	}
+	return nil, nil
+}
+
+func exceptionMatchesFinding(raw any, apps func(uuid.UUID) (risk.AppInput, error), f *domain.Finding, now time.Time) (bool, error) {
+	exc, ok := raw.(*exception.Exception)
+	if !ok || exc == nil {
+		return true, nil
+	}
+	app, err := apps(f.ApplicationID)
+	if err != nil {
+		return false, err
+	}
+	return exc.Covers(f, app, now)
+}
+
 // approvedException takes out of an exception the findings that approving it could not accept, so that they are not taken for
 // ones a person moved on, and asks for the findings that came since it was asked for.
 func (s *Service) approvedException(ctx context.Context, st store.Store, ra *domain.RiskAcceptance, skipped []Skipped) error {
@@ -63,11 +98,19 @@ func (s *Service) approvedException(ctx context.Context, st store.Store, ra *dom
 		return nil
 	}
 	var ids []uuid.UUID
+	drop := make(map[uuid.UUID]struct{}, len(skipped))
 	for _, sk := range skipped {
 		ids = append(ids, sk.FindingID)
+		drop[sk.FindingID] = struct{}{}
 	}
 	if err := es.UnlinkFindings(ctx, ra.TenantID, ra.ID, ids); err != nil {
 		return err
+	}
+	if len(drop) > 0 {
+		ra.FindingIDs = slices.DeleteFunc(ra.FindingIDs, func(id uuid.UUID) bool {
+			_, gone := drop[id]
+			return gone
+		})
 	}
 	return es.CheckExceptionNow(ctx, ra.TenantID, ra.ID)
 }

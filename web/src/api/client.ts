@@ -39,13 +39,19 @@ export async function problemFromResponse(res: Response): Promise<Problem> {
     body = null;
   }
   const fallbackTitle = res.statusText || `Request failed with status ${res.status}`;
+  const errors = Array.isArray(body?.errors)
+    ? body.errors.filter(
+        (e): e is { field: string; message: string } =>
+          !!e && typeof e === 'object' && typeof e.field === 'string' && typeof e.message === 'string',
+      )
+    : undefined;
   return {
     type: body?.type ?? PROBLEM_BASE + 'internal',
     title: body?.title ?? fallbackTitle,
     status: typeof body?.status === 'number' ? body.status : res.status,
     detail: body?.detail,
     request_id: body?.request_id ?? res.headers.get('X-Request-Id') ?? undefined,
-    errors: body?.errors,
+    errors: errors && errors.length > 0 ? errors : undefined,
   };
 }
 

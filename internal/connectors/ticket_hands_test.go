@@ -75,7 +75,7 @@ func TestFindingATicketThatIsThere(t *testing.T) {
 		"found without a key":        {find: finds(&trackerv1.FindTicketResponse{Found: true}), poll: open, err: domain.ErrTicketNotFound},
 		"a key too long to keep":     {find: finds(&trackerv1.FindTicketResponse{Found: true, TicketId: strings.Repeat("x", domain.MaxMappingValue+1)}), poll: open, err: domain.ErrTicketNotFound},
 		"gone between the two calls": {find: there, poll: shows(&trackerv1.PolledTicketState{Missing: true}), err: domain.ErrTicketNotFound},
-		"the platform said no":       {find: finds(&trackerv1.FindTicketResponse{Error: &trackerv1.TrackerCallError{HttpStatus: 401, Message: "bad token"}}), poll: open, says: "bad token"},
+		"the platform said no":       {find: finds(&trackerv1.FindTicketResponse{Error: &trackerv1.TrackerCallError{HttpStatus: 401, Message: "bad token"}}), poll: open, says: "HTTP 401"},
 
 		"nobody can say whether it is open": {find: there, poll: noPoll, err: domain.ErrTrackerCannot},
 

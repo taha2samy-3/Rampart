@@ -25,7 +25,7 @@ SPEC = {
 
 def crd(versions, kind="Thing"):
     return {"t": {"spec": {"names": {"kind": kind}, "versions": [
-        {"name": n, "served": True, "schema": {"openAPIV3Schema": {"properties": {"spec": s}}}} for n, s in versions.items()]}}}
+        {"name": n, "served": True, "schema": {"openAPIV3Schema": {"type": "object", "properties": {"spec": s}}}} for n, s in versions.items()]}}}
 
 
 def changed(edit):
@@ -53,11 +53,55 @@ class Compat(unittest.TestCase):
             "the pattern changed": lambda s: p(s)["name"].update(pattern="^b"),
             "a new rule: self.a > 0": lambda s: s["x-kubernetes-validations"].append({"rule": "self.a > 0"}),
             "are dropped": lambda s: p(s)["free"].pop("x-kubernetes-preserve-unknown-fields"),
+            "additionalProperties now restricts previously unconstrained values": lambda s: p(s)["free"].update(additionalProperties={"type": "string"}),
+            "additionalProperties is now false": lambda s: p(s)["free"].update(additionalProperties=False),
+            "format was not set and is uri": lambda s: p(s)["name"].update(format="uri"),
+            "uniqueItems is now true": lambda s: p(s)["list"].update(uniqueItems=True),
+            "exclusiveMinimum was not set and is 0": lambda s: p(s)["size"].update(exclusiveMinimum=0),
+            "exclusiveMaximum was not set and is 10": lambda s: p(s)["size"].update(exclusiveMaximum=10),
+            "allOf adds or changes a constraint": lambda s: p(s)["name"].update(allOf=[{"minLength": 2}]),
+            "oneOf adds or changes a constraint": lambda s: p(s)["name"].update(oneOf=[{"pattern": "^a"}]),
+            "anyOf adds or narrows a constraint": lambda s: p(s)["name"].update(anyOf=[{"minLength": 2}]),
+            "not adds or changes a constraint": lambda s: p(s)["name"].update({"not": {"enum": ["admin"]}}),
         }.items():
             with self.subTest(says):
                 out = self.found(edit)
                 self.assertEqual(len(out), 1, out)
                 self.assertIn(says, out[0])
+
+    def test_nullable_and_root_rules(self):
+        old_null = copy.deepcopy(SPEC)
+        old_null["properties"]["name"]["nullable"] = True
+        new_null = copy.deepcopy(old_null)
+        new_null["properties"]["name"].pop("nullable")
+        out = compat.check(crd({"v1beta1": old_null}), crd({"v1beta1": new_null}), False)
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("nullable was true", out[0])
+
+        old_root = crd({"v1beta1": SPEC})
+        new_root = crd({"v1beta1": SPEC})
+        new_root["t"]["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["x-kubernetes-validations"] = [
+            {"rule": "has(self.spec.name)"}
+        ]
+        out = compat.check(old_root, new_root, False)
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("a new rule: has(self.spec.name)", out[0])
+
+        # Status changes remain excluded.
+        new_status = crd({"v1beta1": SPEC})
+        new_status["t"]["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["status"] = {
+            "type": "object", "required": ["phase"]
+        }
+        self.assertEqual(compat.check(old_root, new_status, False), [])
+
+        # additionalProperties: true -> false is caught.
+        old_map = copy.deepcopy(SPEC)
+        old_map["properties"]["m"] = {"type": "object", "additionalProperties": True}
+        new_map = copy.deepcopy(old_map)
+        new_map["properties"]["m"]["additionalProperties"] = False
+        out = compat.check(crd({"v1beta1": old_map}), crd({"v1beta1": new_map}), False)
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("additionalProperties is now false", out[0])
 
     def test_what_adds_is_let_through(self):
         p = lambda s: s["properties"]

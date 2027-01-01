@@ -45,20 +45,40 @@ export function PackageCheck({ appId }: { appId: string }) {
   // Only the built-in matcher reads the database of the feeds; an external analyzer has its own.
   const osv = analyzers.length === 0 || analyzers.some((a) => a.kind === 'sbom') ? feeds.find((f) => f.name === 'osv') : undefined;
   const loaded = Boolean(osv?.last_sync);
-  const left = state === 'done' ? (packages.data?.rows ?? []).filter((p) => p.not_compared) : [];
+  const packagesReady = state === 'done' && packages.isSuccess;
+  const packagesTruncated = Boolean(packagesReady && packages.data.truncated);
+  const left = packagesReady ? packages.data.rows.filter((p) => p.not_compared) : [];
+  const summaryText = (() => {
+    if (state !== 'done') return t(`check.${state}`);
+    const foundSuffix = found === undefined ? '' : ` ${t('check.found', { count: found })}`;
+    if (packages.isPending) return `Checking package comparison coverage…${foundSuffix}`;
+    if (packages.isError) return `Analysis finished, but package comparison coverage could not be verified.${foundSuffix}`;
+    if (packagesTruncated) {
+      return left.length > 0
+        ? `At least ${left.length} package(s) in the first ${packages.data.rows.length} of ${packages.data.total} loaded could not be compared (partial check).${foundSuffix}`
+        : `Checked the first ${packages.data.rows.length} of ${packages.data.total} packages; remaining packages were not verified in this view.${foundSuffix}`;
+    }
+    return `${left.length > 0 ? t('check.doneExcept', { count: left.length }) : t('check.done', { count: sbom?.components ?? 0 })}${foundSuffix}`;
+  })();
 
   return (
     <section aria-labelledby="app-check">
       <h2 id="app-check" className="m-0 text-16 font-semibold">{t('check.title')}</h2>
       <p className="m-0 mt-1 flex max-w-[80ch] items-start gap-2 text-15">
-        {bad && <IconWarning className="mt-0.5 size-4 shrink-0 text-critical" aria-hidden />}
+        {(bad || (state === 'done' && packages.isError)) && <IconWarning className="mt-0.5 size-4 shrink-0 text-critical" aria-hidden />}
         <span>
-          {state === 'done'
-            ? `${left.length > 0 ? t('check.doneExcept', { count: left.length }) : t('check.done', { count: sbom?.components ?? 0 })} ${found === undefined ? '' : t('check.found', { count: found })}`
-            : t(`check.${state}`)}
+          {summaryText}
           {bad && state !== 'noSbom' && ` ${t('check.below')}`}
         </span>
       </p>
+      {state === 'done' && packages.isError && (
+        <ProblemMessage
+          className="mt-2"
+          problem={toProblem(packages.error)}
+          title="Could not verify package comparison coverage"
+          onRetry={() => void packages.refetch()}
+        />
+      )}
       <Table aria-labelledby="app-check" className="mt-2">
         <colgroup><col className="w-[34%] max-sm:w-[44%]" /><col /><col className="w-[118px] max-sm:hidden" /></colgroup>
         <THead>
@@ -90,7 +110,15 @@ export function PackageCheck({ appId }: { appId: string }) {
               at={a.last_analysed_at}
             />
           ))}
-          {left.length > 0 && <Row what={t('check.left')} missing state={t('check.leftCount', { count: left.length })} why={<NotCompared rows={left} />} at={null} />}
+          {left.length > 0 && (
+            <Row
+              what={t('check.left')}
+              missing
+              state={packagesTruncated ? `At least ${left.length} (partial: first ${packages.data!.rows.length} of ${packages.data!.total})` : t('check.leftCount', { count: left.length })}
+              why={<NotCompared rows={left} />}
+              at={null}
+            />
+          )}
           {analyzers.length === 0 && (
             <Row what={t('check.comparison')} missing state={t('check.noneInstalled')} link={<Link to="/parsers" search={{ tab: 'analyzers' }}>{t('check.openAnalyzers')}</Link>} />
           )}

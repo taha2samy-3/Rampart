@@ -29,6 +29,8 @@ def compare(old, new, path, out):
         return
     if old.get("x-kubernetes-preserve-unknown-fields") and not new.get("x-kubernetes-preserve-unknown-fields"):
         out.append(f"{path}: fields it does not know were kept, and are dropped")
+    if old.get("nullable") is True and new.get("nullable") is not True:
+        out.append(f"{path}: nullable was true and is no longer true")
     for f in sorted(set(new.get("required", [])) - set(old.get("required", []))):
         out.append(f"{path}.{f}: is now required")
     if "enum" in new:
@@ -38,8 +40,31 @@ def compare(old, new, path, out):
     for key, tighter in (("minimum", 1), ("minLength", 1), ("minItems", 1), ("minProperties", 1), ("maximum", -1), ("maxLength", -1), ("maxItems", -1), ("maxProperties", -1)):
         if key in new and (key not in old or (new[key] - old[key]) * tighter > 0):
             out.append(f"{path}: {key} was {old.get(key, 'not set')} and is {new[key]}")
+    for key, tighter in (("exclusiveMinimum", 1), ("exclusiveMaximum", -1)):
+        if key in new:
+            ov, nv = old.get(key), new[key]
+            if isinstance(nv, bool):
+                if nv is True and ov is not True:
+                    out.append(f"{path}: {key} was {ov if ov is not None else 'not set'} and is true")
+            elif key not in old or isinstance(ov, bool) or (nv - ov) * tighter > 0:
+                out.append(f"{path}: {key} was {old.get(key, 'not set')} and is {nv}")
+    if "format" in new and new["format"] != old.get("format"):
+        out.append(f"{path}: format was {old.get('format', 'not set')} and is {new['format']}")
+    if new.get("uniqueItems") is True and old.get("uniqueItems") is not True:
+        out.append(f"{path}: uniqueItems is now true")
     if "pattern" in new and new["pattern"] != old.get("pattern"):
         out.append(f"{path}: the pattern changed")
+    for key in ("allOf", "oneOf", "anyOf", "not"):
+        if key in new:
+            ov, nv = old.get(key), new[key]
+            if key == "allOf":
+                if not isinstance(ov, list) or any(item not in ov for item in nv):
+                    out.append(f"{path}: {key} adds or changes a constraint")
+            elif key == "anyOf":
+                if not isinstance(ov, list) or any(item not in nv for item in ov):
+                    out.append(f"{path}: {key} adds or narrows a constraint")
+            elif nv != ov:
+                out.append(f"{path}: {key} adds or changes a constraint")
     rules = {r["rule"] for r in old.get("x-kubernetes-validations", [])}
     for r in new.get("x-kubernetes-validations", []):
         if r["rule"] not in rules:
@@ -50,16 +75,34 @@ def compare(old, new, path, out):
             compare(sub, props[name], f"{path}.{name}", out)
         elif not new.get("x-kubernetes-preserve-unknown-fields"):
             out.append(f"{path}.{name}: is gone")
-    for key in ("items", "additionalProperties"):
-        if isinstance(old.get(key), dict):
-            if isinstance(new.get(key), dict):
-                compare(old[key], new[key], f"{path}[]", out)
-            else:
-                out.append(f"{path}: {key} is gone")
+    if isinstance(old.get("items"), dict):
+        if isinstance(new.get("items"), dict):
+            compare(old["items"], new["items"], f"{path}[]", out)
+        else:
+            out.append(f"{path}: items is gone")
+    old_ap = old.get("additionalProperties")
+    new_ap = new.get("additionalProperties")
+    old_unconstrained = old_ap is True or old.get("x-kubernetes-preserve-unknown-fields") is True
+    if isinstance(old_ap, dict):
+        if isinstance(new_ap, dict):
+            compare(old_ap, new_ap, f"{path}[]", out)
+        else:
+            out.append(f"{path}: additionalProperties is gone")
+    elif old_unconstrained:
+        if new_ap is False:
+            out.append(f"{path}: additionalProperties is now false")
+        elif isinstance(new_ap, dict):
+            out.append(f"{path}: additionalProperties now restricts previously unconstrained values")
 
 
-def spec_of(version):
-    return version["schema"]["openAPIV3Schema"]["properties"].get("spec", {"type": "object"})
+def root_of(version):
+    schema = dict(version["schema"]["openAPIV3Schema"])
+    props = dict(schema.get("properties", {}))
+    props.pop("status", None)
+    schema["properties"] = props
+    if "required" in schema:
+        schema["required"] = [r for r in schema["required"] if r != "status"]
+    return schema
 
 
 def check(old_files, new_files, everything):
@@ -78,7 +121,7 @@ def check(old_files, new_files, everything):
             if name not in has:
                 out.append(f"{kind} {name}: the version is gone")
             elif everything or "alpha" not in name:
-                compare(spec_of(version), spec_of(has[name]), f"{kind} {name} spec", out)
+                compare(root_of(version), root_of(has[name]), f"{kind} {name}", out)
     return out
 
 

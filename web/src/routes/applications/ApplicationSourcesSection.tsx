@@ -59,6 +59,11 @@ function SnippetBlock({ code, language = 'yaml' }: SnippetBlockProps) {
   );
 }
 
+/** Quotes an untrusted value for safe copy-paste into a POSIX shell command. */
+export function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
 export function ApplicationSourcesSection({ app }: { app: ApplicationPage }) {
   const { t } = useTranslation();
   const [snippetTab, setSnippetTab] = useState<'k8s' | 'helm' | 'ci'>('k8s');
@@ -109,14 +114,14 @@ ${auth('      ')}`;
 
   const ciSnippet = `# RAMPART_TOKEN holds an ingest token.
 rampart upload results.sarif --parser sarif \\
-  --server ${window.location.origin} \\
-  --app ${slug} --source ${slug}-ci --branch ${branch}
+  --server ${shellQuote(window.location.origin)} \\
+  --app ${shellQuote(slug)} --source ${shellQuote(`${slug}-ci`)} --branch ${shellQuote(branch)}
 
 # The same without the rampart command
-curl --fail -X POST ${window.location.origin}/ingest/v1/reports \\
+curl --fail -X POST ${shellQuote(`${window.location.origin}/ingest/v1/reports`)} \\
   -H "Authorization: Bearer $RAMPART_TOKEN" \\
-  -F parser=sarif -F application=${slug} \\
-  -F source=${slug}-ci -F branch=${branch} \\
+  -F parser=sarif -F ${shellQuote(`application=${slug}`)} \\
+  -F ${shellQuote(`source=${slug}-ci`)} -F ${shellQuote(`branch=${branch}`)} \\
   -F file=@results.sarif`;
 
   if (isPending) {

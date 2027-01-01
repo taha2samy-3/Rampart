@@ -146,7 +146,7 @@ func (a *API) humanDecisionAfter(r *http.Request, tenantID, id uuid.UUID, t time
 		t = time.Time{}
 	}
 	for _, e := range evs {
-		if strings.HasPrefix(e.Actor, "user:") && e.Type == "state_changed" && (t.IsZero() || e.At.After(t)) {
+		if strings.HasPrefix(e.Actor, "user:") && (e.Type == "state_changed" || e.Type == "justification_changed") && (t.IsZero() || e.At.After(t)) {
 			return true
 		}
 	}
@@ -265,7 +265,7 @@ func (a *API) handleImportVEX(w http.ResponseWriter, r *http.Request) {
 				rep.Changes = append(rep.Changes, ch)
 			}
 		}
-		if f.State == st.State && (st.State != domain.StateNotAffected || f.Justification == st.Justification) {
+		if f.State == st.State && (st.State != domain.StateNotAffected || (f.Justification == st.Justification && f.ImpactStatement == st.Impact)) {
 			rep.Unchanged++
 			continue
 		}
@@ -277,7 +277,11 @@ func (a *API) handleImportVEX(w http.ResponseWriter, r *http.Request) {
 		if st.Action != "" {
 			note += ". Action: " + st.Action
 		}
-		patch := PatchFindingRequest{State: string(st.State), Justification: st.Justification, ImpactStatement: st.Impact, Note: note}
+		stateStr := string(st.State)
+		if f.State == st.State {
+			stateStr = ""
+		}
+		patch := PatchFindingRequest{State: stateStr, Justification: st.Justification, ImpactStatement: st.Impact, Note: note}
 		if !scope.Allows(f.ApplicationID, domain.PermTriage) {
 			fail(errForbiddenApp)
 			continue
@@ -354,7 +358,7 @@ func statementCovers(st vex.Statement, f *domain.Finding) bool {
 		if base == "" || base != fb {
 			continue
 		}
-		if v := purlVersion(p); v == "" || fv == "" || v == fv {
+		if v := purlVersion(p); v == "" || (fv != "" && v == fv) {
 			return true
 		}
 	}

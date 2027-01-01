@@ -204,7 +204,7 @@ func ComputeFingerprint(params FingerprintParams) FingerprintResult {
 	}
 
 	if allEmpty {
-		// D11 fallback: hash of raw payload, marked as weak
+		// D11 fallback: hash of raw payload, marked as weak. Kept compatible until a finding_key_alias migration ships.
 		isWeak = true
 		if len(params.RawFinding.RawPayload) > 0 {
 			h := sha256.Sum256(params.RawFinding.RawPayload)

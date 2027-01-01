@@ -139,7 +139,9 @@ func (g *Gateway) StartReportIngest(ctx context.Context, tenantID uuid.UUID, nam
 		}
 	}
 	if _, tx := g.queue.(jobs.TxParseEnqueuer); !tx && g.queue != nil && runID != uuid.Nil {
-		_ = g.queue.EnqueueParse(ctx, jobs.ParseJobArgs{IngestRunID: runID, TenantID: tenantID})
+		if qerr := g.queue.EnqueueParse(ctx, jobs.ParseJobArgs{IngestRunID: runID, TenantID: tenantID}); qerr != nil {
+			return uuid.Nil, fmt.Errorf("enqueueing parse job for report ingest %s: %w", runID, qerr)
+		}
 	}
 	return runID, nil
 }

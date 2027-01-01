@@ -59,7 +59,7 @@ export function CvssScore({ score, vector }: { score: number; vector?: string })
 function Explained({ vector, score, showVector, beside, children }: { vector: string; score?: number; showVector?: boolean; beside?: boolean; children: ReactElement }) {
   const { t } = useTranslation();
   const { version = '', metrics, impact, exploitability } = readCvss(vector);
-  const title = score !== undefined && t('vuln.cvssScore', { score: score.toFixed(1), rating: t(`vuln.rating.${cvssRating(score)}`) });
+  const title = score !== undefined && t('vuln.cvssScore', { score: score.toFixed(1), rating: t(`vuln.rating.${cvssRating(score, vector)}`) });
   // What a screen reader says of the box, as one text.
   const spoken = [
     title,

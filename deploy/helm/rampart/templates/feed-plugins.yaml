@@ -10,11 +10,15 @@ file as pushTokenFile of the feed in the ClusterFeedMirror.
 */}}
 {{- range .Values.feeds.plugins }}
 {{- if not (regexMatch "^[a-z0-9][a-z0-9-]{0,40}$" .name) }}{{ fail (printf "feeds.plugins name %q must be lowercase [a-z0-9-]" .name) }}{{ end }}
+{{- $jobName := printf "%s-feed-%s" (include "rampart.fullname" $) .name }}
+{{- if gt (len $jobName) 63 }}
+{{- $jobName = printf "%s-%s" ($jobName | trunc 54 | trimSuffix "-") ($jobName | sha256sum | trunc 8) }}
+{{- end }}
 ---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "rampart.fullname" $ }}-feed-{{ .name }}
+  name: {{ $jobName }}
   labels:
     {{- include "rampart.labels" $ | nindent 4 }}
     app.kubernetes.io/component: feed-plugin

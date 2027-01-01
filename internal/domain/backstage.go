@@ -88,8 +88,30 @@ func ParseCatalogInfo(content string) ([]CatalogEntity, error) {
 	var out []CatalogEntity
 	seen := map[string]bool{}
 	for doc := 1; ; doc++ {
+		var node yaml.Node
+		err := dec.Decode(&node)
+		if errors.Is(err, io.EOF) {
+			break
+		}
 		if doc > maxCatalogDocuments {
 			return nil, fmt.Errorf("%w: more than %d documents", ErrCatalogInfo, maxCatalogDocuments)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%w: document %d is not YAML of the descriptor's shape: %v", ErrCatalogInfo, doc, err)
+		}
+		if node.Kind == 0 || (len(node.Content) == 1 && node.Content[0].Kind == yaml.ScalarNode && node.Content[0].Tag == "!!null") {
+			continue
+		}
+		var env struct {
+			APIVersion string `yaml:"apiVersion"`
+			Kind       string `yaml:"kind"`
+		}
+		if err := node.Decode(&env); err != nil {
+			return nil, fmt.Errorf("%w: document %d is not YAML of the descriptor's shape: %v", ErrCatalogInfo, doc, err)
+		}
+		kind, owned := ownedKinds[strings.ToLower(env.Kind)]
+		if !owned || !strings.HasPrefix(env.APIVersion, "backstage.io/") {
+			continue
 		}
 		var d struct {
 			APIVersion string `yaml:"apiVersion"`
@@ -105,16 +127,8 @@ func ParseCatalogInfo(content string) ([]CatalogEntity, error) {
 				Type      string `yaml:"type"`
 			} `yaml:"spec"`
 		}
-		err := dec.Decode(&d)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
+		if err := node.Decode(&d); err != nil {
 			return nil, fmt.Errorf("%w: document %d is not YAML of the descriptor's shape: %v", ErrCatalogInfo, doc, err)
-		}
-		kind, owned := ownedKinds[strings.ToLower(d.Kind)]
-		if !owned || !strings.HasPrefix(d.APIVersion, "backstage.io/") {
-			continue
 		}
 		ns, name := strings.ToLower(d.Metadata.Namespace), d.Metadata.Name
 		if ns == "" {

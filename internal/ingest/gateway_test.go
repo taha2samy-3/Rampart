@@ -28,6 +28,16 @@ func TestGatewayUploadFlow(t *testing.T) {
 	gw.SetObjectStore(objects)
 
 	tenantID := uuid.MustParse("01931f6a-0000-7000-8000-000000000000")
+	sourceID := uuid.MustParse("01931f6a-0000-7000-8000-000000000001")
+	if _, err := gw.Store().SaveScanSourceRecord(context.Background(), &domain.ScanSource{
+		ID:         sourceID,
+		TenantID:   tenantID,
+		Name:       "ci-sarif",
+		Type:       "upload",
+		Categories: []string{"all"},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	authn := auth.NewAuthenticatorWithStore(gw.Store())
 	token := authn.DefaultAdminToken(tenantID)
 	gw.SetAuthenticator(authn)
@@ -388,6 +398,10 @@ func TestGateway_RoleAuthZEnforcement(t *testing.T) {
 	gw.SetObjectStore(objects)
 
 	tenantID := uuid.MustParse("01931f6a-0000-7000-8000-000000000000")
+	sourceID := uuid.MustParse("01931f6a-0000-7000-8000-000000000001")
+	if _, err := gw.Store().(*ingest.MemoryStore).SaveScanSourceRecord(context.Background(), &domain.ScanSource{ID: sourceID, TenantID: tenantID, Name: "ci", Categories: []string{"all"}}); err != nil {
+		t.Fatal(err)
+	}
 	authn := auth.NewAuthenticatorWithStore(gw.Store())
 	gw.SetAuthenticator(authn)
 

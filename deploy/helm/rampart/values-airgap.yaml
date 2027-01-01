@@ -26,6 +26,7 @@ feeds:
     exploitdb: {enabled: false}
     metasploit: {enabled: false}
     euvd: {enabled: false}
+    spdxLicenses: {enabled: false}
     vulncheckKev: {enabled: false}
 
 policies:

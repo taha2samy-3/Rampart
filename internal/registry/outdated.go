@@ -65,19 +65,24 @@ func OutdatedWithRef(ecosystem, installed, latest, latestCommit, resolvedTag, co
 		if latestCommit != "" && strings.HasPrefix(strings.ToLower(latestCommit), low) {
 			return "current"
 		}
+		// Graph status is authoritative for commit freshness (04-064): an ancestor commit bearing a higher-numbered tag is still behind.
+		switch compareStatus {
+		case "identical":
+			return "current"
+		case "behind":
+			if resolvedTag != "" && latest != "" {
+				if d := Outdated("github", resolvedTag, latest); d != "" && d != "current" {
+					return d
+				}
+			}
+			return "behind"
+		}
 		if resolvedTag != "" && latest != "" {
 			if d := Outdated("github", resolvedTag, latest); d != "" {
 				return d
 			}
 		}
-		switch compareStatus {
-		case "identical":
-			return "current"
-		case "behind":
-			return "behind"
-		default:
-			return ""
-		}
+		return ""
 	}
 	return Outdated(ecosystem, installed, latest)
 }

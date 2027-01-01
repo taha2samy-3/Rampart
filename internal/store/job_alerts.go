@@ -80,18 +80,6 @@ func (s *PostgresStore) AnnounceTasks(ctx context.Context, tenantID uuid.UUID, m
 	return sent, err
 }
 
-func insertNotification(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, m *domain.Notification) error {
-	if m.ID == uuid.Nil {
-		m.ID = domain.NewID()
-	}
-	if m.CreatedAt.IsZero() {
-		m.CreatedAt = time.Now().UTC()
-	}
-	_, err := tx.Exec(ctx, `INSERT INTO notification (id, tenant_id, kind, title, body, link, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		m.ID, tenantID, m.Kind, m.Title, m.Body, m.Link, m.CreatedAt)
-	return err
-}
-
 // WarnSilentSources looks at the sources that say how long their tools may be silent. A tool counts for an application once one of its
 // reports there was read; after that any report, also one that failed or was a pull request's, says that it still sends.
 func (s *PostgresStore) WarnSilentSources(ctx context.Context, tenantID uuid.UUID, now time.Time, message func([]domain.SilentSource) *domain.Notification) ([]*domain.Notification, error) {

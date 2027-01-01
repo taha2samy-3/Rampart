@@ -252,6 +252,7 @@ func TestProcessSBOM_OpenVEX_AppliesVEXStatements(t *testing.T) {
 		TenantID:        run.TenantID,
 		ApplicationID:   run.ApplicationID,
 		AssetID:         run.AssetID,
+		Track:           run.Track,
 		FindingKey:      "finding-grpc-cve",
 		RuleID:          vulnID,
 		VulnerabilityID: &vulnID,
@@ -321,6 +322,7 @@ func TestProcessSBOM_VEXOptionDisabled_DoesNotApplyVEX(t *testing.T) {
 		TenantID:        run.TenantID,
 		ApplicationID:   run.ApplicationID,
 		AssetID:         run.AssetID,
+		Track:           run.Track,
 		FindingKey:      "finding-grpc-cve-2",
 		RuleID:          vulnID,
 		VulnerabilityID: &vulnID,
@@ -386,6 +388,7 @@ func TestProcessSBOM_CycloneDX_EmbeddedVEX_AppliesStatements(t *testing.T) {
 		TenantID:        run.TenantID,
 		ApplicationID:   run.ApplicationID,
 		AssetID:         run.AssetID,
+		Track:           run.Track,
 		FindingKey:      "finding-log4j-cve",
 		RuleID:          vulnID,
 		VulnerabilityID: &vulnID,
@@ -481,6 +484,7 @@ func TestProcessSBOM_VEX_PreservesNewerHumanDecision(t *testing.T) {
 		TenantID:        run.TenantID,
 		ApplicationID:   run.ApplicationID,
 		AssetID:         run.AssetID,
+		Track:           run.Track,
 		FindingKey:      "finding-grpc-human",
 		RuleID:          vulnID,
 		VulnerabilityID: &vulnID,
@@ -554,7 +558,7 @@ func TestProcessSBOM_OpenVEX_FromACITokenDecidesNothing(t *testing.T) {
 
 	vulnID := "CVE-2023-44487"
 	f := &domain.Finding{
-		ID: domain.NewID(), TenantID: run.TenantID, ApplicationID: run.ApplicationID, AssetID: run.AssetID,
+		ID: domain.NewID(), TenantID: run.TenantID, ApplicationID: run.ApplicationID, AssetID: run.AssetID, Track: run.Track,
 		FindingKey: "finding-grpc-cve", RuleID: vulnID, VulnerabilityID: &vulnID,
 		Location: domain.Location{Package: &domain.PackageLocation{Purl: "pkg:golang/google.golang.org/grpc@v1.58.2",
 			PurlBase: "pkg:golang/google.golang.org/grpc", InstalledVersion: "v1.58.2"}},
@@ -607,7 +611,7 @@ func TestProcessSBOM_VEX_OnlyTheLatestStatementCounts(t *testing.T) {
 	run.Context.VEXDecider = "user:triager@acme.example"
 	vulnID, purl := "CVE-2023-44487", "pkg:golang/google.golang.org/grpc@v1.58.2"
 	f := &domain.Finding{
-		ID: domain.NewID(), TenantID: run.TenantID, ApplicationID: run.ApplicationID, AssetID: run.AssetID, FindingKey: "two", RuleID: vulnID, VulnerabilityID: &vulnID,
+		ID: domain.NewID(), TenantID: run.TenantID, ApplicationID: run.ApplicationID, AssetID: run.AssetID, Track: run.Track, FindingKey: "two", RuleID: vulnID, VulnerabilityID: &vulnID,
 		Location: domain.Location{Package: &domain.PackageLocation{Purl: purl, PurlBase: "pkg:golang/google.golang.org/grpc", InstalledVersion: "v1.58.2"}},
 		Severity: domain.SeverityHigh, State: domain.StateOpen, Version: 1,
 	}

@@ -137,6 +137,36 @@ func scoreCVSS3(ver, vector string) (CVSSResult, error) {
 		return CVSSResult{}, fmt.Errorf("cvss %s: invalid A %q", ver, m["A"])
 	}
 
+	cvss3Optional := map[string]map[string]bool{
+		"E":   {"X": true, "U": true, "P": true, "F": true, "H": true},
+		"RL":  {"X": true, "O": true, "T": true, "W": true, "U": true},
+		"RC":  {"X": true, "U": true, "R": true, "C": true},
+		"CR":  {"X": true, "L": true, "M": true, "H": true},
+		"IR":  {"X": true, "L": true, "M": true, "H": true},
+		"AR":  {"X": true, "L": true, "M": true, "H": true},
+		"MAV": {"X": true, "N": true, "A": true, "L": true, "P": true},
+		"MAC": {"X": true, "L": true, "H": true},
+		"MPR": {"X": true, "N": true, "L": true, "H": true},
+		"MUI": {"X": true, "N": true, "R": true},
+		"MS":  {"X": true, "U": true, "C": true},
+		"MC":  {"X": true, "N": true, "L": true, "H": true},
+		"MI":  {"X": true, "N": true, "L": true, "H": true},
+		"MA":  {"X": true, "N": true, "L": true, "H": true},
+	}
+	baseKeys := map[string]bool{"AV": true, "AC": true, "PR": true, "UI": true, "S": true, "C": true, "I": true, "A": true}
+	for k, val := range m {
+		if baseKeys[k] {
+			continue
+		}
+		allowed, known := cvss3Optional[k]
+		if !known {
+			return CVSSResult{}, fmt.Errorf("cvss %s: unknown metric %q", ver, k)
+		}
+		if !allowed[val] {
+			return CVSSResult{}, fmt.Errorf("cvss %s: invalid %s %q", ver, k, val)
+		}
+	}
+
 	iss := 1.0 - ((1.0 - c) * (1.0 - i) * (1.0 - a))
 	var impact float64
 	if scope == "U" {
@@ -196,6 +226,30 @@ func scoreCVSS2(body, vector string) (CVSSResult, error) {
 	a, ok := ciaMap[m["A"]]
 	if !ok {
 		return CVSSResult{}, fmt.Errorf("cvss 2.0: invalid A %q", m["A"])
+	}
+
+	cvss2Optional := map[string]map[string]bool{
+		"E":   {"U": true, "POC": true, "F": true, "H": true, "ND": true},
+		"RL":  {"OF": true, "TF": true, "W": true, "U": true, "ND": true},
+		"RC":  {"UC": true, "UR": true, "C": true, "ND": true},
+		"CDP": {"N": true, "L": true, "LM": true, "MH": true, "H": true, "ND": true},
+		"TD":  {"N": true, "L": true, "M": true, "H": true, "ND": true},
+		"CR":  {"L": true, "M": true, "H": true, "ND": true},
+		"IR":  {"L": true, "M": true, "H": true, "ND": true},
+		"AR":  {"L": true, "M": true, "H": true, "ND": true},
+	}
+	baseKeys := map[string]bool{"AV": true, "AC": true, "Au": true, "C": true, "I": true, "A": true}
+	for k, val := range m {
+		if baseKeys[k] {
+			continue
+		}
+		allowed, known := cvss2Optional[k]
+		if !known {
+			return CVSSResult{}, fmt.Errorf("cvss 2.0: unknown metric %q", k)
+		}
+		if !allowed[val] {
+			return CVSSResult{}, fmt.Errorf("cvss 2.0: invalid %s %q", k, val)
+		}
 	}
 
 	impact := 10.41 * (1.0 - (1.0-c)*(1.0-i)*(1.0-a))

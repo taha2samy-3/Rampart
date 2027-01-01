@@ -6,20 +6,14 @@
 name: Release Helm Chart
 
 on:
-  push:
-    tags: ["v*.*.*"]
-    branches:
-      - main
-    paths:
-      - 'deploy/helm/**'
-      - '.github/workflows/helm-release.yml'
-      - 'artifacthub-repo.yml'
+  workflow_run:
+    workflows: ["CI & Supply Chain"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       version:
-        description: 'Chart version to release (e.g. 0.1.0)'
+        description: 'Optional prerelease chart version for manual branch runs (plain release versions require a matching v*.*.* tag)'
         required: false
-        default: '0.1.0'
 
 permissions:
   contents: write
@@ -36,16 +30,28 @@ jobs:
   build-and-publish:
     name: Build, Attest & Publish Helm Chart
     runs-on: ubuntu-latest
+    if: >-
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      ) ||
+      github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
 
       - name: Setup Helm
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
         with:
           version: v3.16.2
+
+      - name: Setup crane
+        uses: imjasonh/setup-crane@31b88efe9de28ae0ffa220711af4b60be9435f6e # v0.4
 
       - name: Docker Login to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
@@ -56,52 +62,128 @@ jobs:
 
       - name: Determine Version & Metadata
         id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          REF_FULL: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUM: ${{ github.run_number }}
         run: |
-          if [[ -n "${{ inputs.version }}" ]]; then
-            ver="${{ inputs.version }}"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            ver="${GITHUB_REF_NAME#v}"
+          semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          sha_re='^[0-9a-f]{40}$'
+          [[ "$INPUT_VERSION" != *$'\n'* && "$INPUT_VERSION" != *$'\r'* ]] || { echo "::error::inputs.version must be a single line"; exit 1; }
+          [[ "$TARGET_SHA" =~ $sha_re ]] || { echo "::error::invalid target SHA: $TARGET_SHA"; exit 1; }
+
+          chart_ver="$(yq '.version' "$CHART_DIR/Chart.yaml")"
+          [[ "$chart_ver" =~ $semver_re ]] || { echo "::error::invalid Chart.yaml version: $chart_ver"; exit 1; }
+
+          ver=""
+          app=""
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            if [[ "$HEAD_BRANCH" == "main" ]]; then
+              ver="${chart_ver}-main.${RUN_NUM}"
+              app="$TARGET_SHA"
+            elif [[ "$HEAD_BRANCH" == v* ]] && git tag --points-at "$TARGET_SHA" | grep -qxF "$HEAD_BRANCH"; then
+              ver="${HEAD_BRANCH#v}"
+              [[ "$ver" == "$chart_ver" ]] || { echo "::error::tag $HEAD_BRANCH does not match Chart.yaml version $chart_ver"; exit 1; }
+              app="$ver"
+            else
+              echo "Skipping chart publish for ref '$HEAD_BRANCH' (not main or a version tag on $TARGET_SHA)"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          elif [[ "$REF_FULL" == refs/tags/v* ]]; then
+            tag_ver="${REF_NAME#v}"
+            if [[ -n "$INPUT_VERSION" && "$INPUT_VERSION" != "$tag_ver" ]]; then
+              echo "::error::inputs.version ($INPUT_VERSION) must match tag version ($tag_ver)"
+              exit 1
+            fi
+            [[ "$tag_ver" == "$chart_ver" ]] || { echo "::error::tag $REF_NAME does not match Chart.yaml version $chart_ver"; exit 1; }
+            ver="$tag_ver"
+            app="$ver"
+          elif [[ -n "$INPUT_VERSION" ]]; then
+            [[ "$INPUT_VERSION" =~ $semver_re ]] || { echo "::error::inputs.version is not valid semver: $INPUT_VERSION"; exit 1; }
+            if [[ "$INPUT_VERSION" != *-* ]]; then
+              echo "::error::plain release version '$INPUT_VERSION' may only be published from matching tag refs/tags/v$INPUT_VERSION; supply a prerelease version or leave blank for -manual.${RUN_NUM}"
+              exit 1
+            fi
+            ver="$INPUT_VERSION"
+            app="$TARGET_SHA"
           else
-            # A chart of main is a pre-release of its own number, and runs the image CI publishes for the same commit.
-            # Under the number in Chart.yaml it would replace a chart that is already released (docs/16 D254).
-            ver="$(yq '.version' "$CHART_DIR/Chart.yaml")-main.${GITHUB_RUN_NUMBER}"
-            app="$GITHUB_SHA"
+            ver="${chart_ver}-manual.${RUN_NUM}"
+            app="$TARGET_SHA"
           fi
+
+          [[ "$ver" != *$'\n'* && "$ver" != *$'\r'* && "$ver" =~ $semver_re ]] || { echo "::error::invalid chart version: $ver"; exit 1; }
+          [[ "$app" != *$'\n'* && "$app" != *$'\r'* && "$app" =~ ^[0-9A-Za-z._-]+$ ]] || { echo "::error::invalid appVersion: $app"; exit 1; }
+
+          echo "publish=true" >> "$GITHUB_OUTPUT"
           echo "version=$ver" >> "$GITHUB_OUTPUT"
-          echo "app=${app:-$ver}" >> "$GITHUB_OUTPUT"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
 
           # Sync README into chart dir for Artifact Hub rendering
           cp README.md "$CHART_DIR/README.md"
-          
+
           # Ensure owners and email are properly aligned
           if [ -f artifacthub-repo.yml ]; then
             cp artifacthub-repo.yml "$CHART_DIR/artifacthub-repo.yml"
           fi
 
       - name: Pull the rampart-policies chart (a dependency of this chart)
+        if: steps.meta.outputs.publish == 'true'
         run: helm dependency update "$CHART_DIR"
 
       - name: Lint Helm Chart
+        if: steps.meta.outputs.publish == 'true'
         run: |
           helm lint --strict "$CHART_DIR"
 
-      - name: Package Chart
-        run: |
-          mkdir -p dist
-          version="${{ steps.meta.outputs.version }}"
-          helm package "$CHART_DIR" --version "$version" --app-version "${{ steps.meta.outputs.app }}" --destination dist
-
-      - name: Push Helm Chart to GHCR OCI
-        id: push
+      - name: Verify target image exists and chart tag is immutable
+        if: steps.meta.outputs.publish == 'true'
         env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          APP_VERSION: ${{ steps.meta.outputs.app }}
+          REPO_FULL: ${{ github.repository }}
+          REPO_OWNER: ${{ github.repository_owner }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          image_repo="ghcr.io/${REPO_FULL,,}"
+          chart_repo="ghcr.io/${REPO_OWNER,,}/charts"
+          echo "$REGISTRY_PASSWORD" | crane auth login ghcr.io -u "$REGISTRY_USER" --password-stdin >/dev/null
+          if ! crane manifest "${image_repo}:${APP_VERSION}" >/dev/null; then
+            echo "::error::Target image ${image_repo}:${APP_VERSION} does not exist in GHCR; refusing to publish chart ${VERSION}"
+            exit 1
+          fi
+          if crane digest "${chart_repo}/${CHART_NAME}:${VERSION}" >/dev/null 2>&1; then
+            echo "::error::Chart tag ${chart_repo}/${CHART_NAME}:${VERSION} already exists; refusing to replace an existing chart tag"
+            exit 1
+          fi
+
+      - name: Package Chart
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          APP_VERSION: ${{ steps.meta.outputs.app }}
+        run: |
+          mkdir -p dist
+          helm package "$CHART_DIR" --version "$VERSION" --app-version "$APP_VERSION" --destination dist
+
+      - name: Push Helm Chart to GHCR OCI
+        id: push
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          repo="ghcr.io/${REPO_OWNER,,}/charts"
           echo "$REGISTRY_PASSWORD" | helm registry login ghcr.io -u "$REGISTRY_USER" --password-stdin
-          version="${{ steps.meta.outputs.version }}"
           out=""
-          out="$(helm push "dist/${CHART_NAME}-${version}.tgz" "oci://$repo" 2>&1)" || {
+          out="$(helm push "dist/${CHART_NAME}-${VERSION}.tgz" "oci://$repo" 2>&1)" || {
             echo "::error::Helm push failed: $out"
             exit 1
           }
@@ -112,6 +194,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       - name: Attest Chart Provenance (SLSA Build Level 3)
+        if: steps.meta.outputs.publish == 'true'
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-name: ${{ steps.push.outputs.chart }}
@@ -119,19 +202,23 @@ jobs:
           push-to-registry: true
 
       - name: Attest Chart Archive
+        if: steps.meta.outputs.publish == 'true'
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: dist/*.tgz
 
       - name: Install Cosign
+        if: steps.meta.outputs.publish == 'true'
         uses: sigstore/cosign-installer@dc72c7d5c4d10cd6bcb8cf6e3fd625a9e5e537da # v3.7.0
 
       - name: Sign Chart (Cosign Keyless)
+        if: steps.meta.outputs.publish == 'true'
         env:
           REF: ${{ steps.push.outputs.chart }}@${{ steps.push.outputs.digest }}
         run: cosign sign --yes "$REF"
 
       - name: Register on Artifact Hub & Resolve Repository ID
+        if: steps.meta.outputs.publish == 'true'
         env:
           CHART: ${{ steps.push.outputs.chart }}
           AH_KEY_ID: ${{ secrets.ARTIFACTHUB_API_KEY_ID }}
@@ -181,19 +268,25 @@ jobs:
           fi
 
       - name: Setup ORAS CLI
+        if: steps.meta.outputs.publish == 'true'
         uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2
 
       - name: Push Artifact Hub Metadata (ORAS)
+        if: steps.meta.outputs.publish == 'true'
         env:
           CHART: ${{ steps.push.outputs.chart }}
+          REPO_FULL: ${{ github.repository }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "$REGISTRY_PASSWORD" | oras login ghcr.io -u "$REGISTRY_USER" --password-stdin
           oras push "$CHART:artifacthub.io" \
-            --annotation "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --annotation "org.opencontainers.image.source=https://github.com/${REPO_FULL}" \
             --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
             artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
 
       - name: Upload Chart Artifact
+        if: steps.meta.outputs.publish == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: rampart-chart

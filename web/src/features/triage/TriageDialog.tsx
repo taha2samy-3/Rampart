@@ -29,7 +29,8 @@ function TriageForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
   const toast = useToast();
   const qc = useQueryClient();
   const f = row.finding;
-  const options = nextStates(f.state);
+  const [initialVersion] = useState(() => f.version);
+  const [options] = useState(() => nextStates(f.state));
   const [state, setState] = useState<FindingState>(options[0] ?? 'open');
   const [justification, setJustification] = useState<string>(JUSTIFICATIONS[0]);
   const [impact, setImpact] = useState('');
@@ -45,7 +46,7 @@ function TriageForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
         body.impactStatement = impact.trim() || undefined;
       }
       if (state === 'duplicate') body.duplicateOf = duplicateOf.trim();
-      return triageFinding(f.id, body, f.version);
+      return triageFinding(f.id, body, initialVersion);
     },
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: qk.findings.all() });

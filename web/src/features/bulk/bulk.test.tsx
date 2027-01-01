@@ -127,6 +127,32 @@ describe('bulk changes and editing (docs/13 section 5, docs/16 D59)', () => {
     expect(bodyOf(calls, 'POST', '/api/v1/tickets')).toEqual({ q: 'severity:high' });
   });
 
+  it('allows submitting a note-only bulk change', async () => {
+    const calls = mockFetch({ loggedIn: true, findings: [finding(1)] });
+    renderApp('/findings');
+    const grid = await screen.findByRole('grid');
+    await userEvent.click(await within(grid).findByRole('checkbox', { name: 'Select Finding 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change selected' }));
+    const dialog = await screen.findByRole('dialog');
+    const submit = within(dialog).getByRole('button', { name: 'Apply' });
+    expect(submit).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText('Note'), 'triaged in standup');
+    expect(submit).toBeEnabled();
+    await userEvent.click(submit);
+    await waitFor(() => expect(bodyOf(calls, 'POST', '/api/v1/findings/bulk')).toEqual({
+      ids: ['f-1'],
+      patch: { note: 'triaged in standup' },
+    }));
+  });
+
+  it('disables all-matching ticket actions when the filter is blank', async () => {
+    mockFetch({ loggedIn: true, findings: [finding(1), finding(2), finding(3)], trackerStates: [working] });
+    renderApp('/findings');
+    await pick();
+    await userEvent.click(screen.getByRole('button', { name: 'Select all 3 matching' }));
+    expect(screen.getByRole('button', { name: 'Open tickets' })).toBeDisabled();
+  });
+
   it('offers no tickets without a tracker that is in use', async () => {
     mockFetch({ loggedIn: true, findings: [finding(1), finding(2)], trackerStates: [{ ...working, active: false }] });
     renderApp('/findings');

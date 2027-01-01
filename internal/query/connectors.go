@@ -83,9 +83,10 @@ func (a *API) handleListConnectors(w http.ResponseWriter, r *http.Request) {
 				kind = k
 			}
 		}
+		redacted := c.Redacted()
 		it := ConnectorItem{
 			Name: c.Name, Type: c.Type, Kind: kind, Direction: c.Direction(), Enabled: true, ManagedBy: "resource",
-			Spec: c.Spec, WebhookURL: domain.InboundWebhookPath(c),
+			Spec: redacted.Spec, WebhookURL: domain.InboundWebhookPath(c),
 			Status: connectorItemStatus{Conditions: []connectorItemCondition{}, LastCheckTime: c.Status.LastSync, AccountID: c.Status.AccountID},
 		}
 		for _, cond := range c.Status.Conditions {

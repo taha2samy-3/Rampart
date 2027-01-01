@@ -116,6 +116,30 @@ describe('Application Sources & Pipelines Tab', () => {
     }
   });
 
+  it('shell-quotes untrusted branch names in the CI upload snippet', async () => {
+    const evilBranch = "main$(id)'x";
+    mockFetch({
+      loggedIn: true,
+      appPages: {
+        [APP_ID]: appPage(1, { id: APP_ID, name: 'Checkout Service', slug: 'checkout-service', branch: evilBranch }),
+      },
+      inventory: { components: [] },
+    });
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/sources')) {
+        return Promise.resolve(new Response(JSON.stringify({ sources: [], total: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      return inner(input, init);
+    });
+    renderApp(`/applications/${APP_ID}?tab=sources`);
+    expect(await screen.findByText('No source yet')).toBeInTheDocument();
+    const ci = Array.from(document.querySelectorAll('pre'), (x) => x.textContent ?? '')[2] ?? '';
+    expect(ci).toContain("--branch 'main$(id)'\\''x'");
+    expect(ci).toContain("-F 'branch=main$(id)'\\''x'");
+  });
+
   it('renders problem message when sources fetch fails', async () => {
     stubSources({ title: 'Internal Server Error', status: 500 }, 500);
     renderApp(`/applications/${APP_ID}?tab=sources`);

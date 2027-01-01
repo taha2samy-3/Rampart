@@ -6,9 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"rampart/internal/domain"
 	trackerclient "rampart/internal/tracker/client"
+)
+
+const (
+	maxTrackerConns = 256
+	// Defer closing evicted gRPC clients so in-flight tracker RPCs are not cut off mid-call.
+	evictCloseGrace = 2 * time.Minute
 )
 
 // TrackerConnections keeps one gRPC connection per external tracker resource (docs/51 step 1.4). A connection is
@@ -25,8 +32,9 @@ type TrackerConnections struct {
 }
 
 type trackerConn struct {
-	hash string
-	cli  *trackerclient.Client
+	hash     string
+	cli      *trackerclient.Client
+	lastUsed time.Time
 }
 
 // ErrTrackerConnectionsClosed is returned once Close has been called: the server is shutting down.
@@ -63,20 +71,50 @@ func (c *TrackerConnections) Client(key string, cfg trackerclient.DialConfig, di
 	if c.conns == nil {
 		c.conns = map[string]trackerConn{}
 	}
+	now := time.Now()
 	if kept, ok := c.conns[key]; ok {
 		if kept.hash == hash {
+			kept.lastUsed = now
+			c.conns[key] = kept
 			return kept.cli, nil
 		}
 		// The spec changed: a call still running on the old connection fails and is retried on the new one.
 		_ = kept.cli.Close()
 		delete(c.conns, key)
 	}
+	for len(c.conns) >= maxTrackerConns {
+		oldestKey := ""
+		var oldestTime time.Time
+		for k, v := range c.conns {
+			if oldestKey == "" || v.lastUsed.Before(oldestTime) {
+				oldestKey, oldestTime = k, v.lastUsed
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		evicted := c.conns[oldestKey].cli
+		delete(c.conns, oldestKey)
+		time.AfterFunc(evictCloseGrace, func() { _ = evicted.Close() })
+	}
 	cli, err := dial(cfg)
 	if err != nil {
 		return nil, err
 	}
-	c.conns[key] = trackerConn{hash: hash, cli: cli}
+	c.conns[key] = trackerConn{hash: hash, cli: cli, lastUsed: now}
 	return cli, nil
+}
+
+// Delete removes and closes the cached connection for key if present.
+func (c *TrackerConnections) Delete(key string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	kept, ok := c.conns[key]
+	if !ok {
+		return nil
+	}
+	delete(c.conns, key)
+	return kept.cli.Close()
 }
 
 // Len is how many connections are kept (for tests and metrics).

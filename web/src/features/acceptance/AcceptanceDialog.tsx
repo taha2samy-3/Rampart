@@ -36,24 +36,32 @@ function AcceptanceForm({ row, onDone }: { row: FindingRow; onDone: () => void }
   const maxDays = settings.data?.riskAcceptanceMaxDays ?? 180;
   // Fixed for the life of the dialog, so the bounds of the date field do not move while it is open.
   const [now] = useState(() => Date.now());
+  const maxInstant = now + maxDays * DAY;
+  const minDay = isoDay(Math.min(now + DAY, maxInstant));
+  const maxDay = isoDay(maxInstant);
   const [why, setWhy] = useState('');
   const [impact, setImpact] = useState('');
   const [until, setUntil] = useState(() => isoDay(now + 30 * DAY));
   const [owner, setOwner] = useState('');
   const [onExpiry, setOnExpiry] = useState<'reactivate' | 'notify_only'>('reactivate');
   const ids = { why: useId(), impact: useId(), until: useId(), owner: useId() };
+  // Clamp default/selected date once tenant settings load so the form starts valid when riskAcceptanceMaxDays < 30.
+  const effectiveUntil = until && until > maxDay ? maxDay : until;
 
   const mutation = useMutation({
-    mutationFn: () =>
-      requestAcceptance({
+    mutationFn: () => {
+      // End of the chosen day so "until the 12th" includes the 12th, capped at the server's max instant.
+      const endOfDay = new Date(`${effectiveUntil}T23:59:59Z`).getTime();
+      const expiresAt = new Date(Math.min(endOfDay, maxInstant)).toISOString();
+      return requestAcceptance({
         findingIds: [row.finding.id],
         justification: why.trim(),
         impactStatement: impact.trim() || undefined,
         owner: owner.trim() || undefined,
-        // The end of the chosen day, so "until the 12th" includes the 12th.
-        expiresAt: new Date(`${until}T23:59:59Z`).toISOString(),
+        expiresAt,
         onExpiry,
-      }),
+      });
+    },
     onSuccess: (out) => {
       void qc.invalidateQueries({ queryKey: qk.findings.all() });
       void qc.invalidateQueries({ queryKey: qk.acceptances.all() });
@@ -62,7 +70,7 @@ function AcceptanceForm({ row, onDone }: { row: FindingRow; onDone: () => void }
     },
   });
   const problem = mutation.isError ? toProblem(mutation.error) : null;
-  const canSubmit = why.trim() !== '' && until !== '';
+  const canSubmit = why.trim() !== '' && effectiveUntil !== '';
 
   return (
     <form
@@ -90,8 +98,11 @@ function AcceptanceForm({ row, onDone }: { row: FindingRow; onDone: () => void }
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.until} className="font-medium">{t('acceptance.expires')}</label>
-        <Input id={ids.until} type="date" required value={until} min={isoDay(now + DAY)} max={isoDay(now + maxDays * DAY)} onChange={(e) => setUntil(e.target.value)} />
-        <p className="m-0 text-14 text-ink-2">{t('acceptance.expiresHelp', { days: maxDays })}</p>
+        <Input id={ids.until} type="date" required value={effectiveUntil} min={minDay} max={maxDay} onChange={(e) => setUntil(e.target.value)} />
+        <p className="m-0 text-14 text-ink-2">
+          {t('acceptance.expiresHelp', { days: maxDays })}
+          {effectiveUntil === maxDay && ` On the latest allowed day, expiry is capped at ${new Date(maxInstant).toISOString().slice(11, 16)} UTC.`}
+        </p>
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.owner} className="font-medium">{t('acceptance.owner')}</label>

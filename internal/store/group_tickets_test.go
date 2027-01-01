@@ -4,12 +4,14 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"rampart/internal/connectors"
 	"rampart/internal/domain"
+	"rampart/internal/store"
 )
 
 // tenantTracker counts only the calls for one tenant: the outbox is read across tenants, and other tests in the
@@ -108,5 +110,43 @@ func TestGroupAndCorrelationTickets_OnPostgreSQL(t *testing.T) {
 	connectors.ProcessGroupTickets(ctx, gs, fakeResolver{tr2, tn.ID}, now.Add(2*time.Hour), log)
 	if tr2.mine != 1 {
 		t.Fatal("a done group ticket is not opened again")
+	}
+
+	// A first try that fails is not the last one (D294). The label is looked for, nothing is found, and the ticket is opened.
+	c := mk("XSS in basket", "")
+	late := &domain.FindingGroup{TenantID: tn.ID, Name: "later", ApplicationID: &app.ID}
+	if err := appStore.CreateFindingGroup(ctx, late); err != nil {
+		t.Fatal(err)
+	}
+	if err := appStore.AddGroupMembers(ctx, tn.ID, late.ID, []uuid.UUID{c.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := appStore.RequestGroupTicket(ctx, tn.ID, late.ID, "user:alice"); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	claim := func(at time.Time) bool {
+		t.Helper()
+		ok, err := sys.MarkGroupTicketCalledOnce(ctx, tn.ID, late.ID, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	at := now.Add(3 * time.Hour)
+	if !claim(at) || claim(at) || claim(at.Add(4*time.Minute)) {
+		t.Fatal("two passes at once both ask for the ticket")
+	}
+	if !claim(at.Add(6 * time.Minute)) {
+		t.Fatal("a pass that ended without a word keeps the ticket for ever")
+	}
+	if err := sys.RetryGroupTicket(ctx, tn.ID, late.ID, "HTTP 500", at.Add(7*time.Minute), false); err != nil {
+		t.Fatal(err)
+	}
+	p, err := sys.ListPendingGroupTickets(ctx, at.Add(8*time.Minute), 500)
+	if i := slices.IndexFunc(p, func(g store.PendingGroupTicket) bool { return g.GroupID == late.ID }); err != nil || i < 0 || !p[i].Called || p[i].Attempts != 1 {
+		t.Fatalf("after a failure: %+v %v", p, err)
+	}
+	if !claim(at.Add(8 * time.Minute)) {
+		t.Fatal("the ticket is never tried again after a failure")
 	}
 }

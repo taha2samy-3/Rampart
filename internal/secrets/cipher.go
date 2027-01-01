@@ -9,6 +9,7 @@
 package secrets
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
@@ -17,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/google/uuid"
 )
@@ -43,14 +43,18 @@ func NewCipher(master []byte) (*Cipher, error) {
 	return &Cipher{master: append([]byte(nil), master...)}, nil
 }
 
-// LoadCipher reads the master key from a file (auth.session.keyFile, D6). Trailing newlines
-// are ignored; the key itself must be exactly 32 bytes.
+// LoadCipher reads the master key from a file (auth.session.keyFile, D6). An exact 32-byte file is
+// accepted verbatim so binary keys ending in CR or LF remain valid; trailing CR/LF are trimmed only
+// from longer files.
 func LoadCipher(path string) (*Cipher, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("secrets: reading master key: %w", err)
 	}
-	return NewCipher([]byte(strings.TrimRight(string(raw), "\r\n")))
+	if len(raw) == keyLength {
+		return NewCipher(raw)
+	}
+	return NewCipher(bytes.TrimRight(raw, "\r\n"))
 }
 
 func (c *Cipher) aead(tenantID uuid.UUID) (cipher.AEAD, error) {

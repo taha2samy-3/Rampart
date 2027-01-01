@@ -61,7 +61,7 @@ func (s *ticketSession) read(ctx context.Context) int {
 		s.checked, s.checkErr = true, nil // it needs the address and the token to be right, as a check does
 		s.worked(ctx, false)
 	} else {
-		s.p.log.Warn("tickets: not all could be read", "tenant", s.tenant, "tracker", s.name, "asked", len(keys), "read", len(got), "error", SanitizeTrackerError(err))
+		s.p.log.Warn("tickets: not all could be read", "tenant", s.tenant, "tracker", s.name, "asked", len(keys), "read", len(got), "error", s.sanitizeErr(err))
 	}
 
 	saved, saws := make([]store.SeenTicket, 0, len(due)), make([][]string, 0, len(due))
@@ -73,10 +73,13 @@ func (s *ticketSession) read(ctx context.Context) int {
 		case i >= 0:
 			n, saw = t.See(got[i], s.p.now)
 			read++
-		case err != nil && s.stopped:
-			continue // its turn is still now
+		case err != nil:
+			continue // omitted from a partial failed read: leave due for retry instead of advancing NextRead
 		}
 		saved, saws = append(saved, store.SeenTicket{TicketReading: n, Was: t.State, Next: n.NextRead(open, s.p.now)}), append(saws, saw)
+	}
+	if len(saved) == 0 {
+		return 0
 	}
 	if err := s.p.reads.SaveTicketReadings(ctx, s.tenant, s.name, s.p.now, saved); err != nil {
 		s.p.log.Warn("tickets: recording what was read failed; it is read again", "tenant", s.tenant, "error", err)

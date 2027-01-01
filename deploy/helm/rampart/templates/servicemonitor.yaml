@@ -19,6 +19,7 @@ spec:
     {{- if .Values.workers.enabled }}
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: ops
     matchExpressions:
       - key: app.kubernetes.io/name
         operator: In
@@ -26,6 +27,7 @@ spec:
     {{- else }}
     matchLabels:
       {{- include "rampart.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: ops
     {{- end }}
   endpoints:
     - port: ops

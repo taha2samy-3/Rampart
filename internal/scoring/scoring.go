@@ -4,6 +4,7 @@ package scoring
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -63,42 +64,74 @@ func NewDBPolicy(s store.Store) *DBPolicy {
 
 // SLAPolicy returns the SLA policy of the tenant.
 func (d *DBPolicy) SLAPolicy(ctx context.Context, tenantID uuid.UUID) risk.SLA {
-	return d.load(ctx, tenantID).policy
+	c, _ := d.load(ctx, tenantID)
+	return c.policy
+}
+
+// SLAPolicyErr returns the tenant SLA policy and any store read error (without caching a fallback on failure).
+func (d *DBPolicy) SLAPolicyErr(ctx context.Context, tenantID uuid.UUID) (risk.SLA, error) {
+	c, err := d.load(ctx, tenantID)
+	if err != nil {
+		return risk.SLA{}, err
+	}
+	return c.policy, nil
 }
 
 // RiskPolicy returns the risk policy of the tenant (D62).
 func (d *DBPolicy) RiskPolicy(ctx context.Context, tenantID uuid.UUID) *risk.Policy {
-	return d.load(ctx, tenantID).risk
+	c, _ := d.load(ctx, tenantID)
+	return c.risk
 }
 
-func (d *DBPolicy) load(ctx context.Context, tenantID uuid.UUID) cachedPolicy {
+// RiskPolicyErr returns the tenant risk policy and any store read error (without caching a fallback on failure).
+func (d *DBPolicy) RiskPolicyErr(ctx context.Context, tenantID uuid.UUID) (*risk.Policy, error) {
+	c, err := d.load(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return c.risk, nil
+}
+
+func (d *DBPolicy) load(ctx context.Context, tenantID uuid.UUID) (cachedPolicy, error) {
 	d.mu.Lock()
 	if c, ok := d.cache[tenantID]; ok && time.Now().Before(c.until) {
 		d.mu.Unlock()
-		return c
+		return c, nil
 	}
 	d.mu.Unlock()
 	c := cachedPolicy{policy: BuiltinPolicy{}.SLAPolicy(ctx, tenantID), risk: risk.Builtin(), until: time.Now().Add(d.ttl)}
-	if spec, found, err := d.store.GetSLAPolicySpec(ctx, tenantID); err == nil && found {
+	var storeErr error
+	if spec, found, err := d.store.GetSLAPolicySpec(ctx, tenantID); err != nil {
+		slog.WarnContext(ctx, "SLA policy lookup failed; not caching fallback", "tenant", tenantID, "error", err)
+		storeErr = err
+	} else if found {
 		if p, perr := risk.ParseSLAPolicy(spec); perr == nil {
 			c.policy = p
 		} else {
-			slog.Warn("SLA policy in force is not valid any more; using the built-in policy", "tenant", tenantID, "error", perr)
+			slog.WarnContext(ctx, "SLA policy in force is not valid any more; using the built-in policy", "tenant", tenantID, "error", perr)
 		}
 	}
 	// A spec is stored as applied only after it compiled; compiling it again here cannot fail unless the code
 	// changed, and then the built-in policy is the safe answer.
-	if spec, found, err := d.store.GetRiskPolicySpec(ctx, tenantID); err == nil && found {
+	if spec, found, err := d.store.GetRiskPolicySpec(ctx, tenantID); err != nil {
+		slog.WarnContext(ctx, "risk policy lookup failed; not caching fallback", "tenant", tenantID, "error", err)
+		if storeErr == nil {
+			storeErr = err
+		}
+	} else if found {
 		if p, perr := risk.ParseRiskPolicySpec(spec); perr == nil {
 			c.risk = p
 		} else {
-			slog.Warn("risk policy in force no longer compiles; using the built-in policy", "tenant", tenantID, "error", perr)
+			slog.WarnContext(ctx, "risk policy in force no longer compiles; using the built-in policy", "tenant", tenantID, "error", perr)
 		}
+	}
+	if storeErr != nil {
+		return c, storeErr
 	}
 	d.mu.Lock()
 	d.cache[tenantID] = c
 	d.mu.Unlock()
-	return c
+	return c, nil
 }
 
 // Invalidate forgets what it knows about a tenant, so the next question reads the store.
@@ -181,7 +214,11 @@ func (s *Scorer) ScoreBatch(ctx context.Context, tenantID, applicationID uuid.UU
 	}
 	var app *domain.Application
 	if applicationID != uuid.Nil {
-		if a, err := s.store.GetApplication(ctx, tenantID, applicationID); err == nil {
+		a, err := s.store.GetApplication(ctx, tenantID, applicationID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err == nil {
 			app = a
 		}
 	}
@@ -201,8 +238,23 @@ func (s *Scorer) ScoreBatch(ctx context.Context, tenantID, applicationID uuid.UU
 			}
 		}
 	}
-	policy := s.policy.SLAPolicy(ctx, tenantID)
-	rp := s.policy.RiskPolicy(ctx, tenantID)
+	var policy risk.SLA
+	var rp *risk.Policy
+	if eps, ok := s.policy.(interface {
+		SLAPolicyErr(ctx context.Context, tenantID uuid.UUID) (risk.SLA, error)
+		RiskPolicyErr(ctx context.Context, tenantID uuid.UUID) (*risk.Policy, error)
+	}); ok {
+		var err error
+		if policy, err = eps.SLAPolicyErr(ctx, tenantID); err != nil {
+			return err
+		}
+		if rp, err = eps.RiskPolicyErr(ctx, tenantID); err != nil {
+			return err
+		}
+	} else {
+		policy = s.policy.SLAPolicy(ctx, tenantID)
+		rp = s.policy.RiskPolicy(ctx, tenantID)
+	}
 	for _, f := range fs {
 		Apply(f, app, feeds, rp, policy)
 	}
@@ -256,10 +308,15 @@ func Breakdown(f *domain.Finding, app *domain.Application, feeds *enrich.FeedSto
 func (s *Scorer) Explain(ctx context.Context, tenantID uuid.UUID, f *domain.Finding, feeds *enrich.FeedStore, apps map[uuid.UUID]*domain.Application) risk.ScoreBreakdown {
 	app, ok := apps[f.ApplicationID]
 	if !ok {
-		if a, err := s.store.GetApplication(ctx, tenantID, f.ApplicationID); err == nil {
+		a, err := s.store.GetApplication(ctx, tenantID, f.ApplicationID)
+		if err == nil {
 			app = a
+			apps[f.ApplicationID] = app
+		} else if errors.Is(err, store.ErrNotFound) {
+			apps[f.ApplicationID] = nil
+		} else {
+			slog.WarnContext(ctx, "application lookup failed during score explain; not caching nil", "tenant", tenantID, "application", f.ApplicationID, "error", err)
 		}
-		apps[f.ApplicationID] = app
 	}
 	return Breakdown(f, app, feeds, s.policy.RiskPolicy(ctx, tenantID), s.policy.SLAPolicy(ctx, tenantID))
 }
@@ -351,8 +408,9 @@ func (s *Scorer) RecomputeSLA(ctx context.Context, tenantID uuid.UUID) (int, err
 
 func (s *Scorer) rescoreAll(ctx context.Context, tenantID uuid.UUID, list func(ctx context.Context, tenantID, after uuid.UUID, limit int) ([]*domain.Finding, error)) (int, error) {
 	changed := 0
-	after := uuid.Nil
+	after, again := uuid.Nil, 0
 	for {
+		from := after
 		page, err := list(ctx, tenantID, after, 500)
 		if err != nil {
 			return changed, err
@@ -382,11 +440,18 @@ func (s *Scorer) rescoreAll(ctx context.Context, tenantID uuid.UUID, list func(c
 			}
 		}
 		if len(dirty) > 0 {
-			if err := s.store.UpdateFindingRisk(ctx, tenantID, dirty); err != nil {
+			err := s.store.UpdateFindingRisk(ctx, tenantID, dirty)
+			if errors.Is(err, domain.ErrStaleFindings) && again < 3 {
+				again++ // somebody changed one of them meanwhile: the page is read and scored again, and what is stored already is no change
+				after = from
+				continue
+			}
+			if err != nil {
 				return changed, err
 			}
 			changed += len(dirty)
 		}
+		again = 0
 	}
 }
 
@@ -405,6 +470,7 @@ func riskChanged(a, b domain.Finding) bool {
 // policies do about it are one transaction, so a sweep that fails is done again by the next one.
 func (s *Scorer) MarkBreaches(ctx context.Context, tenantID uuid.UUID, now time.Time) (int, error) {
 	var ids []uuid.UUID
+	var notif *domain.Notification
 	after := func() {}
 	err := s.store.InTenantTx(ctx, tenantID, func(st store.Store) error {
 		var err error
@@ -415,8 +481,18 @@ func (s *Scorer) MarkBreaches(ctx context.Context, tenantID uuid.UUID, now time.
 		for _, id := range ids {
 			events = append(events, &domain.FindingEvent{ID: domain.NewID(), FindingID: id, At: now, Actor: "system:sla", Type: "sla_breached"})
 		}
-		if err := st.RecordFindingEvents(ctx, tenantID, events); err != nil || s.breach == nil {
+		if err := st.RecordFindingEvents(ctx, tenantID, events); err != nil {
 			return err
+		}
+		if nt, ok := st.(store.Notifications); ok {
+			notif = s.breachNotification(len(ids), now)
+			if err := nt.CreateNotification(ctx, tenantID, notif); err != nil {
+				slog.WarnContext(ctx, "creating breach notification failed; rolling back breach marks", "tenant", tenantID, "kind", notif.Kind, "err", err)
+				return err
+			}
+		}
+		if s.breach == nil {
+			return nil
 		}
 		after, err = s.breach(ctx, st, tenantID, ids)
 		return err
@@ -424,7 +500,7 @@ func (s *Scorer) MarkBreaches(ctx context.Context, tenantID uuid.UUID, now time.
 	if err != nil || len(ids) == 0 {
 		return 0, err
 	}
-	s.notifyBreaches(ctx, tenantID, len(ids), now)
+	s.notifyBreaches(ctx, tenantID, notif)
 	after()
 	return len(ids), nil
 }
@@ -440,20 +516,29 @@ var recomputeCheckEvery = 30 * time.Second
 func RecomputeChanged(ctx context.Context, sc *Scorer, sys store.Store, log *slog.Logger) int {
 	changed, err := sys.TenantsNeedingSLARecompute(ctx)
 	if err != nil {
+		log.Warn("sla recompute: checking pending tenants failed", "error", err)
 		schedule.Fail(ctx, err)
 		return 0
 	}
 	done := 0
 	for _, t := range changed {
+		// What is flagged now. A policy that changes while the findings are scored is flagged anew, and that flag has to stay.
+		mark, err := sc.store.SLARecomputeMark(ctx, t)
+		if err != nil {
+			log.Warn("sla recompute: reading what changed failed", "tenant", t, "error", err)
+			schedule.FailFor(ctx, t, err)
+			continue
+		}
 		n, err := sc.RecomputeSLA(ctx, t)
 		if err != nil {
 			log.Warn("sla recompute failed", "tenant", t, "error", err)
 			schedule.FailFor(ctx, t, err)
 			continue
 		}
-		if err := sc.store.ClearSLARecompute(ctx, t); err != nil {
+		if err := sc.store.ClearSLARecompute(ctx, t, mark); err != nil {
 			log.Warn("sla recompute: clearing the flag failed", "tenant", t, "error", err)
 			schedule.FailFor(ctx, t, err)
+			continue
 		}
 		log.Info("sla due dates recomputed after a policy change", "tenant", t, "findings", n)
 		done++

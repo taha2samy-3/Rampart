@@ -89,7 +89,7 @@ type ExpiredReport struct {
 }
 
 // ExpiredReports lists, oldest first, raw reports to remove:
-//   - an upload created before abandonedBefore that was never completed;
+//   - an upload created before abandonedBefore that was never completed (or claimed as 'purging' by a prior interrupted pass);
 //   - the report of a finished run that found secrets, or that failed (what it held is unknown), finished
 //     before secretBefore;
 //   - any other finished run's report, finished before rawBefore.
@@ -99,15 +99,15 @@ func (s *PostgresStore) ExpiredReports(ctx context.Context, tenantID uuid.UUID, 
 	var out []ExpiredReport
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT u.id, u.object_ref, u.status = 'created'
+			SELECT u.id, u.object_ref, u.status IN ('created', 'purging')
 			FROM upload u
 			WHERE u.tenant_id = $1 AND u.status <> 'purged' AND (
-			      (u.status = 'created' AND u.created_at < $2)
+			      (u.status IN ('created', 'purging') AND u.created_at < $2)
 			   OR EXISTS (
 			      SELECT 1 FROM ingest_run r
 			      WHERE r.tenant_id = u.tenant_id AND r.upload_id = u.id AND r.finished_at IS NOT NULL
 			        AND (   ($3::timestamptz IS NOT NULL AND (r.holds_secrets OR r.status = 'failed') AND r.finished_at < $3)
-			             OR ($4::timestamptz IS NOT NULL AND r.finished_at < $4))))
+			             OR ($4::timestamptz IS NOT NULL AND NOT (r.holds_secrets OR r.status = 'failed') AND r.finished_at < $4))))
 			ORDER BY u.created_at
 			LIMIT $5`, tenantID, nullTime(abandonedBefore), nullTime(secretBefore), nullTime(rawBefore), limit)
 		if err != nil {
@@ -124,6 +124,31 @@ func (s *PostgresStore) ExpiredReports(ctx context.Context, tenantID uuid.UUID, 
 		return rows.Err()
 	})
 	return out, err
+}
+
+// ClaimAbandonedUpload atomically moves an abandoned upload from 'created' to 'purging' (or returns true if already
+// 'purging' from an interrupted sweep) so CompleteUpload cannot race against object deletion (H41).
+func (s *PostgresStore) ClaimAbandonedUpload(ctx context.Context, tenantID, uploadID uuid.UUID) (bool, error) {
+	claimed := false
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE upload SET status = 'purging' WHERE tenant_id = $1 AND id = $2 AND status IN ('created', 'purging')`, tenantID, uploadID)
+		if err != nil {
+			return err
+		}
+		claimed = tag.RowsAffected() == 1
+		return nil
+	})
+	return claimed, err
+}
+
+// HasOtherLiveUploadForObject reports whether any other non-purged upload in the tenant references objectRef (H52).
+func (s *PostgresStore) HasOtherLiveUploadForObject(ctx context.Context, tenantID, excludeUploadID uuid.UUID, objectRef string) (bool, error) {
+	var shared bool
+	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM upload WHERE tenant_id = $1 AND id <> $2 AND status <> 'purged' AND object_ref = $3)`,
+			tenantID, excludeUploadID, objectRef).Scan(&shared)
+	})
+	return shared, err
 }
 
 // MarkReportPurged records that the object of an upload is gone: the upload becomes "purged" (it can no longer

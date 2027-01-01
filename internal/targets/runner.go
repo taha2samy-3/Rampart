@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"rampart/internal/clientip"
 	"rampart/internal/objectstore"
@@ -850,10 +851,14 @@ func (r *Runner) buildAuthHandlers(st, sys store.Store, authn *auth.Authenticato
 	if !ok {
 		return nil, fmt.Errorf("the store cannot look up tenants by slug")
 	}
+	allowlist, err := r.cfg.Connectors.SSRFAllowlist.ToPlatformSSRFAllowlist()
+	if err != nil {
+		return nil, fmt.Errorf("connectors.ssrfAllowlist: %w", err)
+	}
 	deps := auth.HandlerDeps{
 		Identity: st, Tenants: tenants, Authn: authn, Logger: r.logger,
 		Product: "Rampart", Version: version.Version, Local: st, Audit: st,
-		IdPs: st, PublicURL: r.cfg.Server.PublicURL,
+		IdPs: st, PublicURL: r.cfg.Server.PublicURL, IdPSSRFAllowlist: allowlist,
 	}
 	// An identity provider ends sessions in any tenant (D199): only the system connection can, since row-level
 	// security hides other tenants' sessions from the application role. Without it those requests are refused.
@@ -920,10 +925,18 @@ func (r *Runner) buildAuthHandlers(st, sys store.Store, authn *auth.Authenticato
 			policy.Bindings = append(policy.Bindings, auth.Binding{Kind: b.Kind, Name: b.Name, Role: auth.Role(b.Role)})
 		}
 		deps.Policy = policy
+		allowLoopback := false
+		if u, uerr := url.Parse(oc.Issuer); uerr == nil {
+			h := u.Hostname()
+			if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() || strings.EqualFold(h, "localhost") {
+				allowLoopback = true
+			}
+		}
 		deps.OIDC = auth.NewOIDCClient(auth.OIDCConfig{
 			Issuer: oc.Issuer, ClientID: oc.ClientID, ClientSecret: string(secret),
 			RedirectURL: strings.TrimRight(r.cfg.Server.PublicURL, "/") + "/auth/oidc/default/callback",
 			Scopes:      oc.Scopes, GroupsClaim: oc.GroupsClaim, RequireEmailVerified: oc.RequireEmailVerified,
+			HTTPClient: auth.NewIdPHTTPClient(10*time.Second, auth.PlatformIdPAllowlist(allowlist, oc.Issuer), allowLoopback),
 		})
 		r.logger.Info("browser sign-in enabled", "issuer", oc.Issuer, "redirect", strings.TrimRight(r.cfg.Server.PublicURL, "/")+"/auth/oidc/default/callback")
 	}

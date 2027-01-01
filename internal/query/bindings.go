@@ -207,12 +207,28 @@ func (a *API) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := bs.UpsertAccessBinding(r.Context(), tenantID, b); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
+	errBindingUpgrade := errors.New("existing binding exceeds caller permissions")
+	var upsertErr error
+	if authz, ok := bs.(store.AccessBindingsAuthorized); ok {
+		upsertErr = authz.UpsertAccessBindingIf(r.Context(), tenantID, b, func(have *domain.AccessBinding) error {
+			if have != nil && !mayHandOut(held, have.Permissions) {
+				return errBindingUpgrade
+			}
+			return nil
+		})
+	} else {
+		upsertErr = bs.UpsertAccessBinding(r.Context(), tenantID, b)
+	}
+	if upsertErr != nil {
+		if errors.Is(upsertErr, errBindingUpgrade) {
+			problem(w, http.StatusForbidden, "forbidden", "The role this would replace is more than you hold there yourself")
+			return
+		}
+		if errors.Is(upsertErr, store.ErrNotFound) {
 			problem(w, http.StatusNotFound, "not-found", "Target not found")
 			return
 		}
-		if errors.Is(err, store.ErrBindingTaken) {
+		if errors.Is(upsertErr, store.ErrBindingTaken) {
 			problem(w, http.StatusConflict, "conflict", "This name already has a binding here, for another kind of subject or another identity provider. Remove that one first.")
 			return
 		}
@@ -261,7 +277,28 @@ func (a *API) handleDeleteBinding(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusForbidden, "forbidden", "You cannot take away more than you hold there yourself: "+(b.Permissions&^held).String())
 		return
 	}
-	if err := bs.DeleteAccessBinding(r.Context(), tenantID, id); err != nil {
+	errDeleteDenied := errors.New("binding delete exceeds caller permissions")
+	var delErr error
+	if authz, ok := bs.(store.AccessBindingsAuthorized); ok {
+		delErr = authz.DeleteAccessBindingIf(r.Context(), tenantID, id, func(cur *domain.AccessBinding) error {
+			curHeld := heldAt(scope, cur)
+			if !curHeld.Has(domain.PermManageAccess) || cur.TenantScope && !curHeld.Has(domain.PermAdminister) || !mayHandOut(curHeld, cur.Permissions) {
+				return errDeleteDenied
+			}
+			return nil
+		})
+	} else {
+		delErr = bs.DeleteAccessBinding(r.Context(), tenantID, id)
+	}
+	if delErr != nil {
+		if errors.Is(delErr, errDeleteDenied) {
+			problem(w, http.StatusForbidden, "forbidden", "You cannot take away more than you hold there yourself")
+			return
+		}
+		if errors.Is(delErr, store.ErrNotFound) {
+			problem(w, http.StatusNotFound, "not-found", "Access binding not found")
+			return
+		}
 		problem(w, http.StatusInternalServerError, "internal", "Failed to remove the binding")
 		return
 	}

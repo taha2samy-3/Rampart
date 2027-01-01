@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"iter"
@@ -106,11 +107,20 @@ func (p *MappingParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseC
 			parentVar = pkg.Spec.Input.Parent
 		}
 
-		stream := StreamRecords(ctx, r, pkg.Spec.Input.Records, parentVar, pkg.Spec.Limits.MaxRecords, pkg.Spec.Limits.MaxDepth)
+		var stream iter.Seq2[StreamItem, error]
+		if strings.EqualFold(strings.TrimSpace(pkg.Spec.Input.Format), "jsonl") {
+			stream = StreamJSONLRecords(ctx, r, pkg.Spec.Limits.MaxRecords, pkg.Spec.Limits.MaxDepth)
+		} else {
+			stream = StreamRecords(ctx, r, pkg.Spec.Input.Records, parentVar, pkg.Spec.Limits.MaxRecords, pkg.Spec.Limits.MaxDepth)
+		}
 
 		recordIdx := 0
 		for item, err := range stream {
 			if err != nil {
+				if isFatalStreamError(err) {
+					yield(domain.RawFinding{}, err)
+					return
+				}
 				if pc.RecordError != nil {
 					pc.RecordError(domain.RecordError{
 						Where:   fmt.Sprintf("%s[%d]", pkg.Spec.Input.Records, recordIdx),
@@ -141,13 +151,16 @@ func (p *MappingParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseC
 			title := p.cm.EvalString(p.cm.title, vars)
 
 			if ruleID == "" || title == "" {
+				re := domain.RecordError{
+					Where:   fmt.Sprintf("%s[%d]", pkg.Spec.Input.Records, recordIdx-1),
+					Message: fmt.Sprintf("missing ruleId (%q) or title (%q)", ruleID, title),
+				}
 				if pc.RecordError != nil {
-					pc.RecordError(domain.RecordError{
-						Where:   fmt.Sprintf("%s[%d]", pkg.Spec.Input.Records, recordIdx-1),
-						Message: fmt.Sprintf("missing ruleId (%q) or title (%q)", ruleID, title),
-					})
+					pc.RecordError(re)
 					continue
 				}
+				yield(domain.RawFinding{}, &re)
+				return
 			}
 
 			desc := p.cm.EvalString(p.cm.desc, vars)
@@ -224,6 +237,10 @@ func (p *MappingParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseC
 			}
 		}
 	}
+}
+
+func isFatalStreamError(err error) bool {
+	return errors.Is(err, ErrFatal) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // purlBase is a package url without its version, qualifiers and subpath: pkg:npm/lodash@4.17.20 is pkg:npm/lodash.

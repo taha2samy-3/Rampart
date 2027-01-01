@@ -111,15 +111,11 @@ func (s *Spec) Due(since, now time.Time) (time.Time, bool) {
 	if err != nil {
 		return time.Time{}, false
 	}
-	// No further back than a year and a day: the rarest schedule comes once a year.
-	if oldest := now.AddDate(-1, 0, -1); since.Before(oldest) {
-		since = oldest
+	due := sched.Prev(now)
+	if due.IsZero() || !due.After(since) {
+		return time.Time{}, false
 	}
-	var due time.Time
-	for t := sched.Next(since); !t.IsZero() && !t.After(now); t = sched.Next(t) {
-		due = t
-	}
-	return due, !due.IsZero()
+	return due, true
 }
 
 // Next is when the schedule comes next, or the zero time.

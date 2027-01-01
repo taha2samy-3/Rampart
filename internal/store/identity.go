@@ -218,6 +218,57 @@ func (s *PostgresStore) ConsumeSAMLAssertion(ctx context.Context, key string, ex
 	return tag.RowsAffected() == 1, nil
 }
 
+// ReleaseSAMLAssertion deletes a replay key so a transient failure can be retried.
+func (s *PostgresStore) ReleaseSAMLAssertion(ctx context.Context, key string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM saml_assertion_seen WHERE key = $1`, key)
+	return err
+}
+
+// RevokeOIDCBackchannelLogout records the logout token jti and deletes matching sessions in one transaction so a
+// revocation failure rolls back the replay entry and allows provider retries.
+func (s *PostgresStore) RevokeOIDCBackchannelLogout(ctx context.Context, key string, expiresAt time.Time, idpID uuid.UUID, subject string, sessions []string) (bool, int64, error) {
+	if idpID == uuid.Nil {
+		return false, 0, errors.New("revoke: no identity provider")
+	}
+	if subject == "" && len(sessions) == 0 {
+		return false, 0, errors.New("revoke: neither a subject nor a session id")
+	}
+	if sessions == nil {
+		sessions = []string{}
+	}
+	var (
+		fresh bool
+		n     int64
+	)
+	err := s.withSystemTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM saml_assertion_seen WHERE expires_at < now()`); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO saml_assertion_seen (key, expires_at) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, key, expiresAt)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		fresh = true
+		delTag, err := tx.Exec(ctx, `
+			DELETE FROM session
+			WHERE idp_id = $1
+			  AND ($2 = '' OR idp_subject = $2)
+			  AND (cardinality($3::text[]) = 0 OR idp_session = ANY($3::text[]))`, idpID, subject, sessions)
+		if err != nil {
+			return err
+		}
+		n = delTag.RowsAffected()
+		return nil
+	})
+	if err != nil {
+		return false, 0, err
+	}
+	return fresh, n, nil
+}
+
 // nullUUID is NULL for the nil UUID.
 func nullUUID(id uuid.UUID) *uuid.UUID {
 	if id == uuid.Nil {

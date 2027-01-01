@@ -17,6 +17,8 @@ export function invalidateTopic(qc: QueryClient, topic: string) {
     case 'findings':
       inv(qk.findings.all());
       inv(qk.vulnerabilities.all());
+      inv(qk.inventory.all());
+      inv(qk.coverage.all());
       inv(qk.overview());
       inv(qk.charts());
       inv(qk.applications.list());
@@ -25,6 +27,8 @@ export function invalidateTopic(qc: QueryClient, topic: string) {
     case 'ingests':
       inv(qk.runs.all());
       inv(qk.gateVerdicts.all());
+      inv(qk.inventory.all());
+      inv(qk.coverage.all());
       inv(qk.overview());
       inv(qk.limits());
       inv(qk.jobs());
@@ -58,11 +62,11 @@ export function invalidateTopic(qc: QueryClient, topic: string) {
  * server refuses (401, 429, 503) the source closes and this hook reconnects with backoff, passing the last id in
  * the query, and polls while it waits.
  */
-export function useLiveEvents(enabled = true) {
+export function useLiveEvents(enabled = true, tenant = '') {
   const qc = useQueryClient();
 
   useEffect(() => {
-    if (!enabled || typeof window === 'undefined' || typeof EventSource === 'undefined') {
+    if (!enabled || typeof window === 'undefined') {
       return;
     }
     let es: EventSource | null = null;
@@ -85,6 +89,11 @@ export function useLiveEvents(enabled = true) {
       if (poll) clearInterval(poll);
       poll = null;
     };
+
+    if (typeof EventSource === 'undefined') {
+      startPolling();
+      return stopPolling;
+    }
 
     const connect = () => {
       if (stopped) return;
@@ -124,5 +133,5 @@ export function useLiveEvents(enabled = true) {
       stopPolling();
       es?.close();
     };
-  }, [enabled, qc]);
+  }, [enabled, qc, tenant]);
 }

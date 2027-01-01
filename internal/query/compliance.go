@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"rampart/internal/auth"
 	"rampart/internal/compliance"
 	"rampart/internal/domain"
+	"rampart/internal/query/grammar"
 	"rampart/internal/store"
 	"rampart/internal/telemetry"
 )
@@ -141,6 +143,10 @@ type ControlStatus struct {
 	Accepted    int            `json:"accepted"` // risk-accepted findings: approved exceptions, not counted as open
 	Query       string         `json:"query,omitempty"`
 	QueryExact  bool           `json:"query_exact"`
+	// Queries has one filter for each scanner of a control that several scanners evidence. Query is then only the first of them, so each has
+	// its own word on whether it lists all that is counted.
+	Queries      []compliance.FamilyQuery `json:"queries,omitempty"`
+	QueriesExact bool                     `json:"queries_exact,omitempty"`
 	// Overdue is how many of the open findings are past their SLA due date, and EarliestDue the soonest due date of them all:
 	// a control is out of compliance when one is overdue, and at risk while they are only open (docs/28 §13).
 	Overdue     int        `json:"overdue,omitempty"`
@@ -299,6 +305,33 @@ type controlFacts struct {
 	atts       []store.Attestation
 }
 
+// errNoLink: the findings list cannot be asked for exactly these applications.
+var errNoLink = errors.New("the filter is too long for the findings list")
+
+// scopedQuery narrows a filter to the applications that the control was counted for: one, or those of the framework (nil: all). A filter that
+// gets too long is left out. Without the applications it would list findings that the count leaves out.
+func scopedQuery(q string, app *uuid.UUID, apps []uuid.UUID) (string, error) {
+	if q == "" {
+		return "", nil
+	}
+	if app != nil {
+		q += " app:" + app.String()
+	} else if apps != nil {
+		ids := make([]string, len(apps))
+		for i, id := range apps {
+			ids[i] = id.String()
+		}
+		if len(ids) == 0 {
+			return "", errNoLink
+		}
+		q += " app:" + strings.Join(ids, ",")
+	}
+	if len(q) > grammar.MaxQueryLen {
+		return "", errNoLink
+	}
+	return q, nil
+}
+
 // readFramework says where each control stands. It asks nobody anything, so the pages and the security report (D284) read a framework alike.
 func readFramework(fw compliance.Framework, app *uuid.UUID, apps []uuid.UUID, facts *controlFacts, now time.Time) *TaxonomyStatus {
 	window := fw.Window()
@@ -357,7 +390,21 @@ func readFramework(fw compliance.Framework, app *uuid.UUID, apps []uuid.UUID, fa
 			cs.deadlines = true
 			cs.Overdue, cs.EarliestDue, cs.noDeadline = d.Overdue, d.Earliest, d.NoDeadline
 		}
+		var err error
 		cs.Query, cs.QueryExact = c.Query()
+		if cs.Query, err = scopedQuery(cs.Query, app, apps); err != nil {
+			cs.QueryExact = false
+		}
+		if fqs, exact := c.Queries(); len(fqs) > 1 {
+			for _, fq := range fqs {
+				if fq.Query, err = scopedQuery(fq.Query, app, apps); err != nil {
+					exact = false
+					continue
+				}
+				cs.Queries = append(cs.Queries, fq)
+			}
+			cs.QueriesExact = len(cs.Queries) > 0 && exact
+		}
 		cs.Needs = c.EvidenceCategories()
 		for _, cat := range cs.Needs {
 			for _, fam := range byCat[cat] {
@@ -715,9 +762,9 @@ func (a *API) handleTaxonomyStatus(w http.ResponseWriter, r *http.Request) {
 		if c.EarliestDue != nil {
 			due = c.EarliestDue.UTC().Format(time.RFC3339)
 		}
-		_ = cw.Write([]string{res.Name, res.Version, appCell, c.ID, csvCell(c.Name), c.Status, csvCell(c.Reason), strconv.Itoa(c.Open),
+		_ = cw.Write([]string{csvCell(res.Name), csvCell(res.Version), appCell, csvCell(c.ID), csvCell(c.Name), c.Status, csvCell(c.Reason), strconv.Itoa(c.Open),
 			strconv.Itoa(c.Bands["critical"]), strconv.Itoa(c.Bands["high"]), strconv.Itoa(c.Bands["medium"]), strconv.Itoa(c.Bands["low"]),
-			strconv.Itoa(c.Accepted), strconv.Itoa(c.AssessedApps), strconv.Itoa(c.TotalApps), strings.Join(c.Evidence, " "),
+			strconv.Itoa(c.Accepted), strconv.Itoa(c.AssessedApps), strconv.Itoa(c.TotalApps), csvCell(strings.Join(c.Evidence, " ")),
 			csvCell(by), at, exp, res.EvaluatedAt.Format(time.RFC3339), strconv.Itoa(c.Overdue), due, owner})
 	}
 	cw.Flush()
@@ -851,11 +898,13 @@ func (a *API) handleAttest(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusInternalServerError, "internal", "The attestation could not be recorded")
 		return
 	}
-	_ = a.store.RecordAudit(r.Context(), auth.AuditEvent{
+	if err := a.store.RecordAudit(r.Context(), auth.AuditEvent{
 		TenantID: tenantID, Actor: actorOf(user), Action: "POST /api/v1/taxonomies/{id}/controls/{control}/attestations",
 		ResourceType: "compliance-frameworks", ResourceID: fw.ID,
 		Detail: map[string]any{"control": ctl.ID, "status": req.Status, "application": req.ApplicationID, "expires_at": expires}, RequestID: telemetry.RequestID(r.Context()),
-	})
+	}); err != nil {
+		slog.Error("compliance: failed to record attestation audit event", "framework", fw.ID, "control", ctl.ID, "error", err)
+	}
 	writeJSON(w, http.StatusCreated, att)
 }
 

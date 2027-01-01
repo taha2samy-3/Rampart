@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"runtime"
@@ -165,7 +166,7 @@ func boundRepeat(L *lua.LState) {
 	}))
 }
 
-// stopped says why the script was stopped, or gives back the error of the interpreter.
+// stopped says why the script was stopped without exposing raw interpreter errors or report content (H36).
 func stopped(ctx context.Context, err error) error {
 	switch cause := context.Cause(ctx); {
 	case errors.Is(cause, errTime), errors.Is(cause, errMemory):
@@ -173,5 +174,6 @@ func stopped(ctx context.Context, err error) error {
 	case ctx.Err() != nil:
 		return fmt.Errorf("%w: %w", ErrExecution, ctx.Err())
 	}
-	return fmt.Errorf("%w: %v", ErrExecution, err)
+	slog.Warn("lua parser execution failed", "error", err)
+	return fmt.Errorf("%w: script execution failed", ErrExecution)
 }

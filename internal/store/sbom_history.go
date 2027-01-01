@@ -298,7 +298,7 @@ func (s *PostgresStore) ComponentHistory(ctx context.Context, tenantID, appID uu
 			  FROM sbom_component sc
 			  JOIN sbom s ON s.tenant_id = sc.tenant_id AND s.id = sc.sbom_id
 			  JOIN asset a ON a.tenant_id = s.tenant_id AND a.id = s.asset_id
-			 WHERE sc.tenant_id = $1 AND sc.purl_base = $2 AND a.application_id = $3 AND ($4 = '' OR s.track = $4)
+			 WHERE sc.tenant_id = $1 AND (sc.purl_base = $2 OR (sc.purl_base = '' AND sc.name = $2)) AND a.application_id = $3 AND ($4 = '' OR s.track = $4)
 			 GROUP BY sc.version
 			 ORDER BY min(s.created_at), sc.version`, tenantID, purlBase, appID, track)
 		if err != nil {

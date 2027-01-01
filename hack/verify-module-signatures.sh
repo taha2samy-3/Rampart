@@ -27,10 +27,25 @@ verify() { # verify <image@digest> <identity>
   cosign verify "${legacy[@]}" --certificate-oidc-issuer "$ISSUER" --certificate-identity "$2" "$1" >/dev/null 2>&1
 }
 
-mapfile -t images < <(grep -hoE '"ghcr\.io/[^"]+@sha256:[0-9a-f]{64}"' "$CHART"/values-parsers-v1.yaml "$CHART"/values-parsers-v1-init.yaml | tr -d '"' | sort -u)
+command -v yq >/dev/null || { echo "yq is required" >&2; exit 2; }
+pinned_re='^ghcr\.io/rampart-aspm/(parsers|sbom-parsers)/[^[:space:]@]+@sha256:[0-9a-f]{64}$'
+raw_images=()
+bad=0
+for vf in "$CHART"/values-parsers-v1.yaml "$CHART"/values-parsers-v1-init.yaml; do
+  [ -f "$vf" ] || { echo "missing values file: $vf" >&2; exit 1; }
+  while IFS=$'\t' read -r mod img; do
+    if [[ -z "$img" || "$img" == "null" ]]; then
+      echo "FAIL $vf: parsers.modules.$mod.image is missing or empty" >&2; bad=1; continue
+    fi
+    if [[ ! "$img" =~ $pinned_re ]]; then
+      echo "FAIL $vf: parsers.modules.$mod.image ($img) must use ghcr.io/rampart-aspm/(parsers|sbom-parsers)/ and be pinned by @sha256:<64 hex>" >&2; bad=1; continue
+    fi
+    raw_images+=("$img")
+  done < <(yq -r '.parsers.modules | to_entries[] | [.key, (.value.image // "")] | @tsv' "$vf")
+done
+mapfile -t images < <(printf '%s\n' "${raw_images[@]}" | sort -u)
 [ "${#images[@]}" -ge 10 ] || { echo "found ${#images[@]} pinned modules; the values files changed shape" >&2; exit 1; }
 
-bad=0
 for img in "${images[@]}"; do
   if ! id="$(identity_for "$img")"; then
     echo "FAIL $img: not from a known module repository" >&2; bad=1; continue

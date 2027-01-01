@@ -34,27 +34,34 @@ function EditForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
   const toast = useToast();
   const qc = useQueryClient();
   const f = row.finding;
-  const [owner, setOwner] = useState(f.owner ?? '');
-  const [team, setTeam] = useState(f.team ?? '');
-  const [severity, setSeverity] = useState<Severity>(f.severity);
+  const [initial] = useState(() => ({
+    version: f.version,
+    owner: f.owner ?? '',
+    team: f.team ?? '',
+    severity: f.severity,
+    tags: f.tags ?? [],
+  }));
+  const [owner, setOwner] = useState(initial.owner);
+  const [team, setTeam] = useState(initial.team);
+  const [severity, setSeverity] = useState<Severity>(initial.severity);
   const [reason, setReason] = useState('');
-  const [tags, setTags] = useState((f.tags ?? []).join(', '));
+  const [tags, setTags] = useState(initial.tags.join(', '));
   const ids = { owner: useId(), team: useId(), sev: useId(), reason: useId(), tags: useId() };
 
   const body: TriageBody = {};
-  if (owner.trim() !== (f.owner ?? '')) body.owner = owner.trim();
-  if (team.trim() !== (f.team ?? '')) body.team = team.trim();
-  if (severity !== f.severity) {
+  if (owner.trim() !== initial.owner) body.owner = owner.trim();
+  if (team.trim() !== initial.team) body.team = team.trim();
+  if (severity !== initial.severity) {
     body.severity = severity;
     body.severityReason = reason.trim();
   }
   const nextTags = splitTags(tags);
-  if (nextTags.join('\u0000') !== (f.tags ?? []).join('\u0000')) body.tags = nextTags;
+  if (nextTags.join('\u0000') !== initial.tags.join('\u0000')) body.tags = nextTags;
   const changed = Object.keys(body).length > 0;
   const needsReason = body.severity !== undefined && !reason.trim();
 
   const mutation = useMutation({
-    mutationFn: () => triageFinding(f.id, body, f.version),
+    mutationFn: () => triageFinding(f.id, body, initial.version),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.findings.all() });
       toast.info(t('edit.done'));
@@ -62,6 +69,7 @@ function EditForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
     },
   });
   const problem = mutation.isError ? toProblem(mutation.error) : null;
+  const conflict = problem?.status === 409;
 
   return (
     <form
@@ -90,7 +98,7 @@ function EditForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
           options={SEVERITIES.map((s) => ({ value: s, label: BAND_LABEL[s] }))}
         />
       </div>
-      {severity !== f.severity && (
+      {severity !== initial.severity && (
         <div className="flex flex-col gap-1">
           <label htmlFor={ids.reason} className="font-medium">{t('edit.severityReason')}</label>
           <Input id={ids.reason} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={needsReason || undefined} />
@@ -104,10 +112,17 @@ function EditForm({ row, onDone }: { row: FindingRow; onDone: () => void }) {
       </div>
 
       {problem && (
-        <ProblemMessage problem={problem} title={t('edit.failedTitle')} />
+        <ProblemMessage
+          problem={problem}
+          title={conflict ? t('triage.conflictTitle') : t('edit.failedTitle')}
+          next={conflict ? t('triage.conflictBody') : undefined}
+        />
       )}
 
       <div className="flex justify-end gap-2 pt-1">
+        {conflict && (
+          <Button onClick={() => { void qc.invalidateQueries({ queryKey: qk.findings.all() }); onDone(); }}>{t('triage.reload')}</Button>
+        )}
         <DialogClose asChild>
           <Button>{t('edit.cancel')}</Button>
         </DialogClose>

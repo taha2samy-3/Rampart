@@ -7,17 +7,17 @@ import type { TreeItem } from './model';
  */
 export function useTreeKeys(
   items: TreeItem[],
-  selectedId: string | null,
+  selectedKey: string | null,
   rootKey: string | null,
   box: RefObject<HTMLElement | null>,
-  onSelect: (id: string) => void,
+  onSelect: (id: string, key: string) => void,
   onToggle: (id: string) => void,
 ) {
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const byKey = useMemo(() => new Map(items.map((i) => [i.key, i])), [items]);
 
   const tabKey =
-    focusKey && byKey.has(focusKey) ? focusKey : (items.find((i) => i.id === selectedId)?.key ?? rootKey);
+    focusKey && byKey.has(focusKey) ? focusKey : (selectedKey && byKey.has(selectedKey) ? selectedKey : rootKey);
 
   // Move DOM focus when the keys moved the focus; compare attributes instead of building a selector from an id.
   useEffect(() => {
@@ -44,7 +44,7 @@ export function useTreeKeys(
         break;
       case 'Enter':
       case ' ':
-        onSelect(item.id);
+        onSelect(item.id, item.key);
         break;
       default:
         return;

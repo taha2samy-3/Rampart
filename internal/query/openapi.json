@@ -12193,6 +12193,15 @@
           },
           "total_apps": {
             "type": "integer"
+          },
+          "queries": {
+            "items": {
+              "$ref": "#/components/schemas/FamilyQuery"
+            },
+            "type": "array"
+          },
+          "queries_exact": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -21421,6 +21430,22 @@
         ],
         "type": "object",
         "x-schema-from": "rampart/internal/domain.TicketAssignment"
+      },
+      "FamilyQuery": {
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "scanner": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "scanner"
+        ],
+        "type": "object",
+        "x-schema-from": "rampart/internal/compliance.FamilyQuery"
       }
     }
   }

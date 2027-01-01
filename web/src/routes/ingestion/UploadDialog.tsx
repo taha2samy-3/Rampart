@@ -82,6 +82,7 @@ function UploadForm({ onDone }: { onDone: () => void }) {
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: qk.runs.all() });
       void qc.invalidateQueries({ queryKey: qk.applications.list() });
+      void qc.invalidateQueries({ queryKey: qk.inventory.all() });
       toast.info(res.applicationCreated ? t('ingestion.uploadCreated', { slug: res.application }) : t('ingestion.uploadSuccess'));
       for (const w of res.warnings ?? []) toast.info(w);
       onDone();
@@ -158,10 +159,9 @@ function UploadForm({ onDone }: { onDone: () => void }) {
         >
           <option value="">{t('ingestion.uploadFormatAuto')}</option>
           {parsers.map((p) => {
-            const cleanId = p.id.replace(/^cluster:(sbom-)?/, '');
             const isCustom = p.origin === 'tenant' || p.support_level === 'community';
             return (
-              <option key={p.id} value={cleanId} disabled={!!p.unavailable} title={p.unavailable}>
+              <option key={p.id} value={p.id} disabled={!!p.unavailable} title={p.unavailable}>
                 {p.name}{isCustom ? ` (${p.support_level}: ${p.id})` : ''}{p.unavailable ? ` (${t('ingestion.parserCannotRun')})` : ''}
               </option>
             );

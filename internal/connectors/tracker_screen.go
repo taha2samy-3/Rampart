@@ -2,11 +2,13 @@ package connectors
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -31,6 +33,69 @@ const (
 // OpenTracker gives a tracker of the tenant by its name, also one that opens no tickets by itself yet: it is set up before it is switched on.
 func (r *DefaultTrackerResolver) OpenTracker(ctx context.Context, tenantID uuid.UUID, name string) (domain.ScreenTracker, error) {
 	t, err := r.OpenForTickets(ctx, tenantID, name)
+	if err != nil {
+		return nil, err
+	}
+	s, ok := t.(domain.ScreenTracker)
+	if !ok {
+		return nil, fmt.Errorf("a package of requests has no screen: %w", domain.ErrTrackerCannot)
+	}
+	return s, nil
+}
+
+// OpenTrackerByID opens the exact TicketTracker or legacy Connector identified by kind and id (03-061).
+// When id is uuid.Nil or kind is empty, it falls back to OpenTracker by name.
+func (r *DefaultTrackerResolver) OpenTrackerByID(ctx context.Context, tenantID uuid.UUID, kind string, id uuid.UUID, name string) (domain.ScreenTracker, error) {
+	if id == uuid.Nil || kind == "" {
+		return r.OpenTracker(ctx, tenantID, name)
+	}
+	slug := r.tenantSlug(ctx, tenantID)
+	var t domain.Tracker
+	var err error
+	switch kind {
+	case "ticket_tracker":
+		tts, ok := r.store.(domain.TicketTrackerStore)
+		if !ok {
+			return nil, domain.ErrNoSuchTracker
+		}
+		list, lerr := tts.ListTicketTrackers(ctx, tenantID)
+		if lerr != nil {
+			return nil, lerr
+		}
+		found := false
+		for _, tt := range list {
+			if tt.ID == id {
+				t, err = r.resolveTicketTracker(ctx, tenantID, slug, tt)
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, domain.ErrNoSuchTracker
+		}
+	case "connector":
+		conns, cerr := r.store.ListConnectors(ctx, tenantID)
+		if cerr != nil {
+			return nil, cerr
+		}
+		found := false
+		for _, c := range conns {
+			if c.ID != id {
+				continue
+			}
+			if c.Type != domain.ConnectorTypeExternalTracker {
+				return nil, domain.ErrNoSuchTracker
+			}
+			t, err = r.resolveExternalTracker(ctx, tenantID, slug, c)
+			found = true
+			break
+		}
+		if !found {
+			return nil, domain.ErrNoSuchTracker
+		}
+	default:
+		return nil, domain.ErrNoSuchTracker
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -67,10 +132,11 @@ func (r *DefaultTrackerResolver) OpenForTickets(ctx context.Context, tenantID uu
 		case domain.ConnectorTypeExternalTracker:
 			return r.resolveExternalTracker(ctx, tenantID, slug, c)
 		case domain.ConnectorTypePlugin:
-			if spec, isTracker, err := pluginTrackerSpec(ctx, r.store, tenantID, c); isTracker {
-				if err != nil {
-					return nil, err
-				}
+			spec, isTracker, err := pluginTrackerSpec(ctx, r.store, tenantID, c)
+			if err != nil {
+				return nil, err
+			}
+			if isTracker {
 				return r.resolvePluginTracker(ctx, tenantID, slug, c, spec)
 			}
 		}
@@ -243,13 +309,26 @@ func (g *GrpcTracker) OpenTestTicket(ctx context.Context, f *domain.Finding, app
 	test := *f
 	test.Title = "Test from Rampart: " + f.Title
 	test.Description = "This ticket was opened to try the connection. Rampart closes it at once. Nobody has to do anything.\n\n" + f.Description
-	ref, link, err := g.CreateIssueAs(ctx, &test, appName, "rampart-test-"+uuid.NewString())
+	label := "rampart-test-" + uuid.NewString()
+	ref, link, err := g.CreateIssueAs(ctx, &test, appName, label)
 	if err != nil {
+		if fatal, _ := domain.IsFatalTrackerError(err); !fatal && !errors.Is(err, domain.ErrTrackerCannot) {
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			defer cancel()
+			foundRef, _, ferr := g.FindIssueByLabel(cleanupCtx, label)
+			if ferr == nil && foundRef != "" {
+				if cerr := g.Close(cleanupCtx, foundRef); cerr != nil {
+					return domain.TestTicket{}, fmt.Errorf("%s (test ticket %s with label %s could not be closed: %s)", SanitizeTrackerErrorWithSecrets(err, secretValues(g.secrets)...), foundRef, label, SanitizeTrackerErrorWithSecrets(cerr, secretValues(g.secrets)...))
+				}
+				return domain.TestTicket{}, fmt.Errorf("%s (test ticket %s with label %s was cleaned up)", SanitizeTrackerErrorWithSecrets(err, secretValues(g.secrets)...), foundRef, label)
+			}
+			return domain.TestTicket{}, fmt.Errorf("%s (if created, close the ticket labeled %s manually)", SanitizeTrackerErrorWithSecrets(err, secretValues(g.secrets)...), label)
+		}
 		return domain.TestTicket{}, err
 	}
 	out := domain.TestTicket{Ref: ref, URL: webLink(link)}
 	if err := g.Close(ctx, ref); err != nil {
-		out.CloseError = SanitizeTrackerError(err)
+		out.CloseError = SanitizeTrackerErrorWithSecrets(err, secretValues(g.secrets)...)
 	} else {
 		out.Closed = true
 	}

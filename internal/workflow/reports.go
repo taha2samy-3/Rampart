@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -50,11 +51,22 @@ type ReportFrameworks interface {
 
 // ReportRequest is what one report is about.
 type ReportRequest struct {
-	ID    uuid.UUID // its reference is made from it
-	Title string
-	Names []string // of applications; none is all of them
-	Days  int
-	Link  string // the address of the web app
+	ID     uuid.UUID // its reference is made from it
+	Title  string
+	Names  []string    // of applications; none is all of them
+	AppIDs []uuid.UUID // optional exact application IDs (preferred over Names when supplied)
+	Days   int
+	Link   string // the address of the web app
+}
+
+// AmbiguousApplicationError says an application selector matched more than one application.
+type AmbiguousApplicationError struct {
+	Selector string
+	Count    int
+}
+
+func (e *AmbiguousApplicationError) Error() string {
+	return fmt.Sprintf("application selector %q is ambiguous (%d matching applications)", e.Selector, e.Count)
 }
 
 // MakeReport makes the report of a tenant about the days before now. Without a scorer it is written with the built-in policies, and the
@@ -69,19 +81,47 @@ func MakeReport(ctx context.Context, st ReportStore, sc ReportScorer, fw ReportF
 		return nil, store.ErrNotFound
 	}
 	var ids []uuid.UUID
-	if len(names) > 0 {
+	if len(q.AppIDs) > 0 {
+		ids = append(ids, q.AppIDs...)
+		if len(names) == 0 {
+			apps, err := st.ApplicationSummaries(ctx, tenantID)
+			if err != nil {
+				return nil, fmt.Errorf("reading the applications: %w", err)
+			}
+			byID := make(map[uuid.UUID]string, len(apps))
+			for _, a := range apps {
+				byID[a.ID] = a.Name
+			}
+			for _, id := range ids {
+				if n := byID[id]; n != "" {
+					names = append(names, n)
+				}
+			}
+		}
+	} else if len(names) > 0 {
 		apps, err := st.ApplicationSummaries(ctx, tenantID)
 		if err != nil {
 			return nil, fmt.Errorf("reading the applications: %w", err)
 		}
 		var missing []string
 		for _, n := range names {
-			i := slices.IndexFunc(apps, func(a domain.AppSummary) bool { return a.Name == n || a.Slug == n })
-			if i < 0 {
-				missing = append(missing, n)
-				continue
+			var slugMatches, nameMatches []uuid.UUID
+			for _, a := range apps {
+				if a.Slug == n {
+					slugMatches = append(slugMatches, a.ID)
+				} else if a.Name == n {
+					nameMatches = append(nameMatches, a.ID)
+				}
 			}
-			ids = append(ids, apps[i].ID)
+			matches := append(slugMatches, nameMatches...)
+			switch len(matches) {
+			case 0:
+				missing = append(missing, n)
+			case 1:
+				ids = append(ids, matches[0])
+			default:
+				return nil, &AmbiguousApplicationError{Selector: n, Count: len(matches)}
+			}
 		}
 		// A report that leaves one out without a word would be read as if all were well with it.
 		if len(missing) > 0 {
@@ -212,6 +252,8 @@ func (rs *Reports) Run(ctx context.Context, s store.ScheduledReport, now time.Ti
 	pdf, err := MakeReport(ctx, rs.st, rs.scorer, rs.fw, s.TenantID, ReportRequest{ID: r.ID, Title: sp.Title, Names: sp.Applications, Days: sp.Days, Link: rs.link}, now)
 	if missing, ok := err.(*MissingApplicationsError); ok {
 		r.Error = missing.Error()
+	} else if ambig, ok := err.(*AmbiguousApplicationError); ok {
+		r.Error = ambig.Error()
 	} else if err != nil {
 		return false, err
 	}
@@ -230,10 +272,6 @@ func (rs *Reports) Run(ctx context.Context, s store.ScheduledReport, now time.Ti
 	if len(wrong) > 0 && r.Error == "" {
 		r.Error = "no connector that sends messages is named " + strings.Join(wrong, ", ")
 	}
-	saved, err := rs.st.SaveReport(ctx, s.TenantID, r, pdf)
-	if err != nil || !saved {
-		return false, err
-	}
 	n := &domain.Notification{Kind: domain.NotifyReport, CreatedAt: now, Link: "/reports",
 		Title: title + ", " + now.UTC().Format("2 January 2006"),
 		Body:  fmt.Sprintf("The report about the last %d days is ready.", sp.Days)}
@@ -242,15 +280,24 @@ func (rs *Reports) Run(ctx context.Context, s store.ScheduledReport, now time.Ti
 	} else if r.Error != "" {
 		n.Body += " Not everybody got it: " + r.Error + "."
 	}
+	saved, err := rs.st.SaveReport(ctx, s.TenantID, r, pdf)
+	if err != nil || !saved {
+		return false, err
+	}
+	var postErrs []error
 	if err := rs.st.CreateNotification(ctx, s.TenantID, n); err != nil {
 		rs.log.Warn("reports: telling people failed", "tenant", s.TenantID, "report", s.Source, "error", err)
+		postErrs = append(postErrs, fmt.Errorf("creating report notification: %w", err))
 	}
 	if pdf != nil && rs.sender != nil && len(send) > 0 {
 		for _, err := range rs.sender.RouteReport(ctx, s.TenantID, n, r.ID, send) {
-			rs.log.Warn("reports: sending failed", "tenant", s.TenantID, "report", s.Source, "error", err)
+			if err != nil {
+				rs.log.Warn("reports: sending failed", "tenant", s.TenantID, "report", s.Source, "error", err)
+				postErrs = append(postErrs, err)
+			}
 		}
 	}
-	return true, nil
+	return true, errors.Join(postErrs...)
 }
 
 // RunReports makes the scheduled reports of every tenant when they are due. One replica works at a time.
@@ -270,10 +317,15 @@ func RunReports(ctx context.Context, rs *Reports, sys store.Store, pool *pgxpool
 			return
 		}
 		for _, s := range all {
-			if made, err := rs.Run(ctx, s, time.Now().UTC()); err != nil {
+			made, err := rs.Run(ctx, s, time.Now().UTC())
+			switch {
+			case err != nil && made:
+				log.Warn("scheduled report was saved, but notification or delivery failed; schedule already advanced", "tenant", s.TenantID, "report", s.Source, "error", err)
+				schedule.FailFor(ctx, s.TenantID, err)
+			case err != nil:
 				log.Warn("a scheduled report was not made; the next round tries again", "tenant", s.TenantID, "report", s.Source, "error", err)
 				schedule.FailFor(ctx, s.TenantID, err)
-			} else if made {
+			case made:
 				log.Info("scheduled report made", "tenant", s.TenantID, "report", s.Source)
 			}
 		}

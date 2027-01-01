@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -577,6 +578,42 @@ func TestConnectorCRDKeepsTLSMode(t *testing.T) {
 	err := c.Create(ctx, email("mail-typo", "implict"))
 	if err == nil || !apierrors.IsInvalid(err) {
 		t.Fatalf("tlsMode implict: want the API server to refuse it, got %v", err)
+	}
+}
+
+// A private certificate authority and a credential for the call are not built. The API server says so when they are applied (D294). Without the
+// fields in the CRD it dropped them, and the connection was not the one that was asked for.
+func TestAnalyzersAndTrackersRefuseSecretsTheyCannotUse(t *testing.T) {
+	c, _, _ := startEnv(t)
+	ctx := context.Background()
+	if err := c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "refused-refs"}}); err != nil {
+		t.Fatal(err)
+	}
+	ref := map[string]any{"name": "s", "key": "k"}
+	for _, kind := range []string{"ExternalAnalyzer", "ClusterExternalAnalyzer", "ExternalTracker", "ClusterExternalTracker"} {
+		ns := "refused-refs"
+		if strings.HasPrefix(kind, "Cluster") {
+			ns = ""
+		}
+		build := func(name string, with map[string]any) *unstructured.Unstructured {
+			spec := map[string]any{"service": map[string]any{"name": "svc", "port": int64(50051)}}
+			for k, v := range with {
+				spec[k] = v
+			}
+			return cr(kind, ns, name, spec)
+		}
+		for field, with := range map[string]map[string]any{
+			"caSecretRef": {"tls": map[string]any{"insecure": false, "caSecretRef": ref}},
+			"secretRef":   {"auth": map[string]any{"secretRef": ref}},
+		} {
+			err := c.Create(ctx, build("refused", with))
+			if err == nil || !apierrors.IsInvalid(err) || !strings.Contains(err.Error(), field+" is not supported") {
+				t.Errorf("%s with %s: want the API server to refuse it with the reason, got %v", kind, field, err)
+			}
+		}
+		if err := c.Create(ctx, build("fine", map[string]any{"tls": map[string]any{"insecure": true}})); err != nil {
+			t.Errorf("%s without them: %v", kind, err)
+		}
 	}
 }
 

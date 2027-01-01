@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -88,7 +89,8 @@ func (s *OpsServer) handleReadyz(w http.ResponseWriter, r *http.Request) {
 
 	for _, check := range s.checkers {
 		if err := check(ctx); err != nil {
-			http.Error(w, fmt.Sprintf("unready: %v", err), http.StatusServiceUnavailable)
+			slog.WarnContext(r.Context(), "readiness check failed", "err", err)
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
 			return
 		}
 	}

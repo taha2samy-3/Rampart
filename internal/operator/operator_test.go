@@ -377,8 +377,9 @@ func TestIdentityProviderReconciler(t *testing.T) {
 		t.Errorf("the status must say which domain waits: %+v", c)
 	}
 
-	// A platform admin approves the domain in the resource's status (D27, D227)
+	// A platform admin approves the domain in the resource's status bound to the current trust fingerprint (D27, D227, H53).
 	cr.Status.Domains[0].Approved = true
+	cr.Status.Domains[0].TrustFingerprint = saved.TrustFingerprint()
 
 	// Reconcile again with an added domain
 	cr.Metadata.Generation = 2

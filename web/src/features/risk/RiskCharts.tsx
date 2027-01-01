@@ -155,6 +155,14 @@ export function PostureGauge({ appId, score, loss }: { appId?: string; score: nu
         {t('charts.postureHelp')}{' '}
         {before && t(by === 0 ? 'charts.postureSame' : by > 0 ? 'charts.postureUp' : 'charts.postureDown', { by: Math.abs(by), day: absoluteDate(`${before.snapshot_date}T12:00:00Z`) })}
       </p>
+      {q.isError && (
+        <ProblemMessage
+          className="mt-2"
+          problem={toProblem(q.error)}
+          title="Posture change comparison unavailable"
+          onRetry={() => void q.refetch()}
+        />
+      )}
     </section>
   );
 }

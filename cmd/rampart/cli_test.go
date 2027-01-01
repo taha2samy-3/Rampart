@@ -131,9 +131,23 @@ spec:
 	_, _ = tmpYAML.WriteString(manifest)
 	_ = tmpYAML.Close()
 
-	handled, err = handleCLI([]string{"apply", "-f", tmpYAML.Name()})
+	origStdout := os.Stdout
+	rOut, wOut, pipeErr := os.Pipe()
+	if pipeErr != nil {
+		t.Fatal(pipeErr)
+	}
+	os.Stdout = wOut
+	handled, err = handleCLI([]string{"apply", "--dry-run", "-f", tmpYAML.Name()})
+	_ = wOut.Close()
+	os.Stdout = origStdout
+	var outBuf [4096]byte
+	nOut, _ := rOut.Read(outBuf[:])
+	_ = rOut.Close()
 	if err != nil || !handled {
 		t.Fatalf("expected apply command to succeed, got %v", err)
+	}
+	if out := string(outBuf[:nOut]); !strings.Contains(out, "Dry run valid (nothing written):") || strings.Contains(out, "Applied configuration successfully") {
+		t.Fatalf("unexpected dry-run output: %q", out)
 	}
 
 	// 4. Test CLI sbom graph command

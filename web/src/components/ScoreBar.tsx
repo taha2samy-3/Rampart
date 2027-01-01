@@ -42,6 +42,9 @@ export function ScoreBar({
   // score's length on the 1000 scale, as one segment, instead of an empty track (D61).
   const parts = scoreSegments(breakdown);
   const segments = parts.length > 0 || score <= 0 ? parts : [{ kind: 'severity' as SegmentKind, fraction: Math.min(1, score / 1000) }];
+  // When raw contributions (including reductions) exceed 1000, scale them proportionally so every segment stays visible.
+  const totalFraction = segments.reduce((sum, s) => sum + s.fraction, 0);
+  const norm = totalFraction > 1 ? totalFraction : 1;
 
   return (
     <span
@@ -58,11 +61,12 @@ export function ScoreBar({
           key={s.kind}
           data-segment={s.kind}
           className={cn(
-            'block h-full shrink-0 border-e border-e-[var(--surface)] box-border',
+            'block h-full min-w-[2px] border-e border-e-[var(--surface)] box-border',
+            norm > 1 ? 'shrink' : 'shrink-0',
             // No breakdown: the band the server gave colours the one segment; without one it stays slate, never a guess.
             parts.length > 0 ? FILL[s.kind] : band ? BAND_FILL[band] : FILL.severity,
           )}
-          style={{ inlineSize: `${(s.fraction * 100).toFixed(2)}%`, minInlineSize: '2px' }}
+          style={{ inlineSize: `${((s.fraction / norm) * 100).toFixed(2)}%` }}
         />
       ))}
     </span>

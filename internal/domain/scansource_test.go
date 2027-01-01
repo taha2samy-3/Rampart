@@ -108,7 +108,7 @@ func TestScanSource_AuthSpecValidation(t *testing.T) {
 			TokenSecretRef: &domain.SecretRef{Name: "my-sec", Key: "token"},
 			Federation: &domain.FederationSpec{
 				Issuer:          "https://sts.amazonaws.com",
-				BoundClaims:     map[string]string{"account_id": "123456789012"},
+				BoundClaims:     map[string]string{"account_id": "123456789012", "repository": "acme/payments"},
 				RepositoryClaim: "repository", RefClaim: "ref",
 			},
 		}
@@ -128,7 +128,7 @@ func TestScanSource_AuthSpecValidation(t *testing.T) {
 				},
 				{
 					Issuer:          "https://sts.amazonaws.com",
-					BoundClaims:     map[string]string{"account_id": "123456789012"},
+					BoundClaims:     map[string]string{"account_id": "123456789012", "repository": "acme/payments"},
 					RepositoryClaim: "repository", RefClaim: "ref",
 				},
 			},
@@ -161,7 +161,7 @@ func TestScanSource_AuthSpecValidation(t *testing.T) {
 		auth := domain.AuthSpec{
 			Federation: &domain.FederationSpec{
 				Issuer:          "https://sts.amazonaws.com",
-				BoundClaims:     map[string]string{"account_id": "123456789012", "role_arn": "arn:aws:iam::..."},
+				BoundClaims:     map[string]string{"account_id": "123456789012", "role_arn": "arn:aws:iam::...", "repository": "acme/payments"},
 				RepositoryClaim: "repository", RefClaim: "ref", // a generic issuer names the claims that bind the job (D80)
 			},
 		}
@@ -187,7 +187,7 @@ func TestScanSource_TrustRuleValidation(t *testing.T) {
 	t.Run("generic boundClaims valid for any issuer that names its repository and ref claims (AWS / Azure)", func(t *testing.T) {
 		rule := domain.TrustRule{
 			Issuer:          "https://sts.amazonaws.com",
-			BoundClaims:     map[string]string{"account_id": "123456789012"},
+			BoundClaims:     map[string]string{"account_id": "123456789012", "repository": "acme/payments"},
 			RepositoryClaim: "repository", RefClaim: "ref",
 		}
 		if err := rule.Validate(); err != nil {
@@ -241,7 +241,7 @@ func TestTrustRule_BoundClaimsMustBindRepositoryAndRef(t *testing.T) {
 	}
 	good := []domain.TrustRule{
 		{Issuer: "https://token.actions.githubusercontent.com", Provider: "github", BoundClaims: map[string]string{"repository_id": "1", "repository_owner_id": "2"}},
-		{Issuer: "https://sts.example", BoundClaims: map[string]string{"sub": "x"}, RepositoryClaim: "repo", RefClaim: "branch"},
+		{Issuer: "https://sts.example", BoundClaims: map[string]string{"sub": "x", "repo": "acme/payments"}, RepositoryClaim: "repo", RefClaim: "branch"},
 	}
 	for i, r := range good {
 		if err := r.Validate(); err != nil {

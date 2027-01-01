@@ -16,12 +16,15 @@ var ErrTooManyProofs = errors.New("store: this risk acceptance holds the most pr
 // uploads at once cannot both pass the limit.
 func (s *PostgresStore) AddProof(ctx context.Context, tenantID uuid.UUID, p *domain.RiskAcceptanceProof) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var id uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT id FROM risk_acceptance WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenantID, p.RiskAcceptanceID).Scan(&id); err != nil {
+		var status string
+		if err := tx.QueryRow(ctx, `SELECT status FROM risk_acceptance WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenantID, p.RiskAcceptanceID).Scan(&status); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
 			return err
+		}
+		if status != "pending" && status != "approved" {
+			return ErrNotFound
 		}
 		var n int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM risk_acceptance_proof WHERE tenant_id = $1 AND risk_acceptance_id = $2`, tenantID, p.RiskAcceptanceID).Scan(&n); err != nil {

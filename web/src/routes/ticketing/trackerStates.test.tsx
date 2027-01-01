@@ -30,7 +30,7 @@ describe('how trackers do (D281)', () => {
     expect(await axe(container)).toHaveNoViolations();
     await userEvent.click(within(box).getByRole('button', { name: 'Try it now' }));
     expect(await within(box).findByText('It is tried within a minute.')).toBeInTheDocument();
-    expect(within(box).queryByRole('button')).toBeNull();
+    expect(within(box).getByRole('button', { name: 'Try it now' })).toBeInTheDocument();
     const sent = calls.find((c) => c.method === 'POST' && c.url.includes('/api/v1/ticket-trackers/retry'));
     expect(JSON.parse(String(sent?.body))).toEqual({ connector: 'jira' });
   });

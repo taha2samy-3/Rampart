@@ -1,7 +1,7 @@
 import { PageTitle } from '@/app/PageTitle';
 import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { attestControl, getTaxonomyHistory, getTaxonomyStatus, listApplications, listTaxonomies, qk, taxonomyCsvUrl, toProblem } from '@/api';
 import type { ControlStatus, Taxonomy } from '@/api/types';
@@ -28,40 +28,73 @@ export interface ComplianceSearch { framework?: string; application?: string }
 
 export function ComplianceRoute({ search }: { search?: ComplianceSearch } = {}) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   useEffect(() => {
     document.title = `${t('compliance.title')} - Rampart`;
   }, [t]);
   const frameworks = useQuery({ queryKey: qk.taxonomies(), queryFn: ({ signal }) => listTaxonomies(signal), staleTime: 300_000 });
   const apps = useQuery({ queryKey: qk.applications.list(), queryFn: ({ signal }) => listApplications(signal), staleTime: 60_000 });
-  const [picked, setPicked] = useState(search?.framework ?? '');
-  const [app, setApp] = useState(search?.application ?? '');
-  const [day, setDay] = useState('');
+  const picked = search?.framework ?? '';
+  const app = search?.application ?? '';
+  const [dayState, setDayState] = useState<{ scope: string; day: string }>({ scope: '', day: '' });
   const usable = (frameworks.data ?? []).filter((f) => !f.error);
   const broken = (frameworks.data ?? []).filter((f) => f.error);
   const fw = usable.some((f) => f.id === picked) ? picked : usable[0]?.id || '';
   const fwInfo = usable.find((f) => f.id === fw);
+  const dayScope = `${fw}:${app}`;
+  const day = dayState.scope === dayScope ? dayState.day : '';
   const at = app ? '' : day; // a kept reading is for the whole tenant
   const history = useQuery({ queryKey: qk.taxonomyHistory(fw), queryFn: ({ signal }) => getTaxonomyHistory(fw, signal), enabled: !!fw, retry: false });
   const status = useQuery({ queryKey: qk.taxonomyStatus(fw, app, at), queryFn: ({ signal }) => getTaxonomyStatus(fw, app, signal, at), enabled: !!fw, retry: false });
   const st = status.data;
-  const [attesting, setAttesting] = useState<ControlStatus | null>(null);
+  const [attestingState, setAttestingState] = useState<{ scope: string; control: ControlStatus } | null>(null);
+  const attesting = attestingState && attestingState.scope === dayScope ? attestingState.control : null;
   const { can } = useAccess();
   const mayAttest = !at && can(app || undefined, 'compliance.attest');
+  const setScope = (nextFw: string, nextApp: string) => {
+    setDayState({ scope: `${nextFw}:${nextApp}`, day: '' });
+    setAttestingState(null);
+    void navigate({
+      to: '/compliance',
+      search: { framework: nextFw || undefined, application: nextApp || undefined },
+      replace: true,
+    });
+  };
 
   return (
     <div className="mx-auto max-w-[1234px] px-6 py-5">
       <PageTitle nav="compliance">{t('compliance.title')}</PageTitle>
+      {frameworks.isPending && (
+        <div className="mt-3" aria-busy="true" aria-label={t('common.loading')}>
+          <Skeleton className="h-9 w-80 max-w-full" />
+        </div>
+      )}
+      {frameworks.isError && (
+        <div className="mt-3">
+          <ProblemMessage problem={toProblem(frameworks.error)} title={t('compliance.loadFailed')} onRetry={() => void frameworks.refetch()} />
+        </div>
+      )}
       {frameworks.data?.length === 0 && <EmptyState className="p-0 text-left" title={t('compliance.emptyTitle')} />}
       {fw && (
         <>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Select label={t('compliance.framework')} value={fw} onValueChange={(v) => { setPicked(v); setDay(''); }} options={usable.map((f) => ({ value: f.id, label: frameworkLabel(f, t) }))} />
-            <Select label={t('compliance.application')} value={app} onValueChange={setApp} options={[{ value: '', label: t('compliance.allApps') }, ...(apps.data ?? []).map((a) => ({ value: a.id, label: a.name }))]} />
+            <Select label={t('compliance.framework')} value={fw} onValueChange={(v) => setScope(v, app)} options={usable.map((f) => ({ value: f.id, label: frameworkLabel(f, t) }))} />
+            <Select label={t('compliance.application')} value={app} onValueChange={(v) => setScope(fw, v)} options={[{ value: '', label: t('compliance.allApps') }, ...(apps.data ?? []).map((a) => ({ value: a.id, label: a.name }))]} />
             {!app && (history.data?.length ?? 0) > 0 && (
-              <Select label={t('compliance.asOf')} value={day} onValueChange={setDay} options={[{ value: '', label: t('compliance.today') }, ...(history.data ?? []).map((d) => ({ value: d, label: d }))]} />
+              <Select label={t('compliance.asOf')} value={day} onValueChange={(v) => setDayState({ scope: dayScope, day: v })} options={[{ value: '', label: t('compliance.today') }, ...(history.data ?? []).map((d) => ({ value: d, label: d }))]} />
             )}
             <a className="ms-auto text-15" href={taxonomyCsvUrl(fw, app || undefined, at || undefined)} download>{t('compliance.export')}</a>
           </div>
+          {apps.isError && (
+            <div className="mt-2">
+              <ProblemMessage problem={toProblem(apps.error)} title="Failed to load applications" onRetry={() => void apps.refetch()} />
+            </div>
+          )}
+          {!app && history.isError && (
+            <div className="mt-2">
+              <ProblemMessage problem={toProblem(history.error)} title="Failed to load historical readings" onRetry={() => void history.refetch()} />
+            </div>
+          )}
           {fwInfo && (
             <div className="mt-4 flex items-center gap-3">
               <FrameworkMark id={fwInfo.id} name={fwInfo.name} origin={fwInfo.origin} logo={fwInfo.logo} size={36} />
@@ -117,21 +150,21 @@ export function ComplianceRoute({ search }: { search?: ComplianceSearch } = {}) 
                   </THead>
                   <TBody>
                     {st.status.map((c) => (
-                      <ControlRow key={c.id} c={c} onAttest={mayAttest && c.manual ? () => setAttesting(c) : undefined} />
+                      <ControlRow key={c.id} c={c} historical={Boolean(st.historical || at)} onAttest={mayAttest && c.manual ? () => setAttestingState({ scope: dayScope, control: c }) : undefined} />
                     ))}
                   </TBody>
                 </Table>
               </div>
             )}
           </div>
-          {attesting && <AttestDialog framework={fw} control={attesting} application={app} onClose={() => setAttesting(null)} />}
+          {attesting && <AttestDialog framework={fw} control={attesting} application={app} onClose={() => setAttestingState(null)} />}
         </>
       )}
     </div>
   );
 }
 
-function ControlRow({ c, onAttest }: { c: ControlStatus; onAttest?: () => void }) {
+function ControlRow({ c, historical, onAttest }: { c: ControlStatus; historical?: boolean; onAttest?: () => void }) {
   const { t } = useTranslation();
   const worst = worstBand(c.bands);
   const accepted = c.accepted ?? 0;
@@ -165,7 +198,13 @@ function ControlRow({ c, onAttest }: { c: ControlStatus; onAttest?: () => void }
               {worst && <BandShape band={worst} />}
               {c.open}: {openText(c.bands, t)}
             </span>
-            {c.query && (
+            {!historical && c.queries && c.queries.length > 0 ? (
+              c.queries.map((fq) => (
+                <Link key={fq.scanner} to="/findings" search={{ q: fq.query }} className="block text-14" title={c.queries_exact ? undefined : t('compliance.partialLinkHelp')}>
+                  {t('compliance.seeScannerFindings', { scanner: fq.scanner })}
+                </Link>
+              ))
+            ) : !historical && c.query && (
               <Link to="/findings" search={{ q: c.query }} className="block text-14" title={c.query_exact === false ? t('compliance.partialLinkHelp') : undefined}>
                 {c.query_exact === false ? t('compliance.partialLink') : t('compliance.seeFindings')}
               </Link>
@@ -175,7 +214,7 @@ function ControlRow({ c, onAttest }: { c: ControlStatus; onAttest?: () => void }
           <span className="text-ink-2">{t('compliance.noneOpen')}</span>
         )}
         {accepted > 0 && (
-          acceptedQuery ? (
+          !historical && acceptedQuery ? (
             <Link to="/findings" search={{ q: acceptedQuery }} className="block text-14">{t('compliance.accepted', { count: accepted })}</Link>
           ) : (
             <span className="block text-14 text-ink-2">{t('compliance.accepted', { count: accepted })}</span>

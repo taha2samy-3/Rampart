@@ -128,21 +128,26 @@ export function TrackerInspector({
         ) : (events.data ?? []).length === 0 ? (
           <p className="mt-1 text-ink-2">{t('ticketing.historyEmpty')}</p>
         ) : (
-          <ul className="mt-1 divide-y divide-rule border-y border-rule">
-            {(events.data ?? []).map((e) => (
-              <li key={e.id} className="py-2">
-                <Outcome ok={e.outcome === 'succeeded'}>
-                  <span className="font-medium">{t(`ticketing.outcome.${e.event}_${e.outcome}`)}</span>
-                </Outcome>
-                <p className="mt-0.5 break-words text-ink-2">{e.message}</p>
-                <p className="mt-0.5 font-mono text-14 text-ink-2">
-                  {absoluteDateTime(e.at)}
-                  {e.actor ? `, ${t('ticketing.by', { who: e.actor })}` : ''}
-                  {`, ${e.latency_ms} ms`}
-                </p>
-              </li>
-            ))}
-          </ul>
+          <>
+            {(events.data ?? []).length >= 20 && (
+              <p className="mt-1 text-14 text-ink-2">Showing the latest 20 events.</p>
+            )}
+            <ul className="mt-1 divide-y divide-rule border-y border-rule">
+              {(events.data ?? []).map((e) => (
+                <li key={e.id} className="py-2">
+                  <Outcome ok={e.outcome === 'succeeded'}>
+                    <span className="font-medium">{t(`ticketing.outcome.${e.event}_${e.outcome}`)}</span>
+                  </Outcome>
+                  <p className="mt-0.5 break-words text-ink-2">{e.message}</p>
+                  <p className="mt-0.5 font-mono text-14 text-ink-2">
+                    {absoluteDateTime(e.at)}
+                    {e.actor ? `, ${t('ticketing.by', { who: e.actor })}` : ''}
+                    {`, ${e.latency_ms} ms`}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </section>
     </div>

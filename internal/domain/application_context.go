@@ -28,6 +28,15 @@ var ErrEmptyUpdate = errors.New("nothing to change")
 
 var lifecycles = []string{"planning", "development", "production", "deprecated"}
 
+// NormalizeLifecycle trims, lowercases, and validates an application lifecycle stage against the shared list.
+func NormalizeLifecycle(raw string) (string, error) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if !slices.Contains(lifecycles, v) {
+		return "", fmt.Errorf("lifecycle %q is not one of %s", raw, strings.Join(lifecycles, ", "))
+	}
+	return v, nil
+}
+
 // Validate normalises the update in place and refuses a value the score does not know, so a typo is an error and not
 // a silently lower score (the same rule as the resource, D55).
 func (u *ApplicationContextUpdate) Validate() error {
@@ -42,9 +51,9 @@ func (u *ApplicationContextUpdate) Validate() error {
 		u.BusinessCriticality = &v
 	}
 	if u.Lifecycle != nil {
-		v := strings.ToLower(strings.TrimSpace(*u.Lifecycle))
-		if !slices.Contains(lifecycles, v) {
-			return fmt.Errorf("lifecycle %q is not one of %s", *u.Lifecycle, strings.Join(lifecycles, ", "))
+		v, err := NormalizeLifecycle(*u.Lifecycle)
+		if err != nil {
+			return err
 		}
 		u.Lifecycle = &v
 	}

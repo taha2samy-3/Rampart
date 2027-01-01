@@ -141,6 +141,14 @@ spec:
                   items:
                     type: string
                     pattern: '^[a-z0-9][a-z0-9:._-]{0,63}$'
+                hierarchy:
+                  description: Ordered hierarchy path segments used for hierarchy-based access grants.
+                  type: array
+                  items:
+                    type: string
+                lifecycle:
+                  description: Application lifecycle stage (defaults to production when omitted).
+                  type: string
                 selectors:
                   description: Attach repositories and images to this application automatically. A pattern is an exact key or a prefix ending in * (docs/16 D56).
                   type: object
@@ -327,6 +335,14 @@ spec:
                   items:
                     type: string
                     pattern: '^[a-z0-9][a-z0-9:._-]{0,63}$'
+                hierarchy:
+                  description: Ordered hierarchy path segments used for hierarchy-based access grants.
+                  type: array
+                  items:
+                    type: string
+                lifecycle:
+                  description: Application lifecycle stage (defaults to production when omitted).
+                  type: string
                 selectors:
                   description: Attach repositories and images to this application automatically. A pattern is an exact key or a prefix ending in * (docs/16 D56).
                   type: object

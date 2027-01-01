@@ -225,8 +225,14 @@ func (s *PostgresStore) ListInventoryComponents(ctx context.Context, tenantID uu
 			), comp AS (
 				SELECT c.name, c.version, c.purl, c.purl_base, c.licenses, c.direct, l.asset_id, l.track,
 				       c.cpe, c.supplier, c.authors, c.publisher, c.copyright, c.component_type, c.external_refs
-				FROM latest l JOIN sbom_component c ON c.sbom_id = l.id AND c.tenant_id = $1
+				FROM latest l
+				JOIN sbom_component c ON c.sbom_id = l.id AND c.tenant_id = $1
+				LEFT JOIN asset ca ON ca.id = l.asset_id AND ca.tenant_id = $1
+				LEFT JOIN application capp ON capp.id = ca.application_id AND capp.tenant_id = $1
 				WHERE $2 = '%%' OR c.name ILIKE $2 OR c.purl ILIKE $2 OR c.version ILIKE $2
+				   OR COALESCE(NULLIF(ca.display_name, ''), ca.key, '') ILIKE $2
+				   OR COALESCE(capp.name, '') ILIKE $2
+				   OR l.track ILIKE $2
 			)`
 		if err := tx.QueryRow(ctx, base+` SELECT count(*) FROM comp`, tenantID, pattern, app).Scan(&total); err != nil {
 			return err

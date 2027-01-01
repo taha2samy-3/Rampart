@@ -99,7 +99,10 @@ type Store interface {
 	// GetRiskPolicySpec is the RiskPolicy in force: the tenant's, else the cluster default (D62).
 	GetRiskPolicySpec(ctx context.Context, tenantID uuid.UUID) (spec []byte, found bool, err error)
 	TenantsNeedingSLARecompute(ctx context.Context) ([]uuid.UUID, error)
-	ClearSLARecompute(ctx context.Context, tenantID uuid.UUID) error
+	// SLARecomputeMark names what of a tenant is flagged now, and ClearSLARecompute takes only those flags away: what was flagged again
+	// since then stays.
+	SLARecomputeMark(ctx context.Context, tenantID uuid.UUID) (string, error)
+	ClearSLARecompute(ctx context.Context, tenantID uuid.UUID, mark string) error
 	// ListActiveFindings pages every active finding of a tenant, ordered by id, after the given id.
 	ListActiveFindings(ctx context.Context, tenantID, after uuid.UUID, limit int) ([]*domain.Finding, error)
 

@@ -1,6 +1,7 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { acceptance, findingGroup, mockFetch, renderApp } from '@/test/helpers';
+import { acceptance, app, finding, findingGroup, mockFetch, renderApp } from '@/test/helpers';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -87,5 +88,45 @@ describe('workflow route', () => {
     });
     renderApp('/workflow?tab=groups&sel=grp-ok');
     expect(await screen.findByRole('link', { name: /GRP-2/ })).toHaveAttribute('href', 'https://jira.example.com/browse/GRP-2');
+  });
+
+  it('uses a separate cache key for group preview so opening /findings?q=group:<id> does not crash (H48)', async () => {
+    mockFetch({
+      loggedIn: true,
+      role: 'admin',
+      findings: [finding(1)],
+      groups: [findingGroup(1, { id: 'grp-1', member_count: 1 })],
+    });
+    const user = userEvent.setup();
+    renderApp('/workflow?tab=groups&sel=grp-1');
+    const seeAll = await screen.findByRole('link', { name: /See all/ });
+    await user.click(seeAll);
+    expect(await screen.findByRole('grid')).toBeInTheDocument();
+  });
+
+  it('passes an optional filter when creating a group and lets triagers add matching findings (H49)', async () => {
+    const calls = mockFetch({
+      loggedIn: true,
+      role: 'admin',
+      apps: [app(1, { name: 'Shop' })],
+      groups: [findingGroup(1, { id: 'grp-1', member_count: 0 })],
+    });
+    const user = userEvent.setup();
+    renderApp('/workflow?tab=groups&sel=grp-1');
+    await user.click(await screen.findByRole('button', { name: 'New group' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New group' });
+    await user.type(within(dialog).getByLabelText('Name'), 'Critical fixes');
+    await user.type(within(dialog).getByLabelText(/Initial findings filter/), 'risk:critical state:open');
+    await user.click(within(dialog).getByRole('button', { name: 'Create group' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/v1/groups')).toBe(true));
+    const createCall = calls.find((c) => c.method === 'POST' && c.url === '/api/v1/groups')!;
+    expect(JSON.parse(createCall.body!)).toMatchObject({ name: 'Critical fixes', q: 'risk:critical state:open' });
+
+    const addInput = await screen.findByLabelText('Add findings by filter');
+    await user.type(addInput, 'risk:high');
+    await user.click(screen.getByRole('button', { name: 'Add matching' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/v1/groups/grp-1/members')).toBe(true));
+    const addCall = calls.find((c) => c.method === 'POST' && c.url === '/api/v1/groups/grp-1/members')!;
+    expect(JSON.parse(addCall.body!)).toEqual({ q: 'risk:high' });
   });
 });

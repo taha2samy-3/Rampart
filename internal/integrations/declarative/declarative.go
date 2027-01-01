@@ -197,13 +197,25 @@ func ValidateTenantParserSpec(name string, raw []byte) error {
 	var head struct {
 		Runtime string `json:"runtime" yaml:"runtime"`
 	}
-	if err := yaml.Unmarshal(raw, &head); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	if err := json.Unmarshal(raw, &head); err != nil {
+		if yerr := yaml.Unmarshal(raw, &head); yerr != nil {
+			return fmt.Errorf("%w: %v", ErrInvalid, yerr)
+		}
 	}
-	if head.Runtime != "" && !TenantParserRuntimes[head.Runtime] {
+	if head.Runtime != "" && !TenantParserRuntimes[strings.ToLower(head.Runtime)] {
 		return fmt.Errorf("%w: runtime %q is for cluster-scoped parsers (ClusterParser), which the platform administrator installs; a tenant's Parser uses mapping", ErrInvalid, head.Runtime)
 	}
-	return ValidateParserSpec(name, raw)
+	s, err := Parse(raw)
+	if err != nil {
+		return err
+	}
+	if s.Kind != "parser" {
+		return fmt.Errorf("%w: kind %q: expected parser", ErrInvalid, s.Kind)
+	}
+	if !TenantParserRuntimes[strings.ToLower(s.Runtime)] {
+		return fmt.Errorf("%w: runtime %q is for cluster-scoped parsers (ClusterParser), which the platform administrator installs; a tenant's Parser uses mapping", ErrInvalid, s.Runtime)
+	}
+	return nil
 }
 
 func (s *Spec) validate() error {
@@ -608,7 +620,7 @@ func (n *Notifier) Send(ctx context.Context, message map[string]string) error {
 	v := n.vals
 	v.Message = message
 	r := n.spec.Send.Request
-	raw := v.render(r.URL)
+	raw := v.renderURL(r.URL)
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("%w: the rendered url is not a url", ErrInvalid)
@@ -648,7 +660,7 @@ func (n *Notifier) Send(ctx context.Context, message map[string]string) error {
 	}
 	_, status, _, err := n.doer.Do(req)
 	if err != nil {
-		return err
+		return safeTransportError(err)
 	}
 	out, _, err := n.expect.Eval(map[string]any{"status": int64(status)})
 	if err != nil {
@@ -658,6 +670,29 @@ func (n *Notifier) Send(ctx context.Context, message map[string]string) error {
 		return AnswerError(status)
 	}
 	return nil
+}
+
+// safeTransportError strips rendered URLs (which may contain templated secrets in path or query) from transport errors (H34).
+func safeTransportError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var uerr *url.Error
+	if errors.As(err, &uerr) {
+		op := uerr.Op
+		if op == "" {
+			op = "request"
+		}
+		host := ""
+		if parsed, perr := url.Parse(uerr.URL); perr == nil && parsed.Host != "" {
+			host = parsed.Scheme + "://" + parsed.Host
+		}
+		if host != "" {
+			return fmt.Errorf("%s %s: %s", op, host, "transport error")
+		}
+		return fmt.Errorf("%s: transport error", op)
+	}
+	return errors.New("transport error")
 }
 
 // allowHTTP lets the test harness, whose client allows loopback, use a plain-http receiver.

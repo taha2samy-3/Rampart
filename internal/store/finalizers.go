@@ -116,6 +116,38 @@ func (s *PostgresStore) PurgeTenant(ctx context.Context, tenantID uuid.UUID) err
 	return err
 }
 
+// PurgeTenantIfEmpty locks the tenant row FOR UPDATE, checks for data, and deletes the tenant only when empty in
+// the same transaction (H21). Concurrent FK-referencing inserts block on the tenant row lock until commit/rollback.
+func (s *PostgresStore) PurgeTenantIfEmpty(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	deleted := false
+	err := s.withSystemTx(ctx, func(tx pgx.Tx) error {
+		var locked uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT id FROM tenant WHERE id = $1 FOR UPDATE`, tenantID).Scan(&locked); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				deleted = true
+				return nil
+			}
+			return err
+		}
+		var has bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM application WHERE tenant_id = $1)
+			OR EXISTS (SELECT 1 FROM asset WHERE tenant_id = $1)
+			OR EXISTS (SELECT 1 FROM finding WHERE tenant_id = $1)
+			OR EXISTS (SELECT 1 FROM ingest_run WHERE tenant_id = $1)`, tenantID).Scan(&has); err != nil {
+			return err
+		}
+		if has {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM tenant WHERE id = $1`, tenantID); err != nil {
+			return err
+		}
+		deleted = true
+		return nil
+	})
+	return deleted, err
+}
+
 func (s *PostgresStore) withSystemTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

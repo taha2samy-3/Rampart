@@ -64,12 +64,13 @@ func parseField(f string, b bounds) (bits uint64, star bool, err error) {
 	star = f == "*"
 	for _, part := range strings.Split(f, ",") {
 		step := 1
+		hasSlash := false
 		if base, st, ok := strings.Cut(part, "/"); ok {
 			n, perr := strconv.Atoi(st)
 			if perr != nil || n < 1 {
 				return 0, false, fmt.Errorf("%s: step %q is not a positive number", b.name, st)
 			}
-			part, step = base, n
+			part, step, hasSlash = base, n, true
 			if part == "*" {
 				star = false // "*/n" restricts the field
 			}
@@ -91,15 +92,19 @@ func parseField(f string, b bounds) (bits uint64, star bool, err error) {
 				return 0, false, fmt.Errorf("%s: %q is not a number", b.name, part)
 			}
 			lo, hi = n, n
-			if step != 1 { // "5/10" reads as "5-max/10"
+			if hasSlash { // "5/1" and "5/10" read as "5-max/1" and "5-max/10"
 				hi = b.max
 			}
 		}
 		if lo < b.min || hi > b.max || lo > hi {
 			return 0, false, fmt.Errorf("%s: %q is outside %d to %d", b.name, part, b.min, b.max)
 		}
-		for v := lo; v <= hi; v += step {
+		for v := lo; ; {
 			bits |= 1 << uint(v)
+			if step > hi-v {
+				break
+			}
+			v += step
 		}
 	}
 	return bits, star, nil

@@ -199,7 +199,8 @@ func Compile(text string) (*Condition, error) {
 	}
 	c := &Condition{prog: prog}
 	// Run once with every field set: a misspelt field of `app` fails here and not on a finding.
-	if _, err := c.Match(probe, risk.FullAppInput()); err != nil {
+	// Dynamic keys under app.attributes are absent from the synthetic probe and checked at runtime.
+	if _, err := c.Match(probe, risk.FullAppInput()); err != nil && !risk.IsDynamicProbeMiss(text, err) {
 		return nil, fmt.Errorf("condition: %w", err)
 	}
 	return c, nil
@@ -315,7 +316,7 @@ func (a Actions) validate() error {
 	// a policy that could never be carried out is refused when it is applied.
 	state := domain.StateOpen
 	if a.SetState != nil && a.SetState.State == string(domain.StateOpen) {
-		state = domain.StateUnderInvestigation
+		state = domain.StateOutOfScope
 	}
 	severity := domain.SeverityInfo // another one than the policy sets, or there would be nothing to change
 	if a.SetSeverity != nil && domain.ParseSeverity(a.SetSeverity.Severity) == severity {

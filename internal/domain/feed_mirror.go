@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"path"
@@ -147,6 +148,87 @@ var publicFeedHosts = map[string]bool{
 	"github.com":                                 true,
 	"euvdservices.enisa.europa.eu":               true,
 	"api.vulncheck.com":                          true,
+	"spdx.org":                                   true,
+}
+
+func isPublicFeedHost(rawHost string) bool {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(rawHost)), ".")
+	if h == "" {
+		return false
+	}
+	if publicFeedHosts[h] {
+		return true
+	}
+	for pub := range publicFeedHosts {
+		if strings.HasSuffix(h, "."+pub) {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizedOrigin returns "scheme://host[:port]" with trailing dots and default ports normalized.
+func normalizedOrigin(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return ""
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" {
+		return ""
+	}
+	port := u.Port()
+	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+		port = ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != "" {
+		return scheme + "://" + host + ":" + port
+	}
+	return scheme + "://" + host
+}
+
+// AllowedMirrorOrigins returns the set of normalized origins (scheme://host[:port]) for all
+// enabled configured mirror/pull feed URLs. Used by the feed HTTP client in egress: deny mode.
+func (s *FeedMirrorSpec) AllowedMirrorOrigins() map[string]bool {
+	out := map[string]bool{}
+	if s == nil {
+		return out
+	}
+	add := func(raw string) {
+		if o := normalizedOrigin(raw); o != "" {
+			out[o] = true
+		}
+	}
+	if s.KEV != nil && On(s.KEV.Enabled) {
+		add(s.KEV.URL)
+	}
+	if s.EPSS != nil && On(s.EPSS.Enabled) {
+		add(s.EPSS.URL)
+	}
+	if s.NVD != nil && (s.NVD.Enabled == nil || *s.NVD.Enabled) {
+		add(s.NVD.URL)
+	}
+	if s.OSV != nil && On(s.OSV.Enabled) {
+		add(s.OSV.URL)
+	}
+	for _, src := range []*FeedSource{s.Vulnrichment, s.ExploitDB, s.Metasploit, s.EUVD, s.VulnCheckKEV, s.SPDXLicenses} {
+		if src != nil && On(src.Enabled) {
+			add(src.URL)
+		}
+	}
+	for _, c := range s.Custom {
+		if c.PushTokenFile == "" && On(c.Enabled) {
+			add(c.URL)
+		}
+	}
+	return out
 }
 
 // Redacted returns a copy that is safe to show to any signed-in user: where a token is read from is a fact about the
@@ -182,7 +264,7 @@ func (s *FeedMirrorSpec) Redacted() *FeedMirrorSpec {
 		k.URL = RedactFeedURL(k.URL)
 		cp.KEV = &k
 	}
-	for _, f := range []**FeedSource{&cp.Vulnrichment, &cp.ExploitDB, &cp.Metasploit, &cp.EUVD, &cp.VulnCheckKEV, &cp.SPDXLicenses} {
+	for _, f := range []**FeedSource{&cp.Vulnrichment, &cp.ExploitDB, &cp.Metasploit, &cp.EUVD, &cp.VulnCheckKEV, &cp.SPDXLicenses, &cp.GHSA, &cp.JVN} {
 		if *f != nil {
 			c := **f
 			c.URL, c.TokenFile = RedactFeedURL(c.URL), mask(c.TokenFile)
@@ -202,12 +284,49 @@ func (s *FeedMirrorSpec) Redacted() *FeedMirrorSpec {
 // RedactFeedURL drops the user name, the password and the query of a feed address before it is shown or logged: a
 // signed address carries its credential in the query.
 func RedactFeedURL(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return raw
+		return ""
 	}
 	u.User, u.RawQuery, u.Fragment = nil, "", ""
 	return u.String()
+}
+
+var embeddedURLRe = regexp.MustCompile(`https?://[^\s"'<>]+`)
+
+// SanitizeFeedErrorString redacts credentials and query strings from any URL embedded in a diagnostic string.
+func SanitizeFeedErrorString(s string) string {
+	if s == "" {
+		return ""
+	}
+	return embeddedURLRe.ReplaceAllStringFunc(s, RedactFeedURL)
+}
+
+// SanitizeFeedError formats an error without exposing URL userinfo, query strings, or fragments.
+func SanitizeFeedError(err error) string {
+	if err == nil {
+		return ""
+	}
+	var uerr *url.Error
+	if errors.As(err, &uerr) {
+		op := uerr.Op
+		if op == "" {
+			op = "request"
+		}
+		target := RedactFeedURL(uerr.URL)
+		inner := ""
+		if uerr.Err != nil {
+			inner = SanitizeFeedErrorString(uerr.Err.Error())
+		}
+		if inner == "" {
+			return op + " " + target + ": request failed"
+		}
+		return op + " " + target + ": " + inner
+	}
+	return SanitizeFeedErrorString(err.Error())
 }
 
 // FeedSource switches an optional source on. URL, when set, replaces the public address (a mirror). TokenFile is a
@@ -373,7 +492,7 @@ func (s *FeedMirrorSpec) refusePublicAddresses() error {
 		if raw == "" {
 			return nil
 		}
-		if u, err := url.Parse(raw); err == nil && publicFeedHosts[strings.ToLower(u.Hostname())] {
+		if u, err := url.Parse(raw); err == nil && isPublicFeedHost(u.Hostname()) {
 			return fmt.Errorf("clusterfeedmirror: egress is deny, but %s.url is the public address %s; give the address of your mirror", name, u.Hostname())
 		}
 		return nil
@@ -397,6 +516,11 @@ func (s *FeedMirrorSpec) refusePublicAddresses() error {
 	}{{"vulnrichment", s.Vulnrichment}, {"exploitdb", s.ExploitDB}, {"metasploit", s.Metasploit}, {"euvd", s.EUVD}, {"vulncheckKev", s.VulnCheckKEV}, {"spdxLicenses", s.SPDXLicenses}} {
 		if f.src != nil && On(f.src.Enabled) {
 			pairs = append(pairs, struct{ name, url string }{f.name, f.src.URL})
+		}
+	}
+	for _, c := range s.Custom {
+		if c.PushTokenFile == "" && On(c.Enabled) {
+			pairs = append(pairs, struct{ name, url string }{"custom." + c.Name, c.URL})
 		}
 	}
 	for _, p := range pairs {

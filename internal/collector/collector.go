@@ -507,7 +507,15 @@ func (l *look) absent(ctx context.Context, prev domain.ClusterReportState, repor
 		return err
 	}
 	l.Log.Info("cluster reports: a workload is gone", "source", l.name, "resource", prev.Resource, "workload", prev.Workload.Key(), "closed", closed)
-	return l.Store.DeleteClusterReportState(ctx, prev)
+	if err := l.Store.DeleteClusterReportState(ctx, prev); err != nil {
+		// Invalidate digest/content so a returning workload with identical reports restarts ingestion even if deletion fails.
+		prev.Digest, prev.ContentSHA, prev.Reports, prev.FewerSince = "", "", 0, nil
+		if serr := l.Store.SaveClusterReportState(ctx, prev); serr != nil {
+			l.Log.Warn("cluster reports: invalidating closed workload state failed", "source", l.name, "resource", prev.Resource, "workload", prev.Workload.Key(), "err", serr)
+		}
+		return err
+	}
+	return nil
 }
 
 // clusterKind is the kind of the workload that stands for the cluster itself, for reports of the cluster without an owner.

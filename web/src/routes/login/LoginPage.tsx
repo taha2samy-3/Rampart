@@ -60,7 +60,13 @@ export function LoginPage({ tenant: tenantParam, search }: { tenant?: string; se
   const single = sso.length === 1 ? sso[0] : undefined;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    navigateTo(loginUrl(tenant.trim(), returnTo, idp === 'default' ? undefined : idp));
+    const nextTenant = tenant.trim();
+    if (nextTenant !== asked) {
+      setAsked(nextTenant);
+      return;
+    }
+    const selectedIdp = nextTenant !== '' && !own.data ? undefined : (idp === 'default' ? undefined : idp);
+    navigateTo(loginUrl(nextTenant, returnTo, selectedIdp));
   };
 
   return (

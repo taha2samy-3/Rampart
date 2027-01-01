@@ -72,7 +72,11 @@ template:
               echo "fetched $name"
             }
             {{- range $name, $m := (include "rampart.wasmModules" . | fromYaml) }}
-            fetch {{ $name | quote }} {{ required (printf "parsers.modules.%s.image is required with parsers.delivery.mode=initContainer" $name) $m.image | quote }} {{ required (printf "parsers.modules.%s.sha256 is required with parsers.delivery.mode=initContainer" $name) $m.sha256 | quote }}
+            {{- $img := required (printf "parsers.modules.%s.image is required with parsers.delivery.mode=initContainer" $name) $m.image }}
+            {{- if not (regexMatch "^[^[:space:]@]+@sha256:[0-9a-f]{64}$" $img) }}{{- fail (printf "parsers.modules.%s.image (%q) must be pinned by @sha256:<64 hex>" $name $img) }}{{- end }}
+            {{- $sum := required (printf "parsers.modules.%s.sha256 is required with parsers.delivery.mode=initContainer" $name) $m.sha256 }}
+            {{- if not (regexMatch "^[0-9a-f]{64}$" $sum) }}{{- fail (printf "parsers.modules.%s.sha256 (%q) must be 64 lowercase hex characters" $name $sum) }}{{- end }}
+            fetch {{ $name | quote }} {{ $img | quote }} {{ $sum | quote }}
             {{- end }}
         env:
           - name: HOME
@@ -171,6 +175,10 @@ template:
           {{- end }}
           {{- with .Values.feeds.epssUrl }}
           - name: RAMPART_FEEDS_EPSS_URL
+            value: {{ . | quote }}
+          {{- end }}
+          {{- with .Values.feeds.nvdUrl }}
+          - name: RAMPART_FEEDS_NVD_URL
             value: {{ . | quote }}
           {{- end }}
           {{- with .Values.feeds.osvBaseUrl }}
@@ -331,9 +339,11 @@ template:
       {{- end }}
       {{- if eq (default "none" .Values.parsers.delivery.mode) "imageVolume" }}
       {{- range $name, $m := (include "rampart.wasmModules" . | fromYaml) }}
+      {{- $img := required (printf "parsers.modules.%s.image is required with parsers.delivery.mode=imageVolume" $name) $m.image }}
+      {{- if not (regexMatch "^[^[:space:]@]+@sha256:[0-9a-f]{64}$" $img) }}{{- fail (printf "parsers.modules.%s.image (%q) must be pinned by @sha256:<64 hex>" $name $img) }}{{- end }}
       - name: {{ printf "wasm-%s" $name | trunc 63 | trimSuffix "-" }}
         image:
-          reference: {{ required (printf "parsers.modules.%s.image is required with parsers.delivery.mode=imageVolume" $name) $m.image | quote }}
+          reference: {{ $img | quote }}
           pullPolicy: {{ default "IfNotPresent" $.Values.parsers.delivery.pullPolicy }}
       {{- end }}
       {{- end }}
@@ -359,16 +369,16 @@ template:
         projected:
           sources:
             - secret:
-                name: {{ include "rampart.fullname" . }}-session
+                name: {{ .Values.auth.session.existingSecret | default (printf "%s-session" (include "rampart.fullname" .)) }}
                 items: [{key: session.key, path: session.key}]
             - secret:
-                name: {{ if .Values.seaweedfs.enabled }}{{ include "rampart.fullname" . }}-objectstore{{ else }}{{ required "objectStorage.existingSecret (keys accessKey, secretKey) is required when seaweedfs.enabled=false" .Values.objectStorage.existingSecret }}{{ end }}
+                name: {{ if .Values.seaweedfs.enabled }}{{ .Values.seaweedfs.existingSecret | default (printf "%s-objectstore" (include "rampart.fullname" .)) }}{{ else }}{{ required "objectStorage.existingSecret (keys accessKey, secretKey) is required when seaweedfs.enabled=false" .Values.objectStorage.existingSecret }}{{ end }}
                 items:
                   - {key: accessKey, path: s3-access-key}
                   - {key: secretKey, path: s3-secret-key}
             {{- if and .Values.auth.bootstrapAdmin.enabled (not .worker) }}
             - secret:
-                name: {{ include "rampart.fullname" . }}-admin
+                name: {{ .Values.auth.bootstrapAdmin.existingSecret | default (printf "%s-admin" (include "rampart.fullname" .)) }}
                 items: [{key: password, path: admin-password}]
             {{- end }}
             {{- if and .Values.auth.oidc.issuer (not .worker) }}

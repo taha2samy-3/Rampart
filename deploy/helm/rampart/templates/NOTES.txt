@@ -27,3 +27,8 @@ WARNING: the WASM parsers cannot run. parsers.delivery.mode is "none", so no par
 they are listed as Ready, and an upload of a SARIF, Semgrep, Trivy or SBOM file fails with "no wasm module for the format". Only the Lua parsers
 (bandit, genericjson, nuclei) work. Deliver the modules:  -f deploy/helm/rampart/values-parsers-v1.yaml   (docs/34 item 21, W1)
 {{- end }}
+{{- if and .Values.seaweedfs.enabled .Values.objectStorage.externalEndpoint (not .Values.seaweedfs.networkPolicy.extraIngressPeers) }}
+
+WARNING: objectStorage.externalEndpoint is set, and the NetworkPolicy of the bundled object store lets in only the pods of this release. Uploads
+from outside the cluster are refused until seaweedfs.networkPolicy.extraIngressPeers names your ingress controller.
+{{- end }}

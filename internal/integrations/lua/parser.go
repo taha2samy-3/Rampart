@@ -136,10 +136,24 @@ func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseConte
 		L.SetField(jsonMod, "encode", L.NewFunction(luaJSONEncode))
 		L.SetGlobal("json", jsonMod)
 
-		// Read the entire report stream into memory (subject to ParseContext limits)
+		// Read the entire report stream into memory with a hard byte limit and context checks.
+		maxInput := int64(maxLuaInputBytes)
+		if p.spec.Limits.MaxMemoryMB > 0 {
+			if capByMem := int64(p.spec.Limits.MaxMemoryMB) << 20; capByMem < maxInput {
+				maxInput = capByMem
+			}
+		}
 		var data strings.Builder // its text is the script's input, without a second copy
-		if _, err := io.Copy(&data, r); err != nil {
+		if _, err := io.Copy(&data, io.LimitReader(&ctxReader{ctx: ctx, r: r}, maxInput+1)); err != nil {
+			if ctx.Err() != nil {
+				yield(domain.RawFinding{}, stopped(ctx, err))
+				return
+			}
 			yield(domain.RawFinding{}, fmt.Errorf("lua parser read input: %w", err))
+			return
+		}
+		if int64(data.Len()) > maxInput {
+			yield(domain.RawFinding{}, fmt.Errorf("%w: input exceeds limit of %d bytes", ErrExecution, maxInput))
 			return
 		}
 
@@ -154,7 +168,7 @@ func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseConte
 			}
 
 			emitted++
-			rf, err := p.finding(tbl)
+			rf, err := p.finding(ctx, tbl)
 			if err != nil {
 				bad := domain.RecordError{Where: fmt.Sprintf("finding %d of the script", emitted), Message: err.Error()}
 				if pc.RecordError != nil {
@@ -202,7 +216,7 @@ func (p *LuaParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseConte
 		L.Push(scannerFn)
 
 		if err := L.PCall(3, 0, nil); err != nil {
-			if !ended && !strings.Contains(err.Error(), "iteration aborted") {
+			if !ended {
 				yield(domain.RawFinding{}, stopped(ctx, fmt.Errorf("runtime error: %v", err)))
 			}
 		}
@@ -247,10 +261,28 @@ func luaJSONDecode(L *lua.LState) int {
 	return 1
 }
 
+const maxLuaInputBytes = 128 << 20
+
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (cr *ctxReader) Read(p []byte) (int, error) {
+	if err := cr.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return cr.r.Read(p)
+}
+
 func luaJSONEncode(L *lua.LState) int {
 	val := L.CheckAny(1)
 	var data []byte
-	goVal, err := luaToGo(val)
+	ctx := L.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	goVal, err := luaToGoCtx(ctx, val)
 	if err == nil {
 		data, err = json.Marshal(goVal)
 	}

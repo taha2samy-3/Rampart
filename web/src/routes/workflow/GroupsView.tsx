@@ -132,7 +132,18 @@ export function GroupsView({
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     set({ sel: r.id });
+                    return;
                   }
+                  const ids = rows.map((row) => row.id);
+                  const next = e.key === 'ArrowDown' ? Math.min(ids.length - 1, i + 1)
+                    : e.key === 'ArrowUp' ? Math.max(0, i - 1)
+                      : e.key === 'Home' ? 0
+                        : e.key === 'End' ? ids.length - 1
+                          : -1;
+                  if (next < 0) return;
+                  e.preventDefault();
+                  const nextId = ids[next];
+                  if (nextId) e.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(nextId)}"]`)?.focus();
                 }}
                 className="h-[53px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
               >
@@ -230,6 +241,9 @@ function GroupDetail({
   const toast = useToast();
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [addFilter, setAddFilter] = useState('');
+  const [lastError, setLastError] = useState<unknown>(null);
+  const addFilterId = useId();
   const { can } = useAccess();
   // The server decides; the screen offers only what is allowed on the group's application (D90). A group of the whole tenant is an administrator's.
   const mayManage = can(group.application_id, group.application_id ? 'groups.manage' : 'administer');
@@ -237,7 +251,10 @@ function GroupDetail({
 
   const ticketMutation = useMutation({
     mutationFn: () => requestGroupTicket(group.id),
+    onMutate: () => setLastError(null),
+    onError: (err) => setLastError(err),
     onSuccess: () => {
+      setLastError(null);
       void qc.invalidateQueries({ queryKey: qk.groups.all() });
       toast.info('Ticket requested. It opens on your tracker within a minute.');
     },
@@ -250,44 +267,65 @@ function GroupDetail({
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteFindingGroup(group.id),
+    onMutate: () => setLastError(null),
+    onError: (err) => setLastError(err),
     onSuccess: () => {
+      setLastError(null);
       void qc.invalidateQueries({ queryKey: qk.groups.all() });
       toast.info('Finding group deleted');
       onDeleted();
     },
   });
 
-  const removeMemberMutation = useMutation({
-    mutationFn: (findingId: string) => removeGroupMembers(group.id, [findingId]),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.groups.one(group.id) });
-      void qc.invalidateQueries({ queryKey: qk.groups.all() });
-      toast.info('Finding removed from group');
-    },
-  });
-
   const changed = (message: string) => () => {
+    setLastError(null);
+    void qc.invalidateQueries({ queryKey: qk.groups.one(group.id) });
     void qc.invalidateQueries({ queryKey: qk.groups.all() });
     void qc.invalidateQueries({ queryKey: qk.findings.all() });
     toast.info(message);
   };
-  const closeMutation = useMutation({ mutationFn: (closed: boolean) => updateFindingGroup(group.id, { closed }), onSuccess: changed(t('campaign.saved')) });
-  const addMutation = useMutation({ mutationFn: () => addMatchingToGroup(group.id, group.query!), onSuccess: changed(t('campaign.added')) });
+  const removeMemberMutation = useMutation({
+    mutationFn: (findingId: string) => removeGroupMembers(group.id, [findingId]),
+    onMutate: () => setLastError(null),
+    onError: (err) => setLastError(err),
+    onSuccess: changed('Finding removed from group'),
+  });
+  const closeMutation = useMutation({
+    mutationFn: (closed: boolean) => updateFindingGroup(group.id, { closed }),
+    onMutate: () => setLastError(null),
+    onError: (err) => setLastError(err),
+    onSuccess: changed(t('campaign.saved')),
+  });
+  const addMutation = useMutation({
+    mutationFn: () => addMatchingToGroup(group.id, group.query!),
+    onMutate: () => setLastError(null),
+    onError: (err) => setLastError(err),
+    onSuccess: changed(t('campaign.added')),
+  });
+  const addFilterMutation = useMutation({
+    mutationFn: (q: string) => addMatchingToGroup(group.id, q),
+    onMutate: () => setLastError(null),
+    onError: (err) => setLastError(err),
+    onSuccess: () => {
+      setAddFilter('');
+      changed(t('campaign.added'))();
+    },
+  });
 
   const inGroup = `group:${group.id}`;
+  const memberCount = detailQuery.data ? detailQuery.data.finding_ids.length : (group.member_count ?? 0);
   const membersQuery = useQuery({
-    queryKey: qk.findings.list(inGroup, '-score'),
+    queryKey: qk.findings.page(inGroup, '-score'),
     queryFn: ({ signal }) => listFindings({ q: inGroup, sort: '-score', signal }),
-    enabled: (group.member_count ?? 0) > 0,
+    enabled: memberCount > 0,
   });
-  const members = (membersQuery.data?.items ?? []).slice(0, SHOWN);
+  const members = memberCount > 0 ? (membersQuery.data?.items ?? []).slice(0, SHOWN) : [];
   const progress = group.progress ?? NO_PROGRESS;
   const apps = detailQuery.data?.applications ?? [];
 
   const findings = detailQuery.data?.finding_ids ?? [];
   const ticket = detailQuery.data?.group.ticket ?? group.ticket;
-  const failed = [deleteMutation, ticketMutation, closeMutation, addMutation, removeMemberMutation].find((m) => m.isError)?.error;
-  const problem = failed ? toProblem(failed) : null;
+  const problem = lastError ? toProblem(lastError) : null;
 
   return (
     <article aria-label="Finding group detail" className="px-4 py-3">
@@ -376,15 +414,50 @@ function GroupDetail({
       </section>
 
       <section className="mt-5">
-        <h3 className="m-0 mb-2 text-15 font-semibold">Findings ({findings.length})</h3>
+        <h3 className="m-0 mb-2 text-15 font-semibold">
+          {detailQuery.isSuccess ? `Findings (${findings.length})` : 'Findings'}
+        </h3>
         {detailQuery.isPending && (
           <div className="flex flex-col gap-1 py-2">
             <Skeleton className="h-4 w-3/4" />
             <Skeleton className="h-4 w-1/2" />
           </div>
         )}
-        {findings.length === 0 && !detailQuery.isPending && (
+        {detailQuery.isError && (
+          <ProblemMessage
+            className="mb-2"
+            problem={toProblem(detailQuery.error)}
+            title="Failed to load group findings"
+            onRetry={() => void detailQuery.refetch()}
+          />
+        )}
+        {detailQuery.isSuccess && findings.length === 0 && (
           <p className="m-0 text-14 text-ink-2">No findings have been added to this group yet.</p>
+        )}
+        {mayTriage && !group.closed_at && (
+          <form
+            className="my-2 flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = addFilter.trim();
+              if (trimmed) addFilterMutation.mutate(trimmed);
+            }}
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <label htmlFor={addFilterId} className="text-14 font-medium">Add findings by filter</label>
+              <input
+                id={addFilterId}
+                type="text"
+                value={addFilter}
+                onChange={(e) => setAddFilter(e.target.value)}
+                placeholder="e.g. risk:critical state:open or id:<uuid>"
+                className="rounded-ctl border border-rule bg-surface px-2.5 py-1 text-14 font-mono text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+              />
+            </div>
+            <Button type="submit" loading={addFilterMutation.isPending} disabled={!addFilter.trim()}>
+              Add matching
+            </Button>
+          </form>
         )}
         {membersQuery.isError && <ProblemMessage problem={toProblem(membersQuery.error)} title={t('campaign.findingsFailed')} />}
         {members.length > 0 && (
@@ -410,7 +483,7 @@ function GroupDetail({
             ))}
           </ul>
         )}
-        {findings.length > 0 && <Link to="/findings" search={{ q: inGroup }} className="mt-2 inline-block text-15">{t('campaign.seeAll', { count: findings.length })}</Link>}
+        {detailQuery.isSuccess && findings.length > 0 && <Link to="/findings" search={{ q: inGroup }} className="mt-2 inline-block text-15">{t('campaign.seeAll', { count: findings.length })}</Link>}
       </section>
 
       {problem && <ProblemMessage className="mt-3" problem={problem} title="Action failed" />}
@@ -455,6 +528,7 @@ function CreateGroupDialog({
   const { can } = useAccess();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [filterQ, setFilterQ] = useState('');
   // Only applications where the caller may make a group; the whole tenant only for an administrator (D90).
   const choices = [
     ...apps.filter((a) => can(a.id, 'groups.manage')).map((a) => ({ value: a.id, label: a.name })),
@@ -464,6 +538,7 @@ function CreateGroupDialog({
   const app = appChoice || choices[0]?.value || '';
   const nameId = useId();
   const descId = useId();
+  const filterId = useId();
   const toast = useToast();
   const qc = useQueryClient();
 
@@ -473,12 +548,15 @@ function CreateGroupDialog({
         name: name.trim(),
         description: description.trim() || undefined,
         application_id: app && app !== 'tenant' ? app : undefined,
+        q: filterQ.trim() || undefined,
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.groups.all() });
+      void qc.invalidateQueries({ queryKey: qk.findings.all() });
       toast.info('Finding group created');
       setName('');
       setDescription('');
+      setFilterQ('');
       onOpenChange(false);
     },
   });
@@ -534,6 +612,21 @@ function CreateGroupDialog({
             )}
           </div>
 
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={filterId} className="text-15 font-medium">
+              Initial findings filter <span className="font-normal text-ink-2">(optional)</span>
+            </label>
+            <input
+              id={filterId}
+              type="text"
+              placeholder="e.g. risk:critical state:open"
+              value={filterQ}
+              onChange={(e) => setFilterQ(e.target.value)}
+              className="rounded-ctl border border-rule bg-surface px-3 py-1.5 text-14 font-mono text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+            />
+            <p className="m-0 text-14 text-ink-2">Matching open findings you are allowed to triage are added on creation.</p>
+          </div>
+
           {problem && <ProblemMessage problem={problem} title="The group was not created" />}
 
           <div className="flex justify-end gap-2 pt-2">
@@ -542,6 +635,7 @@ function CreateGroupDialog({
               onClick={() => {
                 setName('');
                 setDescription('');
+                setFilterQ('');
                 onOpenChange(false);
               }}
             >

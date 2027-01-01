@@ -81,11 +81,15 @@ func (s *Sweeper) Registries(ctx context.Context, tenantID uuid.UUID) ([]registr
 			continue
 		}
 		validity, _ := time.ParseDuration(spec.CacheValidity)
-		r := registry.Registry{Key: key, Ecosystem: spec.Ecosystem, URL: spec.URL, Order: spec.ResolutionOrder,
+		r := registry.Registry{TenantID: tenantID.String(), Key: key, Ecosystem: spec.Ecosystem, URL: spec.URL, Order: spec.ResolutionOrder,
 			Internal: spec.Internal, Packages: spec.Packages, CacheValidity: validity, RateLimitPerMinute: spec.RateLimitPerMinute}
 		if spec.HasCredentials() {
 			if s.Secrets == nil {
-				s.Log.Warn("package registry skipped: no secret storage", "registry", key)
+				s.Log.Warn("package registry unavailable: no secret storage", "registry", key)
+				if r.Internal {
+					r.Unavailable = true
+					out = append(out, r)
+				}
 				continue
 			}
 			slot := func(name string) string {
@@ -97,7 +101,11 @@ func (s *Sweeper) Registries(ctx context.Context, tenantID uuid.UUID) ([]registr
 			}
 			r.Username, r.Password, r.Token = slot("username"), slot("password"), slot("token")
 			if (r.Username == "" || r.Password == "") && r.Token == "" {
-				s.Log.Warn("package registry skipped: its credentials are not synced yet", "registry", key, "tenant", tenantID)
+				s.Log.Warn("package registry unavailable: its credentials are not synced yet", "registry", key, "tenant", tenantID)
+				if r.Internal {
+					r.Unavailable = true
+					out = append(out, r)
+				}
 				continue
 			}
 		}
@@ -158,6 +166,22 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID) (int, error) {
 			asked = internalRegs
 		}
 		eligible := registry.Eligible(asked, pkg)
+		var callable []registry.Registry
+		for _, er := range eligible {
+			if !er.Unavailable {
+				callable = append(callable, er)
+			}
+		}
+		if len(eligible) > 0 && len(callable) == 0 {
+			// Internal owner exists but its credentials are unavailable: defer without querying public registries (H28).
+			now = s.now()
+			row.Error, row.FetchedAt, row.ExpiresAt = "internal registry credentials unavailable", now, now.Add(5*time.Minute)
+			if err := s.Store.SavePackageLatest(ctx, tenantID, row); err != nil {
+				return 0, err
+			}
+			continue
+		}
+		eligible = callable
 		active, rlSkip := filterNotLimited(eligible, limited)
 		if len(eligible) > 0 && len(active) == 0 {
 			now = s.now()

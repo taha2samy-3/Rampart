@@ -120,8 +120,10 @@ type SCIMCondition struct {
 	// Attribute is one of id, externalid, displayname; of users also username, active, emails; of groups also members.
 	Attribute string
 	// EmailType narrows emails to one type: emails[type eq "work"].
-	EmailType string
-	Value     string
+	// HasEmailType distinguishes an explicit empty type (`type eq ""`) from an omitted type filter.
+	HasEmailType bool
+	EmailType    string
+	Value        string
 	// Bool is the value of active.
 	Bool bool
 }

@@ -107,17 +107,58 @@ export const quoteValue = (v: string) => (/^[\p{L}\p{N}_./@-]+$/u.test(v) ? v : 
 
 export function toggleFieldValue(q: string, field: string, value: string): string {
   const { parts } = splitOutsideQuotes(q, (c) => /\s/.test(c));
-  const rest: string[] = [];
-  let current: string[] = [];
-  for (const p of parts) {
-    const m = /^([A-Za-z_]+):(.*)$/.exec(p);
-    if (m && (m[1] ?? '').toLowerCase() === field) current = splitOutsideQuotes(m[2] ?? '', (c) => c === ',').parts;
-    else rest.push(p);
-  }
   const same = (v: string) => unquote(v).toLowerCase() === unquote(value).toLowerCase();
-  const next = current.some(same) ? current.filter((v) => !same(v)) : [...current, value];
-  if (next.length) rest.push(`${field}:${next.join(',')}`);
-  return rest.join(' ');
+  const target = field.toLowerCase();
+  const clauses = parts.map((p) => {
+    const m = /^(-?)([A-Za-z_]+):(.*)$/.exec(p);
+    if (!m || (m[2] ?? '').toLowerCase() !== target) return { raw: p, match: false as const };
+    return {
+      raw: p,
+      match: true as const,
+      negated: m[1] === '-',
+      fieldText: m[2] ?? field,
+      values: splitOutsideQuotes(m[3] ?? '', (c) => c === ',').parts,
+    };
+  });
+
+  const hasPositive = clauses.some((c) => c.match && !c.negated && c.values.some(same));
+  const out: string[] = [];
+
+  if (hasPositive) {
+    for (const c of clauses) {
+      if (!c.match || c.negated) {
+        out.push(c.raw);
+        continue;
+      }
+      const next = c.values.filter((v) => !same(v));
+      if (next.length > 0) out.push(`${c.fieldText}:${next.join(',')}`);
+    }
+    return out.join(' ');
+  }
+
+  let lastPosIdx = -1;
+  for (let i = 0; i < clauses.length; i++) {
+    const c = clauses[i]!;
+    if (c.match && !c.negated) lastPosIdx = i;
+  }
+
+  for (let i = 0; i < clauses.length; i++) {
+    const c = clauses[i]!;
+    if (!c.match) {
+      out.push(c.raw);
+      continue;
+    }
+    if (c.negated) {
+      // Remove any negated exclusion of this same value so selecting it does not yield an empty intersection.
+      const next = c.values.filter((v) => !same(v));
+      if (next.length > 0) out.push(`-${c.fieldText}:${next.join(',')}`);
+      continue;
+    }
+    if (i === lastPosIdx) out.push(`${c.fieldText}:${[...c.values, value].join(',')}`);
+    else out.push(c.raw);
+  }
+  if (lastPosIdx === -1) out.push(`${field}:${value}`);
+  return out.join(' ');
 }
 
 export function describeTerm(t: QueryTerm): string {

@@ -9,7 +9,7 @@ import { GraphCanvas } from './graph/GraphCanvas';
 import { GraphList } from './graph/GraphList';
 import { NodeInspector } from './graph/NodeInspector';
 import {
-  allExpandable, buildIndex, initialExpanded, layoutTree, MAX_ITEMS, pathFromRoot, revealed, searchNodes, visibleTree,
+  allExpandable, buildIndex, edgeKey, initialExpanded, layoutTree, MAX_ITEMS, pathFromRoot, revealed, searchNodes, visibleTree,
   type GraphResponse,
 } from './graph/model';
 
@@ -76,22 +76,31 @@ type Mode = 'graph' | 'list';
 function GraphWorkbench({ data }: { data: GraphResponse }) {
   const { t } = useTranslation();
   const index = useMemo(() => buildIndex(data), [data]);
-  const [expanded, setExpanded] = useState<Set<string>>(() => initialExpanded(buildIndex(data)));
+  const [expanded, setExpanded] = useState<Set<string>>(() => initialExpanded(index));
   const [onlyRisk, setOnlyRisk] = useState(false);
   const [mode, setMode] = useState<Mode>('graph');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [centerToken, setCenterToken] = useState(0);
 
+  const path = useMemo(() => (selectedId ? pathFromRoot(index, selectedId) : null), [index, selectedId]);
+  const pathIds = useMemo(() => new Set(path ?? []), [path]);
+  const pathEdges = useMemo(() => {
+    const edges = new Set<string>();
+    if (path) {
+      for (let i = 0; i + 1 < path.length; i++) edges.add(edgeKey(path[i]!, path[i + 1]!));
+    }
+    return edges;
+  }, [path]);
+
   const { tree, size } = useMemo(() => {
-    const tree = visibleTree(index, expanded, onlyRisk);
+    const tree = visibleTree(index, expanded, onlyRisk, MAX_ITEMS, centerToken > 0 ? path : null);
     return { tree, size: layoutTree(tree) };
-  }, [index, expanded, onlyRisk]);
+  }, [index, expanded, onlyRisk, centerToken, path]);
 
   const matches = useMemo(() => searchNodes(data, query), [data, query]);
   const matchIds = useMemo(() => new Set(matches.map((m) => m.id)), [matches]);
-  const path = useMemo(() => (selectedId ? pathFromRoot(index, selectedId) : null), [index, selectedId]);
-  const pathIds = useMemo(() => new Set(path ?? []), [path]);
   const selected = selectedId ? (index.byId.get(selectedId) ?? null) : null;
 
   const toggle = (id: string) =>
@@ -105,11 +114,22 @@ function GraphWorkbench({ data }: { data: GraphResponse }) {
     setExpanded((cur) => revealed(index, id, cur));
     setOnlyRisk((on) => on && (index.riskBelow.get(id) ?? 0) > 0);
     setSelectedId(id);
+    setSelectedKey(null);
     setCenterToken((n) => n + 1);
   };
 
   const withFindings = data.nodes.filter((n) => n.vulnerabilities.critical + n.vulnerabilities.high + n.vulnerabilities.medium + n.vulnerabilities.low > 0).length;
-  const canvasProps = { tree, nodes: index.byId, selectedId, pathIds, matchIds, onSelect: (id: string) => setSelectedId(id), onToggle: toggle };
+  const canvasProps = {
+    tree,
+    nodes: index.byId,
+    selectedId,
+    selectedKey,
+    pathIds,
+    pathEdges,
+    matchIds,
+    onSelect: (id: string, key: string) => { setSelectedId(id); setSelectedKey(key); },
+    onToggle: toggle,
+  };
 
   return (
     <div className="space-y-3 pt-2">
@@ -170,6 +190,11 @@ function GraphWorkbench({ data }: { data: GraphResponse }) {
           <NodeInspector node={selected} index={index} path={path} onSelect={goTo} />
         </aside>
       </div>
+      {tree.pathTooLong && (
+        <p className="text-15 text-ink-2" role="status">
+          The shortest path to this component exceeds the {MAX_ITEMS}-item display limit and cannot be centered in this view.
+        </p>
+      )}
       {tree.truncated && <p className="text-15 text-ink-2" role="status">{t('apps.graph.truncated', { count: MAX_ITEMS })}</p>}
     </div>
   );

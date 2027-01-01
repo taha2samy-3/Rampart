@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BandGlyph, BAND_TEXT_CLASS } from '@/components';
-import { riskTotal, worstBand, type GraphNodeData, type VisibleTree } from './model';
+import { edgeKey, riskTotal, worstBand, type GraphNodeData, type VisibleTree } from './model';
 import { useTreeKeys } from './useTreeKeys';
 
 const PAD = 16;
@@ -19,10 +19,12 @@ export interface CanvasProps {
   size: { width: number; height: number };
   nodes: Map<string, GraphNodeData>;
   selectedId: string | null;
-  /** The components on the path from the root to the selected one, and the edges between them. */
+  selectedKey: string | null;
+  /** The components on the path from the root to the selected one, and the consecutive directed edges between them. */
   pathIds: Set<string>;
+  pathEdges: Set<string>;
   matchIds: Set<string>;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, key: string) => void;
   onToggle: (id: string) => void;
   /** Bump to centre the view on the selected component (after a search). */
   centerToken: number;
@@ -39,7 +41,7 @@ function label(n: GraphNodeData) {
  * of its worst open finding; the path from the root to the selected component is drawn in the accent colour and the rest
  * recedes. Drag to move, Ctrl or Cmd with the wheel (or the buttons) to zoom; arrow keys walk the tree.
  */
-export function GraphCanvas({ tree, size, nodes, selectedId, pathIds, matchIds, onSelect, onToggle, centerToken }: CanvasProps) {
+export function GraphCanvas({ tree, size, nodes, selectedId, selectedKey, pathIds, pathEdges, matchIds, onSelect, onToggle, centerToken }: CanvasProps) {
   const { t } = useTranslation();
   const boxRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ k: 1, x: 0, y: 0 });
@@ -65,7 +67,11 @@ export function GraphCanvas({ tree, size, nodes, selectedId, pathIds, matchIds, 
   useEffect(() => place(READABLE_K), [shapeKey]);
 
   const items = tree.items;
-  const selectedItem = useMemo(() => items.find((i) => i.id === selectedId) ?? null, [items, selectedId]);
+  const activeKey = useMemo(
+    () => (selectedKey && items.some((i) => i.key === selectedKey) ? selectedKey : (items.find((i) => i.id === selectedId)?.key ?? null)),
+    [items, selectedKey, selectedId],
+  );
+  const selectedItem = useMemo(() => (activeKey ? items.find((i) => i.key === activeKey) ?? null : null), [items, activeKey]);
   useEffect(() => {
     if (!centerToken || !selectedItem) return;
     const box = boxRef.current;
@@ -100,7 +106,7 @@ export function GraphCanvas({ tree, size, nodes, selectedId, pathIds, matchIds, 
     if (d) setView((v) => ({ ...v, x: d.x + e.clientX - d.px, y: d.y + e.clientY - d.py }));
   };
 
-  const { tabKey, onKey, setFocusKey } = useTreeKeys(items, selectedId, tree.root?.key ?? null, boxRef, onSelect, onToggle);
+  const { tabKey, onKey, setFocusKey } = useTreeKeys(items, activeKey, tree.root?.key ?? null, boxRef, onSelect, onToggle);
 
   const dim = selectedId !== null;
   const W = size.width + 2 * PAD + 120;
@@ -123,7 +129,7 @@ export function GraphCanvas({ tree, size, nodes, selectedId, pathIds, matchIds, 
             {items.map((item) => item.children.map((ch) => {
               const startX = item.x + LINK_X;
               const midX = ch.x - 12;
-              const onPath = pathIds.has(item.id) && pathIds.has(ch.id) && dim;
+              const onPath = dim && pathEdges.has(edgeKey(item.id, ch.id));
               return (
                 <path
                   key={`${item.key}>${ch.key}`}
@@ -141,7 +147,7 @@ export function GraphCanvas({ tree, size, nodes, selectedId, pathIds, matchIds, 
                 const { name, version } = label(n);
                 const band = worstBand(n.vulnerabilities);
                 const total = riskTotal(n.vulnerabilities);
-                const selected = item.id === selectedId;
+                const selected = item.key === activeKey;
                 const onPath = pathIds.has(item.id);
                 const matched = matchIds.has(item.id);
                 const tx = item.x + TEXT_X;
@@ -164,7 +170,7 @@ export function GraphCanvas({ tree, size, nodes, selectedId, pathIds, matchIds, 
                     tabIndex={item.key === tabKey ? 0 : -1}
                     opacity={opacity}
                     className="cursor-pointer outline-none [&:focus-visible>rect]:stroke-[var(--accent)] [&:focus-visible>rect]:stroke-2"
-                    onClick={() => onSelect(item.id)}
+                    onClick={() => onSelect(item.id, item.key)}
                     onDoubleClick={() => item.expandable && onToggle(item.id)}
                     onKeyDown={(e) => onKey(e, item)}
                     onFocus={() => setFocusKey(item.key)}

@@ -72,13 +72,18 @@ const (
 	MinAuditDays            = 365
 	MinEventsDays           = 365
 	MinResolvedFindingsDays = 180
+	// MaxRetentionDays matches the CRD maximum (100 years) and stays far below time.Duration overflow.
+	MaxRetentionDays = 36500
 )
 
-// Validate refuses a policy that would delete evidence sooner than the minimums above.
+// Validate refuses a policy that would delete evidence sooner than the minimums above or overflow retention math.
 func (p RetentionPolicy) Validate() error {
 	check := func(name string, v, minimum int, why string) error {
 		if v < 0 {
 			return fmt.Errorf("retention.%s must not be negative", name)
+		}
+		if v > MaxRetentionDays {
+			return fmt.Errorf("retention.%s is %d days; the maximum is %d", name, v, MaxRetentionDays)
 		}
 		if v != 0 && v < minimum {
 			return fmt.Errorf("retention.%s is %d days; the minimum is %d (%s), or 0 to keep for ever", name, v, minimum, why)
@@ -114,7 +119,10 @@ func Cutoff(now time.Time, days int) time.Time {
 	if days <= 0 {
 		return time.Time{}
 	}
-	return now.Add(-time.Duration(days) * 24 * time.Hour)
+	if days > MaxRetentionDays {
+		return time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return now.AddDate(0, 0, -days)
 }
 
 // AbandonedUploadAfter is how long an upload that was created and never completed keeps its object. Its

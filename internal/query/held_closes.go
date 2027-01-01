@@ -2,6 +2,7 @@ package query
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -79,7 +80,7 @@ func (a *API) handleConfirmHeldClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_ = a.store.RecordAudit(r.Context(), auth.AuditEvent{
+	if err := a.store.RecordAudit(r.Context(), auth.AuditEvent{
 		TenantID:     tenantID,
 		Actor:        actor,
 		Action:       "POST /api/v1/held-closes/{id}/confirm",
@@ -89,7 +90,9 @@ func (a *API) handleConfirmHeldClose(w http.ResponseWriter, r *http.Request) {
 			"closed": closed,
 			"run_id": hc.IngestRunID.String(),
 		},
-	})
+	}); err != nil {
+		slog.Error("held_close: failed to record confirm audit event", "id", id, "error", err)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = httpjson.Encode(w, map[string]any{
@@ -131,7 +134,7 @@ func (a *API) handleDiscardHeldClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_ = a.store.RecordAudit(r.Context(), auth.AuditEvent{
+	if err := a.store.RecordAudit(r.Context(), auth.AuditEvent{
 		TenantID:     tenantID,
 		Actor:        actor,
 		Action:       "POST /api/v1/held-closes/{id}/discard",
@@ -140,7 +143,9 @@ func (a *API) handleDiscardHeldClose(w http.ResponseWriter, r *http.Request) {
 		Detail: map[string]any{
 			"run_id": hc.IngestRunID.String(),
 		},
-	})
+	}); err != nil {
+		slog.Error("held_close: failed to record discard audit event", "id", id, "error", err)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = httpjson.Encode(w, map[string]any{

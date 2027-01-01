@@ -175,11 +175,11 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 		var termArgs []any
 		if uid, err := uuid.Parse(term.Text); err == nil {
 			clause = fmt.Sprintf("(id = $%d OR LOWER(title) LIKE $%d OR LOWER(description) LIKE $%d OR LOWER(rule_id) LIKE $%d OR LOWER(COALESCE(vulnerability_id, '')) LIKE $%d)", idx, idx+1, idx+1, idx+1, idx+1)
-			pattern := "%" + strings.ToLower(term.Text) + "%"
+			pattern := "%" + likeEscape(strings.ToLower(term.Text)) + "%"
 			termArgs = []any{uid, pattern}
 			idx += 2
 		} else {
-			pattern := "%" + strings.ToLower(term.Text) + "%"
+			pattern := "%" + likeEscape(strings.ToLower(term.Text)) + "%"
 			clause = fmt.Sprintf("(LOWER(title) LIKE $%d OR LOWER(description) LIKE $%d OR LOWER(rule_id) LIKE $%d OR LOWER(COALESCE(vulnerability_id, '')) LIKE $%d)", idx, idx, idx, idx)
 			termArgs = []any{pattern}
 			idx++
@@ -391,6 +391,10 @@ func buildTermClause(term grammar.Term, startIdx int) (string, []any, int) {
 		for _, v := range term.Values {
 			if strings.EqualFold(v.Raw, "none") {
 				orClauses = append(orClauses, "owner IS NULL")
+				continue
+			}
+			if v.Raw == "\x00no-owner" {
+				orClauses = append(orClauses, "FALSE")
 				continue
 			}
 			orClauses = append(orClauses, fmt.Sprintf("owner = $%d", curIdx))

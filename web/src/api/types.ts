@@ -142,6 +142,8 @@ export interface RiskFactor {
   name: string;
   points: number;
   reason: string;
+  /** Places the factor in the score bar: severity, threat, context, or reduction (D62). */
+  group?: 'severity' | 'threat' | 'context' | 'reduction';
 }
 export interface ScoreBreakdown {
   base_severity: Severity;
@@ -1051,6 +1053,10 @@ export interface ControlStatus {
   query?: string;
   /** false: the link lists part of what is counted (a control matched two ways). */
   query_exact?: boolean;
+  /** Whether `queries` together list all that is counted; `query_exact` is about `query` alone. */
+  queries_exact?: boolean;
+  /** Per-scanner exact drill-down filters for multi-family rule controls. */
+  queries?: { scanner: string; query: string }[];
   evidence?: string[]; needs?: string[];
   assessed_apps?: number; total_apps?: number;
   manual?: boolean; attestation?: Attestation;
@@ -1340,6 +1346,8 @@ export interface FeedMirrorSpec {
   metasploit?: { url?: string; tokenFile?: string; enabled?: boolean };
   euvd?: { url?: string; tokenFile?: string; enabled?: boolean };
   vulncheckKev?: { url?: string; tokenFile?: string; enabled?: boolean };
+  spdxLicenses?: { url?: string; tokenFile?: string; enabled?: boolean };
+  sourcePrecedence?: string[];
   custom?: Array<{
     name: string;
     url?: string;

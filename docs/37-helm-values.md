@@ -118,6 +118,8 @@ Raw reports are kept in S3-compatible storage. SeaweedFS is the bundled one.
 | `seaweedfs.enabled` | `true` | | Runs SeaweedFS in the release. With `false`, `objectStorage.endpoint` and `objectStorage.existingSecret` are required. |
 | `seaweedfs.image` | `chrislusf/seaweedfs:4.53` | | Its image. |
 | `seaweedfs.persistence.size` | `50Gi` | | Its volume. |
+| `seaweedfs.networkPolicy.extraIngressPeers` | `[]` | | Who else may reach its S3 port: an ingress controller that passes uploads on, or the namespace of a restore. Without it only the pods of the release may. |
+| `seaweedfs.existingSecret` | `""` | | A Secret of your own with `accessKey` and `secretKey`. Empty: the chart makes one. |
 | `objectStorage.endpoint` | `""` | endpoint | The S3 API. Used only with `seaweedfs.enabled: false`; required then. |
 | `objectStorage.existingSecret` | `""` | credentials | With `seaweedfs.enabled: false`, a Secret with the keys `accessKey` and `secretKey`. |
 | `objectStorage.externalEndpoint` | `""` | external endpoint | The address clients outside the cluster use to `PUT` reports. Presigned URLs are signed for it. Empty means the in-cluster address, which only clients inside the cluster can reach. |
@@ -353,7 +355,7 @@ template for it:** you write the resource (`examples/external-analyzer/k8s-manif
 | The controller | `internal/operator` | Reconciles all four kinds (`ClusterExternalAnalyzer`, `ExternalAnalyzer`, `ClusterSBOMAnalyzer`, `SBOMAnalyzer`); the chart's RBAC grants them, with status and finalizers. |
 | Storage | migration 53 (`cluster_policy`, `policy_object`, `sbom_analysis`, `analyzer_event`) | Last-valid-spec semantics: an edit that is refused keeps the spec in force and shows the reason. |
 | The page | Ingestion, tab **Analyzers** | Lists them by kind, shows each one's set-up, **Test**, **Analyze every SBOM**, and the history. |
-| The call | `internal/analysis` | One call per SBOM and analyzer with the whole SBOM (up to 64 MiB), timeout from the spec, TLS when `tls.insecure` is not true. |
+| The call | `internal/analysis` | One call per SBOM and analyzer with the whole SBOM (up to 64 MiB), timeout from the spec, TLS for an `endpoint` unless `tls.insecure` is true, and for a `service` when it is false. |
 
 The spec of a `ClusterExternalAnalyzer` (the namespaced kind has the same fields). A spec the server cannot honour is **refused with its reason** (it shows on the page) rather than accepted and ignored:
 
@@ -364,8 +366,8 @@ The spec of a `ClusterExternalAnalyzer` (the namespaced kind has the same fields
 | `endpoint` | | A full `host:port`. Refused in a tenant's `ExternalAnalyzer`: a tenant could point the server at any address (SSRF). |
 | `service.name`, `namespace`, `port` | | An in-cluster Service, reached as `<name>.<namespace>.svc.cluster.local:<port>`; the resource's own namespace when none is given. |
 | `timeoutSeconds` | `60` | How long one call may take, 0 to 600. docs/32 writes this as `timeout: 60s`; the CRD field is `timeoutSeconds`. |
-| `tls.insecure` | `true` | With `false` the connection is TLS, checked against the system roots. |
-| `tls.caSecretRef`, `auth.secretRef` | | **Refused:** the server cannot read a Secret to build a private CA or send a credential on the call, so accepting them would send the request without them. |
+| `tls.insecure` | `false` for an `endpoint`, `true` for a `service` | With `false` the connection is TLS, checked against the system roots. |
+| `tls.caSecretRef`, `auth.secretRef` | | **Refused** when it is applied: the server cannot read a Secret to build a private CA or send a credential on the call, so accepting them would send the request without them. |
 
 ```yaml
 apiVersion: rampart.aspm.dev/v1alpha1

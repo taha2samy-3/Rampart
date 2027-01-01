@@ -222,7 +222,7 @@ func TestLimits_WhatItSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = read(t, t.Context(), p, nil)
-	if err == nil || !strings.Contains(err.Error(), "stderr: nnn") || len(err.Error()) > 4000 {
+	if err == nil || !strings.Contains(err.Error(), "wasm module exited with an error") || strings.Contains(err.Error(), "nnn") {
 		t.Errorf("%.200v", err)
 	}
 }
@@ -236,4 +236,55 @@ func trapped(code []byte) []byte {
 	out := append([]byte(nil), code...)
 	out[i+2] = 0x00
 	return out
+}
+
+// A module says why it could not read a record with a code. Its own words may quote the report and are not shown.
+func TestParser_WhyARecordWasNotRead(t *testing.T) {
+	for code, want := range map[string]string{
+		`"code":"missing_field",`: "the record lacks a field it must have",
+		`"code":"unsupported",`:   "the record is of a kind or version this parser does not read",
+		`"code":"s3cr3t",`:        "unreadable record reported by parser",
+		``:                        "unreadable record reported by parser",
+	} {
+		var got []domain.RecordError
+		p := guest{fd: 1, text: `{"__record_error":{` + code + `"where":"record 3","message":"s3cr3t"}}` + "\n", times: 1}.parser(t, "{}")
+		for _, err := range p.Parse(t.Context(), strings.NewReader("{}"), domain.ParseContext{RecordError: func(e domain.RecordError) { got = append(got, e) }}) {
+			t.Errorf("%s: %v", code, err)
+		}
+		if len(got) != 1 || got[0].Message != want || got[0].Where != "record 3" {
+			t.Errorf("%s: %+v", code, got)
+		}
+	}
+}
+
+// The same holds for where the record is: a place is shown, and anything that could be a piece of the report is not.
+func TestParser_WhereARecordWasNotRead(t *testing.T) {
+	for where, shown := range map[string]bool{
+		"record 3":                         true,
+		"$.results[3].rule_id":             true,
+		"web/src/app.ts":                   true,
+		"VulnerabilityReport shop/api-1":   true,
+		"":                                 false,
+		"password=hunter2":                 false,
+		"postgres://u:p@db/x":              false,
+		"the key is s3cr3t":                false,
+		`say \"s3cr3t\"`:                   false,
+		`a\nb`:                             false,
+		`\u001b[2Jx`:                       false,
+		strings.Repeat("a", 129):           false,
+		"Kind " + strings.Repeat("a", 124): false,
+	} {
+		var got []domain.RecordError
+		p := guest{fd: 1, text: `{"__record_error":{"where":"` + where + `"}}` + "\n", times: 1}.parser(t, "{}")
+		for _, err := range p.Parse(t.Context(), strings.NewReader("{}"), domain.ParseContext{RecordError: func(e domain.RecordError) { got = append(got, e) }}) {
+			t.Errorf("%s: %v", where, err)
+		}
+		want := "wasm.stdout:line 1"
+		if shown {
+			want = where
+		}
+		if len(got) != 1 || got[0].Where != want {
+			t.Errorf("%q: %+v", where, got)
+		}
+	}
 }

@@ -415,7 +415,7 @@ func (g *Gateway) handleTokenExchange(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if matchedRule == nil {
-		slog.Warn("federation: claims do not match any trust rule", "claims", verifiedClaims)
+		slog.Warn("federation: claims do not match any trust rule", "issuer", stdClaims.Issuer, "rules_checked", len(trustRules))
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "token validation failed")
 		return
 	}

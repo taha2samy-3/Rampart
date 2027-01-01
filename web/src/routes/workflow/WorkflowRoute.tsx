@@ -97,7 +97,18 @@ function AcceptancesView({ search, set }: { search: WorkflowSearch; set: (patch:
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     set({ sel: r.id });
+                    return;
                   }
+                  const ids = rows.map((row) => row.id);
+                  const next = e.key === 'ArrowDown' ? Math.min(ids.length - 1, i + 1)
+                    : e.key === 'ArrowUp' ? Math.max(0, i - 1)
+                      : e.key === 'Home' ? 0
+                        : e.key === 'End' ? ids.length - 1
+                          : -1;
+                  if (next < 0) return;
+                  e.preventDefault();
+                  const nextId = ids[next];
+                  if (nextId) e.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(nextId)}"]`)?.focus();
                 }}
                 className="h-[53px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
               >
@@ -190,7 +201,18 @@ function HeldClosesView({ search, set }: { search: WorkflowSearch; set: (patch: 
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       set({ sel: r.id, run_id: undefined });
+                      return;
                     }
+                    const ids = rows.map((row) => row.id);
+                    const next = e.key === 'ArrowDown' ? Math.min(ids.length - 1, i + 1)
+                      : e.key === 'ArrowUp' ? Math.max(0, i - 1)
+                        : e.key === 'Home' ? 0
+                          : e.key === 'End' ? ids.length - 1
+                            : -1;
+                    if (next < 0) return;
+                    e.preventDefault();
+                    const nextId = ids[next];
+                    if (nextId) e.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(nextId)}"]`)?.focus();
                   }}
                   className="h-[53px] cursor-default align-middle focus-visible:outline-offset-[-2px]"
                 >
@@ -235,7 +257,7 @@ function HeldCloseDetail({ hc }: { hc: HeldClose }) {
   const { t } = useTranslation();
   const toast = useToast();
   const qc = useQueryClient();
-  const { canAnywhere } = useAccess();
+  const { can } = useAccess();
   const ids = hc.finding_ids ?? [];
   // Who decides needs to see what would be closed, not its ids.
   const sample = useQueries({ queries: ids.slice(0, SAMPLE).map((id) => ({ queryKey: qk.findings.one(id), queryFn: ({ signal }: { signal: AbortSignal }) => getFinding(id, signal), retry: false })) });
@@ -259,7 +281,11 @@ function HeldCloseDetail({ hc }: { hc: HeldClose }) {
           : t('heldClose.waits')}
       </p>
 
-      {!hc.decision && (canAnywhere('closes.decide') ? (
+      {!hc.decision && (run.isPending ? (
+        <p className="m-0 mt-3 text-15 text-ink-2">{t('common.loading')}</p>
+      ) : run.isError ? (
+        <ProblemMessage className="mt-3" problem={toProblem(run.error)} onRetry={() => void run.refetch()} />
+      ) : can(run.data?.application_id, 'closes.decide') ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <Button variant="primary" loading={mutation.isPending} onClick={() => mutation.mutate('confirm')}>{t('heldClose.confirm')}</Button>
           <Button loading={mutation.isPending} onClick={() => mutation.mutate('discard')}>{t('heldClose.discard')}</Button>
@@ -398,7 +424,15 @@ function Proofs({ id, canAdd }: { id: string; canAdd: boolean }) {
   return (
     <section className="mt-4" aria-labelledby={`${inputId}-h`}>
       <h3 id={`${inputId}-h`} className="m-0 mb-1 text-15 font-semibold">{t('proofs.title')}</h3>
-      {items.length === 0 && !list.isPending && <p className="m-0 text-15 text-ink-2">{t('proofs.empty')}</p>}
+      {list.isPending && <p className="m-0 text-15 text-ink-2">{t('common.loading')}</p>}
+      {list.isError && (
+        <ProblemMessage
+          problem={toProblem(list.error)}
+          title={t('proofs.loadFailed', { defaultValue: 'Supporting files could not be loaded' })}
+          onRetry={() => void list.refetch()}
+        />
+      )}
+      {list.isSuccess && items.length === 0 && <p className="m-0 text-15 text-ink-2">{t('proofs.empty')}</p>}
       {items.length > 0 && (
         <ul className="m-0 list-none p-0 text-15">
           {items.map((p) => (

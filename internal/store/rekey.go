@@ -73,6 +73,10 @@ func (s *PostgresStore) RekeyFinding(ctx context.Context, tenantID, id uuid.UUID
 			}
 			return r, err
 		}
+		// Lock both rows in deterministic finding_key order (matching GetFindingsByKeys) to prevent deadlocks (02-090).
+		if _, err := tx.Exec(ctx, `SELECT id FROM finding WHERE tenant_id = $1 AND finding_key IN ($2, $3) ORDER BY finding_key FOR UPDATE`, tenantID, oldKey, newKey); err != nil {
+			return err
+		}
 		f, err := read("id = $2", id)
 		if err != nil || f == nil || f.key != oldKey {
 			return err // gone, or already re-keyed by another pass
@@ -120,8 +124,25 @@ func (s *PostgresStore) RekeyFinding(ctx context.Context, tenantID, id uuid.UUID
 			`UPDATE risk_acceptance_finding r SET finding_id = $2 WHERE tenant_id = $1 AND finding_id = $3
 			   AND NOT EXISTS (SELECT 1 FROM risk_acceptance_finding x WHERE x.risk_acceptance_id = r.risk_acceptance_id AND x.finding_id = $2)`,
 			`DELETE FROM risk_acceptance_finding WHERE tenant_id = $1 AND finding_id = $3 AND $2::uuid IS NOT NULL`,
+			`UPDATE ticket_finding t SET finding_id = $2 WHERE tenant_id = $1 AND finding_id = $3
+			   AND NOT EXISTS (SELECT 1 FROM ticket_finding x WHERE x.tenant_id = $1 AND x.ticket_id = t.ticket_id AND x.finding_id = $2)`,
+			`DELETE FROM ticket_finding WHERE tenant_id = $1 AND finding_id = $3 AND $2::uuid IS NOT NULL`,
+			`DELETE FROM automation_match s WHERE s.tenant_id = $1 AND s.finding_id = $2
+			   AND EXISTS (SELECT 1 FROM automation_match l WHERE l.tenant_id = $1 AND l.finding_id = $3 AND l.policy_ref = s.policy_ref AND ((l.mode = 'enforce' AND s.mode <> 'enforce') OR (l.mode = s.mode AND l.matched_at > s.matched_at)))`,
+			`UPDATE automation_match l SET finding_id = $2 WHERE tenant_id = $1 AND finding_id = $3
+			   AND NOT EXISTS (SELECT 1 FROM automation_match x WHERE x.tenant_id = $1 AND x.policy_ref = l.policy_ref AND x.finding_id = $2)`,
+			`DELETE FROM automation_match WHERE tenant_id = $1 AND finding_id = $3 AND $2::uuid IS NOT NULL`,
+			`UPDATE finding_group_member m SET finding_id = $2 WHERE tenant_id = $1 AND finding_id = $3
+			   AND NOT EXISTS (SELECT 1 FROM finding_group_member x WHERE x.tenant_id = $1 AND x.group_id = m.group_id AND x.finding_id = $2)`,
+			`DELETE FROM finding_group_member WHERE tenant_id = $1 AND finding_id = $3 AND $2::uuid IS NOT NULL`,
+			`UPDATE action_ledger a SET finding_id = $2 WHERE tenant_id = $1 AND finding_id = $3
+			   AND NOT EXISTS (SELECT 1 FROM action_ledger x WHERE x.tenant_id = $1 AND x.policy_id = a.policy_id AND x.finding_id = $2 AND x.action = a.action)`,
+			`DELETE FROM action_ledger WHERE tenant_id = $1 AND finding_id = $3 AND $2::uuid IS NOT NULL`,
+			`UPDATE held_close SET finding_ids = (SELECT coalesce(array_agg(DISTINCT u), '{}'::uuid[]) FROM unnest(array_replace(finding_ids, $3, $2)) u)
+			   WHERE tenant_id = $1 AND $3 = ANY(finding_ids)`,
 			`UPDATE finding_key_alias SET finding_id = $2 WHERE tenant_id = $1 AND finding_id = $3`,
-			`UPDATE finding SET duplicate_of_id = $2 WHERE tenant_id = $1 AND duplicate_of_id = $3`,
+			`UPDATE finding SET duplicate_of_id = $2 WHERE tenant_id = $1 AND duplicate_of_id = $3 AND id <> $2`,
+			`UPDATE finding SET duplicate_of_id = NULL WHERE tenant_id = $1 AND id = $2 AND duplicate_of_id = $3`,
 		}
 		for _, q := range moves {
 			if _, err := tx.Exec(ctx, q, tenantID, survivor.id, loser.id); err != nil {

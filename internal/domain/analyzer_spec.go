@@ -96,7 +96,7 @@ func ParseExternalAnalyzerSpec(raw []byte, tenantScoped bool) (ExternalAnalyzerS
 			return s, fmt.Errorf("service.port %d is not a port", s.Service.Port)
 		}
 	}
-	if s.TimeoutSeconds < 0 || time.Duration(s.TimeoutSeconds)*time.Second > MaxAnalyzerTimeout {
+	if s.TimeoutSeconds < 0 || s.TimeoutSeconds > int(MaxAnalyzerTimeout/time.Second) {
 		return s, fmt.Errorf("timeoutSeconds %d is outside 0 to %d", s.TimeoutSeconds, int(MaxAnalyzerTimeout/time.Second))
 	}
 	if len(s.TLS.CASecretRef) > 0 && string(s.TLS.CASecretRef) != "null" {
@@ -121,8 +121,14 @@ func ParseTenantExternalAnalyzerSpec(raw []byte, namespace string) (ExternalAnal
 // IsEnabled is true unless the spec says enabled: false.
 func (s ExternalAnalyzerSpec) IsEnabled() bool { return s.Enabled == nil || *s.Enabled }
 
-// UseTLS says whether the connection is secured: only when the spec says tls.insecure is false. Otherwise the call is plaintext, as it has always been.
-func (s ExternalAnalyzerSpec) UseTLS() bool { return s.TLS.Insecure != nil && !*s.TLS.Insecure }
+// UseTLS reports whether the connection uses TLS. Explicit tls.insecure always wins; when omitted,
+// off-cluster endpoints default to verified TLS while in-cluster services remain plaintext for compatibility.
+func (s ExternalAnalyzerSpec) UseTLS() bool {
+	if s.TLS.Insecure != nil {
+		return !*s.TLS.Insecure
+	}
+	return strings.TrimSpace(s.Endpoint) != ""
+}
 
 // Timeout is how long one call may take.
 func (s ExternalAnalyzerSpec) Timeout() time.Duration {

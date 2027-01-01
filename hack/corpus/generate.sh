@@ -13,20 +13,27 @@ while IFS=$'\t' read -r name tool kind source _; do
   if [ "$want" != "  " ] && [[ "$want" != *" $name "* ]]; then continue; fi
   work=$(mktemp -d)
   doc="$work/doc.json"
+  ok=1
   case "$tool/$kind" in
-    syft/image)  "$tools/syft" scan --quiet --platform linux/amd64 -o "cyclonedx-json=$doc" "registry:$source" || failed=1 ;;
-    trivy/image) "$tools/trivy" image --quiet --platform linux/amd64 --image-src remote --format cyclonedx --output "$doc" "$source" || failed=1 ;;
+    syft/image)  "$tools/syft" scan --quiet --platform linux/amd64 -o "cyclonedx-json=$doc" "registry:$source" || { ok=0; failed=1; } ;;
+    trivy/image) "$tools/trivy" image --quiet --platform linux/amd64 --image-src remote --format cyclonedx --output "$doc" "$source" || { ok=0; failed=1; } ;;
     syft/repo)
       mkdir "$work/src"
       curl -sSfL --retry 3 "https://codeload.github.com/${source%@*}/tar.gz/${source#*@}" | tar -xz -C "$work/src" --strip-components=1 \
-        && "$tools/syft" scan --quiet --source-name "${source%@*}" --source-version "${source#*@}" -o "cyclonedx-json=$doc" "dir:$work/src" || failed=1 ;;
-    *) echo "$name: unknown $tool/$kind" >&2; failed=1 ;;
+        && "$tools/syft" scan --quiet --source-name "${source%@*}" --source-version "${source#*@}" -o "cyclonedx-json=$doc" "dir:$work/src" || { ok=0; failed=1; } ;;
+    *) echo "$name: unknown $tool/$kind" >&2; ok=0; failed=1 ;;
   esac
-  if [ -s "$doc" ]; then
-    gzip -9 -n -c "$doc" > "$out/$name.cdx.json.gz"
-    echo "$name: $(grep -o '"purl"' "$doc" | wc -l) package URLs, $(stat -c %s "$out/$name.cdx.json.gz") bytes"
+  if [ "$ok" -eq 1 ] && [ -s "$doc" ] && python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$doc" 2>/dev/null; then
+    tmp_gz="$(mktemp "$out/$name.cdx.json.gz.XXXXXX")"
+    if gzip -9 -n -c "$doc" > "$tmp_gz"; then
+      mv "$tmp_gz" "$out/$name.cdx.json.gz"
+      echo "$name: $(grep -o '"purl"' "$doc" | wc -l) package URLs, $(stat -c %s "$out/$name.cdx.json.gz") bytes"
+    else
+      rm -f "$tmp_gz"
+      echo "$name: compression failed" >&2; failed=1
+    fi
   else
-    echo "$name: no document" >&2; failed=1
+    echo "$name: scan failed or produced invalid document (keeping previous fixture)" >&2; failed=1
   fi
   rm -rf "$work"
 done < "$here/sources.tsv"

@@ -63,8 +63,9 @@ sql() { kubectl -n "$NS" exec "$(primary)" -c postgres -- psql -U postgres -d ra
 # outage <from> <to>: what the prober saw between two times: "<requests> <failed> <longest gap between two good answers, seconds>"
 outage() {
   kubectl -n "$NS" logs prober | awk -v from="$1" -v to="$2" '
-    $1 >= from && $1 <= to { n++; if ($2 == 200) { if (last && $1 - last > gap) gap = $1 - last; last = $1 } else bad++ }
-    END { if (last && to - last > gap) gap = to - last; if (!last) gap = to - from; printf "%d %d %d", n, bad, gap }'
+    BEGIN { last = from }
+    $1 >= from && $1 <= to { n++; if ($2 == 200) { seen = 1; if ($1 - last > gap) gap = $1 - last; last = $1 } else bad++ }
+    END { if (to - last > gap) gap = to - last; if (!seen) gap = to - from; printf "%d %d %d", n, bad, gap }'
 }
 
 log "CloudNativePG, and the chart with values-ha.yaml"

@@ -25,6 +25,10 @@ describe('query grammar (D16)', () => {
     expect(toggleFieldValue('risk:high', 'risk', 'critical')).toBe('risk:high,critical');
     expect(toggleFieldValue('risk:high,critical', 'risk', 'high')).toBe('risk:critical');
     expect(toggleFieldValue('risk:high', 'risk', 'high')).toBe('');
+    expect(toggleFieldValue('tag:a tag:b', 'tag', 'c')).toBe('tag:a tag:b,c');
+    expect(toggleFieldValue('tag:a tag:b', 'tag', 'a')).toBe('tag:b');
+    expect(toggleFieldValue('-risk:high', 'risk', 'high')).toBe('risk:high');
+    expect(toggleFieldValue('-risk:high,critical', 'risk', 'high')).toBe('-risk:critical risk:high');
     expect(fieldValues('risk:high,low state:open', 'risk')).toEqual(['high', 'low']);
   });
   it('describes terms in words', () => {

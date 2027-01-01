@@ -126,7 +126,7 @@ func TestPagesOfAContainer(t *testing.T) {
 	}
 
 	svc.act = &trackerv1.ActResponse{Error: &trackerv1.TrackerCallError{HttpStatus: 409, Message: "another sprint runs"}}
-	if _, err := tr.Act(ctx, domain.PageCall{Page: "sprints", Action: "start"}); err == nil || !strings.Contains(err.Error(), "another sprint runs") {
+	if _, err := tr.Act(ctx, domain.PageCall{Page: "sprints", Action: "start"}); err == nil || !strings.Contains(err.Error(), "tracker HTTP 409") {
 		t.Fatalf("why it was not done: %v", err)
 	}
 	svc.err = status.Error(codes.DeadlineExceeded, "slow")

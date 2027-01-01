@@ -58,7 +58,8 @@ func (h *TrackerWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such tracker", http.StatusNotFound)
 		return
 	}
-	if ok, wait, _, _ := h.limiter.Allow("webhook:"+clientip.Of(r)+":"+id.String(), h.rate, h.burst); !ok {
+	ip := clientip.Of(r)
+	if ok, wait, _, _ := h.limiter.Allow("webhook-ip:"+ip, h.rate*2, h.burst*2); !ok {
 		ratelimit.Problem429(w, "rate-limit-exceeded", "Too Many Requests", "Webhook rate limit exceeded for client address", wait)
 		return
 	}
@@ -73,6 +74,10 @@ func (h *TrackerWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hook, err := h.hooks.TrackerByHook(r.Context(), id)
+	if errors.Is(err, store.ErrAmbiguousTrackerHook) {
+		http.Error(w, "ambiguous tracker binding name: rename the conflicting TicketTracker or Connector", http.StatusConflict)
+		return
+	}
 	if err != nil {
 		h.log.Error("tracker webhook: looking the tracker up failed", "error", err)
 		http.Error(w, "try again later", http.StatusInternalServerError)
@@ -82,11 +87,22 @@ func (h *TrackerWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such tracker", http.StatusNotFound)
 		return
 	}
+	if ok, wait, _, _ := h.limiter.Allow("webhook:"+ip+":"+id.String(), h.rate, h.burst); !ok {
+		ratelimit.Problem429(w, "rate-limit-exceeded", "Too Many Requests", "Webhook rate limit exceeded for client address", wait)
+		return
+	}
 	if !hook.Enabled {
 		h.refuse(r.Context(), w, hook, http.StatusForbidden, "the tracker does not take webhooks: twoWaySync.enabled is not set")
 		return
 	}
-	tracker, err := h.trackers.OpenTracker(r.Context(), hook.TenantID, hook.Name)
+	var tracker domain.ScreenTracker
+	if byID, ok := h.trackers.(interface {
+		OpenTrackerByID(ctx context.Context, tenantID uuid.UUID, kind string, id uuid.UUID, name string) (domain.ScreenTracker, error)
+	}); ok && hook.ID != uuid.Nil && hook.Kind != "" {
+		tracker, err = byID.OpenTrackerByID(r.Context(), hook.TenantID, hook.Kind, hook.ID, hook.Name)
+	} else {
+		tracker, err = h.trackers.OpenTracker(r.Context(), hook.TenantID, hook.Name)
+	}
 	if err != nil {
 		h.log.Warn("tracker webhook: the tracker could not be set up", "tenant", hook.TenantID, "tracker", hook.Name, "error", err)
 		h.refuse(r.Context(), w, hook, http.StatusServiceUnavailable, "the tracker cannot be set up")
@@ -115,13 +131,18 @@ func (h *TrackerWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !msg.GetVerified() {
-		h.refuse(r.Context(), w, hook, http.StatusUnauthorized, firstNonEmpty(screenText(msg.GetRejectReason()), "the signature is missing or wrong"))
+		h.note(r.Context(), hook, firstNonEmpty(screenText(msg.GetRejectReason()), "the signature is missing or wrong"))
+		http.Error(w, "the signature is missing or wrong", http.StatusUnauthorized)
 		return
 	}
 	h.note(r.Context(), hook, "")
 	said := "nothing to read"
 	if ref := strings.TrimSpace(msg.GetExternalRef()); ref != "" {
 		found, err := h.hooks.HookTicket(r.Context(), hook.TenantID, hook.Name, ref)
+		if errors.Is(err, store.ErrAmbiguousTrackerHook) {
+			http.Error(w, "ambiguous tracker binding name: rename the conflicting TicketTracker or Connector", http.StatusConflict)
+			return
+		}
 		if err != nil {
 			h.log.Error("tracker webhook: the ticket could not be marked", "tenant", hook.TenantID, "tracker", hook.Name, "error", err)
 			http.Error(w, "try again later", http.StatusInternalServerError)
@@ -143,7 +164,7 @@ func (h *TrackerWebhook) refuse(ctx context.Context, w http.ResponseWriter, hook
 }
 
 func (h *TrackerWebhook) note(ctx context.Context, hook *domain.TrackerHook, refused string) {
-	if err := h.hooks.NoteHook(ctx, hook.TenantID, hook.Name, refused, h.now().UTC()); err != nil {
+	if err := h.hooks.NoteHook(ctx, hook.TenantID, hook.Name, refused, h.now().UTC()); err != nil && !errors.Is(err, store.ErrAmbiguousTrackerHook) {
 		h.log.Warn("tracker webhook: noting that it came failed", "tenant", hook.TenantID, "tracker", hook.Name, "error", err)
 	}
 }

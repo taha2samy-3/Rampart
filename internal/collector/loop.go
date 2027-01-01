@@ -71,8 +71,11 @@ func (c *Collector) due(sp domain.ClusterScanSourceSpec, last *domain.ClusterSca
 		return true
 	}
 	after := sp.Every()
+	if !sp.Suspend && last.Reason != "" {
+		after = min(after, retryAfter)
+	}
 	for _, r := range last.Resources {
-		if r.Waiting > 0 {
+		if r.Waiting > 0 || r.Reason != "" {
 			after = min(after, retryAfter)
 		}
 	}

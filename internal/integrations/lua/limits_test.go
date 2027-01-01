@@ -100,8 +100,12 @@ func TestRepeatIsBounded(t *testing.T) {
 		}
 	}
 	for _, call := range []string{"string.rep('x', 16777217)", "('ab'):rep(1e10)"} {
-		if _, err := run(t, "", "local s = "+call, nil); err == nil || !strings.Contains(err.Error(), "longer than 16 MiB") {
+		script := fmt.Sprintf("local ok, err = pcall(function() return %s end)\nif ok then error('expected limit error') end\nif not tostring(err):find('longer than 16 MiB', 1, true) then error('unexpected error: ' .. tostring(err)) end", call)
+		if _, err := run(t, "", script, nil); err != nil {
 			t.Errorf("%s: %v", call, err)
+		}
+		if _, err := run(t, "", "local s = "+call, nil); err == nil || !strings.Contains(err.Error(), "script execution failed") {
+			t.Errorf("%s sanitized outer error: %v", call, err)
 		}
 	}
 }

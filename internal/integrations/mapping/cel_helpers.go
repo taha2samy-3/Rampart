@@ -7,12 +7,46 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/common/types/traits"
 )
+
+const (
+	maxRegexPatternLen = 256
+	maxCachedRegexes   = 256
+)
+
+var (
+	cvssScoreRe = regexp.MustCompile(`(?:score[:=]|/)(\d+\.\d+)`)
+	regexCache  = struct {
+		mu sync.Mutex
+		m  map[string]*regexp.Regexp
+	}{m: make(map[string]*regexp.Regexp)}
+)
+
+func compileCachedRegex(pattern string) (*regexp.Regexp, error) {
+	if len(pattern) > maxRegexPatternLen {
+		return nil, fmt.Errorf("regex pattern exceeds %d bytes", maxRegexPatternLen)
+	}
+	regexCache.mu.Lock()
+	defer regexCache.mu.Unlock()
+	if re, ok := regexCache.m[pattern]; ok {
+		return re, nil
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, err
+	}
+	if len(regexCache.m) >= maxCachedRegexes {
+		clear(regexCache.m)
+	}
+	regexCache.m[pattern] = re
+	return re, nil
+}
 
 // Standard CEL helper functions for declarative mapping (docs/19 §4).
 func celCustomFunctions() []cel.EnvOption {
@@ -64,7 +98,7 @@ func celCustomFunctions() []cel.EnvOption {
 					if !ok1 || !ok2 {
 						return types.String("")
 					}
-					re, err := regexp.Compile(pattern)
+					re, err := compileCachedRegex(pattern)
 					if err != nil {
 						return types.String("")
 					}
@@ -86,8 +120,7 @@ func celCustomFunctions() []cel.EnvOption {
 						return types.Double(val)
 					}
 					// Parse base score regex e.g. /CVSS:3.1/...
-					re := regexp.MustCompile(`(?:score[:=]|/)(\d+\.\d+)`)
-					m := re.FindStringSubmatch(s)
+					m := cvssScoreRe.FindStringSubmatch(s)
 					if len(m) > 1 {
 						if val, err := strconv.ParseFloat(m[1], 64); err == nil {
 							return types.Double(val)
@@ -122,14 +155,20 @@ func celCustomFunctions() []cel.EnvOption {
 		cel.Function("firstNonEmpty",
 			cel.Overload("first_non_empty_func", []*cel.Type{cel.ListType(cel.StringType)}, cel.StringType,
 				cel.UnaryBinding(func(arg ref.Val) ref.Val {
-					list, ok := arg.Value().([]string)
-					if ok {
+					if l, ok := arg.(traits.Lister); ok {
+						for it := l.Iterator(); it.HasNext() == types.True; {
+							if s := celString(it.Next()); strings.TrimSpace(s) != "" {
+								return types.String(s)
+							}
+						}
+						return types.String("")
+					}
+					if list, ok := arg.Value().([]string); ok {
 						for _, item := range list {
 							if strings.TrimSpace(item) != "" {
 								return types.String(item)
 							}
 						}
-						return types.String("")
 					}
 					return types.String("")
 				}),

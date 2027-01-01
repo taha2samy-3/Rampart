@@ -47,10 +47,10 @@ func ComponentType(t string) string {
 	return ""
 }
 
-// CleanIdentityText trims a value and cuts it to the limit, on a rune boundary. NOASSERTION and NONE (SPDX) mean that the
-// document states nothing, so they are kept as nothing.
+// CleanIdentityText strips embedded NUL bytes, trims whitespace, and cuts to the limit on a rune boundary.
+// NOASSERTION and NONE (SPDX) mean that the document states nothing, so they are kept as nothing.
 func CleanIdentityText(s string) string {
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\x00", ""))
 	if strings.EqualFold(s, "NOASSERTION") || strings.EqualFold(s, "NONE") {
 		return ""
 	}
@@ -203,6 +203,33 @@ type InternalMatcher struct {
 	patterns []string
 }
 
+// normalizePurlPath applies case normalization consistently to both tenant patterns and component purls.
+// Case-sensitive ecosystems such as maven keep their original casing; ecosystems normalized by purl-spec
+// (plus npm scopes/names) are lowercased so mixed-case patterns always match normalized component purls.
+func normalizePurlPath(typ, p string) string {
+	typ = strings.ToLower(typ)
+	switch typ {
+	case "alpm", "apk", "bitbucket", "brew", "composer", "deb", "github", "golang", "npm":
+		return strings.ToLower(p)
+	case "rpm", "qpkg":
+		if i := strings.LastIndex(p, "/"); i >= 0 {
+			return strings.ToLower(p[:i]) + p[i:]
+		}
+		return p
+	case "bitnami", "chrome":
+		if i := strings.LastIndex(p, "/"); i >= 0 {
+			return p[:i+1] + strings.ToLower(p[i+1:])
+		}
+		return strings.ToLower(p)
+	case "pypi":
+		if i := strings.LastIndex(p, "/"); i >= 0 {
+			return p[:i+1] + strings.ToLower(strings.ReplaceAll(p[i+1:], "_", "-"))
+		}
+		return strings.ToLower(strings.ReplaceAll(p, "_", "-"))
+	}
+	return p
+}
+
 // NewInternalMatcher builds the matcher of a tenant's patterns. A pattern that does not validate is skipped: the
 // reconciler refuses such a list before it is stored, so this only guards against a row written by hand.
 func NewInternalMatcher(patterns []string) InternalMatcher {
@@ -215,7 +242,9 @@ func NewInternalMatcher(patterns []string) InternalMatcher {
 		if dec, err := url.PathUnescape(path); err == nil {
 			path = dec
 		}
-		m.patterns = append(m.patterns, typ+"/"+strings.TrimSuffix(path, "/"))
+		typ = strings.ToLower(typ)
+		path = normalizePurlPath(typ, strings.TrimSuffix(path, "/"))
+		m.patterns = append(m.patterns, typ+"/"+path)
 	}
 	return m
 }
@@ -253,11 +282,13 @@ func internalKey(purl string) string {
 		return ""
 	}
 	if p, err := packageurl.FromString(purl); err == nil {
-		key := strings.ToLower(p.Type) + "/"
+		typ := strings.ToLower(p.Type)
+		var path string
 		if p.Namespace != "" {
-			key += p.Namespace + "/"
+			path = p.Namespace + "/"
 		}
-		return key + p.Name
+		path += p.Name
+		return typ + "/" + normalizePurlPath(typ, path)
 	}
 	rest, ok := strings.CutPrefix(purl, "pkg:")
 	if !ok {
@@ -276,7 +307,8 @@ func internalKey(purl string) string {
 	if dec, err := url.PathUnescape(path); err == nil {
 		path = dec
 	}
-	return strings.ToLower(typ) + "/" + path
+	typ = strings.ToLower(typ)
+	return typ + "/" + normalizePurlPath(typ, path)
 }
 
 // globMatch matches s against a pattern in which * stands for any run of characters, slashes included.

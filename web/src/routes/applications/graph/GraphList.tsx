@@ -10,26 +10,30 @@ import { useTreeKeys } from './useTreeKeys';
  * screen reader way into the drawing, and easier to scan when a name is long.
  */
 export function GraphList({
-  tree, nodes, selectedId, pathIds, matchIds, onSelect, onToggle,
+  tree, nodes, selectedId, selectedKey, pathIds, matchIds, onSelect, onToggle,
 }: {
   tree: VisibleTree;
   nodes: Map<string, GraphNodeData>;
   selectedId: string | null;
+  selectedKey: string | null;
   pathIds: Set<string>;
   matchIds: Set<string>;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, key: string) => void;
   onToggle: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const box = useRef<HTMLUListElement>(null);
-  const { tabKey, onKey, setFocusKey } = useTreeKeys(tree.items, selectedId, tree.root?.key ?? null, box, onSelect, onToggle);
+  const activeKey = selectedKey && tree.items.some((i) => i.key === selectedKey)
+    ? selectedKey
+    : (tree.items.find((i) => i.id === selectedId)?.key ?? null);
+  const { tabKey, onKey, setFocusKey } = useTreeKeys(tree.items, activeKey, tree.root?.key ?? null, box, onSelect, onToggle);
   return (
     <ul ref={box} role="tree" aria-label={t('apps.graph.treeLabel')} className="h-full min-h-[22rem] overflow-auto py-1">
       {tree.items.map((item) => {
         const n = nodes.get(item.id)!;
         const band = worstBand(n.vulnerabilities);
         const total = riskTotal(n.vulnerabilities);
-        const selected = item.id === selectedId;
+        const selected = item.key === activeKey;
         const onPath = selectedId !== null && pathIds.has(item.id);
         return (
           <li
@@ -40,7 +44,7 @@ export function GraphList({
             aria-selected={selected}
             aria-expanded={item.expandable ? item.expanded : undefined}
             tabIndex={item.key === tabKey ? 0 : -1}
-            onClick={() => onSelect(item.id)}
+            onClick={() => onSelect(item.id, item.key)}
             onDoubleClick={() => item.expandable && onToggle(item.id)}
             onKeyDown={(e) => onKey(e, item)}
             onFocus={() => setFocusKey(item.key)}

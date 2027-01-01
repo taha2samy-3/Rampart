@@ -278,6 +278,12 @@ func TestDirectUpload_TrackedRefsOfTheSourceDecideWhatChangesTheInventory(t *tes
 	mem := gw.Store().(*ingest.MemoryStore)
 
 	listing, plain := uuid.New(), uuid.New() // two sources: one lists develop and staging, one lists nothing
+	if _, err := mem.SaveScanSourceRecord(t.Context(), &domain.ScanSource{ID: listing, TenantID: tenantID, Name: "listing", Categories: []string{"all"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mem.SaveScanSourceRecord(t.Context(), &domain.ScanSource{ID: plain, TenantID: tenantID, Name: "plain", Categories: []string{"all"}}); err != nil {
+		t.Fatal(err)
+	}
 	mem.SetIngestionPolicy(tenantID, listing, domain.WithTrackedRefs(nil, []string{"develop", "staging"}))
 
 	count := func() int {

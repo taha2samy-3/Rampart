@@ -18,6 +18,14 @@ describe('api client', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>bad gateway</html>', { status: 502, statusText: 'Bad Gateway' })));
     expect(toProblem(await get('/x').catch((e) => e))).toMatchObject({ status: 502, title: 'Bad Gateway' });
   });
+  it('drops malformed non-array error details from problem responses', async () => {
+    respond(422, { title: 'Invalid input', status: 422, detail: 'Bad payload', errors: { length: 2 } }, 'application/problem+json');
+    const err = (await get('/x').catch((e: unknown) => e)) as ProblemError;
+    expect(err).toBeInstanceOf(ProblemError);
+    expect(err.problem.errors).toBeUndefined();
+    expect(err.problem.detail).toBe('Bad payload');
+  });
+
   it('turns a network failure into a status 0 problem', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('failed'); }));
     expect(toProblem(await get('/x').catch((e) => e)).status).toBe(0);

@@ -375,7 +375,7 @@ func (s *PostgresStore) LastRunByParser(ctx context.Context, tenantID uuid.UUID)
 			       (array_agg(status ORDER BY created_at DESC))[1],
 			       (array_agg(coalesce(error, '') ORDER BY created_at DESC))[1],
 			       max(created_at),
-			       max(created_at) FILTER (WHERE status IN ('completed', 'completed_with_errors'))
+			       max(COALESCE(finished_at, created_at)) FILTER (WHERE status IN ('completed', 'completed_with_errors'))
 			  FROM ingest_run WHERE tenant_id = $1 AND format <> 'sbom-analysis' GROUP BY format`, tenantID)
 		if err != nil {
 			return err

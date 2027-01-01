@@ -106,7 +106,8 @@ database:
   cnpg:
     enabled: true
     instances: 3
-    image: ghcr.io/cloudnative-pg/postgresql:16.4
+    # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/postgresql
+    image: ghcr.io/cloudnative-pg/postgresql:16.15@sha256:34cd4159d07b3410a1b29da35072e2e927a0905e717a61afa3814624a2e8859a
     podMonitor: false
     podAntiAffinityType: ""   # set to "preferred" or "required" for HA multi-node scheduling
     storage:
@@ -138,7 +139,7 @@ database:
   # (rampart_app, direct), migrateUrl (rampart_owner) and systemUrl (rampart_system) (D4).
   # Credentials never go through values.
   existingSecret: ""
-  minSchemaVersion: 119
+  minSchemaVersion: 122
   # How many connections one pod may hold open: as rampart_app, and as rampart_system (background work). Every pod may
   # open both, so with N pods of the server and M workers the database must allow (N + M) x (maxConns + systemMaxConns).
   # That matters when something in front of PostgreSQL allows fewer, such as a PgBouncer pool in session mode: requests
@@ -304,8 +305,14 @@ retention:
 seaweedfs:
   enabled: true
   image: chrislusf/seaweedfs:4.53
+  # Optional pre-created Secret holding accessKey and secretKey (and optionally jwtSigningKey, jwtFilerSigningKey).
+  existingSecret: ""
   persistence:
     size: 50Gi
+  networkPolicy:
+    # Additional NetworkPolicyPeer entries allowed to reach port 8333 (S3 API only) — e.g. an ingress controller or
+    # reverse proxy forwarding presigned uploads for objectStorage.externalEndpoint. Internal SeaweedFS ports stay closed.
+    extraIngressPeers: []
 
 server:
   # External base URL: builds the OIDC redirect URI and decides Secure cookies (https).
@@ -315,11 +322,16 @@ server:
   trustedProxies: []
 
 auth:
+  session:
+    # Optional pre-created Secret holding session.key (32 bytes). Never change this key once connector secrets are stored.
+    existingSecret: ""
   # The first administrator, like Argo CD's initial admin (docs/16 D3, docs/14 section 1). It lets you sign
   # in when no identity provider exists yet. Its password is generated into the Secret <release>-admin.
   bootstrapAdmin:
     enabled: true
     username: admin
+    # Optional pre-created Secret holding username and password (key: password).
+    existingSecret: ""
     # With single sign-on configured the account switches itself off; true keeps it as break-glass access.
     keepEnabled: false
   oidc:
@@ -388,8 +400,8 @@ metrics:
       grafana_dashboard: "1"
 
 # NetworkPolicy (docs/15 section 5, docs/16 D49): the pods of this release get default-deny in both directions,
-# then only what they need. Data services (the bundled PostgreSQL cluster and SeaweedFS) are not denied by
-# this chart: their own charts and operators own their policies. Needs a CNI that enforces NetworkPolicy.
+# then only what they need. Bundled SeaweedFS gets its own ingress NetworkPolicy (port 8333 only) whenever enabled;
+# the bundled PostgreSQL cluster is managed by CloudNativePG. Needs a CNI that enforces NetworkPolicy.
 networkPolicy:
   enabled: false
   # Who may reach the HTTP port: the ingress controller, and anything else that calls the API. The default is

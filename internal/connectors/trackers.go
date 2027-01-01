@@ -123,27 +123,29 @@ func (r *DefaultTrackerResolver) ResolveTracker(ctx context.Context, tenantID uu
 	slug := r.tenantSlug(ctx, tenantID)
 
 	if tts, ok := r.store.(domain.TicketTrackerStore); ok {
-		if ttList, err := tts.ListTicketTrackers(ctx, tenantID); err == nil {
-			var ttCand *domain.TicketTracker
-			var ttCount int
-			for i := range ttList {
-				tt := &ttList[i]
-				if !tt.Enabled || (tt.Spec.Enabled != nil && !*tt.Spec.Enabled) {
-					continue
+		ttList, err := tts.ListTicketTrackers(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		var ttCand *domain.TicketTracker
+		var ttCount int
+		for i := range ttList {
+			tt := &ttList[i]
+			if !tt.Enabled || (tt.Spec.Enabled != nil && !*tt.Spec.Enabled) {
+				continue
+			}
+			if tt.Spec.Ticketing != nil && tt.Spec.Ticketing.OnCritical {
+				ttCount++
+				if ttCand == nil {
+					ttCand = tt
 				}
-				if tt.Spec.Ticketing != nil && tt.Spec.Ticketing.OnCritical {
-					ttCount++
-					if ttCand == nil {
-						ttCand = tt
-					}
-				}
 			}
-			if ttCount > 1 {
-				return nil, fmt.Errorf("multiple TicketTrackers have onCritical ticketing enabled; exactly one tracker must have onCritical: true")
-			}
-			if ttCand != nil {
-				return r.resolveTicketTracker(ctx, tenantID, slug, *ttCand)
-			}
+		}
+		if ttCount > 1 {
+			return nil, fmt.Errorf("multiple TicketTrackers have onCritical ticketing enabled; exactly one tracker must have onCritical: true")
+		}
+		if ttCand != nil {
+			return r.resolveTicketTracker(ctx, tenantID, slug, *ttCand)
 		}
 	}
 
@@ -163,6 +165,12 @@ func (r *DefaultTrackerResolver) ResolveTracker(ctx context.Context, tenantID uu
 		case domain.ConnectorTypePlugin:
 			// A plugin connector is a tracker only when its package is one (D189); a notifier package is the router's.
 			spec, isTracker, perr := pluginTrackerSpec(ctx, r.store, tenantID, *conn)
+			if perr != nil && !isTracker {
+				if conn.Spec.Ticketing != nil && conn.Spec.Ticketing.OnCritical {
+					return nil, perr
+				}
+				continue
+			}
 			if !isTracker {
 				continue
 			}
@@ -239,7 +247,10 @@ func (r *DefaultTrackerResolver) resolveTicketTracker(ctx context.Context, tenan
 		if r.secretResolver == nil {
 			return fmt.Errorf("ticketTracker %q: no secret resolver for secret %q", tt.Name, slot)
 		}
-		b, serr := r.secretResolver.GetSecretMaterial(ctx, tenantID, domain.TicketTrackerSecretStorageKey(tt.Name, slot))
+		b, serr := r.secretResolver.GetSecretMaterial(ctx, tenantID, domain.TicketTrackerSecretStorageKey(tt.Namespace, tt.Name, slot))
+		if (serr != nil || len(b) == 0) && r.onlyOneNamed(ctx, tenantID, tt.Name) {
+			b, serr = r.secretResolver.GetSecretMaterial(ctx, tenantID, domain.LegacyTicketTrackerSecretStorageKey(tt.Name, slot))
+		}
 		if serr != nil || len(b) == 0 {
 			return fmt.Errorf("ticketTracker %q: secret %q (%s) could not be read", tt.Name, slot, ref.Name)
 		}
@@ -258,6 +269,23 @@ func (r *DefaultTrackerResolver) resolveTicketTracker(ctx context.Context, tenan
 		}
 	}
 	return r.dialExternalTracker(ctx, tenantID, slug, "ticketTracker", tt.Name, cfg, secrets, tt.Status.AcceptedFields, tt.Spec.Ticketing, tt.Spec.Mappings)
+}
+
+// onlyOneNamed says whether no other TicketTracker of the tenant has this name. Only then does a secret that was stored without the namespace
+// belong to it for certain.
+func (r *DefaultTrackerResolver) onlyOneNamed(ctx context.Context, tenantID uuid.UUID, name string) bool {
+	tts, ok := r.store.(domain.TicketTrackerStore)
+	if !ok {
+		return false
+	}
+	list, err := tts.ListTicketTrackers(ctx, tenantID)
+	n := 0
+	for _, tt := range list {
+		if tt.Name == name {
+			n++
+		}
+	}
+	return err == nil && n == 1
 }
 
 func (r *DefaultTrackerResolver) resolveExternalTracker(ctx context.Context, tenantID uuid.UUID, slug string, conn domain.Connector) (Tracker, error) {

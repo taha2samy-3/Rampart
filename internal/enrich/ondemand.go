@@ -156,8 +156,10 @@ func (o *OnDemand) Start(ctx context.Context, feed string, names []string) error
 		if err := syncer.SyncAll(bg, cfg, o.log); err != nil {
 			o.log.Warn("feed sync (on demand) finished with errors", "feed", feed, "error", err)
 		}
-		if cfg.OnSynced != nil {
-			cfg.OnSynced(bg)
+		if cfg.OnSynced != nil && syncer.ranFeeds() > 0 {
+			sctx, scancel := context.WithTimeout(context.WithoutCancel(o.base), 2*time.Minute)
+			cfg.OnSynced(sctx)
+			scancel()
 		}
 	}()
 	return nil

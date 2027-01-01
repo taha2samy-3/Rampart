@@ -187,8 +187,25 @@ func (m *DeviceAuthManager) CreateDeviceCode(clientID, scope, baseURL string) (*
 		return nil, fmt.Errorf("failed to generate device code: %w", err)
 	}
 	deviceCode := hex.EncodeToString(devBytes)
-	userCode := generateUserCode()
 
+	m.mu.Lock()
+	m.pruneLocked(time.Now().UTC())
+	if len(m.byDevice) >= maxPendingDeviceCodes && !m.evictLocked() {
+		m.mu.Unlock()
+		return nil, ErrTooManyRequests
+	}
+	var userCode string
+	for range 16 {
+		cand := generateUserCode()
+		if _, exists := m.byUser[cand]; !exists {
+			userCode = cand
+			break
+		}
+	}
+	if userCode == "" {
+		m.mu.Unlock()
+		return nil, ErrTooManyRequests
+	}
 	req := &DeviceRequest{
 		DeviceCode: deviceCode,
 		UserCode:   userCode,
@@ -196,13 +213,6 @@ func (m *DeviceAuthManager) CreateDeviceCode(clientID, scope, baseURL string) (*
 		Scope:      scope,
 		ExpiresAt:  now.Add(15 * time.Minute),
 		Interval:   5,
-	}
-
-	m.mu.Lock()
-	m.pruneLocked(time.Now().UTC())
-	if len(m.byDevice) >= maxPendingDeviceCodes && !m.evictLocked() {
-		m.mu.Unlock()
-		return nil, ErrTooManyRequests
 	}
 	m.byDevice[deviceCode] = req
 	m.byUser[userCode] = req

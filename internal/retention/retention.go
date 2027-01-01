@@ -12,6 +12,7 @@ package retention
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -86,28 +87,36 @@ func (r TenantResult) total() int64 {
 // reportsPerPass bounds the object deletions of one tenant in one sweep; the rest wait for the next.
 const reportsPerPass = 1000
 
-// sweepTenant removes one tenant's expired data. It stops at the first error and returns what it did so far;
-// what is left is picked up by the next sweep, because every step only removes what is already expired.
+// sweepTenant removes one tenant's expired data. Each step runs independently so a persistent failure
+// in one category (or one undeletable object) cannot block purging later categories such as raw reports.
 func (s *Sweeper) sweepTenant(ctx context.Context, tenantID uuid.UUID, p domain.RetentionPolicy) (TenantResult, error) {
 	var res TenantResult
+	var errs []error
 	now := s.now()
-	var err error
 	if c := domain.Cutoff(now, p.OccurrencesDays); !c.IsZero() {
-		if res.Occurrences, err = s.store.PurgeAbsentOccurrences(ctx, tenantID, c); err != nil {
-			return res, err
+		if n, err := s.store.PurgeAbsentOccurrences(ctx, tenantID, c); err != nil {
+			errs = append(errs, fmt.Errorf("purging absent occurrences: %w", err))
+		} else {
+			res.Occurrences = n
 		}
-		if res.KeyAliases, err = s.store.PurgeKeyAliases(ctx, tenantID, c); err != nil {
-			return res, err
+		if n, err := s.store.PurgeKeyAliases(ctx, tenantID, c); err != nil {
+			errs = append(errs, fmt.Errorf("purging key aliases: %w", err))
+		} else {
+			res.KeyAliases = n
 		}
 	}
 	if c := domain.Cutoff(now, p.ResolvedFindingsDays); !c.IsZero() {
-		if res.ResolvedFindings, err = s.store.PurgeResolvedFindings(ctx, tenantID, c); err != nil {
-			return res, err
+		if n, err := s.store.PurgeResolvedFindings(ctx, tenantID, c); err != nil {
+			errs = append(errs, fmt.Errorf("purging resolved findings: %w", err))
+		} else {
+			res.ResolvedFindings = n
 		}
 	}
 	if c := domain.Cutoff(now, p.RunResultsDays); !c.IsZero() {
-		if res.RunResults, err = s.store.PurgeRunResults(ctx, tenantID, c); err != nil {
-			return res, err
+		if n, err := s.store.PurgeRunResults(ctx, tenantID, c); err != nil {
+			errs = append(errs, fmt.Errorf("purging run results: %w", err))
+		} else {
+			res.RunResults = n
 		}
 	}
 	// SBOMs beyond the newest keepPerTrack of their asset and track, or older than maxAgeDays; never the newest.
@@ -115,32 +124,67 @@ func (s *Sweeper) sweepTenant(ctx context.Context, tenantID uuid.UUID, p domain.
 		gone, err := s.store.PurgeSBOMs(ctx, tenantID, sb.KeepPerTrack, domain.Cutoff(now, sb.MaxAgeDays))
 		res.SBOMs, res.SBOMComponents = gone.SBOMs, gone.Components
 		if err != nil {
-			return res, err
+			errs = append(errs, fmt.Errorf("purging sboms: %w", err))
 		}
 	}
 	if s.objects != nil {
 		expired, err := s.store.ExpiredReports(ctx, tenantID, now.Add(-domain.AbandonedUploadAfter),
 			domain.Cutoff(now, p.SecretReportsDays), domain.Cutoff(now, p.RawReportsDays), reportsPerPass)
 		if err != nil {
-			return res, err
-		}
-		for _, r := range expired {
-			// The object first, then the row: if the row update fails, the next sweep deletes again (a missing
-			// object is not an error), so a report can never be marked gone while it is still stored.
-			if err := s.objects.Delete(ctx, r.ObjectRef); err != nil {
-				return res, err
-			}
-			if err := s.store.MarkReportPurged(ctx, tenantID, r.UploadID, now); err != nil {
-				return res, err
-			}
-			if r.Abandoned {
-				res.AbandonedUploads++
-			} else {
-				res.Reports++
+			errs = append(errs, fmt.Errorf("listing expired reports: %w", err))
+		} else {
+			for _, r := range expired {
+				if r.Abandoned {
+					if claimer, ok := s.store.(interface {
+						ClaimAbandonedUpload(ctx context.Context, tenantID, uploadID uuid.UUID) (bool, error)
+					}); ok {
+						claimed, cerr := claimer.ClaimAbandonedUpload(ctx, tenantID, r.UploadID)
+						if cerr != nil {
+							s.log.Warn("retention: claiming abandoned upload failed", "tenant", tenantID, "upload", r.UploadID, "error", cerr)
+							errs = append(errs, fmt.Errorf("claiming abandoned upload %s: %w", r.UploadID, cerr))
+							continue
+						}
+						if !claimed {
+							continue // completed concurrently before purge could claim it (H41)
+						}
+					}
+				}
+				shared := false
+				if refCheck, ok := s.store.(interface {
+					HasOtherLiveUploadForObject(ctx context.Context, tenantID, excludeUploadID uuid.UUID, objectRef string) (bool, error)
+				}); ok {
+					var serr error
+					shared, serr = refCheck.HasOtherLiveUploadForObject(ctx, tenantID, r.UploadID, r.ObjectRef)
+					if serr != nil {
+						s.log.Warn("retention: checking shared object reference failed", "tenant", tenantID, "upload", r.UploadID, "error", serr)
+						errs = append(errs, fmt.Errorf("checking shared object for upload %s: %w", r.UploadID, serr))
+						continue
+					}
+				}
+				// The object first, then the row: if the row update fails, the next sweep deletes again (a missing
+				// object is not an error), so a report can never be marked gone while it is still stored.
+				// Skip deleting the backing object if another non-purged upload still references it (H52).
+				if !shared {
+					if err := s.objects.Delete(ctx, r.ObjectRef); err != nil {
+						s.log.Warn("retention: deleting expired object failed", "tenant", tenantID, "upload", r.UploadID, "error", err)
+						errs = append(errs, fmt.Errorf("deleting object for upload %s: %w", r.UploadID, err))
+						continue
+					}
+				}
+				if err := s.store.MarkReportPurged(ctx, tenantID, r.UploadID, now); err != nil {
+					s.log.Warn("retention: marking report purged failed", "tenant", tenantID, "upload", r.UploadID, "error", err)
+					errs = append(errs, fmt.Errorf("marking upload %s purged: %w", r.UploadID, err))
+					continue
+				}
+				if r.Abandoned {
+					res.AbandonedUploads++
+				} else {
+					res.Reports++
+				}
 			}
 		}
 	}
-	return res, nil
+	return res, errors.Join(errs...)
 }
 
 // SweepTenant removes one tenant's expired data and, when anything went, records it in that tenant's audit log.
@@ -157,11 +201,12 @@ func (s *Sweeper) SweepTenant(ctx context.Context, tenantID uuid.UUID) (TenantRe
 	if err != nil {
 		return TenantResult{}, err
 	}
-	res, err := s.sweepTenant(ctx, tenantID, inForce.Policy)
+	res, sweepErr := s.sweepTenant(ctx, tenantID, inForce.Policy)
+	var auditErr error
 	if res.total() > 0 {
-		s.audit(ctx, tenantID, res, inForce)
+		auditErr = s.audit(ctx, tenantID, res, inForce)
 	}
-	return res, err
+	return res, errors.Join(sweepErr, auditErr)
 }
 
 // Sweep maintains the logs (when it has the owner role) and then every tenant. One tenant's failure is logged
@@ -194,14 +239,16 @@ func (s *Sweeper) Sweep(ctx context.Context) {
 }
 
 // audit records a deletion as evidence: what kind, how many, and the policy that decided it.
-func (s *Sweeper) audit(ctx context.Context, tenantID uuid.UUID, res TenantResult, by domain.RetentionInForce) {
+func (s *Sweeper) audit(ctx context.Context, tenantID uuid.UUID, res TenantResult, by domain.RetentionInForce) error {
 	err := s.store.RecordAudit(ctx, auth.AuditEvent{
 		TenantID: tenantID, Actor: "system:retention", Action: "retention.purge", ResourceType: "tenant", ResourceID: tenantID.String(),
 		Detail: map[string]any{"removed": res, "policy": by.Policy, "resources": by.Resources},
 	})
 	if err != nil {
 		s.log.Warn("retention: recording the audit entry failed", "tenant", tenantID, "error", err)
+		return fmt.Errorf("recording retention audit entry: %w", err)
 	}
+	return nil
 }
 
 // MaintainLogs creates the event and audit partitions of the coming months and, with drop, drops the months past retention:

@@ -68,7 +68,7 @@ function Field({ id, name, field: f, value, onChange }: { id: string; name: stri
           {f.choices?.map((c) => <option key={c.id} value={c.id}>{c.hint ? `${c.name} (${c.hint})` : c.name}</option>)}
         </select>
       ) : f.kind === 'lookup' ? (
-        <LookupField id={id} help={help} name={name} kind={f.lookup ?? ''} title={f.title} onChange={onChange} />
+        <LookupField id={id} help={help} name={name} kind={f.lookup ?? ''} title={f.title} value={value} onChange={onChange} />
       ) : (
         <Input {...common} type={f.kind === 'number' ? 'number' : 'text'} step="any" maxLength={4000} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} />
       )}
@@ -78,21 +78,22 @@ function Field({ id, name, field: f, value, onChange }: { id: string; name: stri
 }
 
 /** Something that is searched on the platform and chosen from what it answers. */
-function LookupField({ id, help, name, kind, title, onChange }: { id: string; help?: string; name: string; kind: string; title: string; onChange: (id: string) => void }) {
+function LookupField({ id, help, name, kind, title, value, onChange }: { id: string; help?: string; name: string; kind: string; title: string; value: string; onChange: (id: string) => void }) {
   const { t } = useTranslation();
-  const [chosen, setChosen] = useState<TrackerChoice>();
+  const [chosen, setChosen] = useState<TrackerChoice | undefined>(() => (value ? { id: value, name: value, exact: false } : undefined));
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
     const h = setTimeout(() => setSearch(text.trim()), 300);
     return () => clearTimeout(h);
   }, [text]);
-  const q = useQuery({ queryKey: qk.tickets.lookup(name, kind, search), queryFn: ({ signal }) => lookupTrackerChoices(name, kind, search, signal), enabled: !chosen && search !== '' });
+  const selected = value ? (chosen?.id === value ? chosen : { id: value, name: value, exact: false }) : undefined;
+  const q = useQuery({ queryKey: qk.tickets.lookup(name, kind, search), queryFn: ({ signal }) => lookupTrackerChoices(name, kind, search, signal), enabled: !selected && search !== '' });
   const choose = (c?: TrackerChoice) => { setChosen(c); onChange(c?.id ?? ''); };
-  if (chosen) {
+  if (selected) {
     return (
       <div className="flex items-center justify-between gap-3">
-        <span className="min-w-0 break-words">{chosen.name}{chosen.hint && <span className="text-ink-2"> ({chosen.hint})</span>}</span>
+        <span className="min-w-0 break-words">{selected.name}{selected.hint && <span className="text-ink-2"> ({selected.hint})</span>}</span>
         <Button id={id} type="button" aria-label={t('ticketing.screen.changeFor', { value: title })} onClick={() => choose()}>{t('ticketing.screen.change')}</Button>
       </div>
     );

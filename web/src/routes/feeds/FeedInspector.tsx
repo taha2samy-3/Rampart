@@ -94,16 +94,16 @@ export function FeedInspector({
         </section>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => onTest(feed.name)} disabled={off || probing} loading={probing}>
-          {probing ? t('feeds.testing') : t('feeds.testOne')}
-        </Button>
-        {mayManage && (
+      {mayManage && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={() => onTest(feed.name)} disabled={off || probing} loading={probing}>
+            {probing ? t('feeds.testing') : t('feeds.testOne')}
+          </Button>
           <Button variant="primary" onClick={() => onSync(feed.name)} disabled={off || busy}>
             {feed.status === 'syncing' ? <><Spinner size={12} />{t('feeds.syncing')}</> : t('feeds.syncOne')}
           </Button>
-        )}
-      </div>
+        </div>
+      )}
       {!mayManage && <p className="text-ink-2">{t('feeds.onlyAdmin')}</p>}
     </div>
   );

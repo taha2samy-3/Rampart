@@ -47,10 +47,18 @@ import (
 const (
 	// maxEventLine is the longest line the host accepts from a module.
 	maxEventLine = 10 << 20
+	// Cumulative output byte budget and per-class counts bound host memory regardless of line size.
+	maxTotalOutputBytes = 128 << 20
+	maxComponents       = 250_000
+	maxEdges            = 1_000_000
+	maxVulnerabilities  = 100_000
+	maxVEXStatements    = 100_000
 	// DefaultMemoryMB is the memory a module may use when its spec sets no limit.
 	DefaultMemoryMB = 1024
-	// DefaultTimeout is how long a module may run.
+	// DefaultTimeout is how long a module may run when its spec omits limits.timeoutSeconds.
 	DefaultTimeout = 2 * time.Minute
+	// MaxTimeout is the platform ceiling for limits.timeoutSeconds.
+	MaxTimeout = 10 * time.Minute
 	// stderrTail is how much of a module's stderr goes into an error message.
 	stderrTail = 2048
 )
@@ -80,6 +88,9 @@ func (l Limits) withDefaults() Limits {
 	}
 	if l.Timeout <= 0 {
 		l.Timeout = DefaultTimeout
+	}
+	if l.Timeout > MaxTimeout {
+		l.Timeout = MaxTimeout
 	}
 	return l
 }
@@ -170,11 +181,14 @@ func run(ctx context.Context, code []byte, r io.Reader, name string, lim Limits)
 		execErr <- err
 	}()
 
-	res, readErr := readEvents(outReader, lim)
+	res, readErr := readEventsCtx(ctx, outReader, lim)
 	// Stop the module if the host gave up first, so its goroutine does not block on a full pipe.
 	_ = outReader.CloseWithError(io.ErrClosedPipe)
 	modErr := <-execErr
 
+	if readErr != nil && !errors.Is(readErr, io.ErrClosedPipe) && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, fmt.Errorf("%w: %s: %v", ErrWasmExecution, name, readErr)
+	}
 	if modErr != nil && !exitedZero(modErr) {
 		msg := modErr.Error()
 		switch {
@@ -202,17 +216,31 @@ func exitedZero(err error) bool {
 
 // readEvents reads the event lines of a module and builds the result.
 func readEvents(r io.Reader, lim Limits) (*Result, error) {
+	return readEventsCtx(context.Background(), r, lim)
+}
+
+func readEventsCtx(ctx context.Context, r io.Reader, lim Limits) (*Result, error) {
 	res := &Result{SBOM: &domain.SBOM{ID: domain.NewID(), CreatedAt: time.Now().UTC()}}
 	sawMetadata := false
+	totalBytes := 0
+	componentRootRef := ""
+	usedRefs := map[string]bool{}
 
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), maxEventLine)
 	line := 0
 	for sc.Scan() {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		line++
 		b := bytes.TrimSpace(sc.Bytes())
 		if len(b) == 0 {
 			continue
+		}
+		totalBytes += len(b)
+		if totalBytes > maxTotalOutputBytes {
+			return nil, fmt.Errorf("line %d: module output exceeds %d bytes", line, maxTotalOutputBytes)
 		}
 		var ev event
 		if err := json.Unmarshal(b, &ev); err != nil {
@@ -234,17 +262,47 @@ func readEvents(r io.Reader, lim Limits) (*Result, error) {
 				res.SBOM.RootComponent = ev.RootRef
 			}
 		case "component":
+			if len(res.Components) >= maxComponents {
+				return nil, fmt.Errorf("line %d: component count exceeds %d", line, maxComponents)
+			}
 			if ev.Ref == "" && ev.Purl == "" && ev.Name == "" {
 				return nil, fmt.Errorf("line %d: a component has no ref, purl or name", line)
 			}
+			ref := ev.Ref
+			if ref == "" {
+				base := ev.Purl
+				if base == "" && ev.Name != "" && ev.Version != "" {
+					base = ev.Name + "@" + ev.Version
+				}
+				if base == "" {
+					base = ev.Name
+				}
+				if base == "" {
+					base = fmt.Sprintf("component-%d", len(res.Components)+1)
+				}
+				ref = base
+				for n := 2; usedRefs[ref]; n++ {
+					ref = fmt.Sprintf("%s#%d", base, n)
+				}
+			}
+			usedRefs[ref] = true
+			if ev.IsRoot {
+				if componentRootRef != "" && componentRootRef != ref {
+					return nil, fmt.Errorf("line %d: multiple components declare is_root (%q and %q)", line, componentRootRef, ref)
+				}
+				componentRootRef = ref
+			}
 			res.Components = append(res.Components, domain.SBOMComponent{
-				Ref: ev.Ref, Name: ev.Name, Version: ev.Version, Purl: ev.Purl, PurlBase: ev.PurlBase,
+				Ref: ref, Name: ev.Name, Version: ev.Version, Purl: ev.Purl, PurlBase: ev.PurlBase,
 				Scope: ev.Scope, Licenses: nonEmpty(ev.Licenses), Hashes: ev.Hashes,
 				CPE: domain.CleanCPE(ev.CPE), Supplier: domain.CleanIdentityText(ev.Supplier), Authors: domain.CleanAuthors(identityStrings(ev.Authors)),
 				Publisher: domain.CleanIdentityText(ev.Publisher), Copyright: domain.CleanIdentityText(ev.Copyright),
 				Type: domain.ComponentType(ev.ComponentType), ExternalRefs: domain.CleanExternalRefs(identityRefs(ev.ExternalRefs)),
 			})
 		case "edge":
+			if len(res.Edges) >= maxEdges {
+				return nil, fmt.Errorf("line %d: edge count exceeds %d", line, maxEdges)
+			}
 			if ev.From == "" || ev.To == "" {
 				return nil, fmt.Errorf("line %d: an edge needs both from and to", line)
 			}
@@ -252,6 +310,9 @@ func readEvents(r io.Reader, lim Limits) (*Result, error) {
 		case "vulnerability":
 			if !lim.ExtractVulnerabilities {
 				continue // not asked for: ignored, like any line of a type the host does not use
+			}
+			if len(res.Vulnerabilities) >= maxVulnerabilities {
+				return nil, fmt.Errorf("line %d: vulnerability count exceeds %d", line, maxVulnerabilities)
 			}
 			if ev.ID == "" || ev.AffectedRef == "" {
 				return nil, fmt.Errorf("line %d: a vulnerability needs an id and the component it affects", line)
@@ -263,6 +324,9 @@ func readEvents(r io.Reader, lim Limits) (*Result, error) {
 		case "vex_statement":
 			if !lim.ExtractVEX {
 				continue // not asked for: ignored
+			}
+			if len(res.VEXStatements) >= maxVEXStatements {
+				return nil, fmt.Errorf("line %d: vex_statement count exceeds %d", line, maxVEXStatements)
 			}
 			vuln := ev.Vulnerability
 			if vuln == "" {
@@ -301,8 +365,16 @@ func readEvents(r io.Reader, lim Limits) (*Result, error) {
 		// A module that recognises its format always says so; silence means it found nothing it knows in the document.
 		return nil, errors.New("the module found nothing it recognises in the document: it is not in this format")
 	}
+	if componentRootRef != "" {
+		if res.SBOM.RootComponent != "" && res.SBOM.RootComponent != componentRootRef {
+			return nil, fmt.Errorf("conflicting root declarations: metadata.root_ref=%q, component is_root=%q", res.SBOM.RootComponent, componentRootRef)
+		}
+		if res.SBOM.RootComponent == "" {
+			res.SBOM.RootComponent = componentRootRef
+		}
+	}
 	if len(res.Components) > 0 {
-		view := graph.BuildView(res.Components, res.Edges, res.SBOM.RootComponent, nil)
+		view := graph.BuildViewContext(ctx, res.Components, res.Edges, res.SBOM.RootComponent, nil)
 		direct := make(map[string]bool, len(view.Nodes))
 		for _, n := range view.Nodes {
 			direct[n.ID] = n.Direct

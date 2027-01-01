@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,9 +15,12 @@ import (
 	"rampart/internal/domain"
 )
 
+var lastQuotaErrLog atomic.Int64
+
 // Middleware enforces rate limits on /api/v1 and /ingest/v1 and quotas across replicas.
 type Middleware struct {
-	limiter        *Limiter
+	limiter        *Limiter // of people, tokens and tenants
+	addresses      *Limiter // of addresses nobody is known for: kept apart, so that many of them leave room for who is known
 	store          QuotaStore
 	authn          *auth.Authenticator
 	apiRate        float64
@@ -42,6 +46,7 @@ func NewMiddleware(cfg config.LimitsConfig, store QuotaStore, authn *auth.Authen
 
 	return &Middleware{
 		limiter:        NewLimiter(apiRate, int(apiRate)),
+		addresses:      NewLimiter(apiRate, int(apiRate)),
 		store:          store,
 		authn:          authn,
 		apiRate:        apiRate,
@@ -69,15 +74,17 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 
 		// Inbound webhooks live under /hooks (D78) with their own limiter; this middleware never sees them.
 		if strings.HasPrefix(path, "/api/v1") {
-			if !m.handleAPIRateLimit(w, r) {
+			var ok bool
+			r, ok = m.handleAPIRateLimit(w, r)
+			if !ok {
 				return
 			}
 		} else if strings.HasPrefix(path, "/scim/v2/") { // an identity provider, whose token is not one of the API's (D235)
-			if !m.allow(w, "scim:ip:"+clientip.Of(r), m.apiRate, m.apiBurst) {
+			if !m.allow(w, m.addresses, "scim:ip:"+clientip.Of(r), m.apiRate, m.apiBurst) {
 				return
 			}
 		} else if strings.HasPrefix(path, "/oauth/") { // assistants that ask to be connected (D242)
-			if !m.allow(w, "oauth:ip:"+clientip.Of(r), m.apiRate, m.apiBurst) {
+			if !m.allow(w, m.addresses, "oauth:ip:"+clientip.Of(r), m.apiRate, m.apiBurst) {
 				return
 			}
 		} else if path == "/auth/device" || strings.HasPrefix(path, "/auth/device/") { // RFC 8628 device endpoints (per-endpoint bucket)
@@ -99,11 +106,13 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 				// table of auth.DeviceAuthManager than a code lives, so it cannot push out somebody else's (D271).
 				deviceRate = math.Min(deviceRate, 1)
 			}
-			if !m.allow(w, "device:"+bucket+":ip:"+clientip.Of(r), deviceRate, deviceBurst) {
+			if !m.allow(w, m.addresses, "device:"+bucket+":ip:"+clientip.Of(r), deviceRate, deviceBurst) {
 				return
 			}
 		} else if strings.HasPrefix(path, "/ingest/v1") {
-			if !m.handleIngestRateLimitAndQuota(w, r) {
+			var ok bool
+			r, ok = m.handleIngestRateLimitAndQuota(w, r)
+			if !ok {
 				return
 			}
 		}
@@ -112,32 +121,37 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 	})
 }
 
-func (m *Middleware) handleAPIRateLimit(w http.ResponseWriter, r *http.Request) bool {
-	var user *auth.ContextUser
-	if m.authn != nil {
-		user, _ = m.authn.AuthenticateRequest(r)
+// authenticate finds who sent the request, before anything is counted. Somebody known has a limit of their own, so what others send from
+// the same address cannot use it up: a whole company can come from one address (D294).
+func (m *Middleware) authenticate(r *http.Request) (*http.Request, *auth.ContextUser) {
+	if m.authn == nil {
+		return r, nil
 	}
-	return m.AllowUser(w, r, user)
+	user, _ := m.authn.AuthenticateRequest(r)
+	if user == nil {
+		return r, nil
+	}
+	return auth.WithVerifiedUser(r, user), user
+}
+
+func (m *Middleware) handleAPIRateLimit(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	r, user := m.authenticate(r)
+	return r, m.AllowUser(w, r, user)
 }
 
 // AllowUser counts one request of a person or a token, or of an address when user is nil, and answers 429 when it is one too many. The MCP
 // endpoint calls it: what an assistant asks counts as asked by its person (D242).
 func (m *Middleware) AllowUser(w http.ResponseWriter, r *http.Request, user *auth.ContextUser) bool {
-	key := "api:ip:" + clientip.Of(r)
-	rate := m.apiRate
-	burst := m.apiBurst
-
-	if user != nil && user.Subject != "" {
-		key = "api:tok:" + user.TenantID.String() + ":" + user.Subject
-		rate, burst = m.tighten(user.RateLimit)
+	if user == nil || user.Subject == "" {
+		return m.allow(w, m.addresses, "api:ip:"+clientip.Of(r), m.apiRate, m.apiBurst)
 	}
-
-	return m.allow(w, key, rate, burst)
+	rate, burst := m.tighten(user.RateLimit)
+	return m.allow(w, m.limiter, "api:tok:"+user.TenantID.String()+":"+user.Subject, rate, burst)
 }
 
-// allow counts one request of key and answers 429 when it is one too many.
-func (m *Middleware) allow(w http.ResponseWriter, key string, rate float64, burst int) bool {
-	allowed, retryAfter, limit, remaining := m.limiter.Allow(key, rate, burst)
+// allow counts one request of key in l and answers 429 when it is one too many.
+func (m *Middleware) allow(w http.ResponseWriter, l *Limiter, key string, rate float64, burst int) bool {
+	allowed, retryAfter, limit, remaining := l.Allow(key, rate, burst)
 	WriteRateLimitHeaders(w, limit, remaining, retryAfter)
 
 	if !allowed {
@@ -153,23 +167,50 @@ func (m *Middleware) allow(w http.ResponseWriter, key string, rate float64, burs
 	return true
 }
 
-func (m *Middleware) handleIngestRateLimitAndQuota(w http.ResponseWriter, r *http.Request) bool {
-	var user *auth.ContextUser
-	if m.authn != nil {
-		user, _ = m.authn.AuthenticateRequest(r)
-	}
+func (m *Middleware) handleIngestRateLimitAndQuota(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	r, user := m.authenticate(r)
 
-	// 1. In-memory token bucket rate limit on /ingest/v1
-	key := "ingest:ip:" + clientip.Of(r)
-	rate := m.apiRate
-	burst := m.apiBurst
-
+	// 1. In-memory token bucket rate limit on /ingest/v1.
+	// Keep the tenant bucket at platform rate/burst so tokens with distinct limits cannot
+	// replenish or clamp each other's capacity; enforce a separate stable token bucket when
+	// a token lowers its own rate.
+	var allowed bool
+	var retryAfter time.Duration
+	var limit, remaining int
 	if user != nil && user.TenantID != uuid.Nil {
-		key = "ingest:tenant:" + user.TenantID.String()
-		rate, burst = m.tighten(user.RateLimit)
+		tokRate, tokBurst := m.tighten(user.RateLimit)
+		if tokRate < m.apiRate || tokBurst < m.apiBurst {
+			tokID := user.Subject
+			if user.TokenID != uuid.Nil {
+				tokID = user.TokenID.String()
+			}
+			allowed, retryAfter, limit, remaining = m.limiter.Allow("ingest:tok:"+user.TenantID.String()+":"+tokID, tokRate, tokBurst)
+			if !allowed {
+				WriteRateLimitHeaders(w, limit, remaining, retryAfter)
+				Problem429(
+					w,
+					"rate-limit-exceeded",
+					"Too Many Requests",
+					"Ingest rate limit exceeded. Please retry after "+retryAfter.String()+".",
+					retryAfter,
+				)
+				return r, false
+			}
+		}
+		tAllowed, tRetry, tLimit, tRem := m.limiter.Allow("ingest:tenant:"+user.TenantID.String(), m.apiRate, m.apiBurst)
+		if !tAllowed {
+			allowed, retryAfter, limit, remaining = tAllowed, tRetry, tLimit, tRem
+		} else if tokRate < m.apiRate || tokBurst < m.apiBurst {
+			allowed = true
+			if tRem < remaining {
+				limit, remaining = tLimit, tRem
+			}
+		} else {
+			allowed, retryAfter, limit, remaining = tAllowed, tRetry, tLimit, tRem
+		}
+	} else {
+		allowed, retryAfter, limit, remaining = m.addresses.Allow("ingest:ip:"+clientip.Of(r), m.apiRate, m.apiBurst)
 	}
-
-	allowed, retryAfter, limit, remaining := m.limiter.Allow(key, rate, burst)
 	WriteRateLimitHeaders(w, limit, remaining, retryAfter)
 
 	if !allowed {
@@ -180,7 +221,7 @@ func (m *Middleware) handleIngestRateLimitAndQuota(w http.ResponseWriter, r *htt
 			"Ingest rate limit exceeded. Please retry after "+retryAfter.String()+".",
 			retryAfter,
 		)
-		return false
+		return r, false
 	}
 
 	// 2. Report upload quota enforcement across replicas on ingest mutations
@@ -190,7 +231,7 @@ func (m *Middleware) handleIngestRateLimitAndQuota(w http.ResponseWriter, r *htt
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusRequestEntityTooLarge)
 			_, _ = w.Write([]byte(`{"type":"https://rampart.aspm.dev/problems/payload-too-large","title":"Report payload exceeds maximum allowed size","status":413}`))
-			return false
+			return r, false
 		}
 
 		if m.store != nil && user != nil && user.TenantID != uuid.Nil {
@@ -224,17 +265,24 @@ func (m *Middleware) handleIngestRateLimitAndQuota(w http.ResponseWriter, r *htt
 			for _, c := range counters {
 				allowedQuota, quotaRetryAfter, _, err := CheckAndIncrementQuota(r.Context(), m.store, user.TenantID, c.key, domain.UploadsQuotaWindow, c.limit, 1, time.Now())
 				if err != nil {
-					// Quota storage failure does not block ingest (D73); the in-memory limiter above still applies.
-					return true
+					// Quota storage failure does not block ingest (D73); log with rate control and continue
+					// checking the remaining counter (e.g. tenant counter if token increment failed).
+					nowNano := time.Now().UnixNano()
+					prev := lastQuotaErrLog.Load()
+					if nowNano-prev >= int64(10*time.Second) && lastQuotaErrLog.CompareAndSwap(prev, nowNano) {
+						slog.WarnContext(r.Context(), "upload quota increment failed; failing open for counter",
+							"tenant", user.TenantID, "counter", c.who, "err", err)
+					}
+					continue
 				}
 				if !allowedQuota {
 					Problem429(w, "quota-exceeded", "Quota Exceeded",
 						"Hourly upload quota exceeded for this "+c.who+". Please retry after the next window start.", quotaRetryAfter)
-					return false
+					return r, false
 				}
 			}
 		}
 	}
 
-	return true
+	return r, true
 }

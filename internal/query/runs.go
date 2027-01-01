@@ -112,6 +112,30 @@ func (a *API) handleGetRun(w http.ResponseWriter, r *http.Request) {
 		problem(w, status, "not-found", "Run not found")
 		return
 	}
+	var caller *auth.ContextUser
+	if u, ok := auth.FromContext(r.Context()); ok && u != nil {
+		caller = u
+	} else if a.authn != nil {
+		if u, uerr := a.authn.AuthenticateRequest(r); uerr == nil && u != nil {
+			caller = u
+		}
+	}
+	if caller != nil {
+		if caller.ScanSourceID != nil && run.ScanSourceID != *caller.ScanSourceID {
+			problem(w, http.StatusNotFound, "not-found", "Run not found")
+			return
+		}
+		scope := auth.LoadScope(r.Context(), a.store, caller, func(appID uuid.UUID) string {
+			if app, aerr := a.store.GetApplication(r.Context(), tenantID, appID); aerr == nil && app != nil {
+				return app.HierarchyPath
+			}
+			return ""
+		})
+		if !scope.Allows(run.ApplicationID, domain.PermRead) && !scope.Allows(run.ApplicationID, domain.PermUpload) {
+			problem(w, http.StatusNotFound, "not-found", "Run not found")
+			return
+		}
+	}
 	view := a.runView(r, tenantID, run)
 	if re, ok := a.store.(store.RunErrors); ok && run.Stats.RecordErrors > 0 {
 		if list, lerr := re.ListRunErrors(r.Context(), tenantID, run.ID); lerr == nil {
@@ -171,10 +195,13 @@ func (a *API) handleRunReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = rc.Close() }()
-	_ = a.store.RecordAudit(r.Context(), auth.AuditEvent{
+	if err := a.store.RecordAudit(r.Context(), auth.AuditEvent{
 		TenantID: tenantID, Actor: actorOf(user), Action: "GET /api/v1/runs/{id}/report", ResourceType: "runs", ResourceID: id.String(),
 		Detail: map[string]any{"bytes": up.SizeBytes, "format": run.Format}, RequestID: telemetry.RequestID(r.Context()),
-	})
+	}); err != nil {
+		problem(w, http.StatusInternalServerError, "internal", "Audit logging failed; refusing report download")
+		return
+	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="report-%s.json"`, id.String()[:8]))
 	w.Header().Set("X-Content-Type-Options", "nosniff")

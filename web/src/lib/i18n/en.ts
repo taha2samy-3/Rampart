@@ -1175,6 +1175,7 @@ export const en = {
     colOpen: 'Open findings',
     tableLabel: 'Controls',
     seeFindings: 'See the findings',
+    seeScannerFindings: 'See {{scanner}} findings',
     emptyTitle: 'No frameworks',
     loadFailed: 'The framework could not be evaluated.',
     refusedTitle: 'No reading for this choice',

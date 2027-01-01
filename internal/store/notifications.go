@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -17,30 +18,38 @@ type Notifications interface {
 	// ListNotifications returns the newest first, each marked unread for this user, and the unread count.
 	ListNotifications(ctx context.Context, tenantID uuid.UUID, user string, limit int) ([]domain.Notification, int, error)
 	MarkNotificationsRead(ctx context.Context, tenantID uuid.UUID, user string, at time.Time) error
-	// WarnSLADueSoon marks the findings whose deadline falls within `within` and returns them: each is warned once.
-	WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration) ([]domain.DueSoon, error)
-	// WarnExpiringAcceptances marks the approved acceptances that end within 14 days (then within 1 day) and
-	// returns them: each threshold is announced once.
-	WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID, now time.Time) ([]domain.ExpiringAcceptance, error)
+	// The three below mark what they announce, so each is announced once. The message is written inside the same transaction as the marker
+	// (build makes it from what was found and is never nil), so a marker never exists without its message. What they return is to be routed.
+
+	// WarnSLADueSoon marks the findings whose deadline falls within `within`.
+	WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration, build func([]domain.DueSoon) *domain.Notification) ([]domain.DueSoon, *domain.Notification, error)
+	// WarnExpiringAcceptances marks the approved acceptances that end within 14 days, then within 1 day, with a message for each.
+	WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID, now time.Time, build func(domain.ExpiringAcceptance) *domain.Notification) ([]domain.ExpiringAcceptance, []*domain.Notification, error)
 	// WarnExpiringAttestations does the same for the current "passed" attestation of each manual control (D123).
-	// The message is written inside the same transaction as the marker (build makes it from what was found), so a marker
-	// never exists without its message: a reminder is not lost between the two, and the one returned is to be routed.
 	WarnExpiringAttestations(ctx context.Context, tenantID uuid.UUID, now time.Time, build func([]domain.ExpiringAttestation) *domain.Notification) ([]domain.ExpiringAttestation, *domain.Notification, error)
 }
 
 func (s *PostgresStore) CreateNotification(ctx context.Context, tenantID uuid.UUID, n *domain.Notification) error {
+	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error { return insertNotification(ctx, tx, tenantID, n) })
+}
+
+// errNoMessage ends a warning that has nothing to say, before or together with its marker.
+var errNoMessage = errors.New("store: a warning needs a message")
+
+func insertNotification(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, n *domain.Notification) error {
+	if n == nil {
+		return errNoMessage
+	}
 	if n.ID == uuid.Nil {
 		n.ID = domain.NewID()
 	}
 	if n.CreatedAt.IsZero() {
 		n.CreatedAt = time.Now().UTC()
 	}
-	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO notification (id, tenant_id, kind, title, body, link, created_at, recipient)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-			n.ID, tenantID, n.Kind, n.Title, n.Body, n.Link, n.CreatedAt, nonEmpty(strings.ToLower(n.Recipient)))
-		return err
-	})
+	_, err := tx.Exec(ctx, `INSERT INTO notification (id, tenant_id, kind, title, body, link, created_at, recipient)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		n.ID, tenantID, n.Kind, n.Title, n.Body, n.Link, n.CreatedAt, nonEmpty(strings.ToLower(n.Recipient)))
+	return err
 }
 
 // forUser keeps the notifications for everyone and those for this one user ($2, as actorOf names them): a mention of
@@ -53,7 +62,7 @@ func (s *PostgresStore) ListNotifications(ctx context.Context, tenantID uuid.UUI
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT n.id, n.kind, n.title, n.body, n.link, n.created_at,
-			       n.created_at > coalesce((SELECT read_at FROM notification_marker WHERE tenant_id = $1 AND user_ref = $2), '-infinity')
+			       n.created_at > coalesce((SELECT read_at FROM notification_marker WHERE tenant_id = $1 AND user_ref = lower($2)), '-infinity')
 			FROM notification n WHERE n.tenant_id = $1 AND `+forUser+`
 			ORDER BY n.created_at DESC, n.id LIMIT $3`, tenantID, user, limit)
 		if err != nil {
@@ -72,7 +81,7 @@ func (s *PostgresStore) ListNotifications(ctx context.Context, tenantID uuid.UUI
 		}
 		// The count is of all unread, not only of the page returned.
 		return tx.QueryRow(ctx, `SELECT count(*) FROM notification n WHERE n.tenant_id = $1 AND `+forUser+`
-			AND created_at > coalesce((SELECT read_at FROM notification_marker WHERE tenant_id = $1 AND user_ref = $2), '-infinity')`,
+			AND created_at > coalesce((SELECT read_at FROM notification_marker WHERE tenant_id = $1 AND user_ref = lower($2)), '-infinity')`,
 			tenantID, user).Scan(&unread)
 	})
 	return out, unread, err
@@ -80,13 +89,17 @@ func (s *PostgresStore) ListNotifications(ctx context.Context, tenantID uuid.UUI
 
 func (s *PostgresStore) MarkNotificationsRead(ctx context.Context, tenantID uuid.UUID, user string, at time.Time) error {
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO notification_marker (tenant_id, user_ref, read_at) VALUES ($1,$2,$3)
+		_, err := tx.Exec(ctx, `INSERT INTO notification_marker (tenant_id, user_ref, read_at) VALUES ($1,lower($2),$3)
 			ON CONFLICT (tenant_id, user_ref) DO UPDATE SET read_at = GREATEST(notification_marker.read_at, EXCLUDED.read_at)`, tenantID, user, at)
 		return err
 	})
 }
 
-func (s *PostgresStore) WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration) ([]domain.DueSoon, error) {
+func (s *PostgresStore) WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration, build func([]domain.DueSoon) *domain.Notification) ([]domain.DueSoon, *domain.Notification, error) {
+	if build == nil {
+		return nil, nil, errNoMessage
+	}
+	var note *domain.Notification
 	var out []domain.DueSoon
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `UPDATE finding SET sla_warned_at = $2
@@ -105,19 +118,43 @@ func (s *PostgresStore) WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, 
 			}
 			out = append(out, d)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		if len(out) == 0 {
+			return nil
+		}
+		note = build(out)
+		return insertNotification(ctx, tx, tenantID, note)
 	})
-	return out, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, note, nil
 }
 
-func (s *PostgresStore) WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID, now time.Time) ([]domain.ExpiringAcceptance, error) {
+func (s *PostgresStore) WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID, now time.Time, build func(domain.ExpiringAcceptance) *domain.Notification) ([]domain.ExpiringAcceptance, []*domain.Notification, error) {
+	if build == nil {
+		return nil, nil, errNoMessage
+	}
+	var notes []*domain.Notification
 	var out []domain.ExpiringAcceptance
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `UPDATE risk_acceptance ra SET expiry_warned_days =
+		rows, err := tx.Query(ctx, `
+			WITH due AS (
+				SELECT id FROM risk_acceptance
+				WHERE tenant_id = $1 AND status = 'approved' AND expires_at > $2 AND expires_at <= $2 + interval '14 days'
+				  AND (expiry_warned_days IS NULL
+				       OR expiry_warned_days > CASE WHEN expires_at <= $2 + interval '1 day' THEN 1 ELSE 14 END)
+				ORDER BY expires_at, id
+				LIMIT 500
+				FOR UPDATE SKIP LOCKED
+			)
+			UPDATE risk_acceptance ra SET expiry_warned_days =
 				CASE WHEN ra.expires_at <= $2 + interval '1 day' THEN 1 ELSE 14 END
-			WHERE ra.tenant_id = $1 AND ra.status = 'approved' AND ra.expires_at > $2 AND ra.expires_at <= $2 + interval '14 days'
-			  AND (ra.expiry_warned_days IS NULL
-			       OR ra.expiry_warned_days > CASE WHEN ra.expires_at <= $2 + interval '1 day' THEN 1 ELSE 14 END)
+			FROM due
+			WHERE ra.tenant_id = $1 AND ra.id = due.id
 			RETURNING ra.id, ra.justification, ra.owner, ra.expires_at, ra.expiry_warned_days,
 			          (SELECT count(*) FROM risk_acceptance_finding f WHERE f.risk_acceptance_id = ra.id)`, tenantID, now)
 		if err != nil {
@@ -131,15 +168,32 @@ func (s *PostgresStore) WarnExpiringAcceptances(ctx context.Context, tenantID uu
 			}
 			out = append(out, e)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		for _, e := range out {
+			n := build(e)
+			if err := insertNotification(ctx, tx, tenantID, n); err != nil {
+				return err
+			}
+			notes = append(notes, n)
+		}
+		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, notes, nil
 }
 
 // WarnExpiringAttestations announces the attestations that end within 14 days, then within 1 day, once each. Only the
 // current one of a control counts (the newest for that control and application): a superseded one ending is no news,
 // and one that says "failed" has nothing to renew.
 func (s *PostgresStore) WarnExpiringAttestations(ctx context.Context, tenantID uuid.UUID, now time.Time, build func([]domain.ExpiringAttestation) *domain.Notification) ([]domain.ExpiringAttestation, *domain.Notification, error) {
+	if build == nil {
+		return nil, nil, errNoMessage
+	}
 	var out []domain.ExpiringAttestation
 	var note *domain.Notification
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -148,7 +202,7 @@ func (s *PostgresStore) WarnExpiringAttestations(ctx context.Context, tenantID u
 				SELECT DISTINCT ON (framework_id, control_id, application_id)
 				       id, tenant_id, framework_id, control_id, application_id, status, owner, attested_by, expires_at
 				FROM compliance_attestation WHERE tenant_id = $1
-				ORDER BY framework_id, control_id, application_id, attested_at DESC, id
+				ORDER BY framework_id, control_id, application_id, attested_at DESC, id DESC
 			), due AS (
 				SELECT id, framework_id, control_id, application_id, owner, attested_by, expires_at,
 				       CASE WHEN expires_at <= $2::timestamptz + interval '1 day' THEN 1 ELSE 14 END AS d
@@ -180,19 +234,16 @@ func (s *PostgresStore) WarnExpiringAttestations(ctx context.Context, tenantID u
 			return err
 		}
 		rows.Close()
-		if build != nil && len(out) > 0 {
-			note = build(out)
-			if note.ID == uuid.Nil {
-				note.ID = domain.NewID()
-			}
-			if note.CreatedAt.IsZero() {
-				note.CreatedAt = now
-			}
-			_, err := tx.Exec(ctx, `INSERT INTO notification (id, tenant_id, kind, title, body, link, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-				note.ID, tenantID, note.Kind, note.Title, note.Body, note.Link, note.CreatedAt)
-			return err
+		if len(out) == 0 {
+			return nil
 		}
-		return nil
+		if note = build(out); note != nil && note.CreatedAt.IsZero() {
+			note.CreatedAt = now
+		}
+		return insertNotification(ctx, tx, tenantID, note)
 	})
-	return out, note, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, note, nil
 }

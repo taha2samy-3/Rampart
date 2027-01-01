@@ -83,7 +83,7 @@ func TestSLAPolicy_ChangesDueDates(t *testing.T) {
 	if err != nil || n != 2 {
 		t.Fatalf("recompute: %d %v", n, err)
 	}
-	if err := h.store.ClearSLARecompute(ctx, h.tenant); err != nil {
+	if err := clearRecompute(ctx, h.store, h.tenant); err != nil {
 		t.Fatal(err)
 	}
 	if pending, _ := h.sys.TenantsNeedingSLARecompute(ctx); contains(pending, h.tenant) {
@@ -117,7 +117,7 @@ func TestSLAPolicy_ChangesDueDates(t *testing.T) {
 		t.Fatal("a changed spec must trigger a recompute")
 	}
 	_, _ = h.scorer.RecomputeSLA(ctx, h.tenant)
-	_ = h.store.ClearSLARecompute(ctx, h.tenant)
+	_ = clearRecompute(ctx, h.store, h.tenant)
 
 	// An invalid spec is kept with its reason and is NOT applied: the policy in force stays.
 	save(`{"businessDays":true}`, 4)

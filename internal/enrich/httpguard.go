@@ -42,6 +42,7 @@ func NewFeedHTTPClient(timeout time.Duration, allowLoopback bool) *http.Client {
 		},
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil // Prevent environment HTTP(S)_PROXY from bypassing the dial-time IP blocklist (04-050).
 	tr.DialContext = dialer.DialContext
 	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: feedRedirectPolicy}
 }

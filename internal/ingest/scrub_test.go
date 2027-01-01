@@ -8,8 +8,8 @@ import (
 )
 
 func TestScrubNUL(t *testing.T) {
-	in := "a\x00b \\u0000 c \\u00 \\u0001 \\\\u0000 end"
-	want := "a b \\ufffd c \\u00 \\u0001 \\\\ufffd end"
+	in := "a\x00b \\u0000 c \\u00 \\u0001 \\\\u0000 \\\\\\u0000 end"
+	want := "a b \\ufffd c \\u00 \\u0001 \\\\u0000 \\\\\\ufffd end"
 	for name, r := range map[string]io.Reader{
 		"whole":     strings.NewReader(in),
 		"one byte":  iotest.OneByteReader(strings.NewReader(in)), // an escape split over every boundary

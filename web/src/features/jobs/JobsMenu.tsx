@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '@/components';
@@ -10,14 +11,15 @@ import { JobResult } from './JobResult';
 export function JobsMenu() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { data } = useJobs();
+  const [open, setOpen] = useState(false);
+  const { data, refetch } = useJobs(open);
   if (!data) return null;
   const running = sum(data, 'running');
   const waiting = sum(data, 'waiting') + sum(data, 'retrying');
   const last = data.recent[0];
   const next = data.schedule.filter((s) => s.next_at && s.every_seconds > FREQUENT_S).sort((a, b) => (a.next_at! < b.next_at! ? -1 : 1))[0];
   return (
-    <Menu>
+    <Menu open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); if (nextOpen) void refetch(); }}>
       <MenuTrigger aria-label={t('jobs.menuLabel', { running, waiting })} className="inline-flex h-10 items-center gap-1 rounded-ctl px-2 text-16 hover:bg-chrome max-sm:hidden">
         <IconJobs width={24} height={24} className={running > 0 ? 'text-accent' : undefined} />
         {running > 0 && <span aria-hidden="true" className="font-semibold">{running}</span>}

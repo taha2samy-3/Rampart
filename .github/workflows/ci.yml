@@ -218,10 +218,10 @@ jobs:
           go-version-file: ${{ env.GO_VERSION_FILE }}
       - name: Install kube-apiserver and etcd (envtest)
         run: |
-          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.2
           # The list of versions is a file on GitHub, which answers 503 at times.
           for i in 1 2 3 4 5; do
-            dir=$(setup-envtest use -p path) && break
+            dir=$(setup-envtest use 1.37.0 -p path) && break
             sleep $((i * 10))
           done
           [ -n "$dir" ] || { echo "::error::kube-apiserver and etcd could not be downloaded"; exit 1; }
@@ -642,7 +642,7 @@ jobs:
 
   build:
     name: Build, SBOM
-    needs: [lint, test-unit, test-ingest, fuzz, test-store, test-operator, web, web-dist]
+    needs: [lint, vulnerabilities, example-images, test-unit, test-ingest, fuzz, test-store, test-operator, web, web-dist]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

@@ -35,6 +35,7 @@ export function FilterBar({
   // The URL changed from outside (facet, global search, back button).
   useEffect(() => {
     if (q !== written.current) {
+      clearTimeout(timer.current);
       written.current = q;
       setDraft(q);
     }

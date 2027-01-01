@@ -3,6 +3,7 @@ package compliance
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
@@ -156,6 +157,7 @@ func DeclaredCategories(ctx context.Context, pkgs any, tenantID uuid.UUID, fromF
 	}
 	list, err := ip.ListIntegrationPackages(ctx, tenantID)
 	if err != nil {
+		slog.WarnContext(ctx, "listing integration packages failed; coverage uses finding families only", "tenant", tenantID, "err", err)
 		return out
 	}
 	for _, p := range list {
@@ -210,4 +212,40 @@ func Untested(asset domain.AssetType, families []string, declared map[string][]s
 		}
 	}
 	return missing, len(missing) == 0
+}
+
+// UntestedDetailed distinguishes confirmed scan coverage from possible coverage offered by
+// multi-purpose scanners whose runs cannot confirm every category they support.
+func UntestedDetailed(asset domain.AssetType, families []string, declared map[string][]string) (missing []string, unconfirmed []string, ok bool) {
+	want, known := needs[asset]
+	if !known {
+		return nil, nil, len(families) > 0
+	}
+	confirmed := map[string]bool{}
+	possible := map[string]bool{}
+	for _, f := range families {
+		kinds := KindsOf(f, declared)
+		for _, k := range kinds {
+			possible[k] = true
+			if Checks(f, k, kinds) {
+				confirmed[k] = true
+			}
+		}
+	}
+	if asset == domain.AssetImage && confirmed["sca"] {
+		confirmed["container"] = true
+	}
+	if asset == domain.AssetImage && possible["sca"] {
+		possible["container"] = true
+	}
+	for _, k := range want {
+		switch {
+		case confirmed[k]:
+		case possible[k]:
+			unconfirmed = append(unconfirmed, k)
+		default:
+			missing = append(missing, k)
+		}
+	}
+	return missing, unconfirmed, len(missing) == 0 && len(unconfirmed) == 0
 }

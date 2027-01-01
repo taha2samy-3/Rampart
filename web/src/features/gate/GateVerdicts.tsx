@@ -34,7 +34,7 @@ export function GateVerdicts({ application }: { application?: string }) {
 
   let body: React.ReactNode;
   if (q.isPending) body = <div className="py-10"><Spinner /></div>;
-  else if (q.isError) body = <ProblemMessage problem={toProblem(q.error)} title={t('gate.loadFailed')} onRetry={() => void q.refetch()} />;
+  else if (q.isError && rows.length === 0) body = <ProblemMessage problem={toProblem(q.error)} title={t('gate.loadFailed')} onRetry={() => void q.refetch()} />;
   else if (rows.length === 0 && outcome) body = <p role="status" className="m-0 py-6 text-ink-2">{t('gate.noneOf', { outcome: t(`gate.outcome.${outcome}`) })}</p>;
   else if (rows.length === 0) {
     body = <EmptyState title={t('gate.emptyTitle')} action={<CommandLine command="rampart gate --expect semgrep,trivy --fail-on high" />}>{t('gate.emptyBody')}</EmptyState>;
@@ -56,9 +56,13 @@ export function GateVerdicts({ application }: { application?: string }) {
           </TBody>
         </Table>
         <div className="py-3 text-14 text-ink-2" aria-live="polite">
-          {q.hasNextPage
-            ? <Button onClick={() => void q.fetchNextPage()} disabled={q.isFetchingNextPage}>{t(q.isFetchingNextPage ? 'gate.loadingMore' : 'gate.loadMore')}</Button>
-            : t('gate.end')}
+          {q.isFetchNextPageError ? (
+            <ProblemMessage problem={toProblem(q.error)} title={t('gate.loadFailed')} onRetry={() => void q.fetchNextPage()} />
+          ) : q.hasNextPage ? (
+            <Button onClick={() => void q.fetchNextPage()} disabled={q.isFetchingNextPage}>{t(q.isFetchingNextPage ? 'gate.loadingMore' : 'gate.loadMore')}</Button>
+          ) : (
+            t('gate.end')
+          )}
         </div>
       </>
     );

@@ -128,6 +128,29 @@ describe('visibleTree', () => {
     const idx = buildIndex(graph([node('a')], [], ''));
     expect(visibleTree(idx, new Set(), false).root).toBeNull();
   });
+
+  it('assigns distinct occurrence keys when IDs contain slashes', () => {
+    const idx = buildIndex(
+      graph([node('app'), node('a/b'), node('a'), node('b')], [['app', 'a/b'], ['app', 'a'], ['a', 'b']]),
+    );
+    const tree = visibleTree(idx, allExpandable(idx), false);
+    const ab = tree.items.find((i) => i.id === 'a/b')!;
+    const nestedB = tree.items.find((i) => i.id === 'b')!;
+    expect(ab.key).not.toBe(nestedB.key);
+  });
+
+  it('reserves budget for a priority path when the tree exceeds max items', () => {
+    const many = Array.from({ length: 30 }, (_, i) => node(`a${String(i).padStart(2, '0')}`));
+    const target = node('zzz-target');
+    const idx = buildIndex(
+      graph([node('app'), ...many, target], [...many.map((n) => ['app', n.id] as [string, string]), ['app', 'zzz-target']]),
+    );
+    const path = pathFromRoot(idx, 'zzz-target');
+    const tree = visibleTree(idx, allExpandable(idx), false, 10, path);
+    expect(tree.items).toHaveLength(10);
+    expect(tree.truncated).toBe(true);
+    expect(tree.items.some((i) => i.id === 'zzz-target')).toBe(true);
+  });
 });
 
 describe('layoutTree', () => {

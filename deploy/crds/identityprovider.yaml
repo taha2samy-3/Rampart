@@ -204,6 +204,8 @@ spec:
                         type: string
                       approved:
                         type: boolean
+                      trustFingerprint:
+                        type: string
                       verifiedAt:
                         type: string
                         format: date-time

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
@@ -114,7 +115,7 @@ func analyzerItemOf(o domain.StoredAnalyzerObject) analyzerItem {
 		it.IncludePreRelease, it.MatchDirectOnly, it.Schedule = s.Rules.IncludePreRelease, s.Rules.MatchDirectOnly, s.Schedule
 		it.Sources = map[string]bool{"osv": s.Sources.OSV == nil || *s.Sources.OSV, "ghsa": s.Sources.GHSA == nil || *s.Sources.GHSA, "nvd": s.Sources.NVD != nil && *s.Sources.NVD}
 	default:
-		s, err := domain.ParseExternalAnalyzerSpec(o.Spec, o.Origin == "tenant")
+		s, err := parseStoredAnalyzer(o)
 		if err != nil {
 			// the spec in force no longer passes (or never did): show what it is, and the reason
 			it.Error = firstNonEmpty(it.Error, err.Error())
@@ -279,9 +280,15 @@ func (a *API) handleTestAnalyzer(w http.ResponseWriter, r *http.Request) {
 		res.Outcome = "succeeded"
 	}
 	if ev, ok := a.store.(domain.AnalyzerEvents); ok {
-		e := domain.AnalyzerEvent{ID: domain.NewID(), Kind: req.Kind, Scope: req.Scope, Namespace: req.Namespace, Name: req.Name, Event: "test",
+		ns := found.Namespace
+		if found.Origin == "cluster" {
+			ns = ""
+		}
+		e := domain.AnalyzerEvent{ID: domain.NewID(), Kind: req.Kind, Scope: found.Origin, Namespace: ns, Name: found.Name, Event: "test",
 			Outcome: res.Outcome, Message: res.Message, Detail: res.Detail, Duration: elapsed, Actor: actorOf(user), CreatedAt: time.Now().UTC()}
-		if err := ev.RecordAnalyzerEvent(r.Context(), tenantID, e); err == nil {
+		if err := ev.RecordAnalyzerEvent(r.Context(), tenantID, e); err != nil {
+			slog.Warn("analyzers: failed to record analyzer test event", "analyzer", found.Name, "error", err)
+		} else {
 			item := eventItemOf(e)
 			res.Event = &item
 		}
@@ -289,8 +296,15 @@ func (a *API) handleTestAnalyzer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+func parseStoredAnalyzer(o domain.StoredAnalyzerObject) (domain.ExternalAnalyzerSpec, error) {
+	if o.Origin == "tenant" {
+		return domain.ParseTenantExternalAnalyzerSpec(o.Spec, o.Namespace)
+	}
+	return domain.ParseExternalAnalyzerSpec(o.Spec, false)
+}
+
 func (a *API) testExternalAnalyzer(ctx context.Context, o domain.StoredAnalyzerObject, res *analyzerTestResult) {
-	spec, err := domain.ParseExternalAnalyzerSpec(o.Spec, o.Origin == "tenant")
+	spec, err := parseStoredAnalyzer(o)
 	if err != nil {
 		res.Message = "The analyzer's spec is refused, so there is nothing to call: " + err.Error()
 		return

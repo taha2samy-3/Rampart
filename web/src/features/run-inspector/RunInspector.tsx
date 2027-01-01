@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { getRun, qk } from '@/api';
+import { getRun, qk, toProblem } from '@/api';
 import type { RunRow, RunStatus } from '@/api/types';
-import { EmptyState, PaneLoading } from '@/components';
+import { EmptyState, PaneLoading, ProblemMessage } from '@/components';
 import { absoluteDate, absoluteDateTime, workloadText } from '@/lib/format';
 import { useAccess } from '@/app/useAccess';
 
@@ -19,7 +19,7 @@ function stepIndex(status: RunStatus): number {
 /** Docked detail for one ingest run: how far it got, what it did, where it came from, what went wrong. */
 export function RunInspector({ run, loading }: { run: RunRow | undefined; loading?: boolean }) {
   const { t } = useTranslation();
-  const { canAnywhere } = useAccess();
+  const { can } = useAccess();
   // The list does not carry the unreadable records; the run asks for them when it has any.
   const detail = useQuery({ queryKey: qk.runs.one(run?.id ?? ''), queryFn: ({ signal }) => getRun(run!.id, signal), enabled: !!run && run.stats.record_errors > 0, retry: false });
   if (!run && loading) return <PaneLoading />;
@@ -77,16 +77,24 @@ export function RunInspector({ run, loading }: { run: RunRow | undefined; loadin
       {run.stats.record_errors > 0 && (
         <section className="mt-4" aria-labelledby="run-unread">
           <h3 id="run-unread" className="mb-1 text-15 font-semibold">{t('ingestion.unreadRecords')}</h3>
-          <ul className="m-0 list-none p-0 text-15">
-            {(detail.data?.record_error_list ?? []).map((e, i) => (
-              <li key={i} className="border-b border-rule py-1.5">
-                <span className="font-mono text-14">{e.where}</span>
-                <span className="block text-14 text-ink-2 [overflow-wrap:anywhere]">{e.message}</span>
-              </li>
-            ))}
-          </ul>
-          {run.stats.record_errors > (detail.data?.record_error_list?.length ?? 0) && detail.data && (
-            <p className="m-0 mt-1 text-14 text-ink-2">{t('ingestion.unreadMore', { count: detail.data.record_error_list?.length ?? 0 })}</p>
+          {detail.isPending ? (
+            <p className="m-0 text-14 text-ink-2">{t('common.loading')}</p>
+          ) : detail.isError ? (
+            <ProblemMessage problem={toProblem(detail.error)} onRetry={() => void detail.refetch()} />
+          ) : (
+            <>
+              <ul className="m-0 list-none p-0 text-15">
+                {(detail.data?.record_error_list ?? []).map((e, i) => (
+                  <li key={i} className="border-b border-rule py-1.5">
+                    <span className="font-mono text-14">{e.where}</span>
+                    <span className="block text-14 text-ink-2 [overflow-wrap:anywhere]">{e.message}</span>
+                  </li>
+                ))}
+              </ul>
+              {run.stats.record_errors > (detail.data?.record_error_list?.length ?? 0) && (
+                <p className="m-0 mt-1 text-14 text-ink-2">{t('ingestion.unreadMore', { count: detail.data?.record_error_list?.length ?? 0 })}</p>
+              )}
+            </>
           )}
         </section>
       )}
@@ -146,13 +154,13 @@ export function RunInspector({ run, loading }: { run: RunRow | undefined; loadin
         </dl>
       </section>
 
-      {run.has_report && canAnywhere('reports.download') && (
+      {run.has_report && can(run.application_id, 'reports.download') && (
         <p className="m-0 mt-5 text-15">
           <a href={`/api/v1/runs/${encodeURIComponent(run.id)}/report`} download>{t('ingestion.rawReport')}</a>
           <span className="mt-0.5 block text-14 text-ink-2">{t('ingestion.rawReportHelp')}</span>
         </p>
       )}
-      {run.report_purged_at && canAnywhere('reports.download') && (
+      {run.report_purged_at && can(run.application_id, 'reports.download') && (
         <p className="m-0 mt-5 text-15 text-ink-2">{t('ingestion.rawReportPurged', { date: absoluteDate(run.report_purged_at) })}</p>
       )}
     </article>

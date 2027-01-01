@@ -194,8 +194,8 @@ func (c *DefaultChecker) checkEmail(ctx context.Context, conn domain.Connector, 
 				h = address
 			}
 			if ip := net.ParseIP(h); ip != nil {
-				if domain.IsAlwaysBlockedIP(ip, allowLoopback) {
-					return fmt.Errorf("%w: IP %s is in forbidden range", ErrSSRFDialBlocked, ip.String())
+				if domain.IsBlockedIPWithAllowlistAndHost(ip, cfg.Host, c.allowlist, allowLoopback) {
+					return fmt.Errorf("%w: IP %s is blocked by SSRF policy", ErrSSRFDialBlocked, ip.String())
 				}
 			}
 			return nil
@@ -224,10 +224,43 @@ func (c *DefaultChecker) checkEmail(ctx context.Context, conn domain.Connector, 
 	}
 	defer func() { _ = client.Quit() }()
 
-	// Verify EHLO and STARTTLS if mode is starttls
-	if !isImplicitTLS && cfg.TLSMode != domain.EmailTLSModeInsecure {
-		if ok, _ := client.Extension("STARTTLS"); !ok {
-			return errors.New("smtp server does not support mandatory STARTTLS")
+	// Negotiate STARTTLS (mandatory unless implicit TLS or explicitly insecure mode).
+	if !isImplicitTLS {
+		hasStartTLS, _ := client.Extension("STARTTLS")
+		tlsConfig := &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}
+		if cfg.TLSMode == domain.EmailTLSModeInsecure {
+			if hasStartTLS {
+				_ = client.StartTLS(tlsConfig)
+			}
+		} else {
+			if !hasStartTLS {
+				return errors.New("smtp server does not support mandatory STARTTLS")
+			}
+			if err := client.StartTLS(tlsConfig); err != nil {
+				return fmt.Errorf("smtp starttls failed: %w", err)
+			}
+		}
+	}
+
+	if cfg.CredentialsSecretRef.Name != "" {
+		if len(secret) == 0 {
+			return errors.New("smtp credentials secret is empty")
+		}
+		username, password := "", ""
+		parts := strings.SplitN(string(secret), ":", 2)
+		if len(parts) == 2 {
+			username, password = parts[0], parts[1]
+		} else {
+			password = string(secret)
+		}
+		if password == "" {
+			return errors.New("smtp credentials secret is empty")
+		}
+		auth := smtp.PlainAuth("", username, password, cfg.Host)
+		if ok, _ := client.Extension("AUTH"); ok {
+			if err := client.Auth(auth); err != nil {
+				return fmt.Errorf("smtp auth failed: %w", err)
+			}
 		}
 	}
 

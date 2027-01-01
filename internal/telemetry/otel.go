@@ -110,8 +110,22 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 
 // HTTPMiddleware traces and measures every request. The route label is the matched ServeMux
 // pattern (never the raw path), so metric cardinality stays bounded even with ids in URLs.
+// Because ServeMux populates r.Pattern inside next.ServeHTTP, the span name, http.route attribute,
+// and otelhttp metric labeler are updated after next returns.
 func HTTPMiddleware(next http.Handler) http.Handler {
-	return otelhttp.NewHandler(next, "http.server",
+	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+		route := routeOf(r)
+		attr := semconv.HTTPRoute(route)
+		if span := trace.SpanFromContext(r.Context()); span.SpanContext().IsValid() {
+			span.SetName(r.Method + " " + route)
+			span.SetAttributes(attr)
+		}
+		if labeler, ok := otelhttp.LabelerFromContext(r.Context()); ok {
+			labeler.Add(attr)
+		}
+	})
+	return otelhttp.NewHandler(wrapped, "http.server",
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return r.Method + " " + routeOf(r) }),
 		otelhttp.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" && r.URL.Path != "/readyz" }),
 	)

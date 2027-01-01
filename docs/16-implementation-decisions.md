@@ -6631,3 +6631,60 @@ Migration 119 adds two columns to `tracker_state`.
 **Limits.** It cannot see whether a `@name` calls a stranger, whether a public project is refused, or whether an account that was found is the right one. The containers test that themselves.
 
 No migration.
+
+## D294: the findings of the whole-code review, and what an upgrade to them needs (2027-01-01)
+
+**Context.** The whole code was reviewed in 43 parts (#94 to #136). #137 fixes what was found. This records what was decided on the way, and what was corrected in the fixes themselves.
+
+| Decision | Why |
+|---|---|
+| The approval of an e-mail domain is bound to what the provider trusts: issuer, client, SAML metadata. | A tenant could have a domain approved and then point the provider at another issuer. |
+| An approval from before that lets nobody in until it is given again. `rampart admin approve-domain --list` names them with what each provider trusts, and a new `rampart apply` keeps them on that list. | Nobody knows which settings were looked at then. Binding the old approval to the settings of today would approve them unseen. |
+| With the operator, an old approval in `status.domains` is taken over when the resource has not changed since it was reconciled. | The approval is then about these settings. |
+| The secrets of a `TicketTracker` are stored with its namespace. The old key is read only while the new one is missing, and only when one tracker of the tenant has the name. | Two trackers of one name shared a secret. An old key that two could own is used for neither. |
+| A provider that a platform admin configured (`auth.oidc`, `ClusterIdentityProvider`) may have a private address: the host that is configured, and `connectors.ssrfAllowlist`. A tenant's `IdentityProvider` reaches public addresses only. | The provider of a company often stands in its own network, and the admin who writes the configuration may open it. A tenant may not make the server call addresses inside the network. |
+| A parser says why it could not read a record with a `code`: `wrong_shape`, `missing_field`, `unsupported`, `incomplete`, `scan_failed`. The server shows its own sentence for it. Where the record is, is shown when it has the form of a place: `record 3`, a path, or a Kubernetes object. | The words of a parser may quote the report, and a report can hold secrets. |
+| D285 stays: a report is read at full speed, and carefully only when its first reading did not end. | The careful reading is five times slower. |
+| The runtime of a parser is closed after the module has ended. | Closing it first frees the memory that the module still uses. The race detector found it. |
+| The claim on the ticket of a group ends with a failure, and by itself after 5 minutes. | It never ended, so a ticket whose first try failed was never opened. |
+| A score is not written over a finding that changed meanwhile. The page is read and scored again, up to three times. | The due dates of a changed SLA policy are computed once. A finding that was left out kept the old one. |
+| The link of a control always holds the applications that were counted. When they do not fit in 4096 bytes, there is no link. `query_exact` is about `query`, and the new `queries_exact` about `queries`. | A link without them lists findings that the count leaves out. |
+| Who sends a request is looked up before it is counted. Somebody known counts against their own limit only, and the limit of the address is for everybody else. The two are kept in tables of their own. | A whole company can come from one address, and one machine in it that sends bad credentials must not stop the others. The lookup is one read by an index, as before. |
+| A full table of limits gives back the room of every caller whose limit has filled up again. | It never gave any back: after 20,000 callers a new one was refused until the next restart. |
+| A deleted report is deleted in every version. A store that answers "not implemented" to the list of versions gets a plain delete; a refused list is an error. | Not every S3-compatible store has versions. Where the list is refused there may be versions, and the report would stay in them. |
+| The delete markers of a report go after all its versions, and "not implemented" counts only as the answer to the first page of the list. | A marker is what hides the older versions. Without it a failure halfway made a deleted report readable again. |
+| The codes of a parser live in `internal/integrations/wasm`, not in `contract.go`. | The parser repositories hold a copy of `contract.go`, and CI compares them (D223). |
+| Of a changed OSV archive, the records are written that changed and those that the database does not hold. | An advisory can come in late with an older date. Writing the whole archive for that replaces hundreds of thousands of rows at every round. |
+| `advisory_receipt` names the advisories without a package that a feed has written. | They have no row in `vulnerability_affected`, and that their id is known says nothing: another advisory may list it as an alias. |
+| A feed that fails is tried again at the next check, also after a change of the `ClusterFeed`. | Otherwise everything that the change touched is downloaded again every 30 seconds while one feed fails. |
+| The CI gate does not pass a build when records of its report could not be read, or when it cannot tell which scanner a newer run is of. It still names the findings that block. | The records that were not read may hold what the gate looks for, and an older run must not answer for a newer one. |
+| With `wait: true` the gate looks again at what it could not read, until the time is up. | One failed read of the database stopped a build although the pipeline was ready to wait. |
+| A policy or an application that changes while the findings are scored is scored again: only the flags that were there before the scoring are taken away. | The change that came meanwhile lost its flag, and the old scores and due dates stayed. |
+| The warning of a deadline or of an acceptance that ends is written in the same transaction as its marker, as that of an attestation is (D123). | A warning whose message failed was marked as given and never came. |
+| An external analyzer with an `endpoint` is called with TLS unless `tls.insecure: true` is written. A `service` stays without TLS when nothing is written. | An endpoint is outside the cluster, and the list of packages of an application went there in clear text. Inside the cluster most analyzers speak plain gRPC, and they would stop working. |
+| `tls.caSecretRef` and `auth.secretRef` of analyzers and trackers stay in the CRDs, and the API server refuses them with the reason. | Without the fields in the schema they are dropped without a word, and the connection is not the one that was asked for (D143, D152). |
+| The bundled PostgreSQL disconnects at once when it restarts (`smartShutdownTimeout: 0`). | Rampart keeps its connections open, so a restart always waited the whole 180 seconds, and no new connection was let in meanwhile. CloudNativePG 1.31 has 0 as its default, but a cluster that an earlier version created still holds 180. |
+| The NetworkPolicy of the bundled object store is not opened by itself for a restore in another namespace. The runbook says to name that namespace. | The chart cannot know where somebody restores to. CI restores that way, and found it. |
+| The web application keeps the permissions it has read while a later read fails. | One failed answer replaced the page that somebody was working on. |
+
+**Before the upgrade.**
+
+1. Run `rampart admin approve-domain --list --tenant <slug>` of the new version against the database, and approve again what it names with `--provider` and `--domain`. The version that is running ignores what is added, so nobody is locked out.
+2. A tenant's `IdentityProvider` with a private address has to become a `ClusterIdentityProvider` with `allowedTenants`.
+3. Requests to identity providers no longer go through `HTTPS_PROXY`. The server needs a direct way to them. The same holds for the vulnerability feeds.
+4. With an object store of your own, the access key also needs `s3:ListBucketVersions` and `s3:DeleteObjectVersion`. Without them old reports are not deleted.
+5. The bundled object store has a NetworkPolicy now. When reports are uploaded from outside the cluster (`objectStorage.externalEndpoint`), name the ingress controller in `seaweedfs.networkPolicy.extraIngressPeers`. Name there also the namespace in which you restore a backup that lies in this store.
+6. `/metrics`, `/healthz`, `/readyz` and `/backlog` moved from the Service `<release>` to `<release>-ops`, same port. The ServiceMonitor and the KEDA triggers of the chart follow; a scrape job of your own has to be changed.
+7. With `feeds.defaultMirror.egress: deny`, a feed that is switched on with a public address stops the installation. Give it the address of a mirror, or switch it off.
+8. The bundled PostgreSQL goes from 16.4 to 16.15, so its instances restart one after the other. With one instance the database is away meanwhile, and a server that starts then is started again until it is back.
+9. A build whose report has records that Rampart cannot read passed the gate until now and is stopped after the upgrade. The page of the run lists those records.
+10. An external analyzer with an `endpoint` that speaks plain gRPC needs `tls.insecure: true`.
+11. `rampart upload` and `rampart sbom upload` end with an error when a newer scan was already applied, so an older build that finishes late fails at this step.
+12. `rampart apply` reads `RAMPART_DATABASE_SYSTEM_URL` or `--db-url` only, no longer `RAMPART_DATABASE_URL` or `DATABASE_URL`. Without a database it needs `--dry-run`.
+13. A federation without `provider` has to give its `repositoryClaim` a fixed value in `boundClaims`.
+14. A webhook connector with a header whose name speaks of a credential (`X-Api-Key`, `Authorization` and the like) is refused: use `secretRef`. A tracker connector with `direction: bidirectional` needs `twoWaySync: true`, and one with `direction: outbound` must not have it.
+15. A configuration file that cannot be read, and a switch such as `RAMPART_MCP_ENABLED` that is neither true nor false (`yes`, `on`), stop the start. They were ignored until now.
+
+**Limits.** The parsers do not write a `code` yet, so their errors read "unreadable record reported by parser" until they do.
+
+Migrations 120, 121 and 122.

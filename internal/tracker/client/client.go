@@ -116,13 +116,14 @@ func (c *Client) callCtx(ctx context.Context) (context.Context, context.CancelFu
 
 // MapError converts a structured TrackerCallError from a container response into a domain error.
 // HTTP statuses map to *domain.TrackerError so IsFatalTrackerError handles 4xx vs 5xx consistently.
+// Untrusted platform diagnostic text is omitted so credentials or internal responses are not leaked.
 func MapError(ce *trackerv1.TrackerCallError) error {
 	if ce == nil {
 		return nil
 	}
-	msg := strings.TrimSpace(ce.GetMessage())
-	if msg == "" {
-		msg = "tracker container reported an error"
+	msg := "tracker container reported an error"
+	if st := int(ce.GetHttpStatus()); st > 0 {
+		msg = fmt.Sprintf("tracker container reported HTTP %d", st)
 	}
 	te := &domain.TrackerError{Status: int(ce.GetHttpStatus()), Message: msg, Scope: ce.GetScope(), RetryAfter: time.Duration(ce.GetRetryAfterSeconds()) * time.Second}
 	if te.Status <= 0 && ce.GetFatal() {

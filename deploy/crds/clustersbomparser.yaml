@@ -43,7 +43,7 @@ spec:
                   type: string
                 runtime:
                   type: string
-                  enum: [wasm, lua, mapping]
+                  enum: [wasm]
                   default: wasm
                 detect:
                   type: object

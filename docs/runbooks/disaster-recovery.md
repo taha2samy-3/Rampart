@@ -107,6 +107,19 @@ database:
 
 The recovery creates the owner's Secret (`<release>-rampart-postgres-app`) as initdb does, so the migration Job can sign in. Wait until the cluster is healthy. A changed `bootstrap` has no effect on a cluster that already exists, so `recovery.enabled` may stay on.
 
+**When the backups lie in the bundled object store** of a release that still runs, and you restore into another namespace: the store's
+NetworkPolicy lets in only the pods of its own release, and the restore waits with `Connect timeout on endpoint URL`. Name the
+namespace you restore into in the values of the release that holds the store, and upgrade it first:
+
+```yaml
+seaweedfs:
+  networkPolicy:
+    extraIngressPeers:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: rampart-restore
+```
+
 ## 4. Post-Restore Verification Checklist
 
 1. Confirm `goose_db_version` matches `database.minSchemaVersion`, and that a known tenant and its data came back.

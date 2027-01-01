@@ -39,10 +39,10 @@ export function ProblemMessage({
       </p>
       {why && <p className="mt-0.5 text-ink-2 [overflow-wrap:anywhere]">{why}</p>}
       {(next ?? nextStep(problem.status, t)).trim() && <p className="mt-0.5 text-ink-2">{next ?? nextStep(problem.status, t)}</p>}
-      {problem.errors?.length ? (
+      {Array.isArray(problem.errors) && problem.errors.length > 0 ? (
         <ul className="mt-1 list-disc ps-4 text-ink-2">
-          {problem.errors.map((e) => (
-            <li key={e.field + e.message}>
+          {problem.errors.map((e, i) => (
+            <li key={`${e.field}:${e.message}:${i}`}>
               {e.field}: {e.message}
             </li>
           ))}

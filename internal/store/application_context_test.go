@@ -68,7 +68,7 @@ func TestApplicationContext_ReachesTheScore(t *testing.T) {
 	}
 
 	// The same values again flag nothing.
-	if err := h.store.ClearSLARecompute(ctx, h.tenant); err != nil {
+	if err := clearRecompute(ctx, h.store, h.tenant); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.sys.SaveApplication(ctx, app); err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,6 +85,11 @@ func RunSuite(t *testing.T, parser integrations.ParserContract, fixtureDir strin
 			if strings.Contains(f.Description, f.SecretValue) {
 				t.Errorf("conformance: secret value leaked in finding[%d].Description", i)
 			}
+			for _, lf := range locationStrings(f.Location) {
+				if strings.Contains(lf.value, f.SecretValue) {
+					t.Errorf("conformance: secret value leaked in finding[%d].%s", i, lf.field)
+				}
+			}
 		}
 	}
 
@@ -103,21 +109,104 @@ func RunSuite(t *testing.T, parser integrations.ParserContract, fixtureDir strin
 	for i := range firstRunFindings {
 		f1 := firstRunFindings[i]
 		f2 := secondRunFindings[i]
-		if f1.RuleID != f2.RuleID || f1.Title != f2.Title || f1.Severity != f2.Severity || f1.ToolRecordID != f2.ToolRecordID {
-			t.Errorf("conformance: finding[%d] mismatch across runs: %+v vs %+v", i, f1, f2)
+		var diff []string
+		if f1.RuleID != f2.RuleID {
+			diff = append(diff, "rule_id")
+		}
+		if f1.Title != f2.Title {
+			diff = append(diff, "title")
+		}
+		if f1.Severity != f2.Severity {
+			diff = append(diff, "severity")
+		}
+		if f1.ToolRecordID != f2.ToolRecordID {
+			diff = append(diff, "tool_record_id")
+		}
+		if len(diff) > 0 {
+			t.Errorf("conformance: finding[%d] mismatch across runs in fields: %s", i, strings.Join(diff, ", "))
 		}
 	}
 
 	// 5. Golden Output Verification (if golden file exists)
 	goldenFile := filepath.Join(fixtureDir, "golden.json")
-	if goldenBytes, err := os.ReadFile(goldenFile); err == nil {
-		var goldenResult Result
-		if err := json.Unmarshal(goldenBytes, &goldenResult); err == nil {
-			if len(firstRunFindings) != len(goldenResult.Findings) {
-				t.Errorf("conformance: golden mismatch in findings count: got %d, want %d", len(firstRunFindings), len(goldenResult.Findings))
-			}
+	goldenBytes, err := os.ReadFile(goldenFile)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("conformance: failed to read golden file %s: %v", goldenFile, err)
+		}
+		return
+	}
+	var goldenResult Result
+	if err := json.Unmarshal(goldenBytes, &goldenResult); err != nil {
+		t.Fatalf("conformance: failed to decode golden file %s: %v", goldenFile, err)
+	}
+	if len(firstRunFindings) != len(goldenResult.Findings) {
+		t.Errorf("conformance: golden mismatch in findings count: got %d, want %d", len(firstRunFindings), len(goldenResult.Findings))
+	}
+	if len(recordErrors) != len(goldenResult.RecordErrors) {
+		t.Errorf("conformance: golden mismatch in record errors count: got %d, want %d", len(recordErrors), len(goldenResult.RecordErrors))
+	}
+	for i := 0; i < min(len(firstRunFindings), len(goldenResult.Findings)); i++ {
+		got := firstRunFindings[i]
+		want := goldenResult.Findings[i]
+		var diff []string
+		if got.RuleID != want.RuleID {
+			diff = append(diff, "rule_id")
+		}
+		if got.Severity != want.Severity {
+			diff = append(diff, "severity")
+		}
+		if got.ToolRecordID != want.ToolRecordID {
+			diff = append(diff, "tool_record_id")
+		}
+		if len(diff) > 0 {
+			t.Errorf("conformance: golden mismatch at finding[%d] in fields: %s", i, strings.Join(diff, ", "))
 		}
 	}
+}
+
+type locField struct {
+	field string
+	value string
+}
+
+func locationStrings(loc domain.Location) []locField {
+	var fields []locField
+	if loc.Code != nil {
+		fields = append(fields,
+			locField{"Location.Code.FilePath", loc.Code.FilePath},
+			locField{"Location.Code.LogicalLocation", loc.Code.LogicalLocation},
+			locField{"Location.Code.Snippet", loc.Code.Snippet},
+		)
+	}
+	if loc.Package != nil {
+		fields = append(fields,
+			locField{"Location.Package.Purl", loc.Package.Purl},
+			locField{"Location.Package.PurlBase", loc.Package.PurlBase},
+			locField{"Location.Package.ComponentName", loc.Package.ComponentName},
+			locField{"Location.Package.InstalledVersion", loc.Package.InstalledVersion},
+			locField{"Location.Package.FixedVersion", loc.Package.FixedVersion},
+			locField{"Location.Package.ManifestPath", loc.Package.ManifestPath},
+		)
+	}
+	if loc.Web != nil {
+		fields = append(fields,
+			locField{"Location.Web.NormalizedURL", loc.Web.NormalizedURL},
+			locField{"Location.Web.Method", loc.Web.Method},
+			locField{"Location.Web.Parameter", loc.Web.Parameter},
+		)
+	}
+	if loc.Resource != nil {
+		fields = append(fields,
+			locField{"Location.Resource.Address", loc.Resource.Address},
+			locField{"Location.Resource.Key", loc.Resource.Key},
+			locField{"Location.Resource.Type", loc.Resource.Type},
+		)
+	}
+	if loc.Image != "" {
+		fields = append(fields, locField{"Location.Image", loc.Image})
+	}
+	return fields
 }
 
 func min(a, b int) int {

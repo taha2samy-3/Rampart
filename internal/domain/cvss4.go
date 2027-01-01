@@ -43,10 +43,13 @@ func parseCVSS4(vector string) (map[string]string, error) {
 		return nil, fmt.Errorf("cvss 4.0: vector must start with CVSS:4.0/")
 	}
 	allowed := make(map[string][]string, len(cvss4Metrics))
-	for _, m := range cvss4Metrics {
+	order := make(map[string]int, len(cvss4Metrics))
+	for i, m := range cvss4Metrics {
 		allowed[m.key] = m.values
+		order[m.key] = i
 	}
 	sel := make(map[string]string, len(cvss4Metrics))
+	lastIdx := -1
 	for _, part := range strings.Split(body, "/") {
 		k, v, ok := strings.Cut(part, ":")
 		if !ok || k == "" || v == "" {
@@ -58,6 +61,11 @@ func parseCVSS4(vector string) (map[string]string, error) {
 		}
 		if _, dup := sel[k]; dup {
 			return nil, fmt.Errorf("cvss 4.0: duplicate metric %q", k)
+		}
+		if idx := order[k]; idx < lastIdx {
+			return nil, fmt.Errorf("cvss 4.0: metric %q is out of order", k)
+		} else {
+			lastIdx = idx
 		}
 		valid := false
 		for _, a := range vals {

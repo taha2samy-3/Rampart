@@ -18,6 +18,7 @@ import (
 	"rampart/internal/objectstore"
 	"rampart/internal/sbom"
 	"rampart/internal/wasmstore"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -354,8 +355,13 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sourceParam := req.ScanSourceID
-	if caller.ScanSourceID != nil && *caller.ScanSourceID != uuid.Nil && sourceParam == "" {
-		sourceParam = caller.ScanSourceID.String()
+	if caller.ScanSourceID != nil && *caller.ScanSourceID != uuid.Nil {
+		if sourceParam == "" {
+			sourceParam = caller.ScanSourceID.String()
+		} else if parsed, perr := uuid.Parse(sourceParam); perr == nil && parsed != *caller.ScanSourceID {
+			problemJSON(w, http.StatusForbidden, "forbidden", "Token is bound to another scan source", "Federated token cannot ingest to a different scan source.")
+			return
+		}
 	}
 
 	sourceID, err := g.store.EnsureScanSource(r.Context(), tenantID, sourceParam)
@@ -414,6 +420,13 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 	reqHash := hex.EncodeToString(sum[:])
 	key := r.Header.Get("Idempotency-Key")
 	respond := func(u *domain.Upload, status int) {
+		if u.Status != "created" {
+			// Never reissue a presigned overwrite URL for an already-completed or purged upload (H39).
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_ = httpjson.Encode(w, CreateUploadResponse{UploadID: u.ID.String()})
+			return
+		}
 		grant, perr := g.objects.PresignPut(r.Context(), u.ObjectRef, u.SizeBytes, g.presignTTL)
 		if perr != nil {
 			problemJSON(w, http.StatusInternalServerError, "internal", "Failed to sign the upload URL", "")
@@ -424,13 +437,15 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 		_ = httpjson.Encode(w, CreateUploadResponse{UploadID: u.ID.String(), PutURL: grant.URL, PutHeaders: grant.Headers, ExpiresAt: grant.Expires})
 	}
 
-	// D2: the same key with an identical body returns the original upload; with another body, 409.
+	// D2: the same key with an identical body returns the original upload; with another body, source, or options, 409.
+	curOpts := TokenOptions(caller.Scopes)
+	curOpts.Scanner = scanner
 	if key != "" {
 		if prev, err := g.store.FindUploadByKey(r.Context(), tenantID, key); err == nil && prev != nil {
 			switch {
 			case time.Since(prev.CreatedAt) > idempotencyWindow:
 				_ = g.store.DeleteUpload(r.Context(), tenantID, prev.ID) // expired: the key is free again
-			case prev.RequestHash != reqHash:
+			case prev.RequestHash != reqHash || prev.ScanSourceID != sourceID || !reflect.DeepEqual(prev.Options, curOpts):
 				problemJSON(w, http.StatusConflict, "idempotency-key-reused", "This Idempotency-Key was used with a different request", "")
 				return
 			default:
@@ -445,13 +460,13 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 	u := &domain.Upload{
 		ID: id, TenantID: tenantID, ScanSourceID: sourceID, IdempotencyKey: key, RequestHash: reqHash,
 		ObjectRef: fmt.Sprintf("tenants/%s/uploads/%04d/%02d/%02d/%s", tenantID, now.Year(), int(now.Month()), now.Day(), id), // D9
-		SizeBytes: req.SizeBytes, FormatHint: req.FormatHint, Context: req.Context, Options: TokenOptions(caller.Scopes),
+		SizeBytes: req.SizeBytes, FormatHint: req.FormatHint, Context: req.Context, Options: curOpts,
 		Status: "created", CreatedAt: now,
 	}
-	u.Options.Scanner = scanner
 	if err := g.store.CreateUpload(r.Context(), u); err != nil {
 		if errors.Is(err, store.ErrUploadExists) { // lost a race with the same key
-			if prev, ferr := g.store.FindUploadByKey(r.Context(), tenantID, key); ferr == nil && prev != nil && prev.RequestHash == reqHash {
+			if prev, ferr := g.store.FindUploadByKey(r.Context(), tenantID, key); ferr == nil && prev != nil &&
+				prev.RequestHash == reqHash && prev.ScanSourceID == sourceID && reflect.DeepEqual(prev.Options, curOpts) {
 				respond(prev, http.StatusOK)
 				return
 			}
@@ -530,7 +545,13 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 	// Fail fast (AGENTS.md section 1, docs/51 step 2.9): a parser the client named whose module is not on this server cannot read
 	// the report, so no asset and no run are created for it. A report left to detection is checked by the worker.
 	if hint := strings.TrimSpace(upload.FormatHint); hint != "" && g.parsers != nil {
-		if p := g.parsers.byName(r.Context(), tenantID, hint); p != nil && parserUnavailable(w, p) {
+		p := g.parsers.byName(r.Context(), tenantID, hint)
+		if p == nil {
+			problemJSON(w, http.StatusBadRequest, "validation", "Unknown parser format",
+				fmt.Sprintf("No parser named %q is installed", hint))
+			return
+		}
+		if parserUnavailable(w, p) {
 			return
 		}
 	}
@@ -585,7 +606,11 @@ func (g *Gateway) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	// Without a transactional queue (in-memory mode and tests) the job is enqueued after the commit.
 	if _, tx := g.queue.(jobs.TxParseEnqueuer); !tx && g.queue != nil {
-		_ = g.queue.EnqueueParse(r.Context(), jobs.ParseJobArgs{IngestRunID: runID, TenantID: tenantID})
+		if qerr := g.queue.EnqueueParse(r.Context(), jobs.ParseJobArgs{IngestRunID: runID, TenantID: tenantID}); qerr != nil {
+			slog.Error("ingest: failed to enqueue parse job", "run_id", runID, "error", qerr)
+			problemJSON(w, http.StatusServiceUnavailable, "queue-unavailable", "The parse job could not be queued", "Retry completing the upload or contact an operator.")
+			return
+		}
 	}
 	respondRun(runID)
 }
@@ -649,8 +674,13 @@ func (g *Gateway) startRunTx(ctx context.Context, st Store, tenantID uuid.UUID, 
 			}
 		}
 		appID = scanSrc.ApplicationID
+		if !mayMoveAsset(ctx, st, tenantID, asset, appID, mayUploadTo) {
+			return uuid.Nil, errUploadForbidden
+		}
 		if sel, ok := st.(selectorStore); ok {
-			_, _ = sel.MoveAssetToApplication(ctx, tenantID, asset.ID, appID)
+			if _, merr := sel.MoveAssetToApplication(ctx, tenantID, asset.ID, appID); merr != nil {
+				return uuid.Nil, merr
+			}
 		}
 		asset.ApplicationID = &appID
 	default:
@@ -798,8 +828,13 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 	}
 
 	sourceParam := get("source")
-	if caller.ScanSourceID != nil && *caller.ScanSourceID != domain.NilID && sourceParam == "" {
-		sourceParam = caller.ScanSourceID.String()
+	if caller.ScanSourceID != nil && *caller.ScanSourceID != domain.NilID {
+		if sourceParam == "" {
+			sourceParam = caller.ScanSourceID.String()
+		} else if parsed, perr := uuid.Parse(sourceParam); perr == nil && parsed != *caller.ScanSourceID {
+			http.Error(w, `{"type":"https://rampart.aspm.dev/problems/forbidden","title":"Token is bound to another scan source"}`, http.StatusForbidden)
+			return
+		}
 	}
 
 	sourceID, err := g.store.EnsureScanSource(r.Context(), tenantID, sourceParam)
@@ -958,12 +993,18 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 				return err
 			}
 			if claim != nil {
-				asset, err = applyClaim(r.Context(), st, tenantID, assetType, claim, uploadCtx, runID)
 				appID = claim.App.ID
-				if err == nil && !scope.Allows(appID, domain.PermUpload) {
+				if !scope.Allows(appID, domain.PermUpload) {
 					refuse = func() { uploadForbidden(w) }
 					return errRefused
 				}
+				if existingAsset, aerr := ResolveAsset(r.Context(), st, tenantID, assetType, claim.AssetKey); aerr == nil && existingAsset != nil {
+					if !mayMoveAsset(r.Context(), st, tenantID, existingAsset, appID, func(id uuid.UUID) bool { return scope.Allows(id, domain.PermUpload) }) {
+						refuse = func() { uploadForbidden(w) }
+						return errRefused
+					}
+				}
+				asset, err = applyClaim(r.Context(), st, tenantID, assetType, claim, uploadCtx, runID)
 				return err
 			}
 		}
@@ -1009,8 +1050,14 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 
 			appID = scanSrc.ApplicationID
 			if asset != nil {
+				if !mayMoveAsset(r.Context(), st, tenantID, asset, appID, func(id uuid.UUID) bool { return scope.Allows(id, domain.PermUpload) }) {
+					refuse = func() { uploadForbidden(w) }
+					return errRefused
+				}
 				if sel, ok := st.(selectorStore); ok {
-					_, _ = sel.MoveAssetToApplication(r.Context(), tenantID, asset.ID, appID)
+					if _, merr := sel.MoveAssetToApplication(r.Context(), tenantID, asset.ID, appID); merr != nil {
+						return merr
+					}
 				}
 				asset.ApplicationID = &appID
 			}
@@ -1141,11 +1188,12 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 		var perm *jobs.PermanentError
 		if errors.As(err, &perm) {
 			g.processor.Finish(r.Context(), run, domain.RunFailed, perm.Code)
+			slog.Warn("ingest: permanent direct upload failure", "run_id", runID, "code", perm.Code, "error", perm.Err)
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusBadRequest)
 			_ = httpjson.Encode(w, map[string]any{
 				"type": "https://rampart.aspm.dev/problems/validation", "title": "The report could not be parsed",
-				"status": http.StatusBadRequest, "detail": perm.Err.Error(), "code": perm.Code, "ingestRunId": runID.String(),
+				"status": http.StatusBadRequest, "detail": "The report could not be parsed; check format and parser compatibility.", "code": perm.Code, "ingestRunId": runID.String(),
 			})
 			return
 		}
@@ -1201,10 +1249,38 @@ func (g *Gateway) handleGetRun(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"type":"https://rampart.aspm.dev/problems/not-found","title":"Run not found"}`, http.StatusNotFound)
 		return
 	}
+	scope, ok := g.uploadScope(w, r, caller)
+	if !ok {
+		return
+	}
+	if caller.ScanSourceID != nil && run.ScanSourceID != *caller.ScanSourceID {
+		http.Error(w, `{"type":"https://rampart.aspm.dev/problems/not-found","title":"Run not found"}`, http.StatusNotFound)
+		return
+	}
+	if !scope.Allows(run.ApplicationID, domain.PermUpload) && !scope.Allows(run.ApplicationID, domain.PermRead) {
+		http.Error(w, `{"type":"https://rampart.aspm.dev/problems/not-found","title":"Run not found"}`, http.StatusNotFound)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = httpjson.Encode(w, run)
+}
+
+// mayMoveAsset prevents a caller scoped to destination appID from reassigning an existing asset owned by another
+// non-unassigned application unless the caller also holds upload permission on the current owner (H10).
+func mayMoveAsset(ctx context.Context, st Store, tenantID uuid.UUID, asset *domain.Asset, dstAppID uuid.UUID, mayUploadTo func(uuid.UUID) bool) bool {
+	if asset == nil || asset.ApplicationID == nil || *asset.ApplicationID == domain.NilID || *asset.ApplicationID == dstAppID {
+		return true
+	}
+	prev, err := st.GetApplication(ctx, tenantID, *asset.ApplicationID)
+	if err != nil || prev == nil || strings.EqualFold(prev.Slug, "unassigned") {
+		return true
+	}
+	if mayUploadTo == nil {
+		return false
+	}
+	return mayUploadTo(*asset.ApplicationID)
 }
 
 // ComputeReaderSHA256 helper for calculating payload checksums.

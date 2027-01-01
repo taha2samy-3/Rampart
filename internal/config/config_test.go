@@ -164,7 +164,11 @@ auth:
 }
 
 func TestOIDCNeedsSessionKeyAndPublicURL(t *testing.T) {
-	t.Setenv("RAMPART_CONFIG_FILE", filepath.Join(t.TempDir(), "none.yaml"))
+	emptyCfg := filepath.Join(t.TempDir(), "none.yaml")
+	if err := os.WriteFile(emptyCfg, []byte(""), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RAMPART_CONFIG_FILE", emptyCfg)
 	t.Setenv("RAMPART_AUTH_OIDC_ISSUER", "https://idp.example.com")
 	t.Setenv("RAMPART_AUTH_OIDC_CLIENT_ID", "rampart")
 	if _, err := config.Load(nil); err == nil {

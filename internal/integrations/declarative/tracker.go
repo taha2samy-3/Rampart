@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -283,6 +285,40 @@ func (t *Tracker) Check(ctx context.Context) error {
 // maxAnswer bounds what a tracker's answer may hold for CEL to read.
 const maxAnswer = 4 << 20
 
+// maxRetryAfterSeconds caps remote Retry-After header delays to 24 hours to prevent time.Duration overflow.
+const maxRetryAfterSeconds = 86400
+
+// normalizeJSONNumbers converts decoded json.Number values into int64 when exact, preserving large integer
+// ticket IDs above 2^53 without float64 rounding, exact strings for integers outside int64, and float64 for decimals.
+func normalizeJSONNumbers(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		s := string(x)
+		if !strings.ContainsAny(s, ".eE") {
+			if i, err := x.Int64(); err == nil {
+				return i
+			}
+			return s
+		}
+		if f, err := x.Float64(); err == nil {
+			return f
+		}
+		return s
+	case map[string]any:
+		for k, e := range x {
+			x[k] = normalizeJSONNumbers(e)
+		}
+		return x
+	case []any:
+		for i, e := range x {
+			x[i] = normalizeJSONNumbers(e)
+		}
+		return x
+	default:
+		return v
+	}
+}
+
 // call renders one operation's request, sends it, checks the answer and, for create and find, reads the ticket.
 // A status the package does not expect is a domain.TrackerError, so a 4xx stops retries as for every tracker.
 func (t *Tracker) call(ctx context.Context, op string, other map[string]map[string]string) (string, string, error) {
@@ -295,15 +331,23 @@ func (t *Tracker) call(ctx context.Context, op string, other map[string]map[stri
 	}
 	raw, status, header, err := t.doer.Do(req)
 	if err != nil {
-		return "", "", err
+		return "", "", safeTransportError(err)
 	}
 	out, _, err := t.expect[op].Eval(map[string]any{"status": int64(status)})
 	if err != nil {
 		return "", "", err
 	}
 	if ok, _ := out.Value().(bool); !ok {
-		wait, _ := strconv.Atoi(strings.TrimSpace(header.Get("Retry-After"))) // a date is left out: the usual wait does
-		return "", "", &domain.TrackerError{Status: status, Message: fmt.Sprintf("the answer to tracker.%s did not meet its expect", op), RetryAfter: time.Duration(max(wait, 0)) * time.Second}
+		var wait int
+		if ra := strings.TrimSpace(header.Get("Retry-After")); ra != "" {
+			w, werr := strconv.Atoi(ra)
+			if errors.Is(werr, strconv.ErrRange) && !strings.HasPrefix(ra, "-") {
+				wait = maxRetryAfterSeconds
+			} else if werr == nil && w > 0 {
+				wait = min(w, maxRetryAfterSeconds)
+			}
+		}
+		return "", "", &domain.TrackerError{Status: status, Message: fmt.Sprintf("the answer to tracker.%s did not meet its expect", op), RetryAfter: time.Duration(wait) * time.Second}
 	}
 	pair, reads := t.result[op]
 	if !reads {
@@ -314,8 +358,13 @@ func (t *Tracker) call(ctx context.Context, op string, other map[string]map[stri
 	}
 	var body any = string(raw)
 	var doc any
-	if json.Unmarshal(raw, &doc) == nil {
-		body = doc
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&doc); err == nil {
+		var trailing any
+		if derr := dec.Decode(&trailing); derr == io.EOF {
+			body = normalizeJSONNumbers(doc)
+		}
 	}
 	cfg := t.vals.Config
 	if cfg == nil {

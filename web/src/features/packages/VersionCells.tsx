@@ -42,6 +42,11 @@ export function LatestVersion({ p }: { p: PackageRow }) {
       <span className="text-14 text-ink-2">
         {behindText(p.outdated, t, { compareStatus: p.compare_status, behindBy: p.behind_by })}
       </span>
+      {p.latest_error && (
+        <span className="truncate text-13 text-critical">
+          {t('packages.lastCheckFailed', { error: p.latest_error })}
+        </span>
+      )}
     </span>
   );
 }

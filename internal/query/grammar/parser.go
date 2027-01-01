@@ -53,7 +53,10 @@ func Parse(q string) (Query, error) {
 		return Query{}, fmt.Errorf("query too long: %d bytes (limit %d)", len(q), MaxQueryLen)
 	}
 	var terms []Term
-	tokens := tokenize(q)
+	tokens, err := tokenize(q)
+	if err != nil {
+		return Query{}, err
+	}
 
 	for _, tok := range tokens {
 		if tok == "" {
@@ -66,8 +69,9 @@ func Parse(q string) (Query, error) {
 			tok = tok[1:]
 		}
 
-		// Check if it's a field term: field:val1,val2
-		colonIdx := strings.Index(tok, ":")
+		// Recognize field separator only outside quoted segments so quoted free text
+		// containing colons (e.g. "https://example.com") is treated as text, not a field.
+		colonIdx := indexUnquoted(tok, ':')
 		if colonIdx != -1 {
 			field := strings.ToLower(tok[:colonIdx])
 			if !isKnownField(field) {
@@ -75,6 +79,9 @@ func Parse(q string) (Query, error) {
 			}
 			valStr := tok[colonIdx+1:]
 			values := parseValues(valStr)
+			if len(values) == 0 {
+				return Query{}, fmt.Errorf("field %q requires at least one non-empty value", field)
+			}
 
 			terms = append(terms, Term{
 				Negated: negated,
@@ -83,41 +90,80 @@ func Parse(q string) (Query, error) {
 			})
 		} else {
 			// Free text search term
+			text := unquoteToken(tok)
+			if text == "" {
+				continue
+			}
 			terms = append(terms, Term{
 				Negated: negated,
-				Text:    tok,
+				Text:    text,
 			})
 		}
 	}
 
+	if strings.TrimSpace(q) != "" && len(terms) == 0 {
+		return Query{}, fmt.Errorf("filter contains no effective search terms")
+	}
+
 	return Query{Terms: terms}, nil
+}
+
+func indexUnquoted(s string, sep byte) int {
+	inQuote := false
+	for i := 0; i < len(s); i++ {
+		if s[i] == '"' {
+			inQuote = !inQuote
+			continue
+		}
+		if s[i] == sep && !inQuote {
+			return i
+		}
+	}
+	return -1
+}
+
+func unquoteToken(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '"' {
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 func parseValues(s string) []Value {
 	rawValues := splitValues(s)
 	var values []Value
 
-	for _, v := range rawValues {
+	for _, raw := range rawValues {
+		v := unquoteToken(raw)
+		if v == "" {
+			continue
+		}
 		val := Value{Raw: v}
 
-		// Check range: >, >=, <, <=
-		if strings.HasPrefix(v, ">=") {
+		// Only treat >, >=, <, <= and trailing * as operators when unquoted.
+		quoted := strings.ContainsRune(raw, '"')
+		if !quoted && strings.HasPrefix(v, ">=") {
 			val.IsRange = true
 			val.RangeOp = ">="
 			val.RangeVal = v[2:]
-		} else if strings.HasPrefix(v, "<=") {
+		} else if !quoted && strings.HasPrefix(v, "<=") {
 			val.IsRange = true
 			val.RangeOp = "<="
 			val.RangeVal = v[2:]
-		} else if strings.HasPrefix(v, ">") {
+		} else if !quoted && strings.HasPrefix(v, ">") {
 			val.IsRange = true
 			val.RangeOp = ">"
 			val.RangeVal = v[1:]
-		} else if strings.HasPrefix(v, "<") {
+		} else if !quoted && strings.HasPrefix(v, "<") {
 			val.IsRange = true
 			val.RangeOp = "<"
 			val.RangeVal = v[1:]
-		} else if strings.HasSuffix(v, "*") {
+		} else if !quoted && strings.HasSuffix(v, "*") {
 			// Wildcard prefix match
 			val.IsWildcard = true
 			val.Prefix = strings.TrimSuffix(v, "*")
@@ -129,7 +175,7 @@ func parseValues(s string) []Value {
 	return values
 }
 
-func tokenize(input string) []string {
+func tokenize(input string) ([]string, error) {
 	var tokens []string
 	var current strings.Builder
 	inQuote := false
@@ -137,6 +183,7 @@ func tokenize(input string) []string {
 	for _, ch := range input {
 		if ch == '"' {
 			inQuote = !inQuote
+			current.WriteRune(ch)
 			continue
 		}
 
@@ -150,11 +197,15 @@ func tokenize(input string) []string {
 		}
 	}
 
+	if inQuote {
+		return nil, fmt.Errorf("unterminated quote in query")
+	}
+
 	if current.Len() > 0 {
 		tokens = append(tokens, current.String())
 	}
 
-	return tokens
+	return tokens, nil
 }
 
 func splitValues(s string) []string {
@@ -165,6 +216,7 @@ func splitValues(s string) []string {
 	for _, ch := range s {
 		if ch == '"' {
 			inQuote = !inQuote
+			current.WriteRune(ch)
 			continue
 		}
 

@@ -231,6 +231,8 @@ func TrackerHookPath(id string) string { return "/hooks/tracker/" + id }
 // TrackerHook is a tracker that a webhook names.
 type TrackerHook struct {
 	TenantID uuid.UUID
+	Kind     string // "ticket_tracker" or "connector"
+	ID       uuid.UUID
 	Name     string
 	Enabled  bool // the resource is on, and takes webhooks
 }

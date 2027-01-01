@@ -1,6 +1,7 @@
 package query
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,8 +23,9 @@ type FeedItemResponse struct {
 	Category    string `json:"category"`
 	Description string `json:"description"`
 	URL         string `json:"url"`
-	IsMirror    bool   `json:"is_mirror"`
-	Enabled     bool   `json:"enabled"`
+	rawURL      string
+	IsMirror    bool `json:"is_mirror"`
+	Enabled     bool `json:"enabled"`
 	// DisabledReason says why a feed that is not enabled is not run: switched_off (the ClusterFeed says so), egress_denied
 	// (egress is deny and it has no mirror address), no_ecosystem (OSV needs one), server_disabled (the server's own
 	// configuration). Empty when the feed runs.
@@ -142,8 +144,16 @@ func (a *API) handleTestFeedsConnection(w http.ResponseWriter, r *http.Request) 
 		var req struct {
 			Feed string `json:"feed"`
 		}
-		if raw, rerr := io.ReadAll(io.LimitReader(r.Body, 16<<10)); rerr == nil && len(raw) > 0 {
-			_ = json.Unmarshal(raw, &req)
+		raw, rerr := io.ReadAll(io.LimitReader(r.Body, 16<<10))
+		if rerr != nil {
+			problem(w, http.StatusBadRequest, "validation", "Could not read request body")
+			return
+		}
+		if len(bytes.TrimSpace(raw)) > 0 {
+			if jerr := json.Unmarshal(raw, &req); jerr != nil {
+				problem(w, http.StatusBadRequest, "validation", "Invalid JSON body")
+				return
+			}
 			requestedFeed = strings.TrimSpace(req.Feed)
 		}
 	}
@@ -170,7 +180,7 @@ func (a *API) handleTestFeedsConnection(w http.ResponseWriter, r *http.Request) 
 			})
 			continue
 		}
-		results = append(results, probeFeedURL(r.Context(), a.feedProbeClient(), it.Name, it.URL))
+		results = append(results, probeFeedURL(r.Context(), a.feedProbeClient(), it.Name, firstNonEmptyStr(it.rawURL, it.URL)))
 	}
 
 	if requestedFeed != "" && len(results) == 0 {
@@ -238,8 +248,16 @@ func (a *API) handleSyncFeeds(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Feed string `json:"feed"`
 		}
-		if raw, rerr := io.ReadAll(io.LimitReader(r.Body, 16<<10)); rerr == nil && len(raw) > 0 {
-			_ = json.Unmarshal(raw, &req)
+		raw, rerr := io.ReadAll(io.LimitReader(r.Body, 16<<10))
+		if rerr != nil {
+			problem(w, http.StatusBadRequest, "validation", "Could not read request body")
+			return
+		}
+		if len(bytes.TrimSpace(raw)) > 0 {
+			if jerr := json.Unmarshal(raw, &req); jerr != nil {
+				problem(w, http.StatusBadRequest, "validation", "Invalid JSON body")
+				return
+			}
 			requestedFeed = strings.TrimSpace(req.Feed)
 		}
 	}
@@ -561,8 +579,9 @@ func probeFeedURL(ctx context.Context, client *http.Client, name, targetURL stri
 
 	res.LatencyMs = time.Since(start).Milliseconds()
 	if err != nil {
-		res.Error = err.Error()
-		res.Message = "Connection failed: " + err.Error()
+		safeErr := domain.SanitizeFeedError(err)
+		res.Error = safeErr
+		res.Message = "Connection failed: " + safeErr
 		return res
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -571,9 +590,10 @@ func probeFeedURL(ctx context.Context, client *http.Client, name, targetURL stri
 	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
 		res.Reachable = true
 		res.Message = fmt.Sprintf("Upstream reachable (HTTP %d OK)", resp.StatusCode)
-	} else if resp.StatusCode == 403 || resp.StatusCode == 429 {
-		res.Reachable = true
-		res.Message = fmt.Sprintf("Upstream reachable, but rate-limited (HTTP %d)", resp.StatusCode)
+	} else if resp.StatusCode == 403 {
+		res.Message = "Upstream reachable, but access was denied (HTTP 403)"
+	} else if resp.StatusCode == 429 {
+		res.Message = "Upstream reachable, but rate-limited (HTTP 429)"
 	} else {
 		res.Message = fmt.Sprintf("Upstream responded with HTTP %d", resp.StatusCode)
 	}
@@ -598,6 +618,7 @@ func buildFeedItem(name, displayName, category, description, targetURL string, i
 		Category:       category,
 		Description:    description,
 		URL:            redactFeedURL(targetURL),
+		rawURL:         targetURL,
 		IsMirror:       isMirror,
 		Enabled:        enabled,
 		DisabledReason: disabledReason,
@@ -612,7 +633,10 @@ func buildFeedItem(name, displayName, category, description, targetURL string, i
 	// What is kept about an earlier sync is not the state of this one.
 	switch status {
 	case "error":
-		it.Error = st.Error
+		if st.Error != nil {
+			clean := domain.SanitizeFeedErrorString(*st.Error)
+			it.Error = &clean
+		}
 	case "queued":
 		it.QueuePosition = st.QueuePosition
 	case "syncing":

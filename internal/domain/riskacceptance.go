@@ -142,6 +142,9 @@ func newAcceptance(req RiskAcceptanceRequest, requester string, settings TenantS
 	owner := strings.TrimSpace(req.Owner)
 	if owner == "" {
 		owner = requester
+	} else if !strings.Contains(owner, ":") && strings.Contains(owner, "@") {
+		// Store explicit human owners in the same canonical user:<email> form used by actorOf.
+		owner = "user:" + strings.ToLower(owner)
 	}
 	if len(owner) > 255 {
 		return nil, &TriageError{Msg: "the owner is at most 255 characters"}

@@ -116,8 +116,11 @@ func ParseTenantExternalTrackerSpec(raw []byte, namespace string) (ExternalTrack
 	return s, serviceInOwnNamespace("ExternalTracker", s.Service.Namespace, namespace)
 }
 
-// serviceInOwnNamespace refuses a namespaced resource whose Service is in another namespace.
+// serviceInOwnNamespace refuses a namespaced resource whose namespace is empty or whose Service is in another namespace.
 func serviceInOwnNamespace(kind, serviceNamespace, resourceNamespace string) error {
+	if strings.TrimSpace(resourceNamespace) == "" {
+		return fmt.Errorf("resource namespace is required for a namespaced %s", kind)
+	}
 	if serviceNamespace == "" || serviceNamespace == resourceNamespace {
 		return nil
 	}

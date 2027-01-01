@@ -105,18 +105,22 @@ const SHOWN = 24;
 /** One kind of work as it stands in line: what runs first, then what waits. */
 function Lane({ of, now }: { of: JobLane; now: number }) {
   const { t } = useTranslation();
-  const blocks = [...Array<'running'>(of.running).fill('running'), ...Array<'retry'>(of.retrying).fill('retry'), ...Array<'waiting'>(of.waiting).fill('waiting')];
-  const more = blocks.length - SHOWN;
+  const total = of.running + of.retrying + of.waiting;
+  const shown: Array<'running' | 'retry' | 'waiting'> = [];
+  for (let i = 0; i < of.running && shown.length < SHOWN; i++) shown.push('running');
+  for (let i = 0; i < of.retrying && shown.length < SHOWN; i++) shown.push('retry');
+  for (let i = 0; i < of.waiting && shown.length < SHOWN; i++) shown.push('waiting');
+  const more = Math.max(0, total - shown.length);
   return (
     <li className="grid grid-cols-[12rem_minmax(0,1fr)_minmax(0,18rem)] items-center gap-x-6 gap-y-1 border-b border-rule py-3 max-lg:grid-cols-1">
       <div>
         <div className="font-medium">{t(`jobs.kind.${of.kind}`)}</div>
-        <div className="text-14 text-ink-2">{blocks.length === 0 ? t('jobs.laneEmpty') : t('jobs.lane', { running: of.running, waiting: of.waiting + of.retrying })}</div>
+        <div className="text-14 text-ink-2">{total === 0 ? t('jobs.laneEmpty') : t('jobs.lane', { running: of.running, waiting: of.waiting + of.retrying })}</div>
       </div>
       <div aria-hidden="true" className="flex flex-wrap items-center gap-1">
-        {blocks.slice(0, SHOWN).map((k, i) => <Block key={i} kind={k} large />)}
+        {shown.map((k, i) => <Block key={i} kind={k} large />)}
         {more > 0 && <span className="ps-1 text-14 text-ink-2">{t('jobs.more', { count: more })}</span>}
-        {blocks.length === 0 && <span className="h-px w-full bg-rule" />}
+        {total === 0 && <span className="h-px w-full bg-rule" />}
       </div>
       {of.last && (
         <div className="min-w-0 text-14">

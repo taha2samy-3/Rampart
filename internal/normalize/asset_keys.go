@@ -23,8 +23,9 @@ func RepositoryURL(raw string) string {
 
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		// Treat as plain path or slug
-		clean := strings.TrimSuffix(strings.TrimPrefix(raw, "/"), ".git")
+		// Treat as plain path or slug, stripping any userinfo@ prefix before the first '/'.
+		clean := stripUserinfo(raw)
+		clean = strings.TrimSuffix(strings.TrimPrefix(clean, "/"), ".git")
 		return strings.ToLower(clean)
 	}
 
@@ -43,6 +44,27 @@ func RepositoryURL(raw string) string {
 	}
 
 	return scheme + "://" + host + strings.ToLower(cleanPath)
+}
+
+// stripUserinfo removes any userinfo@ prefix inside the authority segment (before '/', '?', or '#').
+func stripUserinfo(raw string) string {
+	prefix := ""
+	rest := raw
+	if idx := strings.Index(raw, "://"); idx != -1 {
+		prefix = raw[:idx+3]
+		rest = raw[idx+3:]
+	}
+	end := len(rest)
+	for _, sep := range []string{"/", "?", "#"} {
+		if i := strings.Index(rest, sep); i != -1 && i < end {
+			end = i
+		}
+	}
+	authority := rest[:end]
+	if at := strings.LastIndex(authority, "@"); at != -1 {
+		return prefix + authority[at+1:] + rest[end:]
+	}
+	return raw
 }
 
 // ImageRef strips tags and digests from container image references per D10 (registry/repository).

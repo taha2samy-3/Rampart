@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"rampart/internal/auth"
 	"rampart/internal/domain"
 	"rampart/internal/httpjson"
 )
@@ -84,9 +85,38 @@ func (a *API) handleGate(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "validation", "failOn must be critical, high, medium or low")
 		return
 	}
+	var caller *auth.ContextUser
+	if u, ok := auth.FromContext(r.Context()); ok && u != nil {
+		caller = u
+	} else if a.authn != nil {
+		if u, uerr := a.authn.AuthenticateRequest(r); uerr == nil && u != nil {
+			caller = u
+		}
+	}
+	if caller != nil && caller.ScanSourceID != nil {
+		boundID := *caller.ScanSourceID
+		if strings.TrimSpace(req.Source) == "" {
+			req.Source = boundID.String()
+		} else {
+			bound, berr := a.store.GetScanSource(r.Context(), tenantID, boundID)
+			if berr != nil || bound == nil {
+				problem(w, http.StatusForbidden, "forbidden", "Token scan source is not available")
+				return
+			}
+			if !strings.EqualFold(strings.TrimSpace(req.Source), bound.Name) && strings.TrimSpace(req.Source) != bound.ID.String() {
+				problem(w, http.StatusForbidden, "forbidden", "Token is bound to a different scan source")
+				return
+			}
+			req.Source = bound.ID.String()
+		}
+	}
 	source, err := a.store.EnsureScanSource(r.Context(), tenantID, req.Source)
 	if err != nil {
 		notFound(w, err, "Scan source not found")
+		return
+	}
+	if caller != nil && caller.ScanSourceID != nil && source != *caller.ScanSourceID {
+		problem(w, http.StatusForbidden, "forbidden", "Token is bound to a different scan source")
 		return
 	}
 	timeout := time.Duration(req.TimeoutSeconds) * time.Second
@@ -100,8 +130,9 @@ func (a *API) handleGate(w http.ResponseWriter, r *http.Request) {
 	var build gateBuild
 	for {
 		resp, build = a.evaluateGate(r.Context(), tenantID, source, req, failOn)
-		if !req.Wait || resp.final() || time.Now().After(deadline) {
-			if req.Wait && !resp.final() {
+		settled := resp.final() && !build.unread // what could not be read now may be readable at the next look
+		if !req.Wait || settled || time.Now().After(deadline) {
+			if req.Wait && !settled {
 				resp.Pass = false // D26: a timeout fails the gate
 				resp.Reasons = append(resp.Reasons, "timeout")
 			}
@@ -144,8 +175,16 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 	sort.Slice(runs, func(i, j int) bool { return runs[i].CreatedAt.After(runs[j].CreatedAt) })
 	for _, want := range req.Expect {
 		var run *domain.IngestRun
+		unread := false
 		for _, r := range runs {
-			if a.runMatches(ctx, tenantID, r, want) {
+			match, err := a.runMatches(ctx, tenantID, r, want)
+			if err != nil {
+				// It may be the newest run of this input, so an older one must not answer for it.
+				slog.Error("gate: could not read the scopes of a run", "run", r.ID, "tenant", tenantID, "error", err)
+				unread = true
+				break
+			}
+			if match {
 				run = r
 				break
 			}
@@ -154,6 +193,9 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 			build.add(run)
 		}
 		switch {
+		case unread:
+			resp.Pass, build.unread = false, true
+			resp.Reasons = append(resp.Reasons, fmt.Sprintf("%s: could not read which scanners a run is of", want))
 		case run == nil:
 			resp.Pass = false
 			resp.Reasons = append(resp.Reasons, fmt.Sprintf("waiting for %s: no run uploaded yet", want))
@@ -164,6 +206,13 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 			resp.Pass, build.failed = false, true
 			resp.Runs = append(resp.Runs, run.ID.String())
 			resp.Reasons = append(resp.Reasons, fmt.Sprintf("%s: the run %s (%s)", want, run.Status, run.Error))
+		case run.Status == domain.RunCompletedWithErrors && run.Stats.RecordErrors > 0:
+			resp.Pass, build.failed = false, true
+			resp.Runs = append(resp.Runs, run.ID.String())
+			resp.Reasons = append(resp.Reasons, fmt.Sprintf("%s: %d record(s) could not be read", want, run.Stats.RecordErrors))
+			if !a.gateRun(ctx, tenantID, run, failOn, &resp) { // what could be read is still worth saying
+				build.unread = true
+			}
 		default:
 			resp.Runs = append(resp.Runs, run.ID.String())
 			if !a.gateRun(ctx, tenantID, run, failOn, &resp) {
@@ -200,29 +249,31 @@ func (a *API) evaluateGate(ctx context.Context, tenantID, source uuid.UUID, req 
 
 // runMatches says whether a run is the one the pipeline declared: by scanner family in its report, by the family or
 // format it was uploaded as (with or without a `cluster:` prefix), or "sbom" for an SBOM format.
-func (a *API) runMatches(ctx context.Context, tenantID uuid.UUID, r *domain.IngestRun, want string) bool {
+func (a *API) runMatches(ctx context.Context, tenantID uuid.UUID, r *domain.IngestRun, want string) (bool, error) {
 	want = strings.ToLower(strings.TrimSpace(want))
 	if want == "" {
-		return false
+		return false, nil
 	}
 	fmtLower := strings.ToLower(strings.TrimSpace(r.Format))
 	if strings.EqualFold(r.ScannerFamily, want) || fmtLower == want ||
 		strings.TrimPrefix(fmtLower, "cluster:") == want || strings.TrimPrefix(fmtLower, "cluster:sbom-") == want ||
 		strings.TrimPrefix(fmtLower, "sbom-") == want {
-		return true
+		return true, nil
 	}
 	if want == "sbom" {
-		return strings.Contains(fmtLower, "sbom")
+		return strings.Contains(fmtLower, "sbom"), nil
 	}
 	// A report can carry several scanner families (a SARIF file by Trivy): the run records which.
-	if fams, err := a.store.ListRunScopes(ctx, tenantID, r.ID); err == nil {
-		for _, f := range fams {
-			if strings.EqualFold(f, want) {
-				return true
-			}
+	fams, err := a.store.ListRunScopes(ctx, tenantID, r.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, f := range fams {
+		if strings.EqualFold(f, want) {
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // gateRun adds one run's new and reactivated findings to the verdict. Both kinds of run store them as
@@ -237,6 +288,7 @@ func (a *API) gateRun(ctx context.Context, tenantID uuid.UUID, run *domain.Inges
 		return false
 	}
 	if len(results) > 0 {
+		runExisting := 0
 		for _, res := range results {
 			switch {
 			case res.IsFixed:
@@ -247,12 +299,13 @@ func (a *API) gateRun(ctx context.Context, tenantID uuid.UUID, run *domain.Inges
 					resp.Blocking = append(resp.Blocking, GateFinding{Key: res.FindingKey, Title: res.Title, Severity: string(res.Severity), Path: res.Location.PrimaryPath(), Run: run.ID.String(), Policy: res.GatePolicy, Reason: res.GateReason})
 				}
 			default:
-				resp.Summary.Existing++
+				runExisting++
 			}
 		}
 		if run.Stats.Parsed > 0 && !isEphemeralRun(results) {
-			resp.Summary.Existing = max(resp.Summary.Existing, run.Stats.Parsed-countNew(results))
+			runExisting = max(runExisting, run.Stats.Parsed-countNew(results))
 		}
+		resp.Summary.Existing += runExisting
 		return true
 	}
 	// A run with no stored results has nothing new (a tracked run with only existing findings).

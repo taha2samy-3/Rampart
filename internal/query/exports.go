@@ -232,7 +232,7 @@ func toOCSF(f *domain.Finding) ocsfFinding {
 	item.Metadata.Product.Name = "Rampart"
 	item.Metadata.Product.Vendor = "Rampart"
 	item.Metadata.Product.Version = "v1alpha1"
-	if f.VulnerabilityID != nil && *f.VulnerabilityID != "" {
+	if f.VulnerabilityID != nil && strings.HasPrefix(strings.ToUpper(*f.VulnerabilityID), "CVE-") {
 		item.Vulnerabilities = append(item.Vulnerabilities, ocsfVulnerability{Title: f.Title, CVE: &ocsfUID{UID: *f.VulnerabilityID}})
 	}
 	for _, c := range f.CWEs {

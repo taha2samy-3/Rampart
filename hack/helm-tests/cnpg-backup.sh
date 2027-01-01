@@ -18,6 +18,8 @@ grep -q 'kind: ObjectStore' <<<"$out" && fail "an ObjectStore without backup"
 grep -q 'kind: ScheduledBackup' <<<"$out" && fail "a ScheduledBackup without backup"
 grep -qE '^\s+(plugins|backup):' <<<"$(show cnpg-cluster.yaml)" && fail "backup settings without backup"
 ok "off by default"
+grep -qE '^  smartShutdownTimeout: 0$' <<<"$(show cnpg-cluster.yaml)" || fail "a restart of the database waits for connections that never end"
+ok "a restart does not wait for connections"
 
 # 2. The plugin is the default method: ObjectStore, plugins with the archiver, ScheduledBackup with method plugin.
 os="$(show cnpg-objectstore.yaml "${backup[@]}")"

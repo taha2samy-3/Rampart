@@ -11,6 +11,21 @@ spec:
       targetPort: http
       protocol: TCP
       name: http
+  selector:
+    {{- include "rampart.selectorLabels" . | nindent 4 }}
+---
+# Internal-only Service for the unauthenticated operations listener (/metrics, /healthz, /readyz, /backlog).
+# Kept separate from the application Service so service.type=LoadBalancer or NodePort never exposes ops.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "rampart.fullname" . }}-ops
+  labels:
+    {{- include "rampart.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ops
+spec:
+  type: ClusterIP
+  ports:
     - port: {{ .Values.service.opsPort }}
       targetPort: ops
       protocol: TCP

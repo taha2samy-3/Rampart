@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { qk } from '@/api';
 import { finding, mockFetch, renderApp } from '@/test/helpers';
 
 vi.mock('@/lib/nav', () => ({ navigateTo: vi.fn() }));
@@ -19,6 +20,31 @@ describe('bootstrap sequence', () => {
     await screen.findByText('No findings yet');
     const order = calls.map((c) => c.url.split('?')[0]).filter((u) => ['/api/v1/ui-config', '/auth/session', '/api/v1/me/permissions'].includes(u!));
     expect(order).toEqual(['/api/v1/ui-config', '/auth/session', '/api/v1/me/permissions']);
+  });
+
+  it('keeps the page while the permissions cannot be read again, and shows the problem when they never were', async () => {
+    mockFetch({ loggedIn: true, findings: [] });
+    const answer = globalThis.fetch;
+    let down = false;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (down && url.includes('/api/v1/me/permissions')) return Promise.resolve(new Response('{}', { status: 503 }));
+      return answer(input, init);
+    });
+    const { client, unmount } = renderApp('/findings');
+    await screen.findByText('No findings yet');
+    down = true;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: qk.permissions() });
+      await new Promise((r) => setTimeout(r, 20)); // the screen hears of it in the next turn
+    });
+    expect(client.getQueryCache().findAll({ queryKey: qk.permissions() }).some((q) => q.state.status === 'error')).toBe(true);
+    expect(screen.getByText('No findings yet')).toBeInTheDocument();
+    unmount();
+
+    renderApp('/findings');
+    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(screen.queryByText('No findings yet')).toBeNull();
   });
 
   it('401 on the session shows the login screen and remembers where you were', async () => {

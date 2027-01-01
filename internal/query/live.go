@@ -72,10 +72,38 @@ func NewLiveHub(src store.LiveEventSource, log *slog.Logger) *LiveHub {
 	return &LiveHub{src: src, interval: LivePollInterval, log: log, subs: map[*liveSub]struct{}{}, perID: map[string]int{}, pending: map[int64]bool{}}
 }
 
+const liveStartupOverlap = 1000
+
 // Run polls until ctx ends. It starts at the newest row: history is replayed per stream from Last-Event-ID, not here.
+// Seed already-committed rows in a small overlap window below the max ID so uncommitted lower-ID transactions
+// that commit after startup are still delivered without replaying old events.
 func (h *LiveHub) Run(ctx context.Context) {
 	if id, err := h.src.MaxLiveEventID(ctx); err == nil {
-		h.cursor = id
+		if id > liveStartupOverlap {
+			h.cursor = id - liveStartupOverlap
+		} else {
+			h.cursor = 0
+		}
+		for {
+			rows, err := h.src.ListLiveEvents(ctx, h.cursor, liveBatch)
+			if err != nil {
+				h.cursor = id
+				clear(h.pending)
+				break
+			}
+			for _, e := range rows {
+				if e.ID <= id {
+					h.pending[e.ID] = true
+				}
+			}
+			if len(rows) < liveBatch || (len(rows) > 0 && rows[len(rows)-1].ID >= id) {
+				break
+			}
+			if len(rows) > 0 {
+				h.cursor = rows[len(rows)-1].ID
+			}
+		}
+		h.advance(time.Now())
 	}
 	poll := time.NewTicker(h.interval)
 	defer poll.Stop()
@@ -252,7 +280,29 @@ func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 		}
 		return rc.Flush() == nil
 	}
-	var lastSent int64
+	var minLiveID int64
+	sentIDs := make(map[int64]bool)
+	recordSent := func(id int64) {
+		sentIDs[id] = true
+		if len(sentIDs) > 4096 {
+			// Bound memory by advancing the floor across the oldest delivered IDs.
+			ids := make([]int64, 0, len(sentIDs))
+			for sid := range sentIDs {
+				ids = append(ids, sid)
+			}
+			sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+			drop := len(ids) - 2048
+			if drop > 0 {
+				floor := ids[drop-1]
+				if floor > minLiveID {
+					minLiveID = floor
+				}
+				for _, sid := range ids[:drop] {
+					delete(sentIDs, sid)
+				}
+			}
+		}
+	}
 	send := func(evs []domain.LiveEvent) bool {
 		type k struct {
 			topic string
@@ -260,16 +310,22 @@ func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 		}
 		latest := map[k]domain.LiveEvent{}
 		for _, e := range evs {
-			if e.ID <= lastSent || !topics[e.Topic] {
+			if e.ID <= minLiveID || sentIDs[e.ID] {
+				continue
+			}
+			if !topics[e.Topic] {
+				recordSent(e.ID)
 				continue
 			}
 			var app uuid.UUID
 			if e.ApplicationID != nil {
 				app = *e.ApplicationID
 				if !scope.Allows(app, domain.PermRead) {
+					recordSent(e.ID)
 					continue
 				}
 			}
+			recordSent(e.ID)
 			if cur, ok := latest[k{e.Topic, app}]; !ok || e.ID > cur.ID {
 				latest[k{e.Topic, app}] = e
 			}
@@ -283,12 +339,6 @@ func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 		for _, e := range out {
 			data, _ := json.Marshal(map[string]any{"topic": e.Topic, "application_id": e.ApplicationID})
 			fmt.Fprintf(&b, "id: %s\nevent: %s\ndata: %s\n\n", liveID(e), e.Topic, data)
-			lastSent = e.ID
-		}
-		for _, e := range evs { // ids filtered out still move the stream forward
-			if e.ID > lastSent {
-				lastSent = e.ID
-			}
 		}
 		return b.Len() == 0 || write(b.String())
 	}
@@ -314,9 +364,9 @@ func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 				if !write("event: reset\ndata: {}\n\n") {
 					return
 				}
-				lastSent = id
+				minLiveID = id
 			} else {
-				lastSent = id
+				minLiveID = id
 				if !send(evs) {
 					return
 				}

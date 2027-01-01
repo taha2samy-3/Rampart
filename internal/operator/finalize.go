@@ -3,6 +3,8 @@ package operator
 import (
 	"context"
 	"fmt"
+
+	"github.com/google/uuid"
 )
 
 // Finalizer is the name the operator puts on the resources whose deletion has work to do (docs/16 D21, D49).
@@ -65,6 +67,23 @@ func (op *Operator) FinalizeTenant(ctx context.Context, cr *TenantCR) (*TenantSt
 	}
 	if existing == nil {
 		return nil, true, nil
+	}
+	if cr.Spec.DeletionPolicy != TenantPurge {
+		if cond, ok := op.tenants.store.(interface {
+			PurgeTenantIfEmpty(ctx context.Context, tenantID uuid.UUID) (bool, error)
+		}); ok {
+			deleted, derr := cond.PurgeTenantIfEmpty(ctx, existing.ID)
+			if derr != nil {
+				return nil, false, derr
+			}
+			if !deleted {
+				st.SetCondition("Ready", "False", "DeletionBlocked",
+					fmt.Sprintf("tenant %q has data and is not deleted. Set spec.deletionPolicy to %s to delete it together with its data, or restore the resource.", cr.Metadata.Name, TenantPurge))
+				return st, false, nil
+			}
+			op.logger.Warn("tenant deleted", "slug", cr.Metadata.Name, "withData", false)
+			return nil, true, nil
+		}
 	}
 	has, err := op.tenants.store.TenantHasData(ctx, existing.ID)
 	if err != nil {

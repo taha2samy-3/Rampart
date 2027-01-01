@@ -29,6 +29,7 @@ type Limiter struct {
 	defaultRate float64
 	defaultCap  float64
 	maxBuckets  int
+	pruned      time.Time
 	now         func() time.Time
 }
 
@@ -67,6 +68,14 @@ func (l *Limiter) Allow(key string, rate float64, burst int) (bool, time.Duratio
 
 	b, exists := l.buckets[key]
 	if !exists {
+		if len(l.buckets) >= l.maxBuckets {
+			l.pruneLocked(now)
+		}
+		// Hard cap: if every bucket is still active, reject new keys with a bounded retry wait instead of
+		// growing memory without bound (H19).
+		if len(l.buckets) >= l.maxBuckets {
+			return false, time.Second, int(r), 0
+		}
 		// New bucket starts full
 		b = &bucket{
 			tokens:    cap - 1, // consume 1 token immediately
@@ -75,9 +84,6 @@ func (l *Limiter) Allow(key string, rate float64, burst int) (bool, time.Duratio
 			capacity:  cap,
 		}
 		l.buckets[key] = b
-		if len(l.buckets) > l.maxBuckets {
-			l.pruneLocked(now)
-		}
 		return true, 0, int(r), int(math.Max(0, cap-1))
 	}
 
@@ -105,19 +111,16 @@ func (l *Limiter) Allow(key string, rate float64, burst int) (bool, time.Duratio
 	return false, waitDur, int(r), 0
 }
 
+// pruneLocked removes the buckets that have filled up again: a new one starts full, so nothing is forgotten with them. It looks at every
+// bucket, so it does that once a second at most.
 func (l *Limiter) pruneLocked(now time.Time) {
-	for k, b := range l.buckets {
-		// Prune buckets that have been full for more than 5 minutes
-		if b.tokens >= b.capacity && now.Sub(b.lastCheck) > 5*time.Minute {
-			delete(l.buckets, k)
-		}
+	if !l.pruned.IsZero() && now.Sub(l.pruned) < time.Second {
+		return
 	}
-	// If still too large, prune anything untouched for > 10m
-	if len(l.buckets) > l.maxBuckets {
-		for k, b := range l.buckets {
-			if now.Sub(b.lastCheck) > 10*time.Minute {
-				delete(l.buckets, k)
-			}
+	l.pruned = now
+	for k, b := range l.buckets {
+		if b.tokens+now.Sub(b.lastCheck).Seconds()*b.rate >= b.capacity {
+			delete(l.buckets, k)
 		}
 	}
 }

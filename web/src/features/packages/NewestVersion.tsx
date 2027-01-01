@@ -46,6 +46,7 @@ export function NewestVersion({ p }: { p: PackageVersions }) {
   const detail = [
     p.latest_registry && t('packages.fromRegistry', { registry: p.latest_registry }),
     p.latest_commit && t('packages.atCommit', { sha: p.latest_commit.slice(0, 7) }),
+    p.latest_error && t('packages.lastCheckFailed', { error: p.latest_error }),
   ].filter(Boolean).join(', ');
   const behind = behindText(p.outdated, t, { compareStatus: p.compare_status, behindBy: p.behind_by });
   return (
@@ -55,6 +56,9 @@ export function NewestVersion({ p }: { p: PackageVersions }) {
         {`, ${behind.toLowerCase()}`}
         {p.latest_published_at ? `, ${t('packages.published', { date: absoluteDate(p.latest_published_at) })}` : ''}
       </span>
+      {p.latest_error && (
+        <span className="text-critical">{` (${t('packages.lastCheckFailed', { error: p.latest_error })})`}</span>
+      )}
     </span>
   );
 }
@@ -65,12 +69,16 @@ export function UpgradeCell({ p, fixed, compact }: { p: PackageVersions; fixed?:
   const fix = fixed ? t('packages.fixedIn', { version: fixed }) : t('packages.noFix');
   const newest = p.latest_version;
   const behind = behindText(p.outdated, t, { compareStatus: p.compare_status, behindBy: p.behind_by });
-  const title = [newest ? `${newest}, ${behind.toLowerCase()}` : unknownText(p, t), fix].join('. ');
-  const current = p.outdated === 'current';
+  const failed = p.latest_error ? t('packages.lastCheckFailed', { error: p.latest_error }) : undefined;
+  const title = [newest ? `${newest}, ${behind.toLowerCase()}` : unknownText(p, t), failed, fix].filter(Boolean).join('. ');
+  const current = p.outdated === 'current' && !p.latest_error;
   return (
     <span className="block" title={title}>
       {newest ? (
-        <span className={current ? 'block truncate text-ink-2' : 'block truncate font-mono text-14 font-medium'}>{current ? t('packages.current') : newest}</span>
+        <span className={current ? 'block truncate text-ink-2' : 'block truncate font-mono text-14 font-medium'}>
+          {p.outdated === 'current' ? t('packages.current') : newest}
+          {p.latest_error ? ` (${t('packages.lastCheckFailed', { error: p.latest_error })})` : ''}
+        </span>
       ) : (
         <span className="block truncate text-ink-2">{compact && fixed ? fix : t('packages.newestUnknown')}</span>
       )}

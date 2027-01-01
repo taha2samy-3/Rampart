@@ -64,7 +64,7 @@ func New(api API, o Options) *mcp.Server {
 	no := false
 	mcp.AddTool(s, &mcp.Tool{Name: "update_findings", Title: "Change findings",
 		Description: "Changes the state or the owner of up to 50 findings, or adds a note to them. It is recorded under the person's name. Give a note that says why; not_affected needs a justification too. It works only when the person allowed changes.",
-		Annotations: &mcp.ToolAnnotations{Title: "Change findings", IdempotentHint: true, OpenWorldHint: &no}}, t.update)
+		Annotations: &mcp.ToolAnnotations{Title: "Change findings", IdempotentHint: false, OpenWorldHint: &no}}, t.update)
 	return s
 }
 

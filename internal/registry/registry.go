@@ -6,10 +6,13 @@ package registry
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -21,11 +24,15 @@ import (
 
 // Registry is one PackageRegistry or ClusterPackageRegistry in force.
 type Registry struct {
+	TenantID  string // isolates shared Resolver caches across tenants (H26)
 	Key       string // a stable identity: "cluster/<name>" or "<namespace>/<name>"
 	Ecosystem string // npm, pypi, maven, golang, cargo, nuget, rubygems, github, wolfi, chainguard
 	URL       string
 	Order     int  // resolutionOrder: lower is asked first
 	Internal  bool // a registry of the organisation's own packages
+	// Unavailable marks an internal registry whose credentials are missing/unsynced so its ownership patterns
+	// still block fallback to public registries (H28).
+	Unavailable bool
 	// Packages are the names an internal registry owns: exact, or with one trailing * ("@acme/*", "com.acme:*").
 	Packages []string
 	// Credentials: Basic with Username and Password, or Bearer with Token (D175).
@@ -268,6 +275,40 @@ func (f *fetcher) getLimit(ctx context.Context, url, accept string, limit int64)
 	return f.request(ctx, http.MethodGet, url, accept, limit)
 }
 
+// cacheKey uniquely identifies cached responses by tenant, registry key, effective base URL, and credential digest (H26).
+func (f *fetcher) cacheKey(parts ...string) string {
+	h := sha256.New()
+	_, _ = h.Write([]byte(f.reg.Username + "\x00" + f.reg.Password + "\x00" + f.reg.Token))
+	credDigest := hex.EncodeToString(h.Sum(nil))[:16]
+	all := make([]string, 0, 4+len(parts))
+	all = append(all, f.reg.TenantID, f.reg.Key, f.base(), credDigest)
+	all = append(all, parts...)
+	return strings.Join(all, "\x00")
+}
+
+// sameCredentialOrigin reports whether targetRaw uses HTTPS and shares the exact scheme, hostname, and effective port
+// of baseRaw so credentials are never sent cross-origin or over downgraded HTTP (H27).
+func sameCredentialOrigin(baseRaw, targetRaw string) bool {
+	base, err1 := url.Parse(strings.TrimSpace(baseRaw))
+	target, err2 := url.Parse(strings.TrimSpace(targetRaw))
+	if err1 != nil || err2 != nil || base.Host == "" || target.Host == "" {
+		return false
+	}
+	if !strings.EqualFold(target.Scheme, "https") || !strings.EqualFold(base.Scheme, "https") {
+		return false
+	}
+	effPort := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		if strings.EqualFold(u.Scheme, "https") {
+			return "443"
+		}
+		return "80"
+	}
+	return strings.EqualFold(base.Hostname(), target.Hostname()) && effPort(base) == effPort(target)
+}
+
 // head asks for the headers of url only.
 func (f *fetcher) head(ctx context.Context, url string) (http.Header, error) {
 	_, h, err := f.request(ctx, http.MethodHead, url, "", maxBody)
@@ -287,11 +328,15 @@ func (f *fetcher) request(ctx context.Context, method, url, accept string, limit
 	}
 	// crates.io refuses requests without a User-Agent; a generic one, with no deployment details (it reaches the public).
 	req.Header.Set("User-Agent", "rampart-registry-client")
-	switch {
-	case f.reg.Username != "":
-		req.SetBasicAuth(f.reg.Username, f.reg.Password)
-	case f.reg.Token != "":
-		req.Header.Set("Authorization", "Bearer "+f.reg.Token)
+	// Send credentials only to the configured HTTPS origin so cross-origin URLs returned inside service
+	// index documents (e.g. NuGet @id) or scheme downgrades never leak Basic/Bearer tokens (H27).
+	if sameCredentialOrigin(f.reg.URL, url) {
+		switch {
+		case f.reg.Username != "":
+			req.SetBasicAuth(f.reg.Username, f.reg.Password)
+		case f.reg.Token != "":
+			req.Header.Set("Authorization", "Bearer "+f.reg.Token)
+		}
 	}
 	resp, err := f.http.Do(req)
 	if err != nil {
@@ -341,7 +386,14 @@ func PackageOfPurl(purl string) (Package, bool) {
 	case "apk":
 		nsLower := strings.ToLower(ns)
 		if (nsLower == "wolfi" || nsLower == "chainguard") && name != "" {
-			arch := normalizeAPKArch(p.Qualifiers.Map()["arch"])
+			rawArch, hasArch := p.Qualifiers.Map()["arch"]
+			arch := ""
+			if hasArch && strings.TrimSpace(rawArch) != "" {
+				arch = normalizeAPKArch(rawArch)
+				if arch == "" {
+					return Package{}, false // explicitly invalid arch must not fall back to default x86_64 (04-072)
+				}
+			}
 			return Package{Ecosystem: nsLower, Namespace: nsLower, Name: name, Arch: arch}, true
 		}
 		return Package{}, false

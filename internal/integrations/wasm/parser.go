@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -164,7 +165,8 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 		ctx, clock := startClock(ctx, limits.time)
 		defer clock.stop()
 
-		// Initialize wazero runtime with zero network, cached compilation, and sandboxed memory
+		// Initialize wazero runtime with zero network, cached compilation, and sandboxed memory. Looking at every turn of every loop makes a
+		// parser five times slower, so it is done only for a report whose first reading did not end (D285).
 		cfg := compiled.Config(wazero.NewRuntimeConfig().
 			WithCloseOnContextDone(careful).
 			WithMemoryLimitPages(uint32(limits.memoryMB) * 16)) // one page is 64 KiB
@@ -211,7 +213,8 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 			defer func() { _ = outWriter.Close() }()
 			_, modErr = rt.InstantiateModule(ctx, module, modConfig)
 		}()
-		// Whatever the reason to leave, the module has ended when the runtime is closed. One that still writes, or works, is stopped.
+		// The module has to end before its runtime is closed: closing frees the memory and the code that the module is still using. A module
+		// that is still working ends at its next call of the server, or at its next loop when it is read carefully.
 		defer func() {
 			clock.stop()
 			_ = outReader.Close()
@@ -224,6 +227,19 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 		buf := make([]byte, 64*1024)
 		scanner.Buffer(buf, 1024*1024)
 
+		reportErr := func(where, msg string) bool {
+			re := domain.RecordError{
+				Where:   where,
+				Message: msg,
+			}
+			if pc.RecordError != nil {
+				pc.RecordError(re)
+				return true
+			}
+			yield(domain.RawFinding{}, fmt.Errorf("%w: %s: %s", ErrWasmExecution, re.Where, re.Message))
+			return false
+		}
+
 		lineNum := 0
 		foundCount := 0
 		for clock.waits(scanner.Scan) {
@@ -235,10 +251,23 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 
 			if bytes.HasPrefix(line, recordErrorPrefix) {
 				var env struct {
-					RecordError domain.RecordError `json:"__record_error"`
+					RecordError struct {
+						Where string `json:"where"`
+						Code  string `json:"code"`
+					} `json:"__record_error"`
 				}
-				if err := json.Unmarshal(line, &env); err == nil && pc.RecordError != nil {
-					pc.RecordError(env.RecordError)
+				if err := json.Unmarshal(line, &env); err != nil {
+					if !reportErr(fmt.Sprintf("wasm.stdout:line %d", lineNum), "malformed record_error envelope emitted by parser") {
+						return
+					}
+					continue
+				}
+				where := strings.TrimSpace(env.RecordError.Where)
+				if !isPlace(where) {
+					where = fmt.Sprintf("wasm.stdout:line %d", lineNum)
+				}
+				if !reportErr(where, recordReason(env.RecordError.Code)) {
+					return
 				}
 				continue
 			}
@@ -248,7 +277,10 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 					Scanner string `json:"__scanner"`
 					Version string `json:"version"`
 				}
-				if err := json.Unmarshal(line, &env); err == nil && env.Scanner != "" && pc.Scanner != nil {
+				if err := json.Unmarshal(line, &env); err != nil || env.Scanner == "" {
+					continue
+				}
+				if pc.Scanner != nil {
 					pc.Scanner(env.Scanner, env.Version)
 				}
 				continue
@@ -256,25 +288,15 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 
 			var rf domain.RawFinding
 			if err := json.Unmarshal(line, &rf); err != nil {
-				if pc.RecordError != nil {
-					preview := string(line)
-					if len(preview) > 80 {
-						preview = preview[:80] + "..."
-					}
-					pc.RecordError(domain.RecordError{
-						Where:   fmt.Sprintf("wasm.stdout:line %d", lineNum),
-						Message: fmt.Sprintf("invalid json finding: %v (raw: %s)", err, preview),
-					})
+				if !reportErr(fmt.Sprintf("wasm.stdout:line %d", lineNum), "invalid json finding emitted by parser") {
+					return
 				}
 				continue
 			}
 
 			if rf.RuleID == "" && rf.Title == "" {
-				if pc.RecordError != nil {
-					pc.RecordError(domain.RecordError{
-						Where:   fmt.Sprintf("wasm.stdout:line %d", lineNum),
-						Message: "finding missing both rule_id and title",
-					})
+				if !reportErr(fmt.Sprintf("wasm.stdout:line %d", lineNum), "finding missing both rule_id and title") {
+					return
 				}
 				continue
 			}
@@ -324,13 +346,12 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 		if modErr != nil {
 			// Ignore normal exit code 0
 			if !strings.Contains(modErr.Error(), "exit_code(0)") {
-				errMsg := modErr.Error()
-				if strings.Contains(errMsg, "memory limit") {
+				rawErr := modErr.Error()
+				errMsg := "wasm module exited with an error"
+				if strings.Contains(rawErr, "memory limit") {
 					errMsg = fmt.Sprintf("memory limit of %d MB exceeded", limits.memoryMB)
 				}
-				if said := stderrBuf.String(); said != "" {
-					errMsg += " | stderr: " + said
-				}
+				slog.Warn("wasm parser exited with error", "parser", p.spec.Name, "error", rawErr, "stderr", stderrBuf.String())
 				yield(domain.RawFinding{}, fmt.Errorf("%w: %s", ErrWasmExecution, errMsg))
 			}
 		}
