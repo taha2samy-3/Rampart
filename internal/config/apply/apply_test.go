@@ -70,6 +70,7 @@ func TestApplyDeclarativeResources(t *testing.T) {
 			"namespace": "acme"
 		},
 		"spec": {
+			"applicationRef": {"name": "checkout-service"},
 			"scannerFamily": "semgrep",
 			"type": "reportUpload"
 		}
@@ -100,6 +101,7 @@ func TestApplyScanSource_WithTrustRules(t *testing.T) {
 		"kind": "ScanSource",
 		"metadata": {"name": "gh-source", "namespace": "acme"},
 		"spec": {
+			"applicationRef": {"name": "checkout-service"},
 			"scannerFamily": "semgrep",
 			"type": "reportUpload",
 			"trustRules": [
@@ -135,6 +137,7 @@ func TestApplyScanSource_WithTrustRules(t *testing.T) {
 		"kind": "ScanSource",
 		"metadata": {"name": "gh-invalid", "namespace": "acme"},
 		"spec": {
+			"applicationRef": {"name": "checkout-service"},
 			"scannerFamily": "semgrep",
 			"type": "reportUpload",
 			"trustRules": [

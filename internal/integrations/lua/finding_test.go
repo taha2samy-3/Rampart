@@ -163,7 +163,7 @@ func TestFinding_TheWrongKind(t *testing.T) {
 		`attributes = {"secret"}`:         "attributes holds a list, not a table with names",
 		`vex = {statement_id = "secret"}`: "a field has a value that cannot be read",
 		`attributes = {score = 0/0}`:      "it holds a number that is not one",
-		`attributes = (function() local t = {}; t.t = t; return t end)()`: "a table holds more than 100 tables in one another, or it holds itself",
+		`attributes = (function() local t = {}; t.t = t; return t end)()`: "lua table contains a cycle",
 	} {
 		found, bad, _ := emitted(t, `emit({rule_id = "first"}) emit({rule_id = "R", `+given+`}) emit({rule_id = "last"})`, "")
 		if len(found) != 2 || found[0].RuleID != "first" || found[1].RuleID != "last" {
@@ -250,7 +250,7 @@ func TestJSONEncode_ATableThatHoldsItself(t *testing.T) {
 t.t = t
 local text, why = json.encode(t)
 emit({title = tostring(text) .. ": " .. why})`)
-	if err != nil || got != "nil: a table holds more than 100 tables in one another, or it holds itself" {
+	if err != nil || got != "nil: lua table contains a cycle" {
 		t.Errorf("%q %v", got, err)
 	}
 	if got, err = runScript(t, `emit({title = json.encode({1, {a = "b"}})})`); err != nil || got != `[1,{"a":"b"}]` {

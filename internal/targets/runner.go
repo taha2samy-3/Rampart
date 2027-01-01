@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"rampart/internal/clientip"
 	"rampart/internal/objectstore"
@@ -920,10 +921,18 @@ func (r *Runner) buildAuthHandlers(st, sys store.Store, authn *auth.Authenticato
 			policy.Bindings = append(policy.Bindings, auth.Binding{Kind: b.Kind, Name: b.Name, Role: auth.Role(b.Role)})
 		}
 		deps.Policy = policy
+		allowLoopback := false
+		if u, uerr := url.Parse(oc.Issuer); uerr == nil {
+			h := u.Hostname()
+			if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() || strings.EqualFold(h, "localhost") {
+				allowLoopback = true
+			}
+		}
 		deps.OIDC = auth.NewOIDCClient(auth.OIDCConfig{
 			Issuer: oc.Issuer, ClientID: oc.ClientID, ClientSecret: string(secret),
 			RedirectURL: strings.TrimRight(r.cfg.Server.PublicURL, "/") + "/auth/oidc/default/callback",
 			Scopes:      oc.Scopes, GroupsClaim: oc.GroupsClaim, RequireEmailVerified: oc.RequireEmailVerified,
+			HTTPClient: auth.NewIdPHTTPClient(10*time.Second, nil, allowLoopback),
 		})
 		r.logger.Info("browser sign-in enabled", "issuer", oc.Issuer, "redirect", strings.TrimRight(r.cfg.Server.PublicURL, "/")+"/auth/oidc/default/callback")
 	}

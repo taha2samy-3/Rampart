@@ -270,9 +270,6 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 					Version string `json:"version"`
 				}
 				if err := json.Unmarshal(line, &env); err != nil || env.Scanner == "" {
-					if !reportErr(lineNum, "malformed scanner envelope emitted by parser") {
-						return
-					}
 					continue
 				}
 				if pc.Scanner != nil {

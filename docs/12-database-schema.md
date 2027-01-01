@@ -121,6 +121,8 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | `tracker_mapping`: what on a platform stands for a person, a team, an application or a severity, as it was chosen on the screen of a tracker (117) | D282 |
 > | `ticket`: how it was seen on the platform the last time (`seen`, `seen_status`, `seen_reason`, `seen_by`, `assignee`, `platform_id`), when it is read again (`read_due`), and what Rampart answered to a person who closed it (`done_at`, `answer`, `sent_back`). `tracker_state`: the last reading and the last webhook. The policy `webhook_lookup` on `ticket_tracker` shows the one row that a webhook names. `webhook_delivery` (28) has no writer any more (118) | D287 |
 > | `tracker_state`: what a person can do with the tickets of a tracker from Rampart, `can_find` and `can_assign`, as its container says (119) | D292 |
+> | `finding`, `occurrence`: recursive JSONB secret-key scrub run with `NO FORCE ROW LEVEL SECURITY` / `FORCE ROW LEVEL SECURITY` around both tables (120) | H07/H08 |
+> | `ingest_run_result`: deduplicate and add unique index `(tenant_id, ingest_run_id, finding_key)` for idempotent per-batch upserts (121) | H16 |
 >
 > From schema version 6 on, each decision in 16 names its migration; `internal/store/migrations` is the DDL.
 

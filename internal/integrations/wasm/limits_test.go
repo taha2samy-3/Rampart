@@ -222,7 +222,7 @@ func TestLimits_WhatItSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = read(t, t.Context(), p, nil)
-	if err == nil || !strings.Contains(err.Error(), "stderr: nnn") || len(err.Error()) > 4000 {
+	if err == nil || !strings.Contains(err.Error(), "wasm module exited with an error") || strings.Contains(err.Error(), "nnn") {
 		t.Errorf("%.200v", err)
 	}
 }

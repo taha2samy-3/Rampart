@@ -355,8 +355,13 @@ func (g *Gateway) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sourceParam := req.ScanSourceID
-	if caller.ScanSourceID != nil && *caller.ScanSourceID != uuid.Nil && sourceParam == "" {
-		sourceParam = caller.ScanSourceID.String()
+	if caller.ScanSourceID != nil && *caller.ScanSourceID != uuid.Nil {
+		if sourceParam == "" {
+			sourceParam = caller.ScanSourceID.String()
+		} else if parsed, perr := uuid.Parse(sourceParam); perr == nil && parsed != *caller.ScanSourceID {
+			problemJSON(w, http.StatusForbidden, "forbidden", "Token is bound to another scan source", "Federated token cannot ingest to a different scan source.")
+			return
+		}
 	}
 
 	sourceID, err := g.store.EnsureScanSource(r.Context(), tenantID, sourceParam)
@@ -823,8 +828,13 @@ func (g *Gateway) processDirectUpload(w http.ResponseWriter, r *http.Request, fo
 	}
 
 	sourceParam := get("source")
-	if caller.ScanSourceID != nil && *caller.ScanSourceID != domain.NilID && sourceParam == "" {
-		sourceParam = caller.ScanSourceID.String()
+	if caller.ScanSourceID != nil && *caller.ScanSourceID != domain.NilID {
+		if sourceParam == "" {
+			sourceParam = caller.ScanSourceID.String()
+		} else if parsed, perr := uuid.Parse(sourceParam); perr == nil && parsed != *caller.ScanSourceID {
+			http.Error(w, `{"type":"https://rampart.aspm.dev/problems/forbidden","title":"Token is bound to another scan source"}`, http.StatusForbidden)
+			return
+		}
 	}
 
 	sourceID, err := g.store.EnsureScanSource(r.Context(), tenantID, sourceParam)

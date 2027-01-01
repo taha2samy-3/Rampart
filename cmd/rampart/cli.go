@@ -672,6 +672,7 @@ func runApply(args []string) error {
 	fs := flag.NewFlagSet("apply", flag.ContinueOnError)
 	file := fs.String("f", "", "Path to YAML resource manifest")
 	dbURL := fs.String("db-url", "", "PostgreSQL URL of rampart_system to apply resources directly into (default: RAMPART_DATABASE_SYSTEM_URL)")
+	dryRun := fs.Bool("dry-run", false, "Validate resources in memory without connecting to PostgreSQL")
 
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -694,7 +695,9 @@ func runApply(args []string) error {
 		targetDB = os.Getenv("RAMPART_DATABASE_SYSTEM_URL")
 	}
 
-	if targetDB != "" {
+	if *dryRun {
+		configStore = apply.NewMemoryConfigStore()
+	} else if targetDB != "" {
 		pg, err := store.ConnectPostgres(context.Background(), targetDB)
 		if err != nil {
 			return fmt.Errorf("apply: database connection failed: %w", err)
@@ -702,7 +705,7 @@ func runApply(args []string) error {
 		defer pg.Close()
 		configStore = pg
 	} else {
-		return fmt.Errorf("apply: system database URL is required (set --db-url or RAMPART_DATABASE_SYSTEM_URL)")
+		return fmt.Errorf("apply: system database URL is required (set --db-url or RAMPART_DATABASE_SYSTEM_URL, or use --dry-run)")
 	}
 
 	applier := apply.NewApplier(configStore)

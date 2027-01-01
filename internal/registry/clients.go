@@ -183,6 +183,11 @@ func cargoLatest(ctx context.Context, f *fetcher, p Package) (Latest, error) {
 
 // nugetResource reads the address of a resource from a V3 service index.
 func nugetResource(ctx context.Context, f *fetcher, kind string) (string, error) {
+	return nugetResourceAny(ctx, f, kind)
+}
+
+// nugetResourceAny reads the service index once and returns the first resource matching kinds in preference order.
+func nugetResourceAny(ctx context.Context, f *fetcher, kinds ...string) (string, error) {
 	var idx struct {
 		Resources []struct {
 			ID   string `json:"@id"`
@@ -192,20 +197,22 @@ func nugetResource(ctx context.Context, f *fetcher, kind string) (string, error)
 	if err := f.json(ctx, f.base(), &idx); err != nil {
 		return "", err
 	}
-	for _, r := range idx.Resources {
-		if r.Type == kind {
-			raw := strings.TrimRight(r.ID, "/")
-			pu, perr := url.Parse(raw)
-			if perr != nil || (pu.Scheme != "https" && pu.Scheme != "http") || pu.Host == "" {
-				return "", errors.New("the NuGet service index returned an invalid " + kind + " URL")
+	for _, kind := range kinds {
+		for _, r := range idx.Resources {
+			if r.Type == kind {
+				raw := strings.TrimRight(r.ID, "/")
+				pu, perr := url.Parse(raw)
+				if perr != nil || (pu.Scheme != "https" && pu.Scheme != "http") || pu.Host == "" {
+					return "", errors.New("the NuGet service index returned an invalid " + kind + " URL")
+				}
+				if (f.reg.Username != "" || f.reg.Token != "") && pu.Scheme != "https" {
+					return "", errors.New("the NuGet service index returned a non-HTTPS " + kind + " URL for an authenticated registry")
+				}
+				return raw, nil
 			}
-			if (f.reg.Username != "" || f.reg.Token != "") && pu.Scheme != "https" {
-				return "", errors.New("the NuGet service index returned a non-HTTPS " + kind + " URL for an authenticated registry")
-			}
-			return raw, nil
 		}
 	}
-	return "", errors.New("the NuGet service index has no " + kind + " resource")
+	return "", errors.New("the NuGet service index has none of: " + strings.Join(kinds, ", "))
 }
 
 // nugetLatest: the package base address (flat container) lists the versions: GET <base>/<id lower>/index.json. The

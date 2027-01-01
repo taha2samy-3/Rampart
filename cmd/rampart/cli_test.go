@@ -131,7 +131,7 @@ spec:
 	_, _ = tmpYAML.WriteString(manifest)
 	_ = tmpYAML.Close()
 
-	handled, err = handleCLI([]string{"apply", "-f", tmpYAML.Name()})
+	handled, err = handleCLI([]string{"apply", "--dry-run", "-f", tmpYAML.Name()})
 	if err != nil || !handled {
 		t.Fatalf("expected apply command to succeed, got %v", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -100,7 +101,6 @@ func TestPublished_AsksTheNextRegistryForWhatIsMissing(t *testing.T) {
 	first := newFake(t, map[string]route{"/a": {body: at(`"1.0.0":"2020-01-01T00:00:00Z","2.0.0":"2021-01-01T00:00:00Z"`)}})
 	second := newFake(t, map[string]route{"/a": {body: at(`"1.0.0":"1999-01-01T00:00:00Z","3.0.0":"2022-01-01T00:00:00Z"`)}})
 	down := newFake(t, map[string]route{"/a": {status: 500}})
-	internal := newFake(t, map[string]route{"/@acme%2Fcore": {body: at(`"1.0.0":"2023-01-01T00:00:00Z"`)}})
 	reg := func(f *fakeRegistry, key string, order int) Registry {
 		return Registry{Key: key, Ecosystem: "npm", URL: f.URL, Order: order, RateLimitPerMinute: 60000, Username: "u-" + key, Password: "p"}
 	}
@@ -129,15 +129,20 @@ func TestPublished_AsksTheNextRegistryForWhatIsMissing(t *testing.T) {
 		t.Errorf("a failure does not matter once every version is known: %v %v", got, err)
 	}
 
-	own := reg(internal, "own", 1)
-	own.Internal, own.Packages = true, []string{"@acme/*"}
+	var internalAuth []string
+	internalSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		internalAuth = append(internalAuth, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(at(`"1.0.0":"2023-01-01T00:00:00Z"`)))
+	}))
+	defer internalSrv.Close()
+	own := Registry{Key: "own", Ecosystem: "npm", URL: internalSrv.URL, Order: 1, RateLimitPerMinute: 60000, Username: "u-own", Password: "p", Internal: true, Packages: []string{"@acme/*"}}
 	before := len(first.asked())
-	got, err = r.Published(context.Background(), http.DefaultClient, []Registry{own, reg(first, "a", 0)}, Package{Ecosystem: "npm", Namespace: "@acme", Name: "core"}, []string{"1.0.0", "2.0.0"})
+	got, err = r.Published(context.Background(), internalSrv.Client(), []Registry{own, reg(first, "a", 0)}, Package{Ecosystem: "npm", Namespace: "@acme", Name: "core"}, []string{"1.0.0", "2.0.0"})
 	if err != nil || years(got) != "1.0.0=2023" || len(first.asked()) != before {
 		t.Errorf("an internal package is asked of its own registry only: %s %v", years(got), err)
 	}
-	if a := internal.auth[0]; !strings.HasPrefix(a, "Basic ") {
-		t.Errorf("the registry's credentials are sent: %q", a)
+	if len(internalAuth) == 0 || !strings.HasPrefix(internalAuth[0], "Basic ") {
+		t.Errorf("the registry's credentials are sent: %v", internalAuth)
 	}
 	if _, err = r.Published(context.Background(), http.DefaultClient, []Registry{own}, Package{Ecosystem: "npm", Namespace: "", Name: "a"}, []string{"1.0.0"}); err == nil {
 		t.Error("a package that no registry may be asked about is refused")

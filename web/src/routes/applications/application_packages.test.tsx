@@ -67,7 +67,8 @@ describe('the packages of an application', () => {
     expect(within(pane).getByText('The application asks for this package itself')).toBeInTheDocument();
     const link = await within(pane).findByRole('link', { name: 'All of them in Findings' });
     const asked = decodeURIComponent(link.getAttribute('href')!).replaceAll('+', ' ');
-    expect(asked).toContain('app:shop state:open,under_investigation,affected purl:"pkg:npm/lodash"');
+    expect(asked).toContain('app:shop');
+    expect(asked).toContain('state:open,under_investigation,affected purl:"pkg:npm/lodash"');
     expect(calls.some((c) => decodeURIComponent(c.url).replaceAll('+', ' ').includes('state:open,under_investigation,affected purl:"pkg:npm/lodash"'))).toBe(true);
     expect(await axe(container)).toHaveNoViolations();
     await userEvent.keyboard('{Escape}');

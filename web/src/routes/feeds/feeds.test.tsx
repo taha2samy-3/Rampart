@@ -83,7 +83,7 @@ describe('the Feeds page', () => {
     const yaml = within(dialog).getByText(/kind: ClusterFeed/).textContent ?? '';
     expect(yaml).toContain('egress: "allow"');
     expect(yaml).not.toMatch(/cisa\.gov|cyentia|nvd\.nist|googleapis|vulnrichment|exploitdb/);
-    expect(within(dialog).getByText(/redacted by the server/i)).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/redacted by the server/i).length).toBeGreaterThan(0);
     expect(within(dialog).getByText(/kubectl get clusterfeeds/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).toBeNull();

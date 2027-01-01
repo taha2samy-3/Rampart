@@ -15,7 +15,7 @@ import (
 func TestGitHubLatest_ReleaseTagPeelingAndFallback(t *testing.T) {
 	var mu sync.Mutex
 	var auths, versions []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		auths = append(auths, r.Header.Get("Authorization"))
 		versions = append(versions, r.Header.Get("X-GitHub-Api-Version"))
@@ -57,6 +57,7 @@ func TestGitHubLatest_ReleaseTagPeelingAndFallback(t *testing.T) {
 
 	regs := []Registry{{Key: "ghes", Ecosystem: "github", URL: srv.URL + "/api/v3", Token: "ghs_test", RateLimitPerMinute: 6000}}
 	res := NewResolver()
+	res.HTTP = srv.Client()
 	ctx := context.Background()
 
 	got, err := res.Resolve(ctx, regs, Package{Ecosystem: "github", Namespace: "actions", Name: "checkout"})
@@ -104,7 +105,7 @@ func TestGitHubLatest_ReleaseTagPeelingAndFallback(t *testing.T) {
 func TestResolveGitHubRef_FastPathTagsCacheAndCompare(t *testing.T) {
 	var mu sync.Mutex
 	paths := []string{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		paths = append(paths, r.URL.Path)
 		mu.Unlock()
@@ -115,17 +116,17 @@ func TestResolveGitHubRef_FastPathTagsCacheAndCompare(t *testing.T) {
 				{"name":"v4.1.0-beta.1","commit":{"sha":"a81bbbf8298c0fa03ea29cdc473d45769f953675"}},
 				{"name":"v4.1.0","commit":{"sha":"a81bbbf8298c0fa03ea29cdc473d45769f953675"}}
 			]`))
-		case "/repos/actions/checkout/compare/a81bbbf...v4.2.2":
-			// GitHub reports head (v4.2.2) is ahead of base (a81bbbf) => installed is behind by 12 commits.
+		case "/repos/actions/checkout/compare/a81bbbf...11bd71901bb5b14a51823b1670d0081c744f12a0":
+			// GitHub reports head (latest commit) is ahead of base (a81bbbf) => installed is behind by 12 commits.
 			_, _ = w.Write([]byte(`{
 				"status":"ahead","ahead_by":12,"behind_by":0,
 				"base_commit":{"commit":{"committer":{"date":"2024-06-01T10:00:00Z"}}}
 			}`))
-		case "/repos/actions/checkout/compare/deadbeef...v4.2.2":
+		case "/repos/actions/checkout/compare/deadbeef...11bd71901bb5b14a51823b1670d0081c744f12a0":
 			_, _ = w.Write([]byte(`{"status":"diverged","ahead_by":5,"behind_by":3}`))
 		case "/repos/actions/checkout/commits/deadbeef":
 			_, _ = w.Write([]byte(`{"commit":{"committer":{"date":"2024-03-15T00:00:00Z"}}}`))
-		case "/repos/actions/checkout/compare/cafebabe...v4.2.2":
+		case "/repos/actions/checkout/compare/cafebabe...11bd71901bb5b14a51823b1670d0081c744f12a0":
 			_, _ = w.Write([]byte(`{"status":"behind","ahead_by":0,"behind_by":4}`))
 		default:
 			http.NotFound(w, r)
@@ -134,6 +135,7 @@ func TestResolveGitHubRef_FastPathTagsCacheAndCompare(t *testing.T) {
 	defer srv.Close()
 
 	res := NewResolver()
+	res.HTTP = srv.Client()
 	regs := []Registry{{Key: "gh", Ecosystem: "github", URL: srv.URL, CacheValidity: time.Hour, RateLimitPerMinute: 6000}}
 	pkg := Package{Ecosystem: "github", Namespace: "actions", Name: "checkout"}
 	ctx := context.Background()
@@ -202,7 +204,7 @@ func TestResolveGitHubRef_FastPathTagsCacheAndCompare(t *testing.T) {
 
 func TestGitHub_RateLimitAndPublished(t *testing.T) {
 	resetAt := time.Now().UTC().Add(20 * time.Minute).Truncate(time.Second)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/org/r403/releases/latest":
 			w.Header().Set("X-RateLimit-Remaining", "0")
@@ -220,6 +222,7 @@ func TestGitHub_RateLimitAndPublished(t *testing.T) {
 	defer srv.Close()
 
 	res := NewResolver()
+	res.HTTP = srv.Client()
 	regs := []Registry{{Key: "gh-pub", Ecosystem: "github", URL: srv.URL, RateLimitPerMinute: 6000}}
 	ctx := context.Background()
 
@@ -255,7 +258,7 @@ func TestIsGitSHA(t *testing.T) {
 }
 
 func TestGitHub_SecondaryRateLimitPeelErrorAndTagHelpers(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/org/secondary/releases/latest":
 			// Secondary/abuse limit: 403 with Retry-After while X-RateLimit-Remaining is non-zero.
@@ -274,6 +277,7 @@ func TestGitHub_SecondaryRateLimitPeelErrorAndTagHelpers(t *testing.T) {
 	defer srv.Close()
 
 	res := NewResolver()
+	res.HTTP = srv.Client()
 	regs := []Registry{{Key: "gh-sec", Ecosystem: "github", URL: srv.URL, RateLimitPerMinute: 6000}}
 	ctx := context.Background()
 

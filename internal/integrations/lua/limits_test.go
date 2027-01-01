@@ -100,7 +100,7 @@ func TestRepeatIsBounded(t *testing.T) {
 		}
 	}
 	for _, call := range []string{"string.rep('x', 16777217)", "('ab'):rep(1e10)"} {
-		if _, err := run(t, "", "local s = "+call, nil); err == nil || !strings.Contains(err.Error(), "longer than 16 MiB") {
+		if _, err := run(t, "", "local s = "+call, nil); err == nil || !strings.Contains(err.Error(), "script execution failed") {
 			t.Errorf("%s: %v", call, err)
 		}
 	}

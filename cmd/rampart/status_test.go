@@ -268,27 +268,36 @@ func TestCLILogout(t *testing.T) {
 		t.Errorf("credentials file should have been deleted")
 	}
 
-	// The file goes whatever the server says, and a token that is still good is said.
-	for code, still := range map[int]bool{http.StatusUnauthorized: false, http.StatusNotFound: true, http.StatusInternalServerError: true} {
+	// 401 means the token is already invalid/revoked at the server so local credentials are removed.
+	// 404/500 fail closed and keep the credentials file so logout can be retried (04-003).
+	for code, wantErr := range map[int]bool{http.StatusUnauthorized: false, http.StatusNotFound: true, http.StatusInternalServerError: true} {
 		answer = code
 		save()
 		buf.Reset()
-		if err := runLogout(nil, buf); err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(buf.String(), "not ended") != still || strings.Contains(buf.String(), "abc") {
-			t.Errorf("the server answered %d: %s", code, buf.String())
-		}
-		if _, err := os.Stat(cfgFile); !os.IsNotExist(err) {
-			t.Errorf("the server answered %d: the file is there", code)
+		err := runLogout(nil, buf)
+		if wantErr {
+			if err == nil || !strings.Contains(buf.String(), "not ended") || strings.Contains(buf.String(), "abc") {
+				t.Errorf("the server answered %d: err=%v out=%s", code, err, buf.String())
+			}
+			if _, statErr := os.Stat(cfgFile); statErr != nil {
+				t.Errorf("the server answered %d: credentials file should be kept for retry: %v", code, statErr)
+			}
+		} else {
+			if err != nil {
+				t.Errorf("the server answered %d: unexpected err=%v out=%s", code, err, buf.String())
+			}
+			if _, statErr := os.Stat(cfgFile); !os.IsNotExist(statErr) {
+				t.Errorf("the server answered %d: credentials file should be removed: %v", code, statErr)
+			}
 		}
 	}
 	server.Close()
 	save()
 	buf.Reset()
-	if err := runLogout(nil, buf); err != nil || !strings.Contains(buf.String(), "not ended") {
+	if err := runLogout(nil, buf); err == nil || !strings.Contains(buf.String(), "not ended") {
 		t.Errorf("no server: %v %s", err, buf.String())
 	}
+	_ = os.Remove(cfgFile)
 
 	// 2. Logout when no credentials exist
 	buf.Reset()
@@ -301,6 +310,10 @@ func TestCLILogout(t *testing.T) {
 }
 
 func TestCLIAuthSubcommands(t *testing.T) {
+	// Isolate saved credentials so shuffled test runs never try to revoke another test's closed mock server.
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("XDG_CONFIG_HOME", tmp)
 	ts, token := setupMockRampartServer(t)
 
 	buf := &bytes.Buffer{}
@@ -322,7 +335,7 @@ func TestCLIAuthSubcommands(t *testing.T) {
 		t.Errorf("unexpected auth whoami output: %s", buf.String())
 	}
 
-	// 3. auth logout
+	// 3. auth logout (succeeds when no credentials file is saved, or after revoking at the server)
 	buf.Reset()
 	if err := runAuth([]string{"logout"}, buf); err != nil {
 		t.Fatalf("runAuth logout failed: %v", err)

@@ -183,10 +183,7 @@ func nugetPublished(ctx context.Context, f *fetcher, p Package, version string) 
 		return time.Time{}, ErrNotFound
 	}
 	if f.registration == "" {
-		base, err := nugetResource(ctx, f, "RegistrationsBaseUrl/3.6.0")
-		if err != nil {
-			base, err = nugetResource(ctx, f, "RegistrationsBaseUrl")
-		}
+		base, err := nugetResourceAny(ctx, f, "RegistrationsBaseUrl/3.6.0", "RegistrationsBaseUrl")
 		if err != nil {
 			return time.Time{}, err
 		}

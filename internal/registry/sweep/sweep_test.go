@@ -320,7 +320,7 @@ func TestSweep_GitHubSHAResolutionAndRateLimitShortCircuit(t *testing.T) {
 				_, _ = io.WriteString(w, `{"object":{"type":"commit","sha":"11bd71901bb5b14a51823b1670d0081c744f12a0"}}`)
 			case "/repos/actions/checkout/tags":
 				_, _ = io.WriteString(w, `[{"name":"v4.1.0","commit":{"sha":"a81bbbf8298c0fa03ea29cdc473d45769f953675"}}]`)
-			case "/repos/actions/checkout/compare/a81bbbf...v4.2.2":
+			case "/repos/actions/checkout/compare/a81bbbf...11bd71901bb5b14a51823b1670d0081c744f12a0":
 				_, _ = io.WriteString(w, `{"status":"ahead","ahead_by":12,"behind_by":0,"base_commit":{"commit":{"committer":{"date":"2024-06-01T10:00:00Z"}}}}`)
 			default:
 				http.NotFound(w, r)

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import { acceptance, app, finding, findingGroup, heldClose, mockFetch, renderApp } from '@/test/helpers';
+import { acceptance, app, finding, findingGroup, heldClose, mockFetch, renderApp, run } from '@/test/helpers';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -223,7 +223,7 @@ describe('the workflow page', () => {
 describe('held mass-closes on workflow page', () => {
   it('switches to held closes tab and displays held closes with confirm and discard buttons for maintainers', async () => {
     const hc = heldClose(1, { id: 'hc-1', finding_ids: ['f-1', 'f-2', 'f-3'] });
-    const calls = mockFetch({ loggedIn: true, role: 'maintainer', heldCloses: [hc], findings: [finding(1), finding(2)] });
+    const calls = mockFetch({ loggedIn: true, role: 'maintainer', heldCloses: [hc], runs: [[run(1, { id: 'run-1-00000000', application_id: 'app-1' })]], findings: [finding(1), finding(2)] });
     renderApp('/workflow');
 
     // Switch to Held Closes tab
@@ -238,7 +238,7 @@ describe('held mass-closes on workflow page', () => {
 
     // Drawer shows details and confirm/discard buttons
     const detail = await screen.findByRole('complementary', { name: 'Held close details' });
-    expect(within(detail).getByRole('button', { name: 'Close the findings' })).toBeInTheDocument();
+    expect(await within(detail).findByRole('button', { name: 'Close the findings' })).toBeInTheDocument();
     expect(within(detail).getByRole('button', { name: 'Keep them open' })).toBeInTheDocument();
 
     // Named as people know them; one that cannot be read keeps its id
@@ -252,7 +252,7 @@ describe('held mass-closes on workflow page', () => {
 
   it('a viewer sees the held closes but cannot confirm or discard', async () => {
     const hc = heldClose(2, { id: 'hc-2' });
-    mockFetch({ loggedIn: true, role: 'viewer', heldCloses: [hc] });
+    mockFetch({ loggedIn: true, role: 'viewer', heldCloses: [hc], runs: [[run(2, { id: 'run-2-00000000', application_id: 'app-2' })]] });
     renderApp('/workflow?tab=held_closes&sel=hc-2');
 
     await screen.findByRole('grid', { name: 'Held closes' });

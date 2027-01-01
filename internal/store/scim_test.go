@@ -51,7 +51,7 @@ func newSCIMEnv(t *testing.T) *scimEnv {
 		t.Fatal(err)
 	}
 	issuer := http.NewServeMux()
-	is := httptest.NewServer(issuer)
+	is := httptest.NewTLSServer(issuer)
 	t.Cleanup(is.Close)
 	e.issuer = is.URL
 	answer := func(v func() any) http.HandlerFunc {
@@ -76,7 +76,7 @@ func newSCIMEnv(t *testing.T) *scimEnv {
 	e.provider(&e.h.tenant, e.idp, scimToken, nil)
 	mux := http.NewServeMux()
 	open := func(_ uuid.UUID, _ string, sealed []byte) ([]byte, error) { return sealed, nil } // sealing has tests of its own
-	auth.NewHandlers(auth.HandlerDeps{Sessions: e.sm, Identity: e.h.store, Tenants: e.h.store, IdPs: e.h.store, SCIM: e.h.store, OpenIdPSecrets: open, Policy: auth.RolePolicy{}}).RegisterRoutes(mux)
+	auth.NewHandlers(auth.HandlerDeps{Sessions: e.sm, Identity: e.h.store, Tenants: e.h.store, IdPs: e.h.store, SCIM: e.h.store, OpenIdPSecrets: open, IdPHTTPClient: is.Client(), Policy: auth.RolePolicy{}}).RegisterRoutes(mux)
 	scim.New(scim.Deps{Store: e.h.store, Tenants: e.h.store, IdPs: e.h.store, Audit: e.h.store, OpenIdPSecrets: open, PublicURL: "https://rampart.test"}).RegisterRoutes(mux)
 	e.web = httptest.NewServer(mux)
 	t.Cleanup(e.web.Close)

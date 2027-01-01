@@ -529,6 +529,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 
 	case "scansource":
 		var spec struct {
+			ApplicationRef  domain.ApplicationRef   `json:"applicationRef"`
 			ScannerFamily   string                  `json:"scannerFamily"`
 			Type            string                  `json:"type"`
 			Categories      []string                `json:"categories"`
@@ -582,13 +583,22 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			src := &domain.ScanSource{
 				TenantID:        tenant.ID,
 				Name:            header.Metadata.Name,
+				ApplicationRef:  spec.ApplicationRef,
 				ScannerFamily:   spec.ScannerFamily,
 				Type:            spec.Type,
 				Categories:      cats,
 				IngestionPolicy: spec.IngestionPolicy,
+				Auth:            spec.Auth,
 			}
-			if err := src.Validate(); err != nil {
-				return "", fmt.Errorf("apply: invalid ScanSource: %w", err)
+			for _, cat := range src.Categories {
+				if cat != "all" && !domain.FindingCategory(cat).IsValid() {
+					return "", fmt.Errorf("apply: invalid ScanSource category %q", cat)
+				}
+			}
+			if src.ApplicationRef.Name != "" || src.ApplicationRef.Selector != nil || src.ApplicationRef.Repository != "" {
+				if err := src.ApplicationRef.Validate(); err != nil {
+					return "", fmt.Errorf("apply: invalid ScanSource: %w", err)
+				}
 			}
 			id, err = a.store.SaveScanSourceRecord(ctx, src)
 		} else {
