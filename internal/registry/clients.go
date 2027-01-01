@@ -197,20 +197,27 @@ func nugetResourceAny(ctx context.Context, f *fetcher, kinds ...string) (string,
 	if err := f.json(ctx, f.base(), &idx); err != nil {
 		return "", err
 	}
+	var lastErr error
 	for _, kind := range kinds {
 		for _, r := range idx.Resources {
-			if r.Type == kind {
-				raw := strings.TrimRight(r.ID, "/")
-				pu, perr := url.Parse(raw)
-				if perr != nil || (pu.Scheme != "https" && pu.Scheme != "http") || pu.Host == "" {
-					return "", errors.New("the NuGet service index returned an invalid " + kind + " URL")
-				}
-				if (f.reg.Username != "" || f.reg.Token != "") && pu.Scheme != "https" {
-					return "", errors.New("the NuGet service index returned a non-HTTPS " + kind + " URL for an authenticated registry")
-				}
-				return raw, nil
+			if r.Type != kind {
+				continue
 			}
+			raw := strings.TrimRight(r.ID, "/")
+			pu, perr := url.Parse(raw)
+			if perr != nil || (pu.Scheme != "https" && pu.Scheme != "http") || pu.Host == "" {
+				lastErr = errors.New("the NuGet service index returned an invalid " + kind + " URL")
+				continue
+			}
+			if (f.reg.Username != "" || f.reg.Token != "") && pu.Scheme != "https" {
+				lastErr = errors.New("the NuGet service index returned a non-HTTPS " + kind + " URL for an authenticated registry")
+				continue
+			}
+			return raw, nil
 		}
+	}
+	if lastErr != nil {
+		return "", lastErr
 	}
 	return "", errors.New("the NuGet service index has none of: " + strings.Join(kinds, ", "))
 }

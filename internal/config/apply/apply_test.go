@@ -2,6 +2,7 @@ package apply_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +92,9 @@ func TestApplyScanSource_WithTrustRules(t *testing.T) {
 	applier := apply.NewApplier(store)
 
 	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Tenant","metadata":{"name":"acme"},"spec":{"namespaces":["acme"]}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Application","metadata":{"name":"checkout-service","namespace":"acme"},"spec":{"name":"Checkout"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	tn, _ := store.GetTenantBySlug(ctx, "acme")
@@ -394,6 +398,9 @@ func TestApplyScanSource_RefusesAPolicyThatWouldDoNothing(t *testing.T) {
 	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Tenant","metadata":{"name":"acme"},"spec":{"namespaces":["acme"]}}`)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Application","metadata":{"name":"checkout-service","namespace":"acme"},"spec":{"name":"Checkout"}}`)); err != nil {
+		t.Fatal(err)
+	}
 	tn, _ := store.GetTenantBySlug(ctx, "acme")
 	src := func(policy string) []byte {
 		return []byte(`{"kind":"ScanSource","metadata":{"name":"ci","namespace":"acme"},"spec":{"ingestionPolicy":` + policy + `}}`)
@@ -437,6 +444,9 @@ func TestApplyScanSource_TrackedRefs(t *testing.T) {
 	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Tenant","metadata":{"name":"acme"},"spec":{"namespaces":["acme"]}}`)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Application","metadata":{"name":"checkout-service","namespace":"acme"},"spec":{"name":"Checkout"}}`)); err != nil {
+		t.Fatal(err)
+	}
 	tn, _ := store.GetTenantBySlug(ctx, "acme")
 	src := func(spec string) []byte {
 		return []byte(`{"kind":"ScanSource","metadata":{"name":"ci","namespace":"acme"},"spec":` + spec + `}`)
@@ -467,5 +477,56 @@ func TestApplyScanSource_TrackedRefs(t *testing.T) {
 		if _, err := applier.ApplyDocument(ctx, src(`{"scannerFamily":"semgrep","trackedRefs":`+refs+`}`)); err == nil || !strings.Contains(err.Error(), "trackedRefs") {
 			t.Errorf("%s: must be refused, naming trackedRefs: %v", name, err)
 		}
+	}
+}
+
+type recordingScanSourceStore struct {
+	*apply.MemoryConfigStore
+	saved *domain.ScanSource
+}
+
+func (r *recordingScanSourceStore) SaveScanSourceRecord(ctx context.Context, src *domain.ScanSource) (uuid.UUID, error) {
+	cp := *src
+	r.saved = &cp
+	return r.MemoryConfigStore.SaveScanSourceRecord(ctx, src)
+}
+
+func TestApplyScanSource_ApplicationRefResolution(t *testing.T) {
+	ctx := context.Background()
+	base := apply.NewMemoryConfigStore()
+	rec := &recordingScanSourceStore{MemoryConfigStore: base}
+	applier := apply.NewApplier(rec)
+
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Tenant","metadata":{"name":"acme"},"spec":{"namespaces":["acme"]}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Application","metadata":{"name":"checkout","namespace":"acme"},"spec":{"name":"Checkout","type":"repo","repository":"https://github.com/acme/shared","branch":"main"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"Application","metadata":{"name":"billing","namespace":"acme"},"spec":{"name":"Billing","type":"repo","repository":"https://github.com/acme/shared","branch":"main"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	tn, _ := base.GetTenantBySlug(ctx, "acme")
+	wantApp, err := base.FindApplicationByRef(ctx, tn.ID, domain.ApplicationRef{Name: "checkout"})
+	if err != nil || wantApp == nil {
+		t.Fatalf("find checkout: %v %v", wantApp, err)
+	}
+
+	// Reference-only ScanSource (no type, no categories) must validate, resolve, and persist ApplicationID.
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"ScanSource","metadata":{"name":"ref-only","namespace":"acme"},"spec":{"applicationRef":{"name":"checkout"}}}`)); err != nil {
+		t.Fatalf("ref-only apply failed: %v", err)
+	}
+	if rec.saved == nil || rec.saved.ApplicationID != wantApp.ID {
+		t.Fatalf("expected ApplicationID=%s, got %+v", wantApp.ID, rec.saved)
+	}
+
+	// Missing applicationRef must be rejected.
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"ScanSource","metadata":{"name":"missing-ref","namespace":"acme"},"spec":{"applicationRef":{"name":"does-not-exist"}}}`)); err == nil {
+		t.Fatal("expected error for missing applicationRef")
+	}
+
+	// Ambiguous applicationRef must be rejected.
+	if _, err := applier.ApplyDocument(ctx, []byte(`{"kind":"ScanSource","metadata":{"name":"ambig-ref","namespace":"acme"},"spec":{"applicationRef":{"repository":"https://github.com/acme/shared"}}}`)); !errors.Is(err, domain.ErrAmbiguousApplicationRef) {
+		t.Fatalf("expected ErrAmbiguousApplicationRef error, got %v", err)
 	}
 }

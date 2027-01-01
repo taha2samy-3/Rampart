@@ -715,7 +715,11 @@ func runApply(args []string) error {
 	}
 
 	for _, resultMsg := range results {
-		fmt.Printf("Applied configuration successfully: %s\n", resultMsg)
+		if *dryRun {
+			fmt.Printf("Dry run valid (nothing written): %s\n", resultMsg)
+		} else {
+			fmt.Printf("Applied configuration successfully: %s\n", resultMsg)
+		}
 	}
 	return nil
 }

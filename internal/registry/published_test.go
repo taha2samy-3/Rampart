@@ -30,14 +30,16 @@ func TestPublished_ReadsTheRealAnswers(t *testing.T) {
 		{"cargo", Package{Ecosystem: "cargo", Namespace: "", Name: "serde"}, map[string]route{"/api/v1/crates/serde/1.0.190": {body: fixture(t, "published-cargo-serde.json")}}, false, "1.0.190", "2023-10-26T03:05:46.070043Z"},
 		{"gem", Package{Ecosystem: "rubygems", Namespace: "", Name: "rails"}, map[string]route{"/api/v2/rubygems/rails/versions/7.0.4.json": {body: fixture(t, "published-gem-rails.json")}}, false, "7.0.4", "2022-09-09T18:42:56.698Z"},
 		{"gem built for a platform", Package{Ecosystem: "rubygems", Namespace: "", Name: "rails"}, map[string]route{"/api/v2/rubygems/rails/versions/7.0.4.json": {body: fixture(t, "published-gem-rails.json")}}, false, "7.0.4-x86_64-linux", "2022-09-09T18:42:56.698Z"},
-		{"nuget through its service index", Package{Ecosystem: "nuget", Namespace: "", Name: "Newtonsoft.Json"}, map[string]route{"/reg/newtonsoft.json/12.0.3.json": {body: fixture(t, "published-nuget-newtonsoft.json")}}, true, "12.0.3", "2019-11-09T01:27:30.723Z"},
-		{"nuget with build metadata", Package{Ecosystem: "nuget", Namespace: "", Name: "Newtonsoft.Json"}, map[string]route{"/reg/newtonsoft.json/12.0.3.json": {body: fixture(t, "published-nuget-newtonsoft.json")}}, true, "12.0.3+7c3d7f8", "2019-11-09T01:27:30.723Z"},
+		{"nuget through its service index", Package{Ecosystem: "nuget", Namespace: "", Name: "Newtonsoft.Json"}, map[string]route{"/reg-gz/newtonsoft.json/12.0.3.json": {body: fixture(t, "published-nuget-newtonsoft.json")}}, true, "12.0.3", "2019-11-09T01:27:30.723Z"},
+		{"nuget with build metadata", Package{Ecosystem: "nuget", Namespace: "", Name: "Newtonsoft.Json"}, map[string]route{"/reg-gz/newtonsoft.json/12.0.3.json": {body: fixture(t, "published-nuget-newtonsoft.json")}}, true, "12.0.3+7c3d7f8", "2019-11-09T01:27:30.723Z"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake(t, tc.routes)
 			reg := fast(Registry{Key: "cluster/r", Ecosystem: tc.pkg.Ecosystem, URL: f.URL})
 			if tc.index {
-				f.routes["/v3/index.json"] = route{body: strings.ReplaceAll(fixture(t, "published-nuget-index.json"), "https://api.nuget.org/v3/registration5-semver1/", f.URL+"/reg/")}
+				body := strings.ReplaceAll(fixture(t, "published-nuget-index.json"), "https://api.nuget.org/v3/registration5-gz-semver2/", f.URL+"/reg-gz/")
+				body = strings.ReplaceAll(body, "https://api.nuget.org/v3/registration5-semver1/", f.URL+"/reg/")
+				f.routes["/v3/index.json"] = route{body: body}
 				reg.URL += "/v3/index.json"
 			}
 			got, err := NewResolver().Published(context.Background(), http.DefaultClient, []Registry{reg}, tc.pkg, []string{tc.version, "0.0.0-none"})
@@ -48,8 +50,38 @@ func TestPublished_ReadsTheRealAnswers(t *testing.T) {
 			if len(got) != 1 || !got[tc.version].Equal(want) {
 				t.Errorf("got %v, want only %s at %s; asked %v", got, tc.version, tc.want, f.asked())
 			}
+			if tc.index && !slices.ContainsFunc(f.asked(), func(p string) bool { return strings.HasPrefix(p, "GET /reg-gz/") }) {
+				t.Errorf("expected 3.6.0 registration endpoint to be preferred; asked %v", f.asked())
+			}
 		})
 	}
+	t.Run("nuget legacy fallback when 3.6.0 absent", func(t *testing.T) {
+		f := newFake(t, map[string]route{"/reg/newtonsoft.json/12.0.3.json": {body: fixture(t, "published-nuget-newtonsoft.json")}})
+		f.routes["/v3/index.json"] = route{body: `{"resources":[{"@id":"` + f.URL + `/reg/","@type":"RegistrationsBaseUrl"}]}`}
+		reg := fast(Registry{Key: "cluster/r", Ecosystem: "nuget", URL: f.URL + "/v3/index.json"})
+		got, err := NewResolver().Published(context.Background(), http.DefaultClient, []Registry{reg}, Package{Ecosystem: "nuget", Name: "Newtonsoft.Json"}, []string{"12.0.3"})
+		if err != nil || len(got) != 1 {
+			t.Fatalf("legacy fallback failed: %v %v; asked %v", got, err, f.asked())
+		}
+	})
+	t.Run("nuget authenticated feed skips HTTP 3.6.0 and uses HTTPS legacy", func(t *testing.T) {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v3/index.json":
+				_, _ = w.Write([]byte(`{"resources":[{"@id":"http://insecure.example/reg-gz/","@type":"RegistrationsBaseUrl/3.6.0"},{"@id":"https://` + r.Host + `/reg/","@type":"RegistrationsBaseUrl"}]}`))
+			case "/reg/newtonsoft.json/12.0.3.json":
+				_, _ = w.Write([]byte(fixture(t, "published-nuget-newtonsoft.json")))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+		reg := fast(Registry{Key: "auth", Ecosystem: "nuget", URL: srv.URL + "/v3/index.json", Token: "secret-tok"})
+		got, err := NewResolver().Published(context.Background(), srv.Client(), []Registry{reg}, Package{Ecosystem: "nuget", Name: "Newtonsoft.Json"}, []string{"12.0.3"})
+		if err != nil || len(got) != 1 {
+			t.Fatalf("authenticated HTTPS fallback failed: %v %v", got, err)
+		}
+	})
 }
 
 func TestPublished_WhatIsNotKnownIsLeftOut(t *testing.T) {
@@ -131,6 +163,10 @@ func TestPublished_AsksTheNextRegistryForWhatIsMissing(t *testing.T) {
 
 	var internalAuth []string
 	internalSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.EscapedPath() != "/@acme%2Fcore" {
+			http.NotFound(w, r)
+			return
+		}
 		internalAuth = append(internalAuth, r.Header.Get("Authorization"))
 		_, _ = w.Write([]byte(at(`"1.0.0":"2023-01-01T00:00:00Z"`)))
 	}))

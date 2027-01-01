@@ -574,8 +574,26 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			rules = append(rules, fed.TrustRule())
 		}
 
+		hasRef := spec.ApplicationRef.Name != "" ||
+			spec.ApplicationRef.Repository != "" ||
+			(spec.ApplicationRef.Selector != nil && len(spec.ApplicationRef.Selector.MatchLabels) > 0)
+		var appID uuid.UUID
+		if hasRef {
+			if err := spec.ApplicationRef.Validate(); err != nil {
+				return "", fmt.Errorf("apply: invalid ScanSource: %w", err)
+			}
+			app, err := a.store.FindApplicationByRef(ctx, tenant.ID, spec.ApplicationRef)
+			if err != nil {
+				return "", fmt.Errorf("apply: resolving ScanSource applicationRef: %w", err)
+			}
+			if app == nil {
+				return "", fmt.Errorf("apply: no matching application found for applicationRef in tenant %q", tenant.Slug)
+			}
+			appID = app.ID
+		}
+
 		var id uuid.UUID
-		if len(spec.Categories) > 0 || strings.TrimSpace(spec.Type) != "" {
+		if len(spec.Categories) > 0 || strings.TrimSpace(spec.Type) != "" || hasRef {
 			cats := spec.Categories
 			if len(cats) == 0 {
 				cats = []string{"all"}
@@ -583,6 +601,7 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			src := &domain.ScanSource{
 				TenantID:        tenant.ID,
 				Name:            header.Metadata.Name,
+				ApplicationID:   appID,
 				ApplicationRef:  spec.ApplicationRef,
 				ScannerFamily:   spec.ScannerFamily,
 				Type:            spec.Type,
@@ -593,11 +612,6 @@ func (a *Applier) ApplyDocument(ctx context.Context, raw []byte) (string, error)
 			for _, cat := range src.Categories {
 				if cat != "all" && !domain.FindingCategory(cat).IsValid() {
 					return "", fmt.Errorf("apply: invalid ScanSource category %q", cat)
-				}
-			}
-			if src.ApplicationRef.Name != "" || src.ApplicationRef.Selector != nil || src.ApplicationRef.Repository != "" {
-				if err := src.ApplicationRef.Validate(); err != nil {
-					return "", fmt.Errorf("apply: invalid ScanSource: %w", err)
 				}
 			}
 			id, err = a.store.SaveScanSourceRecord(ctx, src)
@@ -1392,18 +1406,27 @@ func (m *MemoryConfigStore) FindApplicationByRef(ctx context.Context, tenantID u
 	// 2. By Repository
 	if strings.TrimSpace(ref.Repository) != "" {
 		targetRepo := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(ref.Repository)), ".git")
+		var match *domain.Application
 		for _, app := range m.applications {
 			if app.TenantID == tenantID {
 				appRepo := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(app.Repository)), ".git")
 				if appRepo != "" && appRepo == targetRepo {
-					return &app, nil
+					if match != nil {
+						return nil, fmt.Errorf("%w: repository %q", domain.ErrAmbiguousApplicationRef, ref.Repository)
+					}
+					cp := app
+					match = &cp
 				}
 			}
+		}
+		if match != nil {
+			return match, nil
 		}
 	}
 
 	// 3. By Selector (matchLabels)
 	if ref.Selector != nil && len(ref.Selector.MatchLabels) > 0 {
+		var match *domain.Application
 		for _, app := range m.applications {
 			if app.TenantID != tenantID {
 				continue
@@ -1430,8 +1453,15 @@ func (m *MemoryConfigStore) FindApplicationByRef(ctx context.Context, tenantID u
 				}
 			}
 			if matched {
-				return &app, nil
+				if match != nil {
+					return nil, fmt.Errorf("%w: selector", domain.ErrAmbiguousApplicationRef)
+				}
+				cp := app
+				match = &cp
 			}
+		}
+		if match != nil {
+			return match, nil
 		}
 	}
 

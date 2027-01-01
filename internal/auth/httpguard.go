@@ -1,11 +1,11 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
-	"syscall"
 	"time"
 
 	"rampart/internal/domain"
@@ -16,28 +16,48 @@ import (
 //
 // Always-blocked destinations (loopback unless allowLoopback, link-local, cloud metadata,
 // multicast, unspecified) are refused at connect time, after DNS resolution. Private RFC 1918
-// and CGNAT ranges are refused unless explicitly permitted by allowlist.
+// and CGNAT ranges are refused unless explicitly permitted by allowlist (by CIDR or hostname).
 func NewIdPHTTPClient(timeout time.Duration, allowlist *domain.PlatformSSRFAllowlist, allowLoopback bool) *http.Client {
 	dialer := &net.Dialer{
 		Timeout:   timeout,
 		KeepAlive: 30 * time.Second,
-		Control: func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
-			}
-			ip := net.ParseIP(host)
-			if ip == nil {
-				return fmt.Errorf("idp: cannot read destination address %q", address)
-			}
-			if domain.IsBlockedIPWithAllowlistAndHost(ip, "", allowlist, allowLoopback) {
-				return fmt.Errorf("idp: %w: %s", domain.ErrSSRFBlocked, ip)
-			}
-			return nil
-		},
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DialContext = dialer.DialContext
+	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		var ips []net.IP
+		if ip := net.ParseIP(host); ip != nil {
+			ips = []net.IP{ip}
+		} else {
+			addrs, lerr := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if lerr != nil {
+				return nil, lerr
+			}
+			for _, a := range addrs {
+				ips = append(ips, a.IP)
+			}
+		}
+		if len(ips) == 0 {
+			return nil, fmt.Errorf("idp: no addresses resolved for %q", host)
+		}
+		for _, ip := range ips {
+			if domain.IsBlockedIPWithAllowlistAndHost(ip, host, allowlist, allowLoopback) {
+				return nil, fmt.Errorf("idp: %w: %s", domain.ErrSSRFBlocked, ip)
+			}
+		}
+		var lastErr error
+		for _, ip := range ips {
+			conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			if derr == nil {
+				return conn, nil
+			}
+			lastErr = derr
+		}
+		return nil, lastErr
+	}
 	return &http.Client{Timeout: timeout, Transport: tr, CheckRedirect: idpRedirectPolicy}
 }
 
