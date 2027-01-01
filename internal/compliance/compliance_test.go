@@ -359,3 +359,42 @@ func TestSLSABuildTrack(t *testing.T) {
 		}
 	}
 }
+
+func TestControlQueries_MultiFamilyPairing(t *testing.T) {
+	c := Control{
+		ID:   "MULTI-1",
+		Name: "Cluster checks",
+		Rules: []RuleMatch{
+			{ScannerFamily: "kube-bench", RuleID: "1.1.1"},
+			{ScannerFamily: "checkov", RuleID: "CKV_K8S_1"},
+			{ScannerFamily: "kube-bench", RuleID: "1.1.2"},
+		},
+	}
+	fqs, exact := c.Queries()
+	if !exact || len(fqs) != 2 {
+		t.Fatalf("expected 2 exact family queries, got exact=%v fqs=%+v", exact, fqs)
+	}
+	if fqs[0].Scanner != "kube-bench" || fqs[0].Query != "scanner:kube-bench rule:1.1.1,1.1.2 state:open,under_investigation,affected" {
+		t.Errorf("family 0 mismatch: %+v", fqs[0])
+	}
+	if fqs[1].Scanner != "checkov" || fqs[1].Query != "scanner:checkov rule:CKV_K8S_1 state:open,under_investigation,affected" {
+		t.Errorf("family 1 mismatch: %+v", fqs[1])
+	}
+	q, qExact := c.Query()
+	if qExact || q != fqs[0].Query {
+		t.Errorf("legacy Query() mismatch: q=%q exact=%v", q, qExact)
+	}
+
+	// Wildcard rules mark exact=false while still returning exact representable pairs.
+	c.Rules = append(c.Rules, RuleMatch{ScannerFamily: "trivy", RuleID: "AVD-*"})
+	fqs, exact = c.Queries()
+	if exact || len(fqs) != 2 {
+		t.Errorf("wildcard rule must set exact=false and keep 2 representable families: exact=%v fqs=%+v", exact, fqs)
+	}
+
+	// Mixed rule + CWE controls stay non-rule-only.
+	c.CWEs = []int{89}
+	if fqs, _ := c.Queries(); len(fqs) != 0 {
+		t.Errorf("expected nil queries for mixed control, got %+v", fqs)
+	}
+}

@@ -198,7 +198,13 @@ function ControlRow({ c, historical, onAttest }: { c: ControlStatus; historical?
               {worst && <BandShape band={worst} />}
               {c.open}: {openText(c.bands, t)}
             </span>
-            {!historical && c.query && (
+            {!historical && c.queries && c.queries.length > 1 ? (
+              c.queries.map((fq) => (
+                <Link key={fq.scanner} to="/findings" search={{ q: fq.query }} className="block text-14" title={c.query_exact === false ? t('compliance.partialLinkHelp') : undefined}>
+                  {t('compliance.seeScannerFindings', { scanner: fq.scanner })}
+                </Link>
+              ))
+            ) : !historical && c.query && (
               <Link to="/findings" search={{ q: c.query }} className="block text-14" title={c.query_exact === false ? t('compliance.partialLinkHelp') : undefined}>
                 {c.query_exact === false ? t('compliance.partialLink') : t('compliance.seeFindings')}
               </Link>

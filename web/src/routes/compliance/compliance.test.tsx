@@ -83,6 +83,16 @@ describe('compliance', () => {
         { id: 'SC-3', name: 'A threat model is reviewed for each release', status: 'not_assessed', manual: true, open: 0, bands: bands(0, 0, 0, 0),
           reason: 'A person attests this control, and nobody has yet.' },
         { ...ctl('SC-5', 'No injection or secrets', 'open', bands(0, 1, 0, 0)), query_exact: false, reason: '1 open finding breaks it.' },
+        {
+          ...ctl('SC-6', 'Cluster checks', 'open', bands(0, 2, 0, 0)),
+          query: 'scanner:kube-bench rule:1.1.1 state:open,under_investigation,affected',
+          query_exact: true,
+          queries: [
+            { scanner: 'kube-bench', query: 'scanner:kube-bench rule:1.1.1 state:open,under_investigation,affected' },
+            { scanner: 'checkov', query: 'scanner:checkov rule:CKV_K8S_1 state:open,under_investigation,affected' },
+          ],
+          reason: '2 open findings break it.',
+        },
       ] } },
     });
     renderApp('/compliance');
@@ -90,10 +100,12 @@ describe('compliance', () => {
     expect(screen.getByRole('combobox', { name: 'Framework' })).toHaveTextContent('ACME secure coding 2026.1 (your own)');
     expect(screen.getByText('Not applied')).toBeInTheDocument();
     expect(screen.getByText(/unknown category "sasst"/)).toBeInTheDocument();
-    const [, sc1, sc3, sc5] = within(table).getAllByRole('row');
+    const [, sc1, sc3, sc5, sc6] = within(table).getAllByRole('row');
     expect(within(sc1!).getByText(/2 findings are risk-accepted/)).toBeInTheDocument();
     expect(within(sc1!).getByRole('link', { name: '2 accepted exceptions' }).getAttribute('href')).toContain('state%3Arisk_accepted');
     expect(within(sc5!).getByRole('link', { name: 'See part of the findings' })).toBeInTheDocument();
+    expect(within(sc6!).getByRole('link', { name: 'See kube-bench findings' }).getAttribute('href')).toContain('scanner%3Akube-bench');
+    expect(within(sc6!).getByRole('link', { name: 'See checkov findings' }).getAttribute('href')).toContain('scanner%3Acheckov');
     expect(screen.getByRole('combobox', { name: 'As of' })).toBeInTheDocument();
     expect(await axe(table)).toHaveNoViolations();
 

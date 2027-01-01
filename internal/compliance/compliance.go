@@ -258,6 +258,49 @@ func (c Control) Assessed(scanned, families map[string]bool) bool {
 	return false
 }
 
+// FamilyQuery is a findings filter scoped to one scanner family and its exact rules.
+type FamilyQuery struct {
+	Scanner string `json:"scanner"`
+	Query   string `json:"query"`
+}
+
+func (c Control) ruleQueries() (families []FamilyQuery, exact bool) {
+	exact = c.MinSeverity == ""
+	var byFam [][]string
+	famIdx := map[string]int{}
+	var famOrder []string
+	for _, r := range c.Rules {
+		if strings.HasSuffix(r.RuleID, "*") || strings.Contains(r.RuleID, ",") {
+			exact = false
+			continue
+		}
+		idx, ok := famIdx[r.ScannerFamily]
+		if !ok {
+			idx = len(famOrder)
+			famIdx[r.ScannerFamily] = idx
+			famOrder = append(famOrder, r.ScannerFamily)
+			byFam = append(byFam, nil)
+		}
+		byFam[idx] = append(byFam[idx], r.RuleID)
+	}
+	for i, fam := range famOrder {
+		families = append(families, FamilyQuery{
+			Scanner: fam,
+			Query:   fmt.Sprintf("scanner:%s rule:%s state:open,under_investigation,affected", fam, strings.Join(byFam[i], ",")),
+		})
+	}
+	return families, exact && len(famOrder) > 0
+}
+
+// Queries returns one exact findings filter per scanner family for a rule-only control, preserving scanner/rule pairing
+// without combining unrelated families. It returns nil for non-rule controls or when no rule can be represented safely.
+func (c Control) Queries() ([]FamilyQuery, bool) {
+	if len(c.CWEs) > 0 || len(c.Categories) > 0 || len(c.Rules) == 0 {
+		return nil, false
+	}
+	return c.ruleQueries()
+}
+
 // Query is the findings filter that lists what bears on a control, in the grammar of docs/11, and whether it lists
 // all of it. The grammar has no "or" across fields, so a control matched by CWE and by category (or rule) gets the
 // filter of its CWEs, and exact is false: the screen then says the link shows part of the count, rather than
@@ -283,30 +326,14 @@ func (c Control) Query() (q string, exact bool) {
 	case len(c.Rules) > 0:
 		// Preserve scanner/rule pairing and omit wildcard or comma-containing rule IDs that the
 		// comma-delimited findings grammar cannot represent safely.
-		var byFam [][]string
-		famIdx := map[string]int{}
-		var famOrder []string
-		for _, r := range c.Rules {
-			if strings.HasSuffix(r.RuleID, "*") || strings.Contains(r.RuleID, ",") {
-				exact = false
-				continue
-			}
-			idx, ok := famIdx[r.ScannerFamily]
-			if !ok {
-				idx = len(famOrder)
-				famIdx[r.ScannerFamily] = idx
-				famOrder = append(famOrder, r.ScannerFamily)
-				byFam = append(byFam, nil)
-			}
-			byFam[idx] = append(byFam[idx], r.RuleID)
-		}
-		if len(famOrder) == 0 {
+		fams, rulesExact := c.ruleQueries()
+		if len(fams) == 0 {
 			return "", false
 		}
-		if len(famOrder) > 1 {
+		if !rulesExact || len(fams) > 1 {
 			exact = false
 		}
-		parts = append(parts, "scanner:"+famOrder[0], "rule:"+strings.Join(byFam[0], ","))
+		return fams[0].Query, exact
 	}
 	parts = append(parts, "state:open,under_investigation,affected")
 	return strings.Join(parts, " "), exact

@@ -10754,6 +10754,7 @@ export interface components {
             reason: string;
             status: string;
             total_apps: number;
+            queries?: components["schemas"]["FamilyQuery"][];
         };
         CorrelatedRef: {
             /** Format: uuid */
@@ -13328,6 +13329,10 @@ export interface components {
             assigned: boolean;
             name?: string;
             why?: string;
+        };
+        FamilyQuery: {
+            query: string;
+            scanner: string;
         };
     };
     responses: never;

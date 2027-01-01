@@ -1053,6 +1053,8 @@ export interface ControlStatus {
   query?: string;
   /** false: the link lists part of what is counted (a control matched two ways). */
   query_exact?: boolean;
+  /** Per-scanner exact drill-down filters for multi-family rule controls. */
+  queries?: { scanner: string; query: string }[];
   evidence?: string[]; needs?: string[];
   assessed_apps?: number; total_apps?: number;
   manual?: boolean; attestation?: Attestation;

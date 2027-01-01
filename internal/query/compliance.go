@@ -132,16 +132,17 @@ func (a *API) handleListTaxonomies(w http.ResponseWriter, r *http.Request) {
 
 // ControlStatus is one control's reading, with what it rests on and a sentence that says why.
 type ControlStatus struct {
-	ID          string         `json:"id"`
-	Name        string         `json:"name"`
-	Description string         `json:"description,omitempty"`
-	Status      string         `json:"status"` // open | clear | not_assessed
-	Reason      string         `json:"reason"` // the status in one sentence a reader can act on
-	Open        int            `json:"open"`
-	Bands       map[string]int `json:"bands"`
-	Accepted    int            `json:"accepted"` // risk-accepted findings: approved exceptions, not counted as open
-	Query       string         `json:"query,omitempty"`
-	QueryExact  bool           `json:"query_exact"`
+	ID          string                   `json:"id"`
+	Name        string                   `json:"name"`
+	Description string                   `json:"description,omitempty"`
+	Status      string                   `json:"status"` // open | clear | not_assessed
+	Reason      string                   `json:"reason"` // the status in one sentence a reader can act on
+	Open        int                      `json:"open"`
+	Bands       map[string]int           `json:"bands"`
+	Accepted    int                      `json:"accepted"` // risk-accepted findings: approved exceptions, not counted as open
+	Query       string                   `json:"query,omitempty"`
+	QueryExact  bool                     `json:"query_exact"`
+	Queries     []compliance.FamilyQuery `json:"queries,omitempty"`
 	// Overdue is how many of the open findings are past their SLA due date, and EarliestDue the soonest due date of them all:
 	// a control is out of compliance when one is overdue, and at risk while they are only open (docs/28 §13).
 	Overdue     int        `json:"overdue,omitempty"`
@@ -359,16 +360,25 @@ func readFramework(fw compliance.Framework, app *uuid.UUID, apps []uuid.UUID, fa
 			cs.Overdue, cs.EarliestDue, cs.noDeadline = d.Overdue, d.Earliest, d.NoDeadline
 		}
 		cs.Query, cs.QueryExact = c.Query()
-		if cs.Query != "" {
-			if app != nil {
-				cs.Query += " app:" + app.String()
-			} else if len(apps) > 0 && len(apps) <= 50 {
-				ids := make([]string, len(apps))
-				for i, id := range apps {
-					ids[i] = id.String()
-				}
-				cs.Query += " app:" + strings.Join(ids, ",")
+		appSuffix := ""
+		if app != nil {
+			appSuffix = " app:" + app.String()
+		} else if len(apps) > 0 && len(apps) <= 50 {
+			ids := make([]string, len(apps))
+			for i, id := range apps {
+				ids[i] = id.String()
 			}
+			appSuffix = " app:" + strings.Join(ids, ",")
+		}
+		if cs.Query != "" {
+			cs.Query += appSuffix
+		}
+		if fqs, fqsExact := c.Queries(); len(fqs) > 1 {
+			for i := range fqs {
+				fqs[i].Query += appSuffix
+			}
+			cs.Queries = fqs
+			cs.QueryExact = fqsExact
 		}
 		cs.Needs = c.EvidenceCategories()
 		for _, cat := range cs.Needs {
