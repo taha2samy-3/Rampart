@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -191,5 +192,93 @@ func TestGate_ARunWithUnreadableRecords(t *testing.T) {
 	st.results[run.ID] = []*domain.IngestRunResult{{FindingKey: "k", Title: "k", IsNew: true, Severity: "high"}}
 	if resp := gateAnswer(t, st, tenantID, "semgrep"); resp.Pass || len(resp.Blocking) != 1 {
 		t.Errorf("the finding that blocks is not named: %+v", resp)
+	}
+}
+
+// recovering is a store that cannot read something the first times it is asked.
+type recovering struct {
+	*keepingGate
+	runs, scopes, results int // failures that are left
+	asked                 int
+}
+
+func (s *recovering) fails(left *int) error {
+	s.asked++
+	if *left > 0 {
+		*left--
+		return errors.New("connection reset by 10.0.0.7")
+	}
+	return nil
+}
+
+func (s *recovering) ListRunsForGate(ctx context.Context, tenantID, source uuid.UUID, commit, digest string) ([]*domain.IngestRun, error) {
+	if err := s.fails(&s.runs); err != nil {
+		return nil, err
+	}
+	return s.keepingGate.ListRunsForGate(ctx, tenantID, source, commit, digest)
+}
+
+func (s *recovering) ListRunScopes(_ context.Context, _, _ uuid.UUID) ([]string, error) {
+	return []string{"trivy"}, s.fails(&s.scopes)
+}
+
+func (s *recovering) ListRunResults(ctx context.Context, tenantID, runID uuid.UUID) ([]*domain.IngestRunResult, error) {
+	if err := s.fails(&s.results); err != nil {
+		return nil, err
+	}
+	return s.keepingGate.ListRunResults(ctx, tenantID, runID)
+}
+
+// A pipeline that waits is not refused for one failed read: the gate looks again until the time is up, and answers with the newest run (D294).
+func TestGate_WaitsForWhatCouldNotBeRead(t *testing.T) {
+	const always = 1 << 20
+	for name, tc := range map[string]struct {
+		runs, scopes, results int
+		wait                  bool
+		timeout               int
+		want                  domain.GateOutcome
+		timedOut              bool
+	}{
+		"the runs, once":             {runs: 1, wait: true, timeout: 20, want: domain.GateBlocked},
+		"the scanners, once":         {scopes: 1, wait: true, timeout: 20, want: domain.GateBlocked},
+		"the results, once":          {results: 1, wait: true, timeout: 20, want: domain.GateBlocked},
+		"the scanners, never":        {scopes: always, wait: true, timeout: 1, want: domain.GateNotRead, timedOut: true},
+		"the scanners, not waiting":  {scopes: 1, want: domain.GateNotRead},
+		"the results, never":         {results: always, wait: true, timeout: 1, want: domain.GateNotRead, timedOut: true},
+		"everything, and no failure": {wait: true, timeout: 20, want: domain.GateBlocked},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tenantID, now := uuid.New(), time.Now()
+			older := &domain.IngestRun{ID: uuid.New(), TenantID: tenantID, Format: "trivy", Status: domain.RunCompleted, CreatedAt: now.Add(-time.Hour)}
+			newer := &domain.IngestRun{ID: uuid.New(), TenantID: tenantID, Format: "sarif", Status: domain.RunCompleted, CreatedAt: now}
+			kept := &keepingGate{gateResultsFail: gateResultsFail{mockGateStore: newMockGateStore()}}
+			kept.mockGateStore.runs = []*domain.IngestRun{older, newer}
+			kept.results[newer.ID] = []*domain.IngestRunResult{{FindingKey: "k", Title: "k", IsNew: true, Severity: "high"}}
+			st := &recovering{keepingGate: kept, runs: tc.runs, scopes: tc.scopes, results: tc.results}
+			authn := auth.NewAuthenticatorWithStore(st)
+			mux := http.NewServeMux()
+			query.NewAPIWithAuth(st, nil, authn).RegisterRoutes(mux)
+			body, _ := json.Marshal(map[string]any{"source": "default", "context": map[string]string{"commit": "c1"}, "expect": []string{"trivy"}, "failOn": "high", "wait": tc.wait, "timeoutSeconds": tc.timeout})
+			req := httptest.NewRequest("POST", "/api/v1/gate", bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+authn.DefaultAdminToken(tenantID))
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			var resp query.GateResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || rec.Code != http.StatusOK || resp.Pass {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			if len(kept.kept) != 1 || kept.kept[0].Outcome != tc.want {
+				t.Errorf("kept %+v", kept.kept)
+			}
+			if slices.Contains(resp.Reasons, "timeout") != tc.timedOut {
+				t.Errorf("%v", resp.Reasons)
+			}
+			for _, id := range resp.Runs {
+				if id == older.ID.String() {
+					t.Error("the older run answered for the newer one")
+				}
+			}
+		})
 	}
 }

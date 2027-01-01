@@ -97,6 +97,14 @@ func TestWarnings_TheMarkerComesWithItsMessage_OnPostgreSQL(t *testing.T) {
 	if due, note, err := h.store.WarnSLADueSoon(ctx, h.tenant, now, 24*time.Hour, with(same)); err == nil || len(due) != 0 || note != nil {
 		t.Fatalf("the message could not be written: %v %v %v", due, note, err)
 	}
+	for name, build := range map[string]func([]domain.DueSoon) *domain.Notification{
+		"nothing makes the message": nil,
+		"there is no message":       func([]domain.DueSoon) *domain.Notification { return nil },
+	} {
+		if due, note, err := h.store.WarnSLADueSoon(ctx, h.tenant, now, 24*time.Hour, build); err == nil || len(due) != 0 || note != nil {
+			t.Fatalf("%s: %v %v %v", name, due, note, err)
+		}
+	}
 	due, note, err := h.store.WarnSLADueSoon(ctx, h.tenant, now, 24*time.Hour, with(uuid.Nil))
 	if err != nil || len(due) != 1 || note == nil {
 		t.Fatalf("it is given the next time: %v %v %v", due, note, err)
@@ -121,6 +129,14 @@ func TestWarnings_TheMarkerComesWithItsMessage_OnPostgreSQL(t *testing.T) {
 	}
 	if list, notes, err := h.store.WarnExpiringAcceptances(ctx, h.tenant, now, ending(same)); err == nil || len(list)+len(notes) != 0 {
 		t.Fatalf("the message could not be written: %v %v %v", list, notes, err)
+	}
+	for name, build := range map[string]func(domain.ExpiringAcceptance) *domain.Notification{
+		"nothing makes the message": nil,
+		"there is no message":       func(domain.ExpiringAcceptance) *domain.Notification { return nil },
+	} {
+		if list, notes, err := h.store.WarnExpiringAcceptances(ctx, h.tenant, now, build); err == nil || len(list)+len(notes) != 0 {
+			t.Fatalf("%s: %v %v %v", name, list, notes, err)
+		}
 	}
 	if list, notes, err := h.store.WarnExpiringAcceptances(ctx, h.tenant, now, ending(uuid.Nil)); err != nil || len(list) != 1 || len(notes) != 1 {
 		t.Fatalf("it is given the next time: %v %v %v", list, notes, err)

@@ -29,6 +29,7 @@ type Limiter struct {
 	defaultRate float64
 	defaultCap  float64
 	maxBuckets  int
+	pruned      time.Time
 	now         func() time.Time
 }
 
@@ -110,28 +111,16 @@ func (l *Limiter) Allow(key string, rate float64, burst int) (bool, time.Duratio
 	return false, waitDur, int(r), 0
 }
 
-// Refund gives back the event that Allow counted under key.
-func (l *Limiter) Refund(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if b := l.buckets[key]; b != nil {
-		b.tokens = math.Min(b.capacity, b.tokens+1)
-	}
-}
-
+// pruneLocked removes the buckets that have filled up again: a new one starts full, so nothing is forgotten with them. It looks at every
+// bucket, so it does that once a second at most.
 func (l *Limiter) pruneLocked(now time.Time) {
-	for k, b := range l.buckets {
-		// Prune buckets that have been full for more than 5 minutes
-		if b.tokens >= b.capacity && now.Sub(b.lastCheck) > 5*time.Minute {
-			delete(l.buckets, k)
-		}
+	if !l.pruned.IsZero() && now.Sub(l.pruned) < time.Second {
+		return
 	}
-	// If still too large, prune anything untouched for > 10m
-	if len(l.buckets) > l.maxBuckets {
-		for k, b := range l.buckets {
-			if now.Sub(b.lastCheck) > 10*time.Minute {
-				delete(l.buckets, k)
-			}
+	l.pruned = now
+	for k, b := range l.buckets {
+		if b.tokens+now.Sub(b.lastCheck).Seconds()*b.rate >= b.capacity {
+			delete(l.buckets, k)
 		}
 	}
 }

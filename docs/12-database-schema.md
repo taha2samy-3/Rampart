@@ -123,6 +123,7 @@ Sketch of the v1 schema. Final DDL lives in `internal/store/migrations` (goose).
 > | `tracker_state`: what a person can do with the tickets of a tracker from Rampart, `can_find` and `can_assign`, as its container says (119) | D292 |
 > | `finding`, `occurrence`: recursive JSONB secret-key scrub run with `NO FORCE ROW LEVEL SECURITY` / `FORCE ROW LEVEL SECURITY` around both tables (120) | D294 (H07, H08) |
 > | `ingest_run_result`: deduplicate and add unique index `(tenant_id, ingest_run_id, finding_key)` for idempotent per-batch upserts (121) | D294 (H16) |
+> | `advisory_receipt`: the advisories without a package that a feed has written (122) | D294 |
 >
 > From schema version 6 on, each decision in 16 names its migration; `internal/store/migrations` is the DDL.
 

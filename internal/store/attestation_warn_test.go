@@ -31,6 +31,14 @@ func TestAttestation_ExpiryReminders_OnPostgreSQL(t *testing.T) {
 	add("TM-4", "passed", "", 24*time.Hour, 200*24*time.Hour)           // the current one ends far off: nothing
 	add("TM-5", "passed", "", 24*time.Hour, -time.Hour)                 // already ended: not a warning
 
+	for name, build := range map[string]func([]domain.ExpiringAttestation) *domain.Notification{
+		"nothing makes the message": nil,
+		"there is no message":       func([]domain.ExpiringAttestation) *domain.Notification { return nil },
+	} {
+		if got, note, err := h.store.WarnExpiringAttestations(ctx, h.tenant, now, build); err == nil || len(got) != 0 || note != nil {
+			t.Fatalf("%s: %v %v %v", name, got, note, err)
+		}
+	}
 	built := 0
 	got, note, err := h.store.WarnExpiringAttestations(ctx, h.tenant, now, func(l []domain.ExpiringAttestation) *domain.Notification {
 		built++
@@ -53,13 +61,13 @@ func TestAttestation_ExpiryReminders_OnPostgreSQL(t *testing.T) {
 	if !found {
 		t.Fatalf("the notification was written in the same transaction: %+v", list)
 	}
-	if again, _, _ := h.store.WarnExpiringAttestations(ctx, h.tenant, now, nil); len(again) != 0 {
+	if again, _, _ := h.store.WarnExpiringAttestations(ctx, h.tenant, now, ends); len(again) != 0 {
 		t.Fatalf("each threshold is announced once: %+v", again)
 	}
 	// a day before it ends: announced again, and the owner defaults to who made it
 	add("TM-6", "passed", "", 24*time.Hour, 10*24*time.Hour-2*time.Hour) // ends a little before TM-1
 	later := now.Add(10*24*time.Hour - 12*time.Hour)
-	got, _, err = h.store.WarnExpiringAttestations(ctx, h.tenant, later, nil)
+	got, _, err = h.store.WarnExpiringAttestations(ctx, h.tenant, later, ends)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("TM-1 and TM-6 are both within a day: %+v %v", got, err)
 	}
@@ -97,7 +105,7 @@ func TestAttestation_CoveredByTenantWide_NoReminderNoTicket(t *testing.T) {
 	add("CV-3", &app.ID, 5*24*time.Hour) // the tenant-wide one ends before the application's: it does not cover
 	add("CV-3", nil, 2*24*time.Hour)
 
-	got, _, err := h.store.WarnExpiringAttestations(ctx, h.tenant, now, nil)
+	got, _, err := h.store.WarnExpiringAttestations(ctx, h.tenant, now, ends)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,4 +126,9 @@ func TestAttestation_CoveredByTenantWide_NoReminderNoTicket(t *testing.T) {
 	if tickets["CV-1"] || !tickets["CV-2"] {
 		t.Fatalf("tickets: CV-1 is covered, CV-2 is not: %v", tickets)
 	}
+}
+
+// ends is the message of a warning whose text does not matter.
+func ends(l []domain.ExpiringAttestation) *domain.Notification {
+	return &domain.Notification{Kind: domain.NotifyAttestationEnding, Title: "ends", Body: l[0].ControlID}
 }

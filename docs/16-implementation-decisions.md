@@ -6643,18 +6643,22 @@ No migration.
 | With the operator, an old approval in `status.domains` is taken over when the resource has not changed since it was reconciled. | The approval is then about these settings. |
 | The secrets of a `TicketTracker` are stored with its namespace. The old key is read only while the new one is missing, and only when one tracker of the tenant has the name. | Two trackers of one name shared a secret. An old key that two could own is used for neither. |
 | A provider that a platform admin configured (`auth.oidc`, `ClusterIdentityProvider`) may have a private address: the host that is configured, and `connectors.ssrfAllowlist`. A tenant's `IdentityProvider` reaches public addresses only. | The provider of a company often stands in its own network, and the admin who writes the configuration may open it. A tenant may not make the server call addresses inside the network. |
-| A parser says why it could not read a record with a `code`: `wrong_shape`, `missing_field`, `unsupported`, `incomplete`, `scan_failed`. The server shows its own sentence for it. | The words of a parser may quote the report, and a report can hold secrets. |
+| A parser says why it could not read a record with a `code`: `wrong_shape`, `missing_field`, `unsupported`, `incomplete`, `scan_failed`. The server shows its own sentence for it. Where the record is, is shown when it has the form of a place: `record 3`, a path, or a Kubernetes object. | The words of a parser may quote the report, and a report can hold secrets. |
 | D285 stays: a report is read at full speed, and carefully only when its first reading did not end. | The careful reading is five times slower. |
 | The runtime of a parser is closed after the module has ended. | Closing it first frees the memory that the module still uses. The race detector found it. |
 | The claim on the ticket of a group ends with a failure, and by itself after 5 minutes. | It never ended, so a ticket whose first try failed was never opened. |
 | A score is not written over a finding that changed meanwhile. The page is read and scored again, up to three times. | The due dates of a changed SLA policy are computed once. A finding that was left out kept the old one. |
 | The link of a control always holds the applications that were counted. When they do not fit in 4096 bytes, there is no link. `query_exact` is about `query`, and the new `queries_exact` about `queries`. | A link without them lists findings that the count leaves out. |
-| A request of somebody known does not count against the limit of its address. | A whole company can come from one address. The limit of the address is there for credentials that nobody knows. |
+| Who sends a request is looked up before it is counted. Somebody known counts against their own limit only, and the limit of the address is for everybody else. The two are kept in tables of their own. | A whole company can come from one address, and one machine in it that sends bad credentials must not stop the others. The lookup is one read by an index, as before. |
+| A full table of limits gives back the room of every caller whose limit has filled up again. | It never gave any back: after 20,000 callers a new one was refused until the next restart. |
 | A deleted report is deleted in every version. A store that answers "not implemented" to the list of versions gets a plain delete; a refused list is an error. | Not every S3-compatible store has versions. Where the list is refused there may be versions, and the report would stay in them. |
+| The delete markers of a report go after all its versions, and "not implemented" counts only as the answer to the first page of the list. | A marker is what hides the older versions. Without it a failure halfway made a deleted report readable again. |
 | The codes of a parser live in `internal/integrations/wasm`, not in `contract.go`. | The parser repositories hold a copy of `contract.go`, and CI compares them (D223). |
 | Of a changed OSV archive, the records are written that changed and those that the database does not hold. | An advisory can come in late with an older date. Writing the whole archive for that replaces hundreds of thousands of rows at every round. |
+| `advisory_receipt` names the advisories without a package that a feed has written. | They have no row in `vulnerability_affected`, and that their id is known says nothing: another advisory may list it as an alias. |
 | A feed that fails is tried again at the next check, also after a change of the `ClusterFeed`. | Otherwise everything that the change touched is downloaded again every 30 seconds while one feed fails. |
 | The CI gate does not pass a build when records of its report could not be read, or when it cannot tell which scanner a newer run is of. It still names the findings that block. | The records that were not read may hold what the gate looks for, and an older run must not answer for a newer one. |
+| With `wait: true` the gate looks again at what it could not read, until the time is up. | One failed read of the database stopped a build although the pipeline was ready to wait. |
 | A policy or an application that changes while the findings are scored is scored again: only the flags that were there before the scoring are taken away. | The change that came meanwhile lost its flag, and the old scores and due dates stayed. |
 | The warning of a deadline or of an acceptance that ends is written in the same transaction as its marker, as that of an attestation is (D123). | A warning whose message failed was marked as given and never came. |
 | An external analyzer with an `endpoint` is called with TLS unless `tls.insecure: true` is written. A `service` stays without TLS when nothing is written. | An endpoint is outside the cluster, and the list of packages of an application went there in clear text. Inside the cluster most analyzers speak plain gRPC, and they would stop working. |
@@ -6681,4 +6685,4 @@ No migration.
 
 **Limits.** The parsers do not write a `code` yet, so their errors read "unreadable record reported by parser" until they do.
 
-Migrations 120 and 121.
+Migrations 120, 121 and 122.

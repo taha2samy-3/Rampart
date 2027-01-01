@@ -263,7 +263,7 @@ func (p *WasmParser) Parse(ctx context.Context, r io.Reader, pc domain.ParseCont
 					continue
 				}
 				where := strings.TrimSpace(env.RecordError.Where)
-				if where == "" || len(where) > 128 {
+				if !isPlace(where) {
 					where = fmt.Sprintf("wasm.stdout:line %d", lineNum)
 				}
 				if !reportErr(where, recordReason(env.RecordError.Code)) {

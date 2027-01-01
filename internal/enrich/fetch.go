@@ -609,52 +609,42 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 		return res, err
 	}
 	defer func() { _ = zr.Close() }()
-	const (
-		chunkSize        = 1000
-		maxChunkRawBytes = 64 << 20
-	)
-	chunk := make([]OSVRecord, 0, chunkSize)
-	chunkBytes := 0
+	var chunk osvBatch
 	skipped := 0 // of res.Skipped, the ones already in the progress
 	flush := func() error {
-		if len(chunk) == 0 {
+		if len(chunk.recs) == 0 {
 			return nil
 		}
-		if err := s.writeOSVChunk(ctx, chunk, opt.write); err != nil {
+		if err := s.writeOSVChunk(ctx, chunk.recs, opt.write); err != nil {
 			return err
 		}
-		res.Written += len(chunk)
-		moved(ctx, func(p *domain.FeedProgress) { p.Records += int64(len(chunk) + res.Skipped - skipped) })
+		res.Written += len(chunk.recs)
+		moved(ctx, func(p *domain.FeedProgress) { p.Records += int64(len(chunk.recs) + res.Skipped - skipped) })
 		skipped = res.Skipped
-		clear(chunk)
-		chunk = chunk[:0]
-		chunkBytes = 0
+		chunk.empty()
 		return nil
 	}
 	add := func(rec OSVRecord) error {
-		chunk = append(chunk, rec)
-		chunkBytes += len(rec.raw)
-		if len(chunk) == chunkSize || chunkBytes >= maxChunkRawBytes {
+		if chunk.add(rec) {
 			return flush()
 		}
 		return nil
 	}
 	// The records that did not change since the last round. Most are in the database; the ones that are not are written.
-	old, oldBytes := make([]OSVRecord, 0, chunkSize), 0
+	var old osvBatch
 	settle := func() error {
-		held, err := s.heldAdvisories(ctx, old)
+		held, err := s.heldAdvisories(ctx, opt.write.source, old.recs)
 		if err != nil {
 			return err
 		}
-		for _, rec := range old {
+		for _, rec := range old.recs {
 			if held[strings.TrimSpace(rec.ID)] {
 				res.Skipped++
 			} else if err := add(rec); err != nil {
 				return err
 			}
 		}
-		clear(old)
-		old, oldBytes = old[:0], 0
+		old.empty()
 		return nil
 	}
 	for _, f := range zr.File {
@@ -670,8 +660,8 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 		if err != nil {
 			return res, fmt.Errorf("reading %s: %w", f.Name, err)
 		}
-		var rec OSVRecord
-		if err := json.Unmarshal(b, &rec); err != nil || rec.ID == "" {
+		rec, ok := readOSVRecord(b, opt.write.full)
+		if !ok {
 			continue // one malformed advisory must not stop the ecosystem
 		}
 		if mod := parseTime(rec.Modified); mod != nil {
@@ -679,20 +669,13 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 				res.MaxModified = *mod
 			}
 			if !opt.since.IsZero() && !mod.After(opt.since) {
-				if opt.write.full {
-					rec.raw = b
-				}
-				old = append(old, rec)
-				if oldBytes += len(b); len(old) == chunkSize || oldBytes >= maxChunkRawBytes {
+				if old.add(rec) {
 					if err := settle(); err != nil {
 						return res, err
 					}
 				}
 				continue
 			}
-		}
-		if opt.write.full {
-			rec.raw = b
 		}
 		if err := add(rec); err != nil {
 			return res, err
@@ -705,8 +688,9 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 }
 
 // heldAdvisories says which of recs the database holds. One that names packages is held when its ranges are there, since those are what
-// packages are compared with; one that names none is held when its id is known.
-func (s *FeedSyncer) heldAdvisories(ctx context.Context, recs []OSVRecord) (map[string]bool, error) {
+// packages are compared with; one that names none is held when this feed wrote it. That its id is known says nothing: another advisory may
+// list it.
+func (s *FeedSyncer) heldAdvisories(ctx context.Context, source string, recs []OSVRecord) (map[string]bool, error) {
 	held := map[string]bool{}
 	var ranged, bare []string
 	for _, rec := range recs {
@@ -723,8 +707,7 @@ func (s *FeedSyncer) heldAdvisories(ctx context.Context, recs []OSVRecord) (map[
 	rows, err := s.pool.Query(ctx, `
 		SELECT id FROM unnest($1::text[]) AS n(id) WHERE EXISTS (SELECT 1 FROM vulnerability_affected a WHERE a.source_id = n.id)
 		UNION ALL
-		SELECT id FROM unnest($2::text[]) AS n(id)
-		WHERE EXISTS (SELECT 1 FROM vulnerability v WHERE v.id = n.id) OR EXISTS (SELECT 1 FROM vulnerability_alias a WHERE a.alias = n.id)`, ranged, bare)
+		SELECT advisory_id FROM advisory_receipt WHERE source = $3 AND advisory_id = ANY($2::text[])`, ranged, bare, source)
 	if err != nil {
 		return nil, fmt.Errorf("enrich: which advisories are held: %w", err)
 	}

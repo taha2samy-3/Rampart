@@ -130,8 +130,9 @@ func (a *API) handleGate(w http.ResponseWriter, r *http.Request) {
 	var build gateBuild
 	for {
 		resp, build = a.evaluateGate(r.Context(), tenantID, source, req, failOn)
-		if !req.Wait || resp.final() || time.Now().After(deadline) {
-			if req.Wait && !resp.final() {
+		settled := resp.final() && !build.unread // what could not be read now may be readable at the next look
+		if !req.Wait || settled || time.Now().After(deadline) {
+			if req.Wait && !settled {
 				resp.Pass = false // D26: a timeout fails the gate
 				resp.Reasons = append(resp.Reasons, "timeout")
 			}

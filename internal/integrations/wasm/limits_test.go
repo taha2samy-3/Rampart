@@ -256,3 +256,35 @@ func TestParser_WhyARecordWasNotRead(t *testing.T) {
 		}
 	}
 }
+
+// The same holds for where the record is: a place is shown, and anything that could be a piece of the report is not.
+func TestParser_WhereARecordWasNotRead(t *testing.T) {
+	for where, shown := range map[string]bool{
+		"record 3":                         true,
+		"$.results[3].rule_id":             true,
+		"web/src/app.ts":                   true,
+		"VulnerabilityReport shop/api-1":   true,
+		"":                                 false,
+		"password=hunter2":                 false,
+		"postgres://u:p@db/x":              false,
+		"the key is s3cr3t":                false,
+		`say \"s3cr3t\"`:                   false,
+		`a\nb`:                             false,
+		`\u001b[2Jx`:                       false,
+		strings.Repeat("a", 129):           false,
+		"Kind " + strings.Repeat("a", 124): false,
+	} {
+		var got []domain.RecordError
+		p := guest{fd: 1, text: `{"__record_error":{"where":"` + where + `"}}` + "\n", times: 1}.parser(t, "{}")
+		for _, err := range p.Parse(t.Context(), strings.NewReader("{}"), domain.ParseContext{RecordError: func(e domain.RecordError) { got = append(got, e) }}) {
+			t.Errorf("%s: %v", where, err)
+		}
+		want := "wasm.stdout:line 1"
+		if shown {
+			want = where
+		}
+		if len(got) != 1 || got[0].Where != want {
+			t.Errorf("%q: %+v", where, got)
+		}
+	}
+}

@@ -115,7 +115,7 @@ func (s *S3) Write(ctx context.Context, key string, data []byte, contentType str
 func (s *S3) Stat(ctx context.Context, key string) (int64, error) {
 	out, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if err != nil {
-		if isNotFound(err) {
+		if isNotFound(err) || isBucketNotFound(err) {
 			return 0, ErrNotFound
 		}
 		return 0, err
@@ -127,7 +127,7 @@ func (s *S3) Stat(ctx context.Context, key string) (int64, error) {
 func (s *S3) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if err != nil {
-		if isNotFound(err) {
+		if isNotFound(err) || isBucketNotFound(err) {
 			return nil, ErrNotFound
 		}
 		return nil, err
@@ -138,12 +138,21 @@ func (s *S3) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 // Delete implements Store. On versioned buckets it deletes every version and delete marker for key so purged
 // reports cannot persist in prior object versions (H40). It fails closed on listing or per-object deletion errors,
 // and treats an explicit NoSuchBucket as already absent on delete (03/PR137).
+// The delete markers go last, when no version is left: a marker is what keeps an older version from being read.
 // AWS IAM permissions required: s3:ListBucketVersions and s3:DeleteObjectVersion (plus s3:DeleteObject).
 func (s *S3) Delete(ctx context.Context, key string) error {
-	var keyMarker *string
-	var versionIDMarker *string
-	deletedVersioned := false
-	for {
+	// One request for each version: not every S3-compatible store has DeleteObjects, and a report has one version as a rule.
+	remove := func(id *string) error {
+		_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key), VersionId: id})
+		if err != nil && !isNotFound(err) && !isBucketNotFound(err) {
+			return fmt.Errorf("objectstore: deleting version %q of %q: %w", aws.ToString(id), key, err)
+		}
+		return nil
+	}
+	var keyMarker, versionIDMarker *string
+	var markers []*string
+	found := false
+	for first := true; ; first = false {
 		out, err := s.client.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{
 			Bucket:          aws.String(s.bucket),
 			Prefix:          aws.String(key),
@@ -154,28 +163,23 @@ func (s *S3) Delete(ctx context.Context, key string) error {
 			if isBucketNotFound(err) {
 				return nil
 			}
-			if noVersions(err) {
+			if first && noVersions(err) {
 				break // the store keeps one version of an object, and a plain delete removes it
 			}
 			return fmt.Errorf("objectstore: listing versions for %q: %w", key, err)
 		}
-		var ids []*string
 		for _, v := range out.Versions {
-			if aws.ToString(v.Key) == key {
-				ids = append(ids, v.VersionId)
+			if aws.ToString(v.Key) != key {
+				continue
+			}
+			found = true
+			if err := remove(v.VersionId); err != nil {
+				return err
 			}
 		}
 		for _, m := range out.DeleteMarkers {
 			if aws.ToString(m.Key) == key {
-				ids = append(ids, m.VersionId)
-			}
-		}
-		// One request for each: not every S3-compatible store has DeleteObjects, and a report has one version as a rule.
-		for _, id := range ids {
-			deletedVersioned = true
-			_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key), VersionId: id})
-			if err != nil && !isNotFound(err) && !isBucketNotFound(err) {
-				return fmt.Errorf("objectstore: deleting version %s of %q: %w", aws.ToString(id), key, err)
+				markers = append(markers, m.VersionId)
 			}
 		}
 		if !aws.ToBool(out.IsTruncated) {
@@ -184,14 +188,15 @@ func (s *S3) Delete(ctx context.Context, key string) error {
 		keyMarker = out.NextKeyMarker
 		versionIDMarker = out.NextVersionIdMarker
 	}
-	if deletedVersioned {
+	for _, id := range markers {
+		if err := remove(id); err != nil {
+			return err
+		}
+	}
+	if found || len(markers) > 0 {
 		return nil
 	}
-	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
-	if err != nil && !isNotFound(err) && !isBucketNotFound(err) {
-		return err
-	}
-	return nil
+	return remove(nil)
 }
 
 // noVersions reports that an S3-compatible store does not know object versions at all. A refusal (AccessDenied) is not that: versions may

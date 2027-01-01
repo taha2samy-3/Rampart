@@ -40,7 +40,43 @@ type OSVRecord struct {
 	Withdrawn  string          `json:"withdrawn"`
 	Severity   []osvSeverity   `json:"severity"`
 
-	raw json.RawMessage // the record as read, kept when the sync stores full payloads (storageMode full)
+	raw  json.RawMessage // the record as read, kept when the sync stores full payloads (storageMode full)
+	size int             // how long the JSON was that it was read from
+}
+
+// readOSVRecord decodes a record of an archive; false for one that cannot be read.
+func readOSVRecord(b []byte, full bool) (OSVRecord, bool) {
+	var rec OSVRecord
+	if err := json.Unmarshal(b, &rec); err != nil || rec.ID == "" {
+		return rec, false
+	}
+	if rec.size = len(b); full {
+		rec.raw = b
+	}
+	return rec, true
+}
+
+// osvBatch holds records until there are enough of them, by number or by what they weigh.
+type osvBatch struct {
+	recs  []OSVRecord
+	bytes int
+}
+
+const (
+	osvBatchRecords = 1000
+	osvBatchBytes   = 64 << 20
+)
+
+// add says whether the batch is full with rec.
+func (b *osvBatch) add(rec OSVRecord) bool {
+	b.recs = append(b.recs, rec)
+	b.bytes += rec.size
+	return len(b.recs) >= osvBatchRecords || b.bytes >= osvBatchBytes
+}
+
+func (b *osvBatch) empty() {
+	clear(b.recs)
+	b.recs, b.bytes = b.recs[:0], 0
 }
 
 // osvWrite says how a batch of OSV records is written.
@@ -496,6 +532,7 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 	aliasOf := map[string]string{}
 	var ranges [][]any
 	sourceIDs := make([]string, 0, len(chunk))
+	var bare []string // the records that name no package
 	for _, rec := range chunk {
 		if strings.TrimSpace(rec.ID) != "" {
 			sourceIDs = append(sourceIDs, strings.TrimSpace(rec.ID))
@@ -578,7 +615,11 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 		}
 
 		withdrawn := parseWithdrawn(rec.Withdrawn)
-		for _, r := range affectedRows(rec.Affected, ids.about) {
+		rows := affectedRows(rec.Affected, ids.about)
+		if len(rows) == 0 {
+			bare = append(bare, osvID)
+		}
+		for _, r := range rows {
 			ranges = append(ranges, []any{id, osvID, r.Ecosystem, r.Name, r.NameNormalised, nullable(r.PurlBase), r.RangeType,
 				nullable(r.Introduced), nullable(r.Fixed), nullable(r.LastAffected), nullable(r.Limit), nonNilStrings(r.Versions), withdrawn, r.CVEs})
 		}
@@ -596,6 +637,11 @@ func (s *FeedSyncer) writeOSVChunk(ctx context.Context, chunk []OSVRecord, w osv
 			WHERE (vulnerability_alias.source IS NULL OR vulnerability_alias.source = EXCLUDED.source)
 			  AND (vulnerability_alias.vulnerability_id, vulnerability_alias.source) IS DISTINCT FROM (EXCLUDED.vulnerability_id, EXCLUDED.source)`,
 			aliases, of, w.source)
+	}
+	if len(bare) > 0 {
+		// No range says that such a record was written, and its id can be known from another one that lists it (D294).
+		slices.Sort(bare)
+		batch.Queue(`INSERT INTO advisory_receipt (source, advisory_id) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`, w.source, slices.Compact(bare))
 	}
 
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

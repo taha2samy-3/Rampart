@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -18,7 +19,7 @@ type Notifications interface {
 	ListNotifications(ctx context.Context, tenantID uuid.UUID, user string, limit int) ([]domain.Notification, int, error)
 	MarkNotificationsRead(ctx context.Context, tenantID uuid.UUID, user string, at time.Time) error
 	// The three below mark what they announce, so each is announced once. The message is written inside the same transaction as the marker
-	// (build makes it from what was found), so a marker never exists without its message. What they return is to be routed.
+	// (build makes it from what was found and is never nil), so a marker never exists without its message. What they return is to be routed.
 
 	// WarnSLADueSoon marks the findings whose deadline falls within `within`.
 	WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration, build func([]domain.DueSoon) *domain.Notification) ([]domain.DueSoon, *domain.Notification, error)
@@ -32,7 +33,13 @@ func (s *PostgresStore) CreateNotification(ctx context.Context, tenantID uuid.UU
 	return s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error { return insertNotification(ctx, tx, tenantID, n) })
 }
 
+// errNoMessage ends a warning that has nothing to say, before or together with its marker.
+var errNoMessage = errors.New("store: a warning needs a message")
+
 func insertNotification(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, n *domain.Notification) error {
+	if n == nil {
+		return errNoMessage
+	}
 	if n.ID == uuid.Nil {
 		n.ID = domain.NewID()
 	}
@@ -89,6 +96,9 @@ func (s *PostgresStore) MarkNotificationsRead(ctx context.Context, tenantID uuid
 }
 
 func (s *PostgresStore) WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration, build func([]domain.DueSoon) *domain.Notification) ([]domain.DueSoon, *domain.Notification, error) {
+	if build == nil {
+		return nil, nil, errNoMessage
+	}
 	var note *domain.Notification
 	var out []domain.DueSoon
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -112,7 +122,7 @@ func (s *PostgresStore) WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, 
 			return err
 		}
 		rows.Close()
-		if build == nil || len(out) == 0 {
+		if len(out) == 0 {
 			return nil
 		}
 		note = build(out)
@@ -125,6 +135,9 @@ func (s *PostgresStore) WarnSLADueSoon(ctx context.Context, tenantID uuid.UUID, 
 }
 
 func (s *PostgresStore) WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID, now time.Time, build func(domain.ExpiringAcceptance) *domain.Notification) ([]domain.ExpiringAcceptance, []*domain.Notification, error) {
+	if build == nil {
+		return nil, nil, errNoMessage
+	}
 	var notes []*domain.Notification
 	var out []domain.ExpiringAcceptance
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -159,9 +172,6 @@ func (s *PostgresStore) WarnExpiringAcceptances(ctx context.Context, tenantID uu
 			return err
 		}
 		rows.Close()
-		if build == nil {
-			return nil
-		}
 		for _, e := range out {
 			n := build(e)
 			if err := insertNotification(ctx, tx, tenantID, n); err != nil {
@@ -181,6 +191,9 @@ func (s *PostgresStore) WarnExpiringAcceptances(ctx context.Context, tenantID uu
 // current one of a control counts (the newest for that control and application): a superseded one ending is no news,
 // and one that says "failed" has nothing to renew.
 func (s *PostgresStore) WarnExpiringAttestations(ctx context.Context, tenantID uuid.UUID, now time.Time, build func([]domain.ExpiringAttestation) *domain.Notification) ([]domain.ExpiringAttestation, *domain.Notification, error) {
+	if build == nil {
+		return nil, nil, errNoMessage
+	}
 	var out []domain.ExpiringAttestation
 	var note *domain.Notification
 	err := s.withTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -221,14 +234,16 @@ func (s *PostgresStore) WarnExpiringAttestations(ctx context.Context, tenantID u
 			return err
 		}
 		rows.Close()
-		if build != nil && len(out) > 0 {
-			note = build(out)
-			if note.CreatedAt.IsZero() {
-				note.CreatedAt = now
-			}
-			return insertNotification(ctx, tx, tenantID, note)
+		if len(out) == 0 {
+			return nil
 		}
-		return nil
+		if note = build(out); note != nil && note.CreatedAt.IsZero() {
+			note.CreatedAt = now
+		}
+		return insertNotification(ctx, tx, tenantID, note)
 	})
-	return out, note, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, note, nil
 }

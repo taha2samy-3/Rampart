@@ -1243,6 +1243,15 @@ func runAdmin(args []string, stdin io.Reader) error {
 	return nil
 }
 
+// shown is a value that a tenant wrote, as one cell of a table on a terminal. Anything that could end the cell, move the cursor or look like
+// the next column is put in quotes and written out.
+func shown(v string) string {
+	if q := strconv.Quote(v); v == "" || q != `"`+v+`"` || strings.Contains(v, " ") {
+		return q
+	}
+	return v
+}
+
 // writeDomainApprovals lists the domains that tenants' own providers claim, with what is trusted to sign their people in. An approval from
 // before D294 has to be given again, by somebody who has looked at that.
 func writeDomainApprovals(w io.Writer, idps []domain.IdentityProvider) error {
@@ -1255,9 +1264,9 @@ func writeDomainApprovals(w io.Writer, idps []domain.IdentityProvider) error {
 		trusts := ""
 		switch {
 		case idp.Spec.OIDC != nil:
-			trusts = idp.Spec.OIDC.Issuer + " (client " + idp.Spec.OIDC.ClientID + ")"
+			trusts = shown(idp.Spec.OIDC.Issuer) + " (client " + shown(idp.Spec.OIDC.ClientID) + ")"
 		case idp.Spec.SAML != nil && idp.Spec.SAML.MetadataURL != "":
-			trusts = idp.Spec.SAML.MetadataURL
+			trusts = shown(idp.Spec.SAML.MetadataURL)
 		case idp.Spec.SAML != nil:
 			trusts = "SAML metadata in the resource"
 		}
@@ -1269,7 +1278,7 @@ func writeDomainApprovals(w io.Writer, idps []domain.IdentityProvider) error {
 			} else if slices.ContainsFunc(again, func(a string) bool { return strings.EqualFold(a, strings.TrimPrefix(strings.TrimSpace(d), "@")) }) {
 				state = "approve again: it was approved by an earlier version"
 			}
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", idp.Name, d, state, trusts)
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", shown(idp.Name), shown(d), state, trusts)
 		}
 	}
 	return tw.Flush()

@@ -447,6 +447,10 @@ func TestFeeds_OSVAffectedRangesAliasesAndIncrementalRounds(t *testing.T) {
 	// 6. the archive changed (a new ETag) but this record did not: it is skipped, so the marker stays. An advisory that comes into
 	// the archive with an older date is written, and so is one that names no package; a record whose modified moved is rewritten.
 	late, bare := "GHSA-"+strings.ToLower(sfx)+"-late-0000", "GHSA-"+strings.ToLower(sfx)+"-bare-0000"
+	// The id of the one without a package is known already: another advisory lists it.
+	if _, err := pool.Exec(ctx, `INSERT INTO vulnerability_alias (alias, vulnerability_id, source) VALUES ($1, $2, 'osv')`, bare, cveA); err != nil {
+		t.Fatal(err)
+	}
 	archive.Store(osvArchive(t, map[string]string{ghsa + ".json": record("2024-03-01T00:00:00Z"), gone + ".json": withdrawn,
 		late + ".json": strings.Replace(strings.Replace(withdrawn, gone, late, 1), "2024-01-01", "2023-01-01", 1),
 		bare + ".json": `{"id":"` + bare + `","modified":"2023-01-01T00:00:00Z","summary":"no package"}`}))
@@ -468,6 +472,16 @@ func TestFeeds_OSVAffectedRangesAliasesAndIncrementalRounds(t *testing.T) {
 	}
 	if st, _ = syncer.GetFeedState(ctx, "osv"); st.Records != 4 {
 		t.Errorf("the archive holds 4 records, the feed says %d", st.Records)
+	}
+	// It is written once: the next round finds that this feed wrote it.
+	_, _ = pool.Exec(ctx, `UPDATE vulnerability SET summary = 'tampered' WHERE id = $1`, bare)
+	etag.Store(`"v2b"`)
+	if err := syncer.SyncAll(ctx, cfg, slog.Default()); err != nil {
+		t.Fatal(err)
+	}
+	var summary string
+	if err := pool.QueryRow(ctx, `SELECT summary FROM vulnerability WHERE id = $1`, bare).Scan(&summary); err != nil || summary != "tampered" {
+		t.Errorf("the advisory without packages was written again: %q %v", summary, err)
 	}
 	archive.Store(osvArchive(t, map[string]string{ghsa + ".json": record("2024-04-01T00:00:00Z"), gone + ".json": withdrawn}))
 	etag.Store(`"v3"`)

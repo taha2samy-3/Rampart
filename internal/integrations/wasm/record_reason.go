@@ -1,5 +1,7 @@
 package wasm
 
+import "regexp"
+
 // The codes by which a module says why it could not read a record. An unknown one reads as no code. They are kept here and not in
 // internal/domain/contract.go, which the parser repositories hold a copy of (docs/16 D223).
 const (
@@ -26,3 +28,10 @@ func recordReason(code string) string {
 	}
 	return "unreadable record reported by parser"
 }
+
+// place is how a module may say where a record is: a number ("record 3"), a path in the report or in the repository
+// ("$.results[3]", "web/src/app.ts"), or a Kubernetes object ("VulnerabilityReport shop/api").
+var place = regexp.MustCompile(`^([A-Za-z]{1,40} )?[A-Za-z0-9_.\[\]$/-]{1,128}$`)
+
+// isPlace is false for anything else, which may be a piece of the report: the server then names the line of the module's output.
+func isPlace(where string) bool { return len(where) <= 128 && place.MatchString(where) }

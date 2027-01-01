@@ -1,6 +1,7 @@
 package objectstore_test
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -92,7 +93,7 @@ func TestDelete_EveryVersionOfTheKeyAndNoOther(t *testing.T) {
 	if err := s.Delete(t.Context(), "r/1"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(*deleted, []string{"/raw/r/1?v2", "/raw/r/1?m1", "/raw/r/1?v1"}) {
+	if !slices.Equal(*deleted, []string{"/raw/r/1?v2", "/raw/r/1?v1", "/raw/r/1?m1"}) {
 		t.Errorf("%v", *deleted)
 	}
 }
@@ -114,5 +115,74 @@ func TestDelete_ARefusalIsAnError(t *testing.T) {
 	s, _ = fakeS3(t, s3Error(http.StatusNotFound, "NoSuchBucket"), nil)
 	if err := s.Delete(t.Context(), "r/1"); err != nil {
 		t.Errorf("a bucket that is gone: %v", err)
+	}
+}
+
+// The marker hides the older versions of a report. It stays until they are gone, whatever fails on the way (D294).
+func TestDelete_AFailureOnALaterPageKeepsTheMarker(t *testing.T) {
+	first := s3List(`<IsTruncated>true</IsTruncated><NextKeyMarker>r/1</NextKeyMarker><NextVersionIdMarker>v2</NextVersionIdMarker>
+		<DeleteMarker><Key>r/1</Key><VersionId>m1</VersionId></DeleteMarker><Version><Key>r/1</Key><VersionId>v2</VersionId></Version>`)
+	second := s3List(`<Version><Key>r/1</Key><VersionId>v1</VersionId></Version>`)
+	for name, tc := range map[string]struct {
+		second func(http.ResponseWriter, *http.Request)
+		want   []string
+	}{
+		"the older version is not deleted": {second, []string{"/raw/r/1?v2", "/raw/r/1?v1"}},
+		"the list is refused":              {s3Error(http.StatusForbidden, "AccessDenied"), []string{"/raw/r/1?v2"}},
+		"versions are not known any more":  {s3Error(http.StatusNotImplemented, "NotImplemented"), []string{"/raw/r/1?v2"}},
+		"the method is not allowed":        {s3Error(http.StatusMethodNotAllowed, "MethodNotAllowed"), []string{"/raw/r/1?v2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, deleted := fakeS3(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("version-id-marker") == "" {
+					first(w, r)
+					return
+				}
+				tc.second(w, r)
+			}, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("versionId") == "v1" {
+					s3Error(http.StatusForbidden, "AccessDenied")(w, r)
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+			if err := s.Delete(t.Context(), "r/1"); err == nil {
+				t.Error("the report counts as deleted")
+			}
+			if !slices.Equal(*deleted, tc.want) {
+				t.Errorf("%v, want %v", *deleted, tc.want)
+			}
+		})
+	}
+}
+
+func TestDelete_OnlyAMarkerIsLeft(t *testing.T) {
+	s, deleted := fakeS3(t, s3List(`<DeleteMarker><Key>r/1</Key><VersionId>m1</VersionId></DeleteMarker>`), nil)
+	if err := s.Delete(t.Context(), "r/1"); err != nil || !slices.Equal(*deleted, []string{"/raw/r/1?m1"}) {
+		t.Errorf("%v %v", err, *deleted)
+	}
+}
+
+// A report whose bucket is gone is a report that is not there; any other failure is not.
+func TestRead_ABucketThatIsGone(t *testing.T) {
+	for code, missing := range map[string]bool{"NoSuchBucket": true, "NoSuchKey": true, "AccessDenied": false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			status := http.StatusNotFound
+			if !missing {
+				status = http.StatusForbidden
+			}
+			s3Error(status, code)(w, r)
+		}))
+		s, err := objectstore.NewS3(t.Context(), objectstore.S3Config{Endpoint: srv.URL, Bucket: "raw", AccessKey: "a", SecretKey: "b", UsePathStyle: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Open(t.Context(), "r/1"); err == nil || errors.Is(err, objectstore.ErrNotFound) != missing {
+			t.Errorf("open, %s: %v", code, err)
+		}
+		if _, err := s.Stat(t.Context(), "r/1"); err == nil || errors.Is(err, objectstore.ErrNotFound) != missing {
+			t.Errorf("stat, %s: %v", code, err)
+		}
+		srv.Close()
 	}
 }
