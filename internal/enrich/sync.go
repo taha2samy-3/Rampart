@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -86,9 +87,16 @@ func (s *FeedSyncer) SyncKEV(ctx context.Context, r io.Reader) (int, error) {
 		} `json:"vulnerabilities"`
 	}
 
-	if err := json.NewDecoder(r).Decode(&catalog); err != nil {
+	dec := json.NewDecoder(r)
+	if err := dec.Decode(&catalog); err != nil {
 		s.recordFeedError(ctx, "cisa_kev", err)
 		return 0, fmt.Errorf("enrich: failed to parse KEV JSON: %w", err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		err = fmt.Errorf("unexpected trailing data after KEV JSON document")
+		s.recordFeedError(ctx, "cisa_kev", err)
+		return 0, fmt.Errorf("enrich: %w", err)
 	}
 
 	const batchSize = 1000
@@ -118,16 +126,20 @@ func (s *FeedSyncer) SyncKEV(ctx context.Context, r io.Reader) (int, error) {
 
 			var dateAdded *time.Time
 			if v.DateAdded != "" {
-				if t, err := time.Parse("2006-01-02", v.DateAdded); err == nil {
-					dateAdded = &t
+				t, err := time.Parse("2006-01-02", v.DateAdded)
+				if err != nil {
+					return 0, fmt.Errorf("kev: invalid dateAdded %q for %s: %w", v.DateAdded, cve, err)
 				}
+				dateAdded = &t
 			}
 
 			var dueDate *time.Time
 			if v.DueDate != "" {
-				if t, err := time.Parse("2006-01-02", v.DueDate); err == nil {
-					dueDate = &t
+				t, err := time.Parse("2006-01-02", v.DueDate)
+				if err != nil {
+					return 0, fmt.Errorf("kev: invalid dueDate %q for %s: %w", v.DueDate, cve, err)
 				}
+				dueDate = &t
 			}
 
 			ransomware := strings.EqualFold(v.KnownRansomwareCampaignUse, "known")
@@ -247,7 +259,8 @@ func (s *FeedSyncer) SyncEPSS(ctx context.Context, r io.Reader, epssDate ...time
 
 			epssScore, err1 := strconv.ParseFloat(strings.TrimSpace(record[1]), 64)
 			percentile, err2 := strconv.ParseFloat(strings.TrimSpace(record[2]), 64)
-			if err1 != nil || err2 != nil {
+			if err1 != nil || err2 != nil || math.IsNaN(epssScore) || math.IsInf(epssScore, 0) || math.IsNaN(percentile) || math.IsInf(percentile, 0) ||
+				epssScore < 0 || epssScore > 1 || percentile < 0 || percentile > 1 {
 				continue
 			}
 
@@ -452,7 +465,7 @@ func (s *FeedSyncer) recordFeedError(ctx context.Context, feed string, syncErr e
 	ctx, cancel := stateCtx(ctx)
 	defer cancel()
 	s.note(FeedResult{Feed: feed, Err: syncErr})
-	errMsg := syncErr.Error()
+	errMsg := domain.SanitizeFeedError(syncErr)
 	_, _ = s.pool.Exec(ctx, `
 		INSERT INTO feed_state (feed, records, status, error, finished_at)
 		VALUES ($1, 0, 'error', $2, NOW())

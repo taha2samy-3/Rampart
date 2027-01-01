@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -35,9 +36,11 @@ type S3Config struct {
 
 // S3 implements Store over the S3 API.
 type S3 struct {
-	bucket  string
-	client  *s3.Client // server-side calls
-	presign *s3.PresignClient
+	bucket      string
+	region      string
+	awsEndpoint bool
+	client      *s3.Client // server-side calls
+	presign     *s3.PresignClient
 }
 
 // NewS3 builds the clients. It does not contact the storage.
@@ -68,7 +71,16 @@ func NewS3(ctx context.Context, c S3Config) (*S3, error) {
 			o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
 		})
 	}
-	return &S3{bucket: c.Bucket, client: mk(c.Endpoint), presign: s3.NewPresignClient(mk(c.ExternalEndpoint))}, nil
+	return &S3{bucket: c.Bucket, region: c.Region, awsEndpoint: isAWSEndpoint(c.Endpoint), client: mk(c.Endpoint), presign: s3.NewPresignClient(mk(c.ExternalEndpoint))}, nil
+}
+
+func isAWSEndpoint(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return strings.HasSuffix(host, ".amazonaws.com") || strings.HasSuffix(host, ".amazonaws.com.cn")
 }
 
 // PresignPut implements Store.
@@ -122,8 +134,52 @@ func (s *S3) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	return out.Body, nil
 }
 
-// Delete implements Store.
+// Delete implements Store. On versioned buckets it deletes every version and delete marker for key so purged
+// reports cannot persist in prior object versions (H40).
 func (s *S3) Delete(ctx context.Context, key string) error {
+	var keyMarker *string
+	var versionIDMarker *string
+	deletedVersioned := false
+	for {
+		out, err := s.client.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{
+			Bucket:          aws.String(s.bucket),
+			Prefix:          aws.String(key),
+			KeyMarker:       keyMarker,
+			VersionIdMarker: versionIDMarker,
+		})
+		if err != nil {
+			// Backends without versioning support fall back to plain DeleteObject.
+			break
+		}
+		var del []types.ObjectIdentifier
+		for _, v := range out.Versions {
+			if aws.ToString(v.Key) == key {
+				del = append(del, types.ObjectIdentifier{Key: v.Key, VersionId: v.VersionId})
+			}
+		}
+		for _, m := range out.DeleteMarkers {
+			if aws.ToString(m.Key) == key {
+				del = append(del, types.ObjectIdentifier{Key: m.Key, VersionId: m.VersionId})
+			}
+		}
+		if len(del) > 0 {
+			deletedVersioned = true
+			if _, derr := s.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+				Bucket: aws.String(s.bucket),
+				Delete: &types.Delete{Objects: del, Quiet: aws.Bool(true)},
+			}); derr != nil && !isNotFound(derr) {
+				return derr
+			}
+		}
+		if !aws.ToBool(out.IsTruncated) {
+			break
+		}
+		keyMarker = out.NextKeyMarker
+		versionIDMarker = out.NextVersionIdMarker
+	}
+	if deletedVersioned {
+		return nil
+	}
 	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if err != nil && !isNotFound(err) {
 		return err
@@ -136,7 +192,13 @@ func (s *S3) EnsureBucket(ctx context.Context) error {
 	if _, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(s.bucket)}); err == nil {
 		return nil
 	}
-	_, err := s.client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(s.bucket)})
+	input := &s3.CreateBucketInput{Bucket: aws.String(s.bucket)}
+	if s.awsEndpoint && s.region != "" && s.region != "us-east-1" {
+		input.CreateBucketConfiguration = &types.CreateBucketConfiguration{
+			LocationConstraint: types.BucketLocationConstraint(s.region),
+		}
+	}
+	_, err := s.client.CreateBucket(ctx, input)
 	var exists *types.BucketAlreadyOwnedByYou
 	if err != nil && !errors.As(err, &exists) {
 		return fmt.Errorf("objectstore: creating bucket %q: %w", s.bucket, err)
@@ -153,7 +215,7 @@ func isNotFound(err error) bool {
 	var ae smithy.APIError
 	if errors.As(err, &ae) {
 		switch ae.ErrorCode() {
-		case "NoSuchKey", "NotFound", "NoSuchBucket":
+		case "NoSuchKey", "NotFound":
 			return true
 		}
 	}

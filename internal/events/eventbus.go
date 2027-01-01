@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 )
@@ -49,13 +50,13 @@ func (b *MemoryEventBus) Publish(ctx context.Context, topic string, payload any)
 	handlers := append([]Handler(nil), b.subscribers[topic]...)
 	b.mu.RUnlock()
 
+	var errs []error
 	for _, h := range handlers {
 		if err := h(ctx, data); err != nil {
-			// In event bus, log/accumulate errors without halting other handlers
-			return fmt.Errorf("events: handler failed for %q: %w", topic, err)
+			errs = append(errs, fmt.Errorf("events: handler failed for %q: %w", topic, err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // Subscribe adds a handler for the given topic.

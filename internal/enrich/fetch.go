@@ -209,7 +209,7 @@ func (c *FeedConfig) get(ctx context.Context, url string, max int64) (io.ReadClo
 	req.Header.Set("User-Agent", "rampart-feed-sync")
 	res, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, errors.New(domain.SanitizeFeedError(err))
 	}
 	if res.StatusCode != http.StatusOK {
 		_ = res.Body.Close()
@@ -573,7 +573,11 @@ func (s *FeedSyncer) syncOSVEcosystem(ctx context.Context, cfg FeedConfig, eco s
 	if _, err := io.Copy(tmp, movingReader{ctx, body}); err != nil {
 		return 0, err
 	}
-	res, err := s.syncOSVZip(ctx, tmp.Name(), osvZipOptions{write: osvWrite{source: SourceOSV, full: cfg.StorageFull}, since: prev.Modified})
+	// On a 200 OK changed archive, upsert every record instead of skipping on an ecosystem high-watermark so
+	// backfilled or repaired advisories with older modified timestamps are never missed (H25). Unchanged archives
+	// are still skipped via ETag/Last-Modified 304 responses.
+	_ = prev
+	res, err := s.syncOSVZip(ctx, tmp.Name(), osvZipOptions{write: osvWrite{source: SourceOSV, full: cfg.StorageFull}})
 	if err != nil {
 		return res.Written + res.Skipped, err
 	}
@@ -608,8 +612,12 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 		return res, err
 	}
 	defer func() { _ = zr.Close() }()
-	const chunkSize = 1000
+	const (
+		chunkSize        = 1000
+		maxChunkRawBytes = 64 << 20
+	)
 	chunk := make([]OSVRecord, 0, chunkSize)
+	chunkBytes := 0
 	skipped := 0 // of res.Skipped, the ones already in the progress
 	flush := func() error {
 		if len(chunk) == 0 {
@@ -621,7 +629,9 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 		res.Written += len(chunk)
 		moved(ctx, func(p *domain.FeedProgress) { p.Records += int64(len(chunk) + res.Skipped - skipped) })
 		skipped = res.Skipped
+		clear(chunk)
 		chunk = chunk[:0]
+		chunkBytes = 0
 		return nil
 	}
 	for _, f := range zr.File {
@@ -635,7 +645,7 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 		b, err := io.ReadAll(io.LimitReader(rc, 32<<20))
 		_ = rc.Close()
 		if err != nil {
-			continue
+			return res, fmt.Errorf("reading %s: %w", f.Name, err)
 		}
 		var rec OSVRecord
 		if err := json.Unmarshal(b, &rec); err != nil || rec.ID == "" {
@@ -652,9 +662,10 @@ func (s *FeedSyncer) syncOSVZip(ctx context.Context, path string, opt osvZipOpti
 		}
 		if opt.write.full {
 			rec.raw = b
+			chunkBytes += len(b)
 		}
 		chunk = append(chunk, rec)
-		if len(chunk) == chunkSize {
+		if len(chunk) == chunkSize || chunkBytes >= maxChunkRawBytes {
 			if err := flush(); err != nil {
 				return res, err
 			}
@@ -790,14 +801,15 @@ func RunScheduler(ctx context.Context, pool *pgxpool.Pool, cfg FeedConfig, log *
 			return false // another replica is syncing
 		}
 		defer unlockAndRelease(ctx, conn, lockKey)
-		ran = true // also when it panics: the same round again would do the same
 		syncer.clearStaleSyncing(ctx)
-		if err := syncer.SyncAll(ctx, cfg, log); err != nil {
-			log.Warn("feed sync finished with errors", "error", err)
+		syncErr := syncer.SyncAll(ctx, cfg, log)
+		if syncErr != nil {
+			log.Warn("feed sync finished with errors", "error", syncErr)
 		}
+		ran = syncErr == nil
 		if ctx.Err() != nil {
 			syncer.clearStaleSyncing(ctx) // the server stops: the feeds that were waiting are what they were
-			return ran
+			return false
 		}
 		syncer.clearSyncing(ctx, syncer.plannedFeeds()) // none is left waiting for a round that is over
 		// Re-score when a feed was synced, even in a partial round: one feed may have changed. A check that found every

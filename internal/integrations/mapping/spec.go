@@ -3,6 +3,7 @@ package mapping
 import (
 	"bytes"
 	"fmt"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -99,8 +100,24 @@ func LoadMappingYAML(data []byte) (*MappingPackage, error) {
 	if pkg.Spec.Input.Records == "" {
 		return nil, fmt.Errorf("mapping: input.records path is required")
 	}
+	switch format := strings.ToLower(strings.TrimSpace(pkg.Spec.Input.Format)); format {
+	case "", "json", "jsonl":
+		pkg.Spec.Input.Format = format
+	default:
+		return nil, fmt.Errorf("mapping: unsupported input.format %q (expected json or jsonl)", pkg.Spec.Input.Format)
+	}
+	if strings.TrimSpace(pkg.Spec.Map.Confidence) != "" {
+		return nil, fmt.Errorf("mapping: map.confidence is not supported")
+	}
+	if strings.TrimSpace(pkg.Spec.Map.Remediation) != "" {
+		return nil, fmt.Errorf("mapping: map.remediation is not supported")
+	}
+const maxMappingRecords = 500000
+
 	if pkg.Spec.Limits.MaxRecords <= 0 {
-		pkg.Spec.Limits.MaxRecords = 500000
+		pkg.Spec.Limits.MaxRecords = maxMappingRecords
+	} else if pkg.Spec.Limits.MaxRecords > maxMappingRecords {
+		return nil, fmt.Errorf("mapping: limits.maxRecords %d exceeds platform maximum %d", pkg.Spec.Limits.MaxRecords, maxMappingRecords)
 	}
 	if pkg.Spec.Limits.MaxDepth <= 0 {
 		pkg.Spec.Limits.MaxDepth = 64

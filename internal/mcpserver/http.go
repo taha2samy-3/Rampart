@@ -90,8 +90,8 @@ func (p *inProcess) Call(ctx context.Context, method, path string, query url.Val
 		return 0, nil, err
 	}
 	r.RemoteAddr = p.c.from.RemoteAddr
-	if v := p.c.from.Header.Get("X-Forwarded-For"); v != "" {
-		r.Header.Set("X-Forwarded-For", v)
+	for _, v := range p.c.from.Header.Values("X-Forwarded-For") {
+		r.Header.Add("X-Forwarded-For", v)
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("User-Agent", "Assistant: "+p.c.grant.ClientName) // the audit log keeps it, so a change by an assistant is told from one by hand

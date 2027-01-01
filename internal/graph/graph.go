@@ -18,33 +18,43 @@ type DependencyGraph struct {
 	Edges      []domain.DependencyEdge
 }
 
-// NewDependencyGraph builds a directed graph from components and dependency edges.
+// NewDependencyGraph builds a directed graph from components and dependency edges, sharing View's normalization
+// (inferred root edges and deterministic root selection) so displayed graphs and path lookups stay consistent.
 func NewDependencyGraph(components []domain.SBOMComponent, edges []domain.DependencyEdge, rootRef string) *DependencyGraph {
+	view := BuildView(components, edges, rootRef, nil)
+	normalizedEdges := make([]domain.DependencyEdge, 0, len(view.Edges))
+	for _, e := range view.Edges {
+		normalizedEdges = append(normalizedEdges, domain.DependencyEdge{FromRef: e.From, ToRef: e.To})
+	}
 	g := &DependencyGraph{
-		RootRef:    rootRef,
+		RootRef:    view.Root,
 		Nodes:      make(map[string]*domain.SBOMComponent),
 		Parents:    make(map[string][]string),
 		Children:   make(map[string][]string),
 		Components: make([]*domain.SBOMComponent, len(components)),
-		Edges:      edges,
+		Edges:      normalizedEdges,
 	}
 
+	canonical := make(map[string]bool, len(components))
 	for i := range components {
 		c := components[i]
 		g.Components[i] = &c
-
-		if c.Ref != "" {
-			g.Nodes[c.Ref] = g.Components[i]
+		if id := ComponentID(c); id != "" && !canonical[id] {
+			canonical[id] = true
+			g.Nodes[id] = g.Components[i]
 		}
-		if c.Purl != "" {
-			g.Nodes[c.Purl] = g.Components[i]
-		}
-		if c.Name != "" && c.Version != "" {
-			g.Nodes[c.Name+"@"+c.Version] = g.Components[i]
+	}
+	for _, comp := range g.Components {
+		for _, key := range []string{comp.Ref, comp.Purl, nameVersion(*comp)} {
+			if key != "" && !canonical[key] {
+				if _, exists := g.Nodes[key]; !exists {
+					g.Nodes[key] = comp
+				}
+			}
 		}
 	}
 
-	for _, e := range edges {
+	for _, e := range normalizedEdges {
 		from := e.FromRef
 		to := e.ToRef
 		if from == "" || to == "" {
@@ -55,13 +65,17 @@ func NewDependencyGraph(components []domain.SBOMComponent, edges []domain.Depend
 		g.Parents[to] = append(g.Parents[to], from)
 	}
 
-	// Auto-detect root if unspecified: find node with children but no parent
-	if g.RootRef == "" {
+	// Deterministic fallback if BuildView found no root (e.g. an inventory with no edges).
+	if g.RootRef == "" && len(g.Children) > 0 {
+		roots := make([]string, 0)
 		for from := range g.Children {
 			if len(g.Parents[from]) == 0 {
-				g.RootRef = from
-				break
+				roots = append(roots, from)
 			}
+		}
+		sort.Strings(roots)
+		if len(roots) > 0 {
+			g.RootRef = roots[0]
 		}
 	}
 	if g.RootRef == "" && len(components) > 0 {
@@ -77,8 +91,8 @@ func NewDependencyGraph(components []domain.SBOMComponent, edges []domain.Depend
 
 // MarkDirectDependencies traverses the graph from the root and marks direct vs transitive components.
 func (g *DependencyGraph) MarkDirectDependencies() {
-	if g.RootRef == "" && len(g.Children) == 0 {
-		// If no explicit edges exist, assume components marked directly are true
+	if len(g.Children) == 0 {
+		// If no explicit edges exist, preserve components' existing direct flags regardless of RootRef.
 		return
 	}
 
@@ -103,33 +117,38 @@ func (g *DependencyGraph) MarkDirectDependencies() {
 	}
 }
 
-// FindShortestPath performs BFS to trace the exact dependency path from root to a target package.
+// FindShortestPath performs BFS using a predecessor map to trace the exact dependency path from root to a target package.
 // e.g. ["my-app@1.0.0", "express@4.18.2", "debug@4.3.4"]
 func (g *DependencyGraph) FindShortestPath(targetRef string) []string {
 	if g.RootRef == "" || targetRef == "" {
 		return nil
 	}
 
-	queue := [][]string{{g.RootRef}}
-	visited := make(map[string]bool)
-	visited[g.RootRef] = true
+	queue := []string{g.RootRef}
+	visited := map[string]bool{g.RootRef: true}
+	parent := make(map[string]string)
 
-	for len(queue) > 0 {
-		path := queue[0]
-		queue = queue[1:]
-		current := path[len(path)-1]
-
+	for head := 0; head < len(queue); head++ {
+		current := queue[head]
 		if g.matchesRef(current, targetRef) {
+			var path []string
+			for node := current; ; node = parent[node] {
+				path = append(path, node)
+				if node == g.RootRef {
+					break
+				}
+			}
+			for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
+				path[i], path[j] = path[j], path[i]
+			}
 			return path
 		}
 
 		for _, child := range g.Children[current] {
 			if !visited[child] {
 				visited[child] = true
-				newPath := make([]string, len(path), len(path)+1)
-				copy(newPath, path)
-				newPath = append(newPath, child)
-				queue = append(queue, newPath)
+				parent[child] = current
+				queue = append(queue, child)
 			}
 		}
 	}

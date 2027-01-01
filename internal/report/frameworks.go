@@ -116,7 +116,8 @@ func (p *page) frameworks(a *domain.ReportApplication) {
 		f *domain.ReportFramework
 		c domain.ReportControl
 	}
-	var bad, risk []broken
+	var all []broken
+	omitted := 0
 	var lacks []string
 	of := map[string][]string{}
 	for i := range c.Frameworks {
@@ -126,13 +127,20 @@ func (p *page) frameworks(a *domain.ReportApplication) {
 		} else {
 			names, ns = append(names, frameworkCell(f)), append(ns, countsOf(f))
 		}
-		for _, c := range f.Broken {
-			if c.AtRisk {
-				risk = append(risk, broken{f, c})
+		var bad, risk []broken
+		for _, ctrl := range f.Broken {
+			if ctrl.AtRisk {
+				risk = append(risk, broken{f, ctrl})
 			} else {
-				bad = append(bad, broken{f, c})
+				bad = append(bad, broken{f, ctrl})
 			}
 		}
+		fwAll := append(bad, risk...)
+		if len(fwAll) > maxBroken {
+			omitted += len(fwAll) - maxBroken
+			fwAll = fwAll[:maxBroken]
+		}
+		all = append(all, fwAll...)
 		for _, m := range f.Missing {
 			ids := strings.Join(m.Controls, ", ")
 			if len(m.Controls) > maxIDs {
@@ -152,10 +160,10 @@ func (p *page) frameworks(a *domain.ReportApplication) {
 		p.paragraph(9.5, ink2, "Nothing can be said about any control of "+list(blind)+".")
 	}
 
-	if all := append(bad, risk...); len(all) > 0 {
+	if len(all) > 0 {
 		p.space(3)
 		t := p.table(col("Control", 66, "L"), col("Framework", 44, "L"), col("Why it is not met, or at risk", 64, "L"))
-		for _, b := range all[:min(len(all), maxBroken)] {
+		for _, b := range all {
 			state := line{s: "Not met", style: "B", size: 9, c: red}
 			if b.c.AtRisk {
 				state = line{s: "At risk", style: "B", size: 9, c: ink}
@@ -163,10 +171,10 @@ func (p *page) frameworks(a *domain.ReportApplication) {
 			name := cell{lines: []line{{s: b.c.ID, style: "B", size: 9, c: ink}, {s: short(b.c.Name, maxText), size: 8.5, c: ink}}}
 			t.row(name, soft(b.f.Name+" "+b.f.Version), cell{lines: []line{state, {s: short(b.c.Why, maxText), size: 8.5, c: ink2}}})
 		}
-		if n := len(all) - maxBroken; n > 0 {
+		if omitted > 0 {
 			p.space(1)
 			p.need(6)
-			p.flow(margin, p.GetY(), width, "L", "", 9.5, accent, number(n)+" more are in Rampart.", p.link("/applications/"+a.ID.String()+"?tab=compliance"), false)
+			p.flow(margin, p.GetY(), width, "L", "", 9.5, accent, number(omitted)+" more are in Rampart.", p.link("/applications/"+a.ID.String()+"?tab=compliance"), false)
 			p.space(6)
 		}
 	}

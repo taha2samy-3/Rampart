@@ -22,16 +22,16 @@ func CalculatePostureScore(open map[string]int, assetCount int, slaAdherence *fl
 }
 
 // PostureLoss says what takes points off the posture score: at most 750 for the open findings, 150 for the deadlines and
-// 100 for the applications that were not scanned, so 1000 in all. With nothing open nothing is taken off.
+// 100 for the applications that were not scanned, so 1000 in all. All three deductions apply independently.
 func PostureLoss(open map[string]int, assetCount int, slaAdherence *float64, coverageGaps int) domain.PostureLoss {
-	if open["critical"]+open["high"]+open["medium"]+open["low"] == 0 {
-		return domain.PostureLoss{}
-	}
 	weighted := 0
 	for band, points := range PostureWeights {
 		weighted += open[band] * points
 	}
-	l := domain.PostureLoss{OpenFindings: min(MaxOpenLoss, weighted/max(1, assetCount)), NotScanned: min(MaxNotScannedLoss, coverageGaps*NotScannedLoss)}
+	l := domain.PostureLoss{
+		OpenFindings: min(MaxOpenLoss, weighted/max(1, assetCount)),
+		NotScanned:   min(MaxNotScannedLoss, coverageGaps*NotScannedLoss),
+	}
 	if slaAdherence != nil && *slaAdherence < 1 {
 		l.Deadlines = int((1 - *slaAdherence) * MaxDeadlineLoss)
 	}

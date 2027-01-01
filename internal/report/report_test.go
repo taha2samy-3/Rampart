@@ -390,7 +390,7 @@ func TestRender_Compliance(t *testing.T) {
 	if got := text(lines(t, oneApp())); strings.Contains(got, "Compliance, in applications") || !strings.Contains(got, "Compliance, in controls") {
 		t.Error("the report about one application")
 	}
-	if got := text(lines(t, hard())); !strings.Contains(got, "29 more are in Rampart.") || !strings.Contains(got, "7,997 more lack a test.") {
+	if got := text(lines(t, hard())); !strings.Contains(got, "25 more are in Rampart.") || !strings.Contains(got, "7,997 more lack a test.") {
 		t.Error("what is left out is not counted")
 	}
 	for i := range d.ReportFacts.Applications {

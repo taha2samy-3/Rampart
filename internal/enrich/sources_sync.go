@@ -160,7 +160,7 @@ func (c *FeedConfig) getWith(ctx context.Context, u, token string, max int64) (i
 	}
 	res, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, errors.New(domain.SanitizeFeedError(err))
 	}
 	if res.StatusCode != http.StatusOK {
 		_ = res.Body.Close()
@@ -391,6 +391,11 @@ func (s *FeedSyncer) syncVulnrichment(ctx context.Context, cfg FeedConfig, src o
 		return 0, err
 	}
 	defer func() { _ = zr.Close() }()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 	var rows []ExploitRow
 	batch := &pgx.Batch{}
 	written := 0
@@ -399,8 +404,9 @@ func (s *FeedSyncer) syncVulnrichment(ctx context.Context, cfg FeedConfig, src o
 		if batch.Len() == 0 {
 			return nil
 		}
-		err := s.pool.SendBatch(ctx, batch).Close()
-		written += batch.Len()
+		count := batch.Len()
+		err := tx.SendBatch(ctx, batch).Close()
+		written += count
 		batch = &pgx.Batch{}
 		return err
 	}
@@ -411,7 +417,7 @@ func (s *FeedSyncer) syncVulnrichment(ctx context.Context, cfg FeedConfig, src o
 		}
 		rc, err := f.Open()
 		if err != nil {
-			return written, err
+			return 0, err
 		}
 		rec, ok, err := ParseVulnrichmentRecord(io.LimitReader(rc, maxRecordBytes))
 		_ = rc.Close()
@@ -424,18 +430,21 @@ func (s *FeedSyncer) syncVulnrichment(ctx context.Context, cfg FeedConfig, src o
 		queueVulnrichment(batch, rec, scoreOrder, cweOrder)
 		if batch.Len() >= 1000 {
 			if err := flush(); err != nil {
-				return written, fmt.Errorf("writing vulnrichment: %w", err)
+				return 0, fmt.Errorf("writing vulnrichment: %w", err)
 			}
 		}
 	}
 	if err := flush(); err != nil {
-		return written, fmt.Errorf("writing vulnrichment: %w", err)
+		return 0, fmt.Errorf("writing vulnrichment: %w", err)
 	}
 	if written == 0 {
 		return 0, errNoRecords
 	}
-	if _, err := s.ReplaceExploitation(ctx, src.name, mergeRows(rows)); err != nil {
-		return written, err
+	if _, err := replaceExploitationTx(ctx, tx, src.name, mergeRows(rows)); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
 	}
 	return written, nil
 }
@@ -472,12 +481,20 @@ func queueVulnrichment(batch *pgx.Batch, rec VulnrichmentRecord, scoreOrder, cwe
 // ReplaceExploitation makes rows the complete list of what source says, in one transaction: a CVE the source no
 // longer lists stops counting. It returns the number of rows written.
 func (s *FeedSyncer) ReplaceExploitation(ctx context.Context, source string, rows []ExploitRow) (int, error) {
-	rows = mergeRows(rows)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	n, err := replaceExploitationTx(ctx, tx, source, rows)
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit(ctx)
+}
+
+func replaceExploitationTx(ctx context.Context, tx pgx.Tx, source string, rows []ExploitRow) (int, error) {
+	rows = mergeRows(rows)
 	if _, err := tx.Exec(ctx, `DELETE FROM vulnerability_exploitation WHERE source = $1`, source); err != nil {
 		return 0, err
 	}
@@ -495,7 +512,7 @@ func (s *FeedSyncer) ReplaceExploitation(ctx context.Context, source string, row
 	if err != nil {
 		return 0, fmt.Errorf("writing %s exploitation: %w", source, err)
 	}
-	return int(n), tx.Commit(ctx)
+	return int(n), nil
 }
 
 // pruneSources removes the rows of sources no longer switched on, so turning a source off removes its effect on

@@ -26,6 +26,9 @@ func (p *page) scopeText() string {
 	case 0:
 		return "All applications (" + number(len(p.d.ReportFacts.Applications)) + ")"
 	default:
+		if n > 12 {
+			return number(n) + " selected applications (listed in full below)"
+		}
 		return strings.Join(p.d.Applications, ", ")
 	}
 }
@@ -60,6 +63,10 @@ func (p *page) first() {
 		{"Made", made}, {"Made by", by},
 		{"Reference", d.Reference}, {"Handling", "Confidential: it names weaknesses that are still open"},
 	})
+	if len(d.Applications) > 12 {
+		p.space(1)
+		p.paragraph(8.5, ink2, "Scope: "+strings.Join(d.Applications, ", "))
+	}
 
 	p.space(-3)
 	p.section("Summary", 60)
@@ -377,26 +384,27 @@ func (p *page) posture() {
 	p.fall(d.Loss, d.Posture)
 	p.space(1)
 	w := risk.PostureWeights
+	var partsDesc []string
 	if d.OpenTotal() == 0 {
-		p.paragraph(8.5, ink2, "It goes from 0 to 1,000, and higher is better. Nothing is open, so nothing is taken off.")
-		return
-	}
-	var sum []string
-	weighted := 0
-	for _, b := range domain.Bands {
-		if d.Open[b] > 0 {
-			sum = append(sum, fmt.Sprintf("%s x %d", number(d.Open[b]), w[b]))
-			weighted += d.Open[b] * w[b]
+		partsDesc = append(partsDesc, "No open findings.")
+	} else {
+		var sum []string
+		weighted := 0
+		for _, b := range domain.Bands {
+			if d.Open[b] > 0 {
+				sum = append(sum, fmt.Sprintf("%s x %d", number(d.Open[b]), w[b]))
+				weighted += d.Open[b] * w[b]
+			}
 		}
+		assets := max(1, d.Assets)
+		partsDesc = append(partsDesc, fmt.Sprintf("Open findings: critical %d points each, high %d, medium %d, low %d, shared among the assets, at most %d. Here (%s) / %s = %s.",
+			w["critical"], w["high"], w["medium"], w["low"], risk.MaxOpenLoss, strings.Join(sum, " + "), count(assets, "asset", "assets"), number(weighted/assets)))
 	}
-	assets := max(1, d.Assets)
-	s := fmt.Sprintf("Open findings: critical %d points each, high %d, medium %d, low %d, shared among the assets, at most %d. Here (%s) / %s = %s.",
-		w["critical"], w["high"], w["medium"], w["low"], risk.MaxOpenLoss, strings.Join(sum, " + "), count(assets, "asset", "assets"), number(weighted/assets))
 	if d.SLA.Adherence != nil {
-		s += fmt.Sprintf(" Missed deadlines: %.1f%% of %d.", (1-*d.SLA.Adherence)*100, risk.MaxDeadlineLoss)
+		partsDesc = append(partsDesc, fmt.Sprintf("Missed deadlines: %.1f%% of %d.", (1-*d.SLA.Adherence)*100, risk.MaxDeadlineLoss))
 	}
-	s += fmt.Sprintf(" Not scanned for 14 days: %d for each application, at most %d.", risk.NotScannedLoss, risk.MaxNotScannedLoss)
-	p.paragraph(8.5, ink2, s)
+	partsDesc = append(partsDesc, fmt.Sprintf("Not scanned for 14 days: %d for each application, at most %d.", risk.NotScannedLoss, risk.MaxNotScannedLoss))
+	p.paragraph(8.5, ink2, "It goes from 0 to 1,000, and higher is better. "+strings.Join(partsDesc, " "))
 }
 
 // priorities are the lists of what to do first, with the points of each finding.
@@ -465,7 +473,7 @@ func together(fs []domain.ReportFinding) []same {
 		if f.Due != nil {
 			due = f.Due.UTC().Format(time.DateOnly)
 		}
-		k := strings.Join([]string{f.Application, f.Tool, f.Rule, f.CVE, f.Title, f.Package, due, fmt.Sprint(f.Score, f.Paused)}, "\x00")
+		k := strings.Join([]string{f.Application, f.Tool, f.Rule, f.CVE, f.Title, f.Package, f.Fixed, due, fmt.Sprint(f.Score, f.Paused)}, "\x00")
 		i, ok := at[k]
 		if !ok {
 			i = len(out)

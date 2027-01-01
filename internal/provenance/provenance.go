@@ -290,8 +290,20 @@ func (s signerPattern) match(uri string) bool {
 		return false
 	}
 	path, ref, _ := strings.Cut(rest, "@")
-	if !strings.EqualFold(path, s.path) {
+	// Only host and repository owner/name are case-insensitive; workflow file paths and refs are exact.
+	wantSegs := strings.SplitN(s.path, "/", 4)
+	gotSegs := strings.SplitN(path, "/", 4)
+	if len(wantSegs) != len(gotSegs) {
 		return false
+	}
+	for i := range wantSegs {
+		if i < 3 {
+			if !strings.EqualFold(gotSegs[i], wantSegs[i]) {
+				return false
+			}
+		} else if gotSegs[i] != wantSegs[i] {
+			return false
+		}
 	}
 	return s.ref == "" || ref == s.ref
 }

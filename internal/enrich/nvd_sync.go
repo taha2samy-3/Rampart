@@ -226,10 +226,13 @@ func (s *FeedSyncer) syncNVD(ctx context.Context, cfg FeedConfig) (total, held i
 		return total, held, nil
 	}
 	if err := pause(ctx, delay); err != nil {
-		return total, 0, nil // everything that changed is written; only the count is missing
+		return total, 0, err
 	}
 	page, err := s.fetchNVDPage(ctx, cfg, cfg.NVDURL+"?resultsPerPage=1&startIndex=0")
 	if err != nil {
+		if ctx.Err() != nil {
+			return total, 0, err
+		}
 		slog.Warn("feeds: the NVD did not say how many records it holds; the page keeps the number it had", "err", err)
 		return total, 0, nil
 	}

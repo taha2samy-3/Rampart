@@ -1,6 +1,7 @@
 package lua
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,9 +29,9 @@ var texts = []string{"rule_id", "rule_name", "rule_description", "scanner_family
 // a WASM parser has. A location can also be written flat: file (or path), line, end_line and snippet; purl, package, installed_version and
 // fixed_version; url, method and param. cve is one more entry of vuln_ids. A field of the wrong kind is an error, not a finding without it:
 // the place of a finding is a part of what tells it from the others (docs/16 D286).
-func (p *LuaParser) finding(tbl *lua.LTable) (domain.RawFinding, error) {
+func (p *LuaParser) finding(ctx context.Context, tbl *lua.LTable) (domain.RawFinding, error) {
 	var rf domain.RawFinding
-	val, err := luaToGo(tbl)
+	val, err := luaToGoCtx(ctx, tbl)
 	if err != nil {
 		return rf, err
 	}
@@ -195,11 +196,38 @@ func first(s ...string) string {
 	return ""
 }
 
-func luaToGo(val lua.LValue) (any, error) { return toGo(val, 0) }
+const maxToGoNodes = 100000
 
-func toGo(val lua.LValue, depth int) (any, error) {
+var (
+	errNodeLimit = errors.New("lua value exceeds node limit")
+	errCycle     = errors.New("lua table contains a cycle")
+)
+
+type toGoBudget struct {
+	ctx       context.Context
+	remaining int
+	active    map[*lua.LTable]bool
+}
+
+func luaToGo(val lua.LValue) (any, error) {
+	return luaToGoCtx(context.Background(), val)
+}
+
+func luaToGoCtx(ctx context.Context, val lua.LValue) (any, error) {
+	b := &toGoBudget{ctx: ctx, remaining: maxToGoNodes, active: make(map[*lua.LTable]bool)}
+	return toGo(val, 0, b)
+}
+
+func toGo(val lua.LValue, depth int, b *toGoBudget) (any, error) {
+	if b.ctx != nil && b.ctx.Err() != nil {
+		return nil, b.ctx.Err()
+	}
 	if depth > maxDepth {
 		return nil, errDepth
+	}
+	b.remaining--
+	if b.remaining < 0 {
+		return nil, errNodeLimit
 	}
 	switch v := val.(type) {
 	case *lua.LNilType:
@@ -211,10 +239,18 @@ func toGo(val lua.LValue, depth int) (any, error) {
 	case lua.LString:
 		return string(v), nil
 	case *lua.LTable:
+		if b.active[v] {
+			return nil, errCycle
+		}
+		b.active[v] = true
+		defer delete(b.active, v)
 		if n := v.MaxN(); n > 0 { // a list
+			if n > b.remaining {
+				return nil, errNodeLimit
+			}
 			list := make([]any, n)
 			for i := range list {
-				e, err := toGo(v.RawGetInt(i+1), depth+1)
+				e, err := toGo(v.RawGetInt(i+1), depth+1, b)
 				if err != nil {
 					return nil, err
 				}
@@ -226,7 +262,7 @@ func toGo(val lua.LValue, depth int) (any, error) {
 		var err error
 		v.ForEach(func(key, val lua.LValue) {
 			if err == nil {
-				m[key.String()], err = toGo(val, depth+1)
+				m[key.String()], err = toGo(val, depth+1, b)
 			}
 		})
 		return m, err

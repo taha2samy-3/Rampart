@@ -248,8 +248,8 @@ func TestATestTicketIsClosed(t *testing.T) {
 		t.Fatalf("it is marked as a test, and the finding is not changed: %v %q", is, f.Title)
 	}
 	svc.closeErr = &trackerv1.TrackerCallError{HttpStatus: 400, Message: "no way to done"}
-	if got, err = tr.OpenTestTicket(ctx, f, "shop"); err != nil || got.Closed || !strings.Contains(got.CloseError, "no way to done") {
-		t.Fatalf("a ticket that stays open is said: %v %+v", err, got)
+	if got, err = tr.OpenTestTicket(ctx, f, "shop"); err != nil || got.Closed || !strings.Contains(got.CloseError, "HTTP 400") || strings.Contains(got.CloseError, "no way to done") {
+		t.Fatalf("a ticket that stays open is said without raw platform text: %v %+v", err, got)
 	}
 	svc.createErr = &trackerv1.TrackerCallError{HttpStatus: 401, Message: "bad token"}
 	svc.lastCloseReq = nil

@@ -25,34 +25,34 @@ func plural(n int, one, many string) string {
 
 func findingsLink(q string) string { return "/findings?q=" + url.QueryEscape(q) }
 
-// notifyBreaches tells the tenant that findings passed their deadline. One finding gets its own title; several
-// are one message, so a sweep after a long outage is not a flood.
-func (s *Scorer) notifyBreaches(ctx context.Context, tenantID uuid.UUID, n int, now time.Time) {
-	nt, ok := s.store.(store.Notifications)
-	if !ok || n == 0 {
+func (s *Scorer) logRouteErrors(ctx context.Context, tenantID uuid.UUID, notif *domain.Notification, errs []error) {
+	if notif == nil {
 		return
 	}
+	for _, err := range errs {
+		if err != nil {
+			slog.WarnContext(ctx, "notification routing failed", "tenant", tenantID, "kind", notif.Kind, "err", err)
+		}
+	}
+}
+
+func (s *Scorer) breachNotification(n int, now time.Time) *domain.Notification {
 	title := fmt.Sprintf("%d %s passed their deadline", n, plural(n, "finding", "findings"))
 	if n == 1 {
 		title = "A finding passed its deadline"
 	}
-	notif := &domain.Notification{Kind: domain.NotifySLABreached, Title: title, Link: findingsLink("sla:breached"), CreatedAt: now}
-	_ = nt.CreateNotification(ctx, tenantID, notif)
-	if s.router != nil {
-		_ = s.router.RouteInAppNotification(ctx, tenantID, notif)
-	}
+	return &domain.Notification{Kind: domain.NotifySLABreached, Title: title, Link: findingsLink("sla:breached"), CreatedAt: now}
 }
 
-// WarnDueSoon announces the findings whose deadline falls within WarnWindow, once each. It returns how many.
-func (s *Scorer) WarnDueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time) (int, error) {
-	nt, ok := s.store.(store.Notifications)
-	if !ok {
-		return 0, nil
+// notifyBreaches routes an already-persisted breach notification to external connectors.
+func (s *Scorer) notifyBreaches(ctx context.Context, tenantID uuid.UUID, notif *domain.Notification) {
+	if notif == nil || s.router == nil {
+		return
 	}
-	due, err := nt.WarnSLADueSoon(ctx, tenantID, now, WarnWindow)
-	if err != nil || len(due) == 0 {
-		return 0, err
-	}
+	s.logRouteErrors(ctx, tenantID, notif, s.router.RouteInAppNotification(ctx, tenantID, notif))
+}
+
+func dueSoonNotification(due []domain.DueSoon, now time.Time) *domain.Notification {
 	title := fmt.Sprintf("%d findings are due within a day", len(due))
 	body := ""
 	if len(due) == 1 {
@@ -68,12 +68,48 @@ func (s *Scorer) WarnDueSoon(ctx context.Context, tenantID uuid.UUID, now time.T
 		}
 		body = strings.Join(names, "; ")
 	}
-	notif := &domain.Notification{Kind: domain.NotifySLADueSoon, Title: title, Body: body, Link: findingsLink("sla:due:1d"), CreatedAt: now}
-	err = nt.CreateNotification(ctx, tenantID, notif)
-	if s.router != nil {
-		_ = s.router.RouteInAppNotification(ctx, tenantID, notif)
+	return &domain.Notification{Kind: domain.NotifySLADueSoon, Title: title, Body: body, Link: findingsLink("sla:due:1d"), CreatedAt: now}
+}
+
+// WarnDueSoon announces the findings whose deadline falls within WarnWindow, once each. It returns how many.
+func (s *Scorer) WarnDueSoon(ctx context.Context, tenantID uuid.UUID, now time.Time) (int, error) {
+	nt, ok := s.store.(store.Notifications)
+	if !ok {
+		return 0, nil
 	}
-	return len(due), err
+	if tx, ok := s.store.(interface {
+		WarnSLADueSoonTx(ctx context.Context, tenantID uuid.UUID, now time.Time, within time.Duration, build func([]domain.DueSoon) *domain.Notification) ([]domain.DueSoon, *domain.Notification, error)
+	}); ok {
+		due, notif, err := tx.WarnSLADueSoonTx(ctx, tenantID, now, WarnWindow, func(list []domain.DueSoon) *domain.Notification {
+			return dueSoonNotification(list, now)
+		})
+		if err != nil {
+			return 0, err
+		}
+		if notif != nil && s.router != nil {
+			s.logRouteErrors(ctx, tenantID, notif, s.router.RouteInAppNotification(ctx, tenantID, notif))
+		}
+		return len(due), nil
+	}
+	due, err := nt.WarnSLADueSoon(ctx, tenantID, now, WarnWindow)
+	if err != nil || len(due) == 0 {
+		return 0, err
+	}
+	notif := dueSoonNotification(due, now)
+	if err = nt.CreateNotification(ctx, tenantID, notif); err != nil {
+		slog.WarnContext(ctx, "creating due-soon notification failed", "tenant", tenantID, "kind", notif.Kind, "err", err)
+		return len(due), err
+	}
+	if s.router != nil {
+		s.logRouteErrors(ctx, tenantID, notif, s.router.RouteInAppNotification(ctx, tenantID, notif))
+	}
+	return len(due), nil
+}
+
+func expiringAcceptanceNotification(e domain.ExpiringAcceptance, now time.Time) *domain.Notification {
+	title := fmt.Sprintf("A risk acceptance ends in %d %s", e.DaysLeft, plural(e.DaysLeft, "day", "days"))
+	body := fmt.Sprintf("%s. Owner: %s. %d %s will return to the queue.", e.Justification, strings.TrimPrefix(e.Owner, "user:"), e.Findings, plural(e.Findings, "finding", "findings"))
+	return &domain.Notification{Kind: domain.NotifyAcceptanceEnding, Title: title, Body: body, Link: "/workflow?sel=" + e.ID.String(), CreatedAt: now}
 }
 
 // WarnExpiringAcceptances announces the risk acceptances that end in 14 days, then in 1 day.
@@ -82,16 +118,34 @@ func (s *Scorer) WarnExpiringAcceptances(ctx context.Context, tenantID uuid.UUID
 	if !ok {
 		return 0, nil
 	}
-	list, err := nt.WarnExpiringAcceptances(ctx, tenantID, now)
-	for _, e := range list {
-		title := fmt.Sprintf("A risk acceptance ends in %d %s", e.DaysLeft, plural(e.DaysLeft, "day", "days"))
-		body := fmt.Sprintf("%s. Owner: %s. %d %s will return to the queue.", e.Justification, strings.TrimPrefix(e.Owner, "user:"), e.Findings, plural(e.Findings, "finding", "findings"))
-		notif := &domain.Notification{Kind: domain.NotifyAcceptanceEnding, Title: title, Body: body, Link: "/workflow?sel=" + e.ID.String(), CreatedAt: now}
-		if cerr := nt.CreateNotification(ctx, tenantID, notif); cerr != nil && err == nil {
-			err = cerr
+	if tx, ok := s.store.(interface {
+		WarnExpiringAcceptancesTx(ctx context.Context, tenantID uuid.UUID, now time.Time, build func(domain.ExpiringAcceptance) *domain.Notification) ([]domain.ExpiringAcceptance, []*domain.Notification, error)
+	}); ok {
+		list, notifs, err := tx.WarnExpiringAcceptancesTx(ctx, tenantID, now, func(e domain.ExpiringAcceptance) *domain.Notification {
+			return expiringAcceptanceNotification(e, now)
+		})
+		if err != nil {
+			return 0, err
 		}
 		if s.router != nil {
-			_ = s.router.RouteInAppNotification(ctx, tenantID, notif)
+			for _, notif := range notifs {
+				s.logRouteErrors(ctx, tenantID, notif, s.router.RouteInAppNotification(ctx, tenantID, notif))
+			}
+		}
+		return len(list), nil
+	}
+	list, err := nt.WarnExpiringAcceptances(ctx, tenantID, now)
+	for _, e := range list {
+		notif := expiringAcceptanceNotification(e, now)
+		if cerr := nt.CreateNotification(ctx, tenantID, notif); cerr != nil {
+			slog.WarnContext(ctx, "creating expiring-acceptance notification failed", "tenant", tenantID, "kind", notif.Kind, "err", cerr)
+			if err == nil {
+				err = cerr
+			}
+			continue
+		}
+		if s.router != nil {
+			s.logRouteErrors(ctx, tenantID, notif, s.router.RouteInAppNotification(ctx, tenantID, notif))
 		}
 	}
 	return len(list), err
@@ -129,7 +183,7 @@ func (s *Scorer) WarnExpiringAttestations(ctx context.Context, tenantID uuid.UUI
 		return &domain.Notification{Kind: domain.NotifyAttestationEnding, Title: title, Body: strings.Join(lines, "\n"), Link: "/compliance", CreatedAt: now}
 	})
 	if notif != nil && s.router != nil {
-		_ = s.router.RouteInAppNotification(ctx, tenantID, notif)
+		s.logRouteErrors(ctx, tenantID, notif, s.router.RouteInAppNotification(ctx, tenantID, notif))
 	}
 	return len(list), err
 }
@@ -146,7 +200,7 @@ func (s *Scorer) AnnounceCampaigns(ctx context.Context, tenantID uuid.UUID, now 
 	})
 	if s.router != nil && err == nil {
 		for _, m := range sent {
-			_ = s.router.RouteInAppNotification(ctx, tenantID, m)
+			s.logRouteErrors(ctx, tenantID, m, s.router.RouteInAppNotification(ctx, tenantID, m))
 		}
 	}
 	return len(sent), err

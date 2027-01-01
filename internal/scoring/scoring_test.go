@@ -104,7 +104,7 @@ func TestScorer_InAppNotificationRouting(t *testing.T) {
 	scorer.SetNotificationRouter(r)
 
 	// 1. notifyBreaches
-	scorer.notifyBreaches(ctx, tenantID, 2, now)
+	scorer.notifyBreaches(ctx, tenantID, &domain.Notification{Kind: domain.NotifySLABreached, Title: "2 findings missed their deadline", CreatedAt: now})
 	if len(r.routed) != 1 || r.routed[0].Kind != domain.NotifySLABreached {
 		t.Fatalf("expected 1 sla_breached notification routed, got %+v", r.routed)
 	}

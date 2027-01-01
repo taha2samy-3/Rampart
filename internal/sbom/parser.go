@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -36,7 +37,8 @@ type SBOMParserSpec struct {
 	Detect  domain.SBOMParserDetectSpec `yaml:"detect" json:"detect"`
 	Options domain.SBOMParserOptions    `yaml:"options" json:"options"`
 	Limits  struct {
-		MaxMemoryMB int `yaml:"maxMemoryMB" json:"maxMemoryMB"`
+		MaxMemoryMB    int `yaml:"maxMemoryMB" json:"maxMemoryMB"`
+		TimeoutSeconds int `yaml:"timeoutSeconds" json:"timeoutSeconds"`
 	} `yaml:"limits" json:"limits"`
 }
 
@@ -143,8 +145,13 @@ func (p *WasmSBOMParser) ParseSBOM(ctx context.Context, r io.Reader) (*domain.SB
 }
 
 func (p *WasmSBOMParser) limits(extractVulns bool) Limits {
+	var timeout time.Duration
+	if p.spec.Limits.TimeoutSeconds > 0 {
+		timeout = time.Duration(p.spec.Limits.TimeoutSeconds) * time.Second
+	}
 	return Limits{
 		MaxMemoryMB:            p.spec.Limits.MaxMemoryMB,
+		Timeout:                timeout,
 		ExtractVulnerabilities: extractVulns,
 		ExtractVEX:             p.spec.Options.ExtractVEX,
 	}

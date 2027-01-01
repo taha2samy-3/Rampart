@@ -36,18 +36,21 @@ type Store struct {
 	Dir string
 	// Digests maps a module name to the SHA-256 (hex) of its file. A non-empty table makes the store strict.
 	Digests map[string]string
+	// strict stays true when RAMPART_WASM_DIGESTS was configured, even if Digests is empty (fail closed, H43).
+	strict bool
 	// PublicKey optionally verifies a detached .sig file alongside each WASM module (A18, RAMPART_WASM_PUBKEY).
 	PublicKey crypto.PublicKey
 }
 
 // Strict reports whether a digest table is in force.
-func (s *Store) Strict() bool { return s != nil && len(s.Digests) > 0 }
+func (s *Store) Strict() bool { return s != nil && (s.strict || len(s.Digests) > 0) }
 
 // FromEnv builds the store from RAMPART_WASM_DIR and RAMPART_WASM_DIGESTS (a JSON object of name to sha256, an optional
 // "sha256:" prefix on each value).
 func FromEnv() (*Store, error) {
 	s := &Store{Dir: os.Getenv("RAMPART_WASM_DIR")}
 	if p := os.Getenv("RAMPART_WASM_DIGESTS"); p != "" {
+		s.strict = true
 		table, err := ReadDigests(p)
 		if err != nil {
 			return nil, err
@@ -63,6 +66,9 @@ func FromEnv() (*Store, error) {
 			return nil, err
 		}
 		s.PublicKey = pub
+		if s.Dir == "" {
+			return nil, fmt.Errorf("wasmstore: RAMPART_WASM_PUBKEY is set but RAMPART_WASM_DIR is not")
+		}
 	}
 	return s, nil
 }
@@ -76,6 +82,9 @@ func ReadDigests(path string) (map[string]string, error) {
 	var in map[string]string
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, fmt.Errorf("wasmstore: the digest table %s is not a JSON object of name to sha256: %w", path, err)
+	}
+	if len(in) == 0 {
+		return nil, fmt.Errorf("wasmstore: the digest table %s is empty", path)
 	}
 	out := make(map[string]string, len(in))
 	for k, v := range in {
@@ -113,7 +122,7 @@ func (s *Store) Has(names ...string) bool {
 				}
 			}
 		}
-		if !s.Strict() {
+		if !s.Strict() && (s == nil || s.PublicKey == nil) {
 			for _, cand := range devCandidates(name) {
 				if fi, err := os.Stat(cand); err == nil && fi.Size() > 0 {
 					return true
@@ -167,8 +176,8 @@ func (s *Store) loadOne(name string) ([]byte, error) {
 			}
 		}
 	}
-	if s.Strict() {
-		return nil, fmt.Errorf("%w: %s (strict mode searches only %s)", ErrNotFound, name, s.Dir)
+	if s.Strict() || (s != nil && s.PublicKey != nil) {
+		return nil, fmt.Errorf("%w: %s (strict/signed mode searches only %s)", ErrNotFound, name, s.Dir)
 	}
 	for _, cand := range devCandidates(name) {
 		if data, err := os.ReadFile(cand); err == nil && len(data) > 0 {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"sort"
 	"strings"
 	"sync"
 
@@ -120,31 +121,41 @@ func (r *Registry) GetParser(id string) (ParserContract, error) {
 	return nil, fmt.Errorf("%w: parser %q", ErrIntegrationNotFound, id)
 }
 
-// ListParsers returns all registered parsers.
+// ListParsers returns all registered parsers sorted by descriptor ID.
 func (r *Registry) ListParsers() []Descriptor {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	var list []Descriptor
+	list := make([]Descriptor, 0, len(r.parsers))
 	for _, p := range r.parsers {
 		list = append(list, p.Descriptor())
 	}
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].ID < list[j].ID
+	})
 	return list
 }
 
 // DetectParser finds the best matching parser for an incoming report.
+// Ties among positive scores are broken deterministically by the smaller descriptor ID.
 func (r *Registry) DetectParser(head []byte, filename string, contentType string) (ParserContract, int) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	var best ParserContract
 	bestScore := 0
+	bestID := ""
 
 	for _, p := range r.parsers {
 		score := p.Detect(head, filename, contentType)
-		if score > bestScore {
+		if score <= 0 {
+			continue
+		}
+		id := p.Descriptor().ID
+		if score > bestScore || (score == bestScore && id < bestID) {
 			bestScore = score
 			best = p
+			bestID = id
 		}
 	}
 

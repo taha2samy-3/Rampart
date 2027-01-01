@@ -23,8 +23,9 @@ func RepositoryURL(raw string) string {
 
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		// Treat as plain path or slug
-		clean := strings.TrimSuffix(strings.TrimPrefix(raw, "/"), ".git")
+		// Treat as plain path or slug, stripping any userinfo@ prefix before the first '/'.
+		clean := stripUserinfo(raw)
+		clean = strings.TrimSuffix(strings.TrimPrefix(clean, "/"), ".git")
 		return strings.ToLower(clean)
 	}
 

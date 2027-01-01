@@ -281,23 +281,32 @@ func (c Control) Query() (q string, exact bool) {
 	case len(c.Categories) > 0:
 		parts = append(parts, "category:"+strings.Join(c.Categories, ","))
 	case len(c.Rules) > 0:
-		fams, rules := []string{}, []string{}
+		// Preserve scanner/rule pairing and omit wildcard or comma-containing rule IDs that the
+		// comma-delimited findings grammar cannot represent safely.
+		var byFam [][]string
+		famIdx := map[string]int{}
+		var famOrder []string
 		for _, r := range c.Rules {
-			if strings.HasSuffix(r.RuleID, "*") {
+			if strings.HasSuffix(r.RuleID, "*") || strings.Contains(r.RuleID, ",") {
 				exact = false
 				continue
 			}
-			if !contains(fams, r.ScannerFamily) {
-				fams = append(fams, r.ScannerFamily)
+			idx, ok := famIdx[r.ScannerFamily]
+			if !ok {
+				idx = len(famOrder)
+				famIdx[r.ScannerFamily] = idx
+				famOrder = append(famOrder, r.ScannerFamily)
+				byFam = append(byFam, nil)
 			}
-			rules = append(rules, r.RuleID)
+			byFam[idx] = append(byFam[idx], r.RuleID)
 		}
-		if len(fams) != 1 {
+		if len(famOrder) == 0 {
+			return "", false
+		}
+		if len(famOrder) > 1 {
 			exact = false
 		}
-		if len(rules) > 0 {
-			parts = append(parts, "scanner:"+strings.Join(fams, ","), "rule:"+strings.Join(rules, ","))
-		}
+		parts = append(parts, "scanner:"+famOrder[0], "rule:"+strings.Join(byFam[0], ","))
 	}
 	parts = append(parts, "state:open,under_investigation,affected")
 	return strings.Join(parts, " "), exact

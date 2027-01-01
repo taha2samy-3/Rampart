@@ -162,7 +162,15 @@ func readEntry(o domain.StoredAnalyzerObject) entry {
 		return e
 	}
 	if o.Kind == domain.AnalyzerKindExternal {
-		spec, err := domain.ParseExternalAnalyzerSpec(o.Spec, o.Origin == "tenant")
+		var (
+			spec domain.ExternalAnalyzerSpec
+			err  error
+		)
+		if o.Origin == "tenant" {
+			spec, err = domain.ParseTenantExternalAnalyzerSpec(o.Spec, o.Namespace)
+		} else {
+			spec, err = domain.ParseExternalAnalyzerSpec(o.Spec, false)
+		}
 		if err != nil {
 			e.problem = err.Error()
 			return e
@@ -457,7 +465,7 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 
 	all, err := s.analyzers(ctx, args.TenantID)
 	if err != nil {
-		return err // the store is down: try again
+		return s.failedPreStart(ctx, rec, args, attempt, maxAttempts, "analyzer", err) // the store is down: try again, record on final attempt
 	}
 	var found *entry
 	for i := range all {
@@ -476,7 +484,7 @@ func (s *Service) Run(ctx context.Context, args jobs.AnalyzeSBOMArgs, attempt, m
 
 	sbom, comps, src, moot, err := s.subject(ctx, args)
 	if err != nil {
-		return err
+		return s.failedPreStart(ctx, rec, args, attempt, maxAttempts, "analyzer", err)
 	}
 	if moot != "" {
 		return settle(domain.AnalysisCancelled, moot)
@@ -610,6 +618,32 @@ func (s *Service) sourceRun(ctx context.Context, sbom *domain.SBOM) (*domain.Ing
 		return nil, errNoSourceRun
 	}
 	return s.store.GetIngestRun(ctx, sbom.TenantID, sbom.IngestRunID)
+}
+
+// failedPreStart records a pre-start setup failure (e.g. loading analyzers or the SBOM subject)
+// using claim ownership (saveOwn) when the final retry is exhausted so the analysis row does not stay pending (04-039).
+func (s *Service) failedPreStart(ctx context.Context, rec domain.SBOMAnalysis, args jobs.AnalyzeSBOMArgs, attempt, maxAttempts int, stage string, cause error) error {
+	if attempt < maxAttempts {
+		return cause
+	}
+	ctx, cancel := detached(ctx)
+	defer cancel()
+	finished := s.now()
+	rec.State, rec.Error, rec.FinishedAt = domain.AnalysisFailed, cause.Error(), &finished
+	saved, err := s.saveOwn(ctx, rec, args)
+	if err != nil {
+		s.log.Warn("analysis: recording pre-start failure failed", "error", err)
+		return cause
+	}
+	if !saved {
+		s.log.Warn("analysis: skipping pre-start failure write because claim belongs to another job", "sbom", args.SBOMID, "analyzer", args.Ref().Name)
+		return cause
+	}
+	msg := fmt.Sprintf("Failed to prepare %s on attempt %d of %d: %s. It will not be retried; its findings are kept as they were", stage, attempt, maxAttempts, cause)
+	s.event(ctx, args.TenantID, args.Ref(), "failed", msg, map[string]string{
+		"sbom": args.SBOMID.String(), "trigger": args.Trigger, "stage": stage, "state": string(domain.AnalysisFailed), "attempt": fmt.Sprintf("%d of %d", attempt, maxAttempts),
+	}, 0, "")
+	return cause
 }
 
 // failed records a failure and returns it for the job to retry. Nothing is closed. When it is the last attempt the tenant is told.

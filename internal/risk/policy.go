@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types"
@@ -336,15 +337,47 @@ func Compile(spec RiskPolicySpec) (*Policy, error) {
 			return nil, fmt.Errorf("%w: factor %s: %v", ErrPolicy, f.Name, err)
 		}
 		out, _, err := prog.Eval(probe)
-		if err != nil {
+		if err != nil && !IsDynamicProbeMiss(f.When, err) {
 			return nil, fmt.Errorf("%w: factor %s: %v (the fields are %s)", ErrPolicy, f.Name, err, conditionFields)
 		}
-		if _, ok := out.Value().(bool); !ok {
-			return nil, fmt.Errorf("%w: factor %s: when must be true or false", ErrPolicy, f.Name)
+		if err == nil {
+			if _, ok := out.Value().(bool); !ok {
+				return nil, fmt.Errorf("%w: factor %s: when must be true or false", ErrPolicy, f.Name)
+			}
 		}
 		p.factors = append(p.factors, compiledFactor{spec: f, prog: prog})
 	}
 	return p, nil
+}
+
+// IsDynamicProbeMiss reports whether a CEL probe error is only due to a dynamic map key
+// under app.attributes (or any supplied root such as component.hashes) that is absent from the synthetic probe.
+func IsDynamicProbeMiss(expr string, err error, extraRoots ...string) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	idx := strings.Index(msg, "no such key:")
+	if idx < 0 {
+		return false
+	}
+	key := strings.TrimSpace(msg[idx+len("no such key:"):])
+	if i := strings.IndexAny(key, " \t\r\n"); i >= 0 {
+		key = key[:i]
+	}
+	key = strings.Trim(key, `"'`)
+	if key == "" {
+		return false
+	}
+	roots := append([]string{"app.attributes"}, extraRoots...)
+	for _, root := range roots {
+		if strings.Contains(expr, root+"."+key) ||
+			strings.Contains(expr, root+`["`+key+`"]`) ||
+			strings.Contains(expr, root+`['`+key+`']`) {
+			return true
+		}
+	}
+	return false
 }
 
 // conditionFields names what a condition may read, for the message that refuses one.
@@ -382,22 +415,22 @@ func lower(v []string) []string {
 	return out
 }
 
-var builtinPolicy *Policy
-
-// Builtin is the compiled built-in policy.
-func Builtin() *Policy {
-	if builtinPolicy == nil {
-		p, err := Compile(RiskPolicySpec{})
-		if err != nil {
-			panic("risk: the built-in policy does not compile: " + err.Error())
-		}
-		builtinPolicy = p
+var builtinPolicyOnce = sync.OnceValue(func() *Policy {
+	p, err := Compile(RiskPolicySpec{})
+	if err != nil {
+		panic("risk: the built-in policy does not compile: " + err.Error())
 	}
-	return builtinPolicy
+	return p
+})
+
+// Builtin is the compiled built-in policy, initialized safely once on first use.
+func Builtin() *Policy {
+	return builtinPolicyOnce()
 }
 
-// Evaluate scores one input. A condition that fails at run time (it should not, after the probe at compile time)
-// counts as false and is reported in Errors: a policy error never makes a score higher (D25).
+// Evaluate scores one input. A factor whose condition errors or returns a non-boolean at run time is skipped and
+// recorded in Errors (note: if a skipped factor is a negative-point reduction, the resulting score may be higher;
+// callers should surface Errors where scores are stored or displayed).
 func (p *Policy) Evaluate(in Input) ScoreBreakdown {
 	sev := strings.ToLower(in.Finding.Severity)
 	base, ok := p.base[sev]
@@ -417,7 +450,12 @@ func (p *Policy) Evaluate(in Input) ScoreBreakdown {
 			b.Errors = append(b.Errors, f.spec.Name+": "+err.Error())
 			continue
 		}
-		if hit, ok := out.Value().(bool); ok && hit {
+		hit, ok := out.Value().(bool)
+		if !ok {
+			b.Errors = append(b.Errors, f.spec.Name+": expected bool, got "+out.Type().TypeName())
+			continue
+		}
+		if hit {
 			b.Factors = append(b.Factors, Factor{Name: f.spec.Name, Points: f.spec.Points, Reason: f.spec.Reason, Group: groupOf(f.spec)})
 			total += f.spec.Points
 		}

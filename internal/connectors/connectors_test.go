@@ -787,15 +787,11 @@ func TestDecryptingSecretResolver(t *testing.T) {
 		t.Fatalf("expected decrypted value %q, got %q", string(plaintext), string(decrypted))
 	}
 
-	// Plaintext fallback if ciphertext decryption fails (e.g. unencrypted in tests/dev)
+	// When a cipher is configured, decryption failures must return an error rather than falling back to raw bytes.
 	plainKey := "connector:slack:plain"
 	inner.secrets[tenantID.String()+":"+plainKey] = []byte("plain-token")
-	gotPlain, err := resolver.GetSecretMaterial(ctx, tenantID, plainKey)
-	if err != nil {
-		t.Fatalf("GetSecretMaterial failed for plaintext: %v", err)
-	}
-	if string(gotPlain) != "plain-token" {
-		t.Fatalf("expected fallback to plaintext 'plain-token', got %q", string(gotPlain))
+	if _, err := resolver.GetSecretMaterial(ctx, tenantID, plainKey); err == nil {
+		t.Fatalf("expected decryption error for unencrypted bytes when cipher is configured")
 	}
 }
 

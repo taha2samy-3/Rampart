@@ -61,7 +61,7 @@ func (s *Scorer) routeAll(ctx context.Context, tenantID uuid.UUID, sent []*domai
 	}
 	for _, m := range sent {
 		if s.router != nil {
-			_ = s.router.RouteInAppNotification(ctx, tenantID, m)
+			s.logRouteErrors(ctx, tenantID, m, s.router.RouteInAppNotification(ctx, tenantID, m))
 		}
 	}
 	return len(sent), nil

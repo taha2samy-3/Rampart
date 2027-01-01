@@ -1,10 +1,14 @@
 package graph
 
 import (
+	"context"
 	"sort"
 
 	"rampart/internal/domain"
 )
+
+// maxPickRootVisits bounds total node/edge visits during root inference so rootless graphs cannot stall imports.
+const maxPickRootVisits = 200_000
 
 // Risk is the number of open findings of one package, by severity band (info counts as low).
 type Risk struct {
@@ -65,15 +69,23 @@ type View struct {
 // component nothing depends on that reaches the most components, and ties go to the smaller id, so the answer is the same
 // on every call. risk maps a component to its open findings and may be nil.
 func BuildView(components []domain.SBOMComponent, edges []domain.DependencyEdge, rootRef string, risk func(domain.SBOMComponent) Risk) *View {
+	return BuildViewContext(context.Background(), components, edges, rootRef, risk)
+}
+
+// BuildViewContext builds the view of an SBOM with cancellation and bounded root-inference traversal work.
+func BuildViewContext(ctx context.Context, components []domain.SBOMComponent, edges []domain.DependencyEdge, rootRef string, risk func(domain.SBOMComponent) Risk) *View {
 	v := &View{Nodes: make([]Node, 0, len(components)), Edges: []Edge{}}
 
-	index := map[string]int{} // any name a component or an edge uses -> position in v.Nodes
+	// Two-pass index: register canonical component IDs before fallback aliases so an alias can never hide a distinct node.
+	index := map[string]int{}
+	canonical := map[string]bool{}
+	seenComp := make([]domain.SBOMComponent, 0, len(components))
 	for _, c := range components {
 		id := ComponentID(c)
 		if id == "" {
 			continue
 		}
-		if _, dup := index[id]; dup {
+		if canonical[id] {
 			continue
 		}
 		n := Node{ID: id, Name: c.Name, Version: c.Version, Purl: c.Purl, Scope: c.Scope, Licenses: c.Licenses, Depth: -1}
@@ -85,11 +97,21 @@ func BuildView(components []domain.SBOMComponent, edges []domain.DependencyEdge,
 		}
 		pos := len(v.Nodes)
 		v.Nodes = append(v.Nodes, n)
+		seenComp = append(seenComp, c)
+		canonical[id] = true
+		index[id] = pos
+	}
+	ambiguous := map[string]bool{}
+	for pos, c := range seenComp {
 		for _, key := range []string{c.Ref, c.Purl, nameVersion(c)} {
-			if key != "" {
-				if _, taken := index[key]; !taken {
-					index[key] = pos
-				}
+			if key == "" || canonical[key] || ambiguous[key] {
+				continue
+			}
+			if existing, taken := index[key]; !taken {
+				index[key] = pos
+			} else if existing != pos {
+				delete(index, key)
+				ambiguous[key] = true
 			}
 		}
 	}
@@ -129,7 +151,11 @@ func BuildView(components []domain.SBOMComponent, edges []domain.DependencyEdge,
 		}
 	}
 	if root < 0 && v.HasDependencies {
-		root = pickRoot(v.Nodes, children, parents)
+		var budgetFallback bool
+		root, budgetFallback = pickRoot(ctx, v.Nodes, children, parents)
+		if budgetFallback {
+			v.InferredRoot = true
+		}
 	}
 	if root >= 0 {
 		v.Root = v.Nodes[root].ID
@@ -200,35 +226,61 @@ func BuildView(components []domain.SBOMComponent, edges []domain.DependencyEdge,
 }
 
 // pickRoot chooses the root of a document that declared none: among the components nothing depends on, the one that
-// reaches the most, the smaller id first on a tie.
-func pickRoot(nodes []Node, children [][]int, parents []int) int {
-	best, bestReach := -1, -1
+// reaches the most, the smaller id first on a tie. If traversal exceeds maxPickRootVisits or ctx is canceled, it falls
+// back deterministically to the smallest candidate ID and reports fallback=true.
+func pickRoot(ctx context.Context, nodes []Node, children [][]int, parents []int) (root int, fallback bool) {
+	candidates := make([]int, 0)
 	for i := range nodes {
-		if parents[i] != 0 || len(children[i]) == 0 {
-			continue
-		}
-		reach := reachable(i, children)
-		if reach > bestReach || (reach == bestReach && nodes[i].ID < nodes[best].ID) {
-			best, bestReach = i, reach
+		if parents[i] == 0 && len(children[i]) > 0 {
+			candidates = append(candidates, i)
 		}
 	}
-	return best
-}
+	if len(candidates) == 0 {
+		return -1, false
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		return nodes[candidates[i]].ID < nodes[candidates[j]].ID
+	})
+	if len(candidates) == 1 {
+		return candidates[0], false
+	}
 
-func reachable(from int, children [][]int) int {
-	seen := map[int]bool{from: true}
-	stack := []int{from}
-	for len(stack) > 0 {
-		cur := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		for _, ch := range children[cur] {
-			if !seen[ch] {
-				seen[ch] = true
-				stack = append(stack, ch)
+	seen := make([]int, len(nodes))
+	stack := make([]int, 0, 64)
+	epoch := 0
+	visits := 0
+	best, bestReach := candidates[0], -1
+	for _, start := range candidates {
+		if ctx != nil && ctx.Err() != nil {
+			return candidates[0], true
+		}
+		epoch++
+		seen[start] = epoch
+		stack = append(stack[:0], start)
+		count := 0
+		for len(stack) > 0 {
+			if ctx != nil && ctx.Err() != nil {
+				return candidates[0], true
+			}
+			cur := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for _, ch := range children[cur] {
+				visits++
+				if visits > maxPickRootVisits {
+					return candidates[0], true
+				}
+				if seen[ch] != epoch {
+					seen[ch] = epoch
+					count++
+					stack = append(stack, ch)
+				}
 			}
 		}
+		if count > bestReach || (count == bestReach && nodes[start].ID < nodes[best].ID) {
+			best, bestReach = start, count
+		}
 	}
-	return len(seen) - 1
+	return best, false
 }
 
 // ComponentID is the name a component goes by in a View: its ref, else its purl, else name@version. The edges of a

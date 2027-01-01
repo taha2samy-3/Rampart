@@ -319,6 +319,9 @@ func (c *SafeClient) DoWithRetry(ctx context.Context, req *http.Request, idempot
 	if idempotent {
 		maxAttempts = MaxRetries
 	}
+	if maxAttempts > 1 && req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+		maxAttempts = 1
+	}
 
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		select {
@@ -327,7 +330,16 @@ func (c *SafeClient) DoWithRetry(ctx context.Context, req *http.Request, idempot
 		default:
 		}
 
-		body, status, headers, err := c.Do(req.WithContext(ctx))
+		attemptReq := req.Clone(ctx)
+		if attempt > 0 && req.GetBody != nil {
+			freshBody, gerr := req.GetBody()
+			if gerr != nil {
+				return nil, 0, nil, fmt.Errorf("resetting request body for retry: %w", gerr)
+			}
+			attemptReq.Body = freshBody
+		}
+
+		body, status, headers, err := c.Do(attemptReq)
 		if err == nil {
 			// Success or client error not subject to retry
 			if status < 500 && status != http.StatusTooManyRequests {

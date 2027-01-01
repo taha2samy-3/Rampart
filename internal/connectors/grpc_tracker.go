@@ -77,6 +77,9 @@ func (g *GrpcTracker) MaxPerHour() int { return g.policy.MaxPerHour }
 // SetTenantSlug records the tenant URL slug used in deep links.
 func (g *GrpcTracker) SetTenantSlug(s string) { g.tenantSlug = s }
 
+// SecretValues returns bound secret values so error sanitizers can redact them.
+func (g *GrpcTracker) SecretValues() []string { return secretValues(g.secrets) }
+
 // SetAcceptedFields caches create screen field IDs learned during CheckDetailed (D87).
 func (g *GrpcTracker) SetAcceptedFields(fields []string) { g.acceptedFields = fields }
 
@@ -216,6 +219,9 @@ func (g *GrpcTracker) Check(ctx context.Context) error {
 // CheckDetailed verifies credentials and returns AccountID and AcceptedFields learned by the container (D87).
 func (g *GrpcTracker) CheckDetailed(ctx context.Context) (domain.ConnectorCheckInfo, error) {
 	resp, err := g.client.Check(ctx, g.targetContext())
+	if status.Code(err) == codes.Unimplemented {
+		return domain.ConnectorCheckInfo{}, fmt.Errorf("check: %w", domain.ErrTrackerCannot)
+	}
 	if err != nil {
 		return domain.ConnectorCheckInfo{}, SanitizeError(err)
 	}
@@ -264,6 +270,9 @@ func (g *GrpcTracker) CreateIssueAs(ctx context.Context, f *domain.Finding, appN
 // FindIssueByLabel queries the upstream tracker for an existing issue carrying Rampart's idempotency label.
 func (g *GrpcTracker) FindIssueByLabel(ctx context.Context, label string) (string, string, error) {
 	resp, err := g.client.FindIssueByLabel(ctx, g.targetContext(), label, g.places())
+	if status.Code(err) == codes.Unimplemented {
+		return "", "", fmt.Errorf("find_issue_by_label: %w", domain.ErrTrackerCannot)
+	}
 	if err != nil {
 		return "", "", SanitizeError(err)
 	}
@@ -273,7 +282,11 @@ func (g *GrpcTracker) FindIssueByLabel(ctx context.Context, label string) (strin
 	if !resp.GetFound() {
 		return "", "", nil
 	}
-	return resp.GetTicketId(), resp.GetTicketUrl(), nil
+	id := strings.TrimSpace(resp.GetTicketId())
+	if id == "" {
+		return "", "", errors.New("tracker container reported found=true with empty ticket_id")
+	}
+	return id, resp.GetTicketUrl(), nil
 }
 
 // Comment posts a comment on an upstream ticket.

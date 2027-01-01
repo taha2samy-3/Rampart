@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 
 	"rampart/internal/domain"
 	"rampart/internal/integrations/declarative"
+	"rampart/internal/store"
 )
 
 // pluginTrackerSpec reads a plugin connector's package; ok is false when the package is not a tracker (a notifier
@@ -22,8 +24,11 @@ func pluginTrackerSpec(ctx context.Context, st any, tenantID uuid.UUID, conn dom
 		return nil, false, nil
 	}
 	rec, err := pkgs.GetIntegrationPackage(ctx, tenantID, conn.Spec.Plugin.Name)
-	if err != nil || rec == nil {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && rec == nil) {
 		return nil, false, nil // no such package: the operator reports it on the connector
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("connector %q: loading IntegrationPackage %q: %w", conn.Name, conn.Spec.Plugin.Name, err)
 	}
 	spec, err := declarative.Parse(rec.Spec)
 	if err != nil || spec.Kind != "tracker" {
@@ -57,7 +62,7 @@ func (r *DefaultTrackerResolver) resolvePluginTracker(ctx context.Context, tenan
 	if err != nil {
 		return nil, fmt.Errorf("connector %q: %w", conn.Name, err)
 	}
-	pt := &PluginTracker{Tracker: t, publicURL: strings.TrimRight(strings.TrimSpace(r.publicURL), "/"), tenantSlug: slug}
+	pt := &PluginTracker{Tracker: t, policy: domain.ConnectorTicketingPolicy{}, publicURL: strings.TrimRight(strings.TrimSpace(r.publicURL), "/"), tenantSlug: slug, secretVals: secretValues(secrets)}
 	if conn.Spec.Ticketing != nil {
 		pt.policy = *conn.Spec.Ticketing
 	}
@@ -71,7 +76,11 @@ type PluginTracker struct {
 	policy     domain.ConnectorTicketingPolicy
 	publicURL  string
 	tenantSlug string
+	secretVals []string
 }
+
+// SecretValues returns bound secret values so error sanitizers can redact them.
+func (p *PluginTracker) SecretValues() []string { return p.secretVals }
 
 // MaxPerHour is the ticketing policy's hourly cap, 0 for none.
 func (p *PluginTracker) MaxPerHour() int { return p.policy.MaxPerHour }

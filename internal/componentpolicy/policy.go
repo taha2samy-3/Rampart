@@ -148,7 +148,8 @@ func Parse(raw []byte) (*Policy, error) {
 	}
 	p := &Policy{Spec: s, prog: prog}
 	// Run once with every field set: a misspelt field of `app` fails here and not on an SBOM.
-	if _, err := p.Match(probe, risk.FullAppInput()); err != nil {
+	// Dynamic keys under app.attributes or component.hashes are absent from the synthetic probe.
+	if _, err := p.Match(probe, risk.FullAppInput()); err != nil && !risk.IsDynamicProbeMiss(s.Condition, err, "component.hashes") {
 		return refuse("condition: %v", err)
 	}
 	return p, nil

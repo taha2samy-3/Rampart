@@ -52,10 +52,17 @@ func CompareKey(latestTag, latestCommit string) string {
 	return latestTag
 }
 
-var ghPrereleaseToken = regexp.MustCompile(`(?i)-(alpha|beta|rc|pre|dev|canary|nightly)([._-][0-9a-z]+)*$`)
+var (
+	ghPrereleaseToken = regexp.MustCompile(`(?i)-(alpha|beta|rc|pre|dev|canary|nightly)([._-][0-9a-z]+)*$`)
+	ghSemverTag       = regexp.MustCompile(`^[vV]?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+)
 
 func isGitHubPrereleaseTag(tag string) bool {
-	return ghPrereleaseToken.MatchString(strings.TrimPrefix(strings.TrimSpace(tag), "v"))
+	trimmed := strings.TrimSpace(tag)
+	if m := ghSemverTag.FindStringSubmatch(trimmed); m != nil {
+		return m[1] != ""
+	}
+	return ghPrereleaseToken.MatchString(strings.TrimPrefix(strings.TrimPrefix(trimmed, "v"), "V"))
 }
 
 type ghTagCache struct {
@@ -183,7 +190,7 @@ func (f *fetcher) jsonAccept(ctx context.Context, u, accept string, into any) er
 }
 
 func (f *fetcher) ghListTags(ctx context.Context, p Package) ([]ghTagEntry, error) {
-	key := f.reg.Key + "\x00" + strings.ToLower(p.FullName())
+	key := f.cacheKey("gh", strings.ToLower(p.FullName()))
 	var fl *ghTagFlight
 	if f.resolver != nil {
 		now := f.resolver.clock()
@@ -413,7 +420,11 @@ func (r *Resolver) ResolveGitHubRef(ctx context.Context, hc *http.Client, regs [
 			errs = append(errs, fmt.Errorf("%s: %w", reg.Key, terr))
 		}
 
-		if latestTag != "" {
+		compareTarget := latestCommit
+		if compareTarget == "" {
+			compareTarget = latestTag
+		}
+		if compareTarget != "" {
 			if err := l.Wait(ctx); err != nil {
 				return out, err
 			}
@@ -429,7 +440,7 @@ func (r *Resolver) ResolveGitHubRef(ctx context.Context, hc *http.Client, regs [
 					} `json:"commit"`
 				} `json:"base_commit"`
 			}
-			err := gf.jsonAccept(ctx, repoURL+"/compare/"+url.PathEscape(installed)+"..."+url.PathEscape(latestTag), "application/vnd.github+json", &cmp)
+			err := gf.jsonAccept(ctx, repoURL+"/compare/"+url.PathEscape(installed)+"..."+url.PathEscape(compareTarget), "application/vnd.github+json", &cmp)
 			if err == nil {
 				// GitHub compare returns status from base->head: if head (latestTag) is "ahead" of base (installed),
 				// then installed is "behind" latestTag by ahead_by commits.

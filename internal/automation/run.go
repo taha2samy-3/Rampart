@@ -131,7 +131,15 @@ func Run(policies []Named, items []Item, app risk.AppInput, now time.Time, done 
 			m := Match{PolicyRef: p.Ref, FindingID: f.ID, At: now, Mode: p.Policy.Spec.Mode}
 			hit, err := p.Policy.Match(FindingOf(f, now), app)
 			if acted { // only the gate is left to judge, and what the policy did stays recorded
-				if err == nil && hit && p.Refuse == "" && m.Mode == ModeEnforce {
+				if err != nil {
+					m.Outcome, m.Detail = OutcomeError, "policy condition evaluation failed"
+					res.Matches = append(res.Matches, m)
+					if p.Refuse == "" && m.Mode == ModeEnforce {
+						res.block(f, p)
+					}
+					continue
+				}
+				if hit && p.Refuse == "" && m.Mode == ModeEnforce {
 					res.block(f, p)
 				}
 				continue
@@ -139,6 +147,9 @@ func Run(policies []Named, items []Item, app risk.AppInput, now time.Time, done 
 			if err != nil {
 				m.Outcome, m.Detail = OutcomeError, err.Error()
 				res.Matches = append(res.Matches, m)
+				if gates && p.Refuse == "" && m.Mode == ModeEnforce {
+					res.block(f, p)
+				}
 				continue
 			}
 			if !hit {

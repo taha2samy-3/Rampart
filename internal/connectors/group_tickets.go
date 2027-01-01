@@ -3,6 +3,7 @@ package connectors
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -82,10 +83,15 @@ func (p *ticketPass) groupTickets(ctx context.Context, st GroupTicketStore) (ope
 		if ctx.Err() != nil {
 			return
 		}
+		var s *ticketSession
 		giveUp := func(err error, fatal bool) {
 			failed++
 			done := fatal || w.Attempts+1 >= MaxTicketAttempts
-			if serr := st.RetryGroupTicket(ctx, w.TenantID, w.GroupID, SanitizeTrackerError(err), now.Add(ticketBackoff(w.Attempts+1)), done); serr != nil {
+			msg := SanitizeTrackerError(err)
+			if s != nil {
+				msg = s.sanitizeErr(err)
+			}
+			if serr := st.RetryGroupTicket(ctx, w.TenantID, w.GroupID, msg, now.Add(ticketBackoff(w.Attempts+1)), done); serr != nil {
 				log.Warn("group tickets: recording the failure failed", "error", serr)
 			}
 		}
@@ -99,16 +105,26 @@ func (p *ticketPass) groupTickets(ctx context.Context, st GroupTicketStore) (ope
 			continue
 		}
 		var members []*domain.Finding
+		readFailed := false
 		for _, id := range ids {
-			if f, _, ferr := st.GetFinding(ctx, w.TenantID, id); ferr == nil && f != nil && f.State.IsActive() {
+			f, _, ferr := st.GetFinding(ctx, w.TenantID, id)
+			if ferr != nil && !errors.Is(ferr, store.ErrNotFound) {
+				giveUp(ferr, false)
+				readFailed = true
+				break
+			}
+			if ferr == nil && f != nil && f.State.IsActive() {
 				members = append(members, f)
 			}
+		}
+		if readFailed {
+			continue
 		}
 		if len(members) == 0 {
 			giveUp(fmt.Errorf("the group has no open findings"), true)
 			continue
 		}
-		s := p.session(ctx, w.TenantID)
+		s = p.session(ctx, w.TenantID)
 		if s.stopped {
 			continue // it waits with the tracker and loses no attempt
 		}
@@ -120,6 +136,10 @@ func (p *ticketPass) groupTickets(ctx context.Context, st GroupTicketStore) (ope
 		var ref, url string
 		if w.Called {
 			if ref, url, err = s.tracker.FindIssueByLabel(ctx, FindingLabel(g.ID)); err != nil {
+				if errors.Is(err, domain.ErrTrackerCannot) {
+					giveUp(errors.New("manual reconciliation required: tracker does not support label lookup"), true)
+					continue
+				}
 				if s.blame(ctx, err) {
 					giveUp(fmt.Errorf("checking for an existing issue failed: %w", err), final(err))
 				}
@@ -131,7 +151,18 @@ func (p *ticketPass) groupTickets(ctx context.Context, st GroupTicketStore) (ope
 			if g.ApplicationID != nil {
 				appName = p.appName(ctx, w.TenantID, *g.ApplicationID)
 			}
-			if err := st.MarkGroupTicketCalled(ctx, w.TenantID, w.GroupID, now); err != nil {
+			if claimer, ok := st.(interface {
+				MarkGroupTicketCalledOnce(ctx context.Context, tenantID, groupID uuid.UUID, at time.Time) (bool, error)
+			}); ok {
+				claimed, cerr := claimer.MarkGroupTicketCalledOnce(ctx, w.TenantID, w.GroupID, now)
+				if cerr != nil {
+					log.Warn("group tickets: recording the call failed; it is made later", "error", cerr)
+					continue
+				}
+				if !claimed {
+					continue // another concurrent pass already claimed this create attempt
+				}
+			} else if err := st.MarkGroupTicketCalled(ctx, w.TenantID, w.GroupID, now); err != nil {
 				log.Warn("group tickets: recording the call failed; it is made later", "error", err)
 				continue
 			}

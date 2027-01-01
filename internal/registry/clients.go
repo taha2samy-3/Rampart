@@ -194,7 +194,15 @@ func nugetResource(ctx context.Context, f *fetcher, kind string) (string, error)
 	}
 	for _, r := range idx.Resources {
 		if r.Type == kind {
-			return strings.TrimRight(r.ID, "/"), nil
+			raw := strings.TrimRight(r.ID, "/")
+			pu, perr := url.Parse(raw)
+			if perr != nil || (pu.Scheme != "https" && pu.Scheme != "http") || pu.Host == "" {
+				return "", errors.New("the NuGet service index returned an invalid " + kind + " URL")
+			}
+			if (f.reg.Username != "" || f.reg.Token != "") && pu.Scheme != "https" {
+				return "", errors.New("the NuGet service index returned a non-HTTPS " + kind + " URL for an authenticated registry")
+			}
+			return raw, nil
 		}
 	}
 	return "", errors.New("the NuGet service index has no " + kind + " resource")

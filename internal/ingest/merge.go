@@ -162,7 +162,15 @@ func (e *Engine) mergeBatch(
 
 	// 0. Verify ordering per D13 line 204: late-arriving older scan is marked stale
 	if !opts.ScanFinished.IsZero() {
-		isStale, err := st.CheckScopeOrdering(scope, opts.ScanFinished)
+		var isStale bool
+		var err error
+		if cc, ok := st.(interface {
+			CheckScopeOrderingContext(ctx context.Context, scope CloseScope, scanFinished time.Time) (bool, error)
+		}); ok {
+			isStale, err = cc.CheckScopeOrderingContext(ctx, scope, opts.ScanFinished)
+		} else {
+			isStale, err = st.CheckScopeOrdering(scope, opts.ScanFinished)
+		}
 		if err != nil {
 			return outcome, err
 		}
@@ -171,9 +179,11 @@ func (e *Engine) mergeBatch(
 		}
 	}
 
-	// 1. Collapse duplicate keys within the same batch (D13: distinct on finding_key)
+	// 1. Collapse duplicate keys within the same batch (D13: distinct on finding_key), redacting every record
+	// directly so callers bypassing Processor.Process can never persist secret evidence (H12/H14).
 	dedupMap := make(map[string]StagedRecord)
 	for _, rec := range records {
+		rec = redactStagedRecord(rec)
 		existing, found := dedupMap[rec.FindingKey]
 		if !found || rec.Severity.Rank() > existing.Severity.Rank() {
 			dedupMap[rec.FindingKey] = rec
@@ -332,12 +342,12 @@ func (e *Engine) mergeBatch(
 		if len(rec.Attributes) > 0 {
 			normalizedJSON, _ = json.Marshal(rec.Attributes)
 		} else if len(rec.RawPayload) > 0 {
-			var m map[string]any
-			if err := json.Unmarshal(rec.RawPayload, &m); err == nil && len(m) > 0 {
-				delete(m, "secret")
-				delete(m, "Secret")
-				delete(m, "secret_value")
-				normalizedJSON, _ = json.Marshal(m)
+			var decoded any
+			if err := json.Unmarshal(rec.RawPayload, &decoded); err == nil {
+				cleaned := redactValue(decoded, "", rec.Category == domain.CategorySecret)
+				if m, ok := cleaned.(map[string]any); ok && len(m) > 0 {
+					normalizedJSON, _ = json.Marshal(m)
+				}
 			}
 		}
 
@@ -450,6 +460,13 @@ func (e *Engine) mergeBatch(
 	if err := st.RecordFindingEvents(ctx, scope.TenantID, events); err != nil {
 		return outcome, fmt.Errorf("ingest: recording finding events failed: %w", err)
 	}
+	if !opts.ScanFinished.IsZero() {
+		if rec, ok := st.(interface {
+			RecordScopeScanFinished(scope CloseScope, scanFinished time.Time)
+		}); ok {
+			rec.RecordScopeScanFinished(scope, opts.ScanFinished)
+		}
+	}
 
 	return outcome, nil
 }
@@ -481,10 +498,39 @@ func (e *Engine) CloseScopeStepWithGuard(
 	currentRunID uuid.UUID,
 	enableMassCloseGuard bool,
 ) (CloseScopeResult, error) {
+	return e.CloseScopeStepWithOrdering(ctx, scope, currentRunID, time.Time{}, enableMassCloseGuard)
+}
+
+// CloseScopeStepWithOrdering checks scope ordering under LockScope before closing so stale empty scans never close
+// current findings or supersede holds (D13, H17).
+func (e *Engine) CloseScopeStepWithOrdering(
+	ctx context.Context,
+	scope CloseScope,
+	currentRunID uuid.UUID,
+	scanFinished time.Time,
+	enableMassCloseGuard bool,
+) (CloseScopeResult, error) {
 	var res CloseScopeResult
 	err := e.store.InTenantTx(ctx, scope.TenantID, func(st Store) error {
 		if err := st.LockScope(ctx, scope); err != nil {
 			return fmt.Errorf("ingest: locking scope failed: %w", err)
+		}
+		if !scanFinished.IsZero() {
+			var isStale bool
+			var oerr error
+			if cc, ok := st.(interface {
+				CheckScopeOrderingContext(ctx context.Context, scope CloseScope, scanFinished time.Time) (bool, error)
+			}); ok {
+				isStale, oerr = cc.CheckScopeOrderingContext(ctx, scope, scanFinished)
+			} else {
+				isStale, oerr = st.CheckScopeOrdering(scope, scanFinished)
+			}
+			if oerr != nil {
+				return oerr
+			}
+			if isStale {
+				return ErrRunStale
+			}
 		}
 		var err error
 		res, err = e.closeScope(ctx, st, scope, currentRunID, enableMassCloseGuard, closedByRescan(currentRunID))
@@ -1253,21 +1299,31 @@ func (m *MemoryStore) UpdateConnectorStatus(ctx context.Context, tenantID uuid.U
 }
 
 // CheckScopeOrdering checks whether the incoming scanFinished time is older than the last applied scan for this scope (D13 line 204).
+// It is read-only so failed or ephemeral runs never advance the watermark (03-010).
 func (m *MemoryStore) CheckScopeOrdering(scope CloseScope, scanFinished time.Time) (bool, error) {
 	if scanFinished.IsZero() {
 		return false, nil
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	last, exists := m.scopeLastScanFinished[scope.Key()]
 	if exists && scanFinished.Before(last) {
 		return true, nil
 	}
-	if scanFinished.After(last) {
+	return false, nil
+}
+
+// RecordScopeScanFinished advances the in-memory last-applied scan watermark after a successful non-ephemeral merge (03-010).
+func (m *MemoryStore) RecordScopeScanFinished(scope CloseScope, scanFinished time.Time) {
+	if scanFinished.IsZero() {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if scanFinished.After(m.scopeLastScanFinished[scope.Key()]) {
 		m.scopeLastScanFinished[scope.Key()] = scanFinished
 	}
-	return false, nil
 }
 
 func (m *MemoryStore) GetFindingsByKeys(ctx context.Context, tenantID uuid.UUID, keys []string) (map[string]*domain.Finding, error) {
@@ -1382,7 +1438,7 @@ func (m *MemoryStore) GetActiveScopeFindings(ctx context.Context, tenantID uuid.
 
 	var result []*domain.Finding
 	for _, f := range m.findings {
-		if f.TenantID == tenantID && f.AssetID == assetID && f.Track == track {
+		if f.TenantID == tenantID && f.AssetID == assetID && f.Track == track && f.State.IsActive() {
 			cp := *f
 			result = append(result, &cp)
 		}
@@ -2253,7 +2309,7 @@ func (m *MemoryStore) RecomputeOccurrenceCounts(ctx context.Context, tenantID uu
 }
 
 // EnsureScanSource mirrors PostgresStore: empty ref means the built-in default source.
-// A UUID ref is accepted as given (the memory store has no source configuration).
+// Unknown UUID refs return store.ErrNotFound so uploaders cannot invent unrestricted sources (03-015).
 func (m *MemoryStore) EnsureScanSource(ctx context.Context, tenantID uuid.UUID, ref string) (uuid.UUID, error) {
 	if ref == "" {
 		ref = "default"
@@ -2271,14 +2327,7 @@ func (m *MemoryStore) EnsureScanSource(ctx context.Context, tenantID uuid.UUID, 
 			}
 			return id, nil
 		}
-		m.scanSourceRecords[recKey] = &domain.ScanSource{
-			ID:         id,
-			TenantID:   tenantID,
-			Name:       id.String(),
-			Type:       "upload",
-			Categories: []string{"all"},
-		}
-		return id, nil
+		return uuid.Nil, store.ErrNotFound
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -2715,7 +2764,11 @@ func (m *MemoryStore) SaveScanSourceRecord(ctx context.Context, src *domain.Scan
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if src.ID == uuid.Nil {
-		src.ID = domain.NewID()
+		if existingID, ok := m.scanSources[src.TenantID.String()+":"+src.Name]; ok && existingID != uuid.Nil {
+			src.ID = existingID
+		} else {
+			src.ID = domain.NewID()
+		}
 	}
 	if len(src.Categories) == 0 {
 		src.Categories = []string{"all"}

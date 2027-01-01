@@ -3,9 +3,12 @@ package enrich
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+
+	"rampart/internal/domain"
 )
 
 // conditional is what a feed remembers of its last download so the next one can ask "has it changed?" (RFC 9110
@@ -38,7 +41,7 @@ func (c *FeedConfig) getIfChanged(ctx context.Context, url string, max int64, pr
 	}
 	res, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return nil, conditional{}, false, err
+		return nil, conditional{}, false, errors.New(domain.SanitizeFeedError(err))
 	}
 	switch {
 	case res.StatusCode == http.StatusNotModified && prev != nil && prev.URL == url && prev.usable():

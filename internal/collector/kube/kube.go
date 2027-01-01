@@ -131,6 +131,9 @@ type container struct {
 	Name    string `json:"name"`
 	Image   string `json:"image"`
 	ImageID string `json:"imageID"`
+	State   struct {
+		Running *struct{} `json:"running"`
+	} `json:"state"`
 }
 
 // Pods implements collector.Cluster. A container without an imageID has not started. Init containers have ended.
@@ -152,7 +155,7 @@ func (c *Cluster) Pods(ctx context.Context, each func(collector.Pod) error) erro
 			}
 			out := collector.Pod{Object: object(&metav1.PartialObjectMetadata{ObjectMeta: p.ObjectMeta})}
 			for _, k := range p.Status.ContainerStatuses {
-				if k.ImageID != "" {
+				if k.ImageID != "" && k.State.Running != nil {
 					image := named[k.Name] // what the node says is another name of it, and sometimes only an id
 					if image == "" {
 						image = k.Image

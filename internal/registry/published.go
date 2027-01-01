@@ -33,14 +33,14 @@ func each(one func(ctx context.Context, f *fetcher, p Package, version string) (
 		for i, v := range versions {
 			if i > 0 && f.wait != nil {
 				if err := f.wait(ctx); err != nil {
-					return nil, err
+					return out, err
 				}
 			}
 			t, err := one(ctx, f, p, v)
 			switch {
 			case errors.Is(err, ErrNotFound):
 			case err != nil:
-				return nil, err
+				return out, err
 			case t.Year() > 1970: // NuGet gives 1900 for a version that was unlisted, and a proxy can give the epoch
 				out[v] = t.UTC()
 			}
@@ -183,7 +183,10 @@ func nugetPublished(ctx context.Context, f *fetcher, p Package, version string) 
 		return time.Time{}, ErrNotFound
 	}
 	if f.registration == "" {
-		base, err := nugetResource(ctx, f, "RegistrationsBaseUrl")
+		base, err := nugetResource(ctx, f, "RegistrationsBaseUrl/3.6.0")
+		if err != nil {
+			base, err = nugetResource(ctx, f, "RegistrationsBaseUrl")
+		}
 		if err != nil {
 			return time.Time{}, err
 		}

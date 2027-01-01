@@ -213,13 +213,13 @@ func (s *Service) runPolicy(ctx context.Context, args jobs.AnalyzeSBOMArgs, atte
 	// person changed the rules, so the guard against a broken report (D22) has nothing to guard.
 	before, err := s.store.GetSBOMAnalysis(ctx, args.TenantID, args.SBOMID, ref)
 	if err != nil && !isNotFound(err) {
-		return err
+		return s.failedPreStart(ctx, rec, args, attempt, maxAttempts, "policy", err)
 	}
 	rulesChanged := policy == nil || before != nil && before.InputDigest != "" && before.InputDigest != rec.InputDigest
 
 	sbom, comps, src, moot, err := s.subject(ctx, args)
 	if err != nil {
-		return err
+		return s.failedPreStart(ctx, rec, args, attempt, maxAttempts, "policy", err)
 	}
 	if moot != "" {
 		return settle(domain.AnalysisCancelled, moot)

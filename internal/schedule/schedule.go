@@ -126,11 +126,20 @@ func (t Task) locked(ctx context.Context, f func(context.Context, conn)) {
 	}
 	c, err := t.Pool.Acquire(ctx)
 	if err != nil {
+		if t.Log != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+			t.Log.WarnContext(ctx, "scheduled task: acquiring connection for advisory lock failed", "task", t.ID, "err", err)
+		}
 		return
 	}
 	defer c.Release()
 	var got bool
-	if err := c.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, t.Lock).Scan(&got); err != nil || !got {
+	if err := c.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, t.Lock).Scan(&got); err != nil {
+		if t.Log != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+			t.Log.WarnContext(ctx, "scheduled task: querying advisory lock failed", "task", t.ID, "err", err)
+		}
+		return
+	}
+	if !got {
 		return
 	}
 	defer func() { _, _ = c.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, t.Lock) }()

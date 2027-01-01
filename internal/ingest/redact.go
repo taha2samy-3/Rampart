@@ -85,3 +85,66 @@ func redactValue(v any, secret string, isSecret bool) any {
 		return v
 	}
 }
+
+// redactFindingFields strips credentials from persisted finding display fields and code snippets before staging or
+// returning ephemeral results (D42, H12/H14).
+func redactFindingFields(raw *domain.RawFinding) {
+	if raw == nil {
+		return
+	}
+	isSecret := raw.Category == domain.CategorySecret
+	secret := raw.SecretValue
+	if len(secret) < minSecretLen {
+		secret = ""
+	}
+	if secret != "" {
+		raw.Title = strings.ReplaceAll(raw.Title, secret, redactedMark)
+		raw.Description = strings.ReplaceAll(raw.Description, secret, redactedMark)
+	}
+	if raw.Location.Code != nil && raw.Location.Code.Snippet != "" {
+		code := *raw.Location.Code
+		if isSecret {
+			code.Snippet = ""
+		} else if secret != "" {
+			code.Snippet = strings.ReplaceAll(code.Snippet, secret, redactedMark)
+		}
+		raw.Location.Code = &code
+	}
+	if secret != "" && raw.Location.Web != nil {
+		web := *raw.Location.Web
+		web.NormalizedURL = strings.ReplaceAll(web.NormalizedURL, secret, redactedMark)
+		web.Parameter = strings.ReplaceAll(web.Parameter, secret, redactedMark)
+		raw.Location.Web = &web
+	}
+}
+
+// redactStagedRecord enforces secret redaction inside MergeBatchWithOptions so direct callers cannot bypass
+// Processor.Process (H12/H14).
+func redactStagedRecord(rec StagedRecord) StagedRecord {
+	isSecret := rec.Category == domain.CategorySecret
+	if len(rec.Attributes) > 0 {
+		if m, ok := redactValue(rec.Attributes, "", isSecret).(map[string]any); ok {
+			rec.Attributes = m
+		} else {
+			rec.Attributes = nil
+		}
+	}
+	if isSecret {
+		rec.RawPayload = nil
+		if rec.Location.Code != nil && rec.Location.Code.Snippet != "" {
+			code := *rec.Location.Code
+			code.Snippet = ""
+			rec.Location.Code = &code
+		}
+	} else if len(rec.RawPayload) > 0 {
+		var decoded any
+		if err := json.Unmarshal(rec.RawPayload, &decoded); err == nil {
+			if b, merr := json.Marshal(redactValue(decoded, "", false)); merr == nil {
+				rec.RawPayload = b
+			} else {
+				rec.RawPayload = nil
+			}
+		}
+	}
+	return rec
+}

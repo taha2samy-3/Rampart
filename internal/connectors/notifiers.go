@@ -149,7 +149,7 @@ func (s *SlackNotifier) Send(ctx context.Context, msg NotificationMessage) error
 	req.Header.Set("Authorization", "Bearer "+s.token)
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 
-	respBody, status, _, err := s.client.DoWithRetry(ctx, req, true)
+	respBody, status, _, err := s.client.DoWithRetry(ctx, req, false)
 	if err != nil {
 		return fmt.Errorf("slack postMessage error: %w", err)
 	}
@@ -266,7 +266,7 @@ func (t *TeamsNotifier) Send(ctx context.Context, msg NotificationMessage) error
 	req.Header.Set("Content-Type", "application/json")
 
 	sanitizedURL := SanitizeURL(t.webhookURL)
-	_, status, _, err := t.client.DoWithRetry(ctx, req, true)
+	_, status, _, err := t.client.DoWithRetry(ctx, req, false)
 	if err != nil {
 		return fmt.Errorf("teams webhook delivery error to %s: %w", sanitizedURL, sanitizeErrorURL(err, t.webhookURL))
 	}

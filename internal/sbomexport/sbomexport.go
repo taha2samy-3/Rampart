@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"rampart/internal/domain"
+	"rampart/internal/license"
 )
 
 // Part is the latest SBOM of one asset.
@@ -49,13 +50,21 @@ func merge(parts []Part) []*merged {
 	byKey := map[string]*merged{}
 	var order []string
 	for _, p := range parts {
-		refKey := map[string]string{}
+		explicitRef := map[string]string{}
+		purlRef := map[string]string{}
+		purlAmbig := map[string]bool{}
 		for _, c := range p.Components {
 			k := componentKey(c)
 			if c.Ref != "" {
-				refKey[c.Ref] = k
+				explicitRef[c.Ref] = k
 			}
-			refKey[c.Purl] = k
+			if c.Purl != "" {
+				if prev, exists := purlRef[c.Purl]; exists && prev != k {
+					purlAmbig[c.Purl] = true
+				} else {
+					purlRef[c.Purl] = k
+				}
+			}
 			m, ok := byKey[k]
 			if !ok {
 				m = &merged{key: k, comp: c, edges: map[string]bool{}}
@@ -66,11 +75,23 @@ func merge(parts []Part) []*merged {
 				m.from = append(m.from, p.AssetName)
 			}
 		}
+		resolveRef := func(ref string) string {
+			if ref == "" {
+				return ""
+			}
+			if k, ok := explicitRef[ref]; ok {
+				return k
+			}
+			if !purlAmbig[ref] {
+				return purlRef[ref]
+			}
+			return ""
+		}
 		if p.SBOM == nil {
 			continue
 		}
 		for _, e := range p.SBOM.Dependencies {
-			from, to := refKey[e.FromRef], refKey[e.ToRef]
+			from, to := resolveRef(e.FromRef), resolveRef(e.ToRef)
 			if from != "" && to != "" && from != to {
 				byKey[from].edges[to] = true
 			}
@@ -80,6 +101,50 @@ func merge(parts []Part) []*merged {
 	out := make([]*merged, 0, len(order))
 	for _, k := range order {
 		out = append(out, byKey[k])
+	}
+	return out
+}
+
+// cdxLicenses emits a schema-valid CycloneDX 1.6 licenses choice array without mixing expression
+// and license objects or inventing AND/OR semantics across multiple entries.
+func cdxLicenses(raw []string) []map[string]any {
+	type licEntry struct {
+		id   string
+		expr string
+		name string
+	}
+	entries := make([]licEntry, 0, len(raw))
+	for _, s := range raw {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if canon, ok := license.IsKnownID(s); ok {
+			entries = append(entries, licEntry{id: canon})
+			continue
+		}
+		if res := license.Normalize([]string{s}); res.Expression != "" && len(res.NotRecognised) == 0 {
+			entries = append(entries, licEntry{expr: res.Expression})
+			continue
+		}
+		entries = append(entries, licEntry{name: s})
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	if len(entries) == 1 && entries[0].expr != "" {
+		return []map[string]any{{"expression": entries[0].expr}}
+	}
+	out := make([]map[string]any, 0, len(entries))
+	for _, e := range entries {
+		switch {
+		case e.id != "":
+			out = append(out, map[string]any{"license": map[string]any{"id": e.id}})
+		case e.expr != "":
+			out = append(out, map[string]any{"license": map[string]any{"name": e.expr}})
+		default:
+			out = append(out, map[string]any{"license": map[string]any{"name": e.name}})
+		}
 	}
 	return out
 }
@@ -124,15 +189,7 @@ func CycloneDX(subject Subject, parts []Part, now time.Time) map[string]any {
 		if c.Scope != "" {
 			e["scope"] = c.Scope
 		}
-		if len(c.Licenses) > 0 {
-			ls := make([]map[string]any, 0, len(c.Licenses))
-			for _, l := range c.Licenses {
-				if strings.ContainsAny(l, " ()") {
-					ls = append(ls, map[string]any{"expression": l})
-				} else {
-					ls = append(ls, map[string]any{"license": map[string]any{"id": l}})
-				}
-			}
+		if ls := cdxLicenses(c.Licenses); len(ls) > 0 {
 			e["licenses"] = ls
 		}
 		var hashes []map[string]any
@@ -151,7 +208,7 @@ func CycloneDX(subject Subject, parts []Part, now time.Time) map[string]any {
 		}
 		e["properties"] = props
 		components = append(components, e)
-		var on []string
+		on := make([]string, 0, len(m.edges))
 		for k := range m.edges {
 			on = append(on, bomRef(k))
 		}

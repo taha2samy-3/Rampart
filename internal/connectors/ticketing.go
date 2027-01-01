@@ -164,10 +164,11 @@ type ticketSession struct {
 	stopped bool // the tracker is not to be called in this pass
 	trying  bool // it did not work, a check does not settle it, and the next call shows whether it does now
 
-	checked  bool
-	checkErr error
-	created  int
-	gaveUp   []gaveUpTicket
+	checked    bool
+	checkErr   error
+	created    int
+	unrecorded int
+	gaveUp     []gaveUpTicket
 }
 
 // open sets the tracker up and decides whether it is to be used in this pass.
@@ -185,7 +186,7 @@ func (s *ticketSession) open(ctx context.Context) {
 	tracker, err := k.tr.ResolveTracker(ctx, s.tenant)
 	if err != nil { // a missing secret, a refused resource, two trackers at once: somebody has to look
 		s.health = healths[""]
-		if !s.health.Works() && s.health.NextTryAt != nil && s.p.now.Before(*s.health.NextTryAt) && s.health.Message == SanitizeTrackerError(err) {
+		if !s.health.Works() && s.health.NextTryAt != nil && s.p.now.Before(*s.health.NextTryAt) && s.health.Message == s.sanitizeErr(err) {
 			s.stopped = true
 			return
 		}
@@ -354,7 +355,7 @@ func (s *ticketSession) stop(ctx context.Context, kind string, err error, wait t
 		h = domain.TrackerHealth{Since: &now, NeedsCreate: h.NeedsCreate}
 	}
 	h.NeedsCreate = h.NeedsCreate && kind == domain.TrackerPaused
-	h.State, h.Message = kind, SanitizeTrackerError(err)
+	h.State, h.Message = kind, s.sanitizeErr(err)
 	if wait <= 0 {
 		first, most := time.Minute, 30*time.Minute
 		if kind == domain.TrackerPaused {
@@ -443,9 +444,10 @@ func (s *ticketSession) capReached(ctx context.Context) bool {
 	}
 	n, err := c.CountTicketsCreatedSince(ctx, s.tenant, s.name, s.p.now.Add(-time.Hour))
 	if err != nil {
-		return s.created >= most
+		s.p.log.Warn("tickets: counting hourly ticket budget failed; deferring create", "tenant", s.tenant, "tracker", s.name, "error", err)
+		return true
 	}
-	return n >= most
+	return n+s.unrecorded >= most || s.created >= most
 }
 
 // start applies the policy of the tracker, and takes over the tickets that are there.
@@ -622,7 +624,13 @@ func (s *ticketSession) replaceTicket(ctx context.Context, w domain.TicketWork) 
 	var err error
 	if w.Sync.Called {
 		if ref, url, err = s.tracker.FindIssueByLabel(ctx, label); err != nil {
-			s.syncFailed(ctx, w, err)
+			if errors.Is(err, domain.ErrTrackerCannot) {
+				s.syncManual(ctx, w, "manual reconciliation required: tracker does not support label lookup")
+				return false
+			}
+			if s.blame(ctx, err) {
+				s.syncRetryNoMissing(ctx, w, err)
+			}
 			return false
 		}
 	}
@@ -644,7 +652,7 @@ func (s *ticketSession) replaceTicket(ctx context.Context, w domain.TicketWork) 
 		}
 		if ref, url, err = issuer.CreateIssueAs(ctx, &issue, s.p.appName(ctx, s.tenant, open[0].ApplicationID), label); err != nil {
 			if s.blameCreate(ctx, err) {
-				s.syncRetry(ctx, w, err)
+				s.syncRetryNoMissing(ctx, w, err)
 			}
 			return false
 		}
@@ -653,6 +661,7 @@ func (s *ticketSession) replaceTicket(ctx context.Context, w domain.TicketWork) 
 	}
 	s.worked(ctx, false)
 	if err := s.p.loop.ReplaceTicket(ctx, s.tenant, w.ID, s.name, ref, url, ids); err != nil {
+		s.unrecorded++
 		s.p.log.Error("tickets: the new ticket is there but could not be recorded", "tenant", s.tenant, "ticket", ref, "error", err)
 		return false
 	}
@@ -666,8 +675,12 @@ func (s *ticketSession) replaceTicket(ctx context.Context, w domain.TicketWork) 
 func (s *ticketSession) findLost(ctx context.Context, w domain.TicketWork) {
 	ref, url, err := s.tracker.FindIssueByLabel(ctx, FindingLabel(w.ID))
 	switch {
+	case errors.Is(err, domain.ErrTrackerCannot):
+		s.syncManual(ctx, w, "manual reconciliation required: tracker does not support label lookup")
 	case err != nil:
-		s.syncFailed(ctx, w, err)
+		if s.blame(ctx, err) {
+			s.syncRetryNoMissing(ctx, w, err)
+		}
 	case ref == "":
 		s.setState(ctx, w, domain.TicketClosed) // it was never opened
 	default:
@@ -704,7 +717,7 @@ func (s *ticketSession) tell(ctx context.Context, w *domain.TicketWork, why stri
 			return true, false
 		}
 		// The state is what counts. A ticket nobody may comment on can still be closed.
-		s.p.log.Warn("tickets: the comment was not written", "tenant", s.tenant, "ticket", w.Ref, "error", SanitizeTrackerError(err))
+		s.p.log.Warn("tickets: the comment was not written", "tenant", s.tenant, "ticket", w.Ref, "error", s.sanitizeErr(err))
 	}
 	return false, false
 }
@@ -721,13 +734,20 @@ func (s *ticketSession) syncFailed(ctx context.Context, w domain.TicketWork, err
 	}
 }
 
-func (s *ticketSession) syncRetry(ctx context.Context, w domain.TicketWork, err error) {
-	if isGone(err) {
-		s.missing(ctx, w)
-		return
-	}
+func (s *ticketSession) syncManual(ctx context.Context, w domain.TicketWork, msg string) {
 	w.Sync.Attempts++
-	w.Sync.Error = SanitizeTrackerError(err)
+	w.Sync.Error = msg
+	w.Sync.NextAt = nil
+	w.Sync.GivenUp = true
+	telemetry.RecordTicketDispatch(ctx, s.name, "failed")
+	s.p.log.Warn("tickets: manual reconciliation required", "tenant", s.tenant, "ticket", w.Ref, "want", w.Want, "error", msg)
+	s.save(ctx, w)
+	s.record(ctx, w, "ticket_failed", w.Want+"_ticket", fmt.Sprintf("Ticket %s should be %s and could not be changed: %s", w.Ref, w.Want, msg))
+}
+
+func (s *ticketSession) syncRetryNoMissing(ctx context.Context, w domain.TicketWork, err error) {
+	w.Sync.Attempts++
+	w.Sync.Error = s.sanitizeErr(err)
 	next := s.p.now.Add(ticketBackoff(w.Sync.Attempts))
 	w.Sync.NextAt = &next
 	w.Sync.GivenUp = final(err) || w.Sync.Attempts >= MaxTicketAttempts
@@ -737,6 +757,14 @@ func (s *ticketSession) syncRetry(ctx context.Context, w domain.TicketWork, err 
 	if w.Sync.GivenUp {
 		s.record(ctx, w, "ticket_failed", w.Want+"_ticket", fmt.Sprintf("Ticket %s should be %s and could not be changed: %s", w.Ref, w.Want, w.Sync.Error))
 	}
+}
+
+func (s *ticketSession) syncRetry(ctx context.Context, w domain.TicketWork, err error) {
+	if isGone(err) {
+		s.missing(ctx, w)
+		return
+	}
+	s.syncRetryNoMissing(ctx, w, err)
 }
 
 func (s *ticketSession) missing(ctx context.Context, w domain.TicketWork) {

@@ -81,6 +81,14 @@ func (s *Service) Request(ctx context.Context, tenantID uuid.UUID, requester str
 	ra.TenantID = tenantID
 	var out *Outcome
 	err = s.store.InTenantTx(ctx, tenantID, func(st store.Store) error {
+		// Lock candidate findings before checking active coverage so concurrent requests cannot double-cover.
+		if locker, ok := st.(interface {
+			LockFindings(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) ([]*domain.Finding, error)
+		}); ok {
+			if _, err := locker.LockFindings(ctx, tenantID, ra.FindingIDs); err != nil {
+				return err
+			}
+		}
 		// Every finding must exist, still be active, and not be under another acceptance already.
 		covered, err := st.FindingsUnderAcceptance(ctx, tenantID, ra.FindingIDs)
 		if err != nil {
@@ -133,6 +141,9 @@ func (s *Service) Approve(ctx context.Context, tenantID, id uuid.UUID, approver 
 		if ra.Status != domain.AcceptancePending {
 			return refuse("this risk acceptance is %s, not pending", ra.Status)
 		}
+		if !ra.ExpiresAt.After(now) {
+			return refuse("this risk acceptance expired on %s", ra.ExpiresAt.UTC().Format(time.RFC3339))
+		}
 		if strings.EqualFold(ra.Requester, approver) { // an e-mail is the same in any case
 			return refuse("the person who asked cannot approve their own risk acceptance")
 		}
@@ -143,7 +154,11 @@ func (s *Service) Approve(ctx context.Context, tenantID, id uuid.UUID, approver 
 		if err := s.reread(ctx, st, ra); err != nil {
 			return err
 		}
-		applied, skipped, err := s.apply(ctx, st, ra, approver, now)
+		exc, err := s.loadExceptionForApproval(ctx, st, tenantID, ra)
+		if err != nil {
+			return err
+		}
+		applied, skipped, err := s.applyWithException(ctx, st, ra, exc, approver, now)
 		if err != nil {
 			return err
 		}
@@ -237,6 +252,7 @@ func (s *Service) ExpireDue(ctx context.Context, tenantID uuid.UUID, now time.Ti
 		return 0, err
 	}
 	n := 0
+	var errs []error
 	for _, ra := range due {
 		err := s.store.InTenantTx(ctx, tenantID, func(st store.Store) error {
 			if err := st.SetRiskAcceptanceStatus(ctx, tenantID, ra.ID, domain.AcceptanceApproved, domain.AcceptanceExpired, "system:expiry", "", now); err != nil {
@@ -253,19 +269,25 @@ func (s *Service) ExpireDue(ctx context.Context, tenantID uuid.UUID, now time.Ti
 			continue
 		}
 		if err != nil {
-			return n, err
+			errs = append(errs, fmt.Errorf("expiring risk acceptance %s: %w", ra.ID, err))
+			continue
 		}
 		n++
 		s.announceEnded(ctx, ra)
 	}
-	return n, nil
+	return n, errors.Join(errs...)
 }
 
 // apply puts the findings of an approved acceptance into risk_accepted. A finding that stopped being active since
 // the request is skipped, with a reason, and the rest still go through.
 func (s *Service) apply(ctx context.Context, st store.Store, ra *domain.RiskAcceptance, actor string, now time.Time) (int, []Skipped, error) {
+	return s.applyWithException(ctx, st, ra, nil, actor, now)
+}
+
+func (s *Service) applyWithException(ctx context.Context, st store.Store, ra *domain.RiskAcceptance, exc any, actor string, now time.Time) (int, []Skipped, error) {
 	skipped := []Skipped{}
 	applied := 0
+	apps := appsOf(ctx, st, ra.TenantID)
 	for _, id := range ra.FindingIDs {
 		f, _, err := st.GetFinding(ctx, ra.TenantID, id)
 		if err != nil || f == nil {
@@ -275,6 +297,16 @@ func (s *Service) apply(ctx context.Context, st store.Store, ra *domain.RiskAcce
 		if !f.State.IsActive() {
 			skipped = append(skipped, Skipped{id, "the finding is " + string(f.State) + ", not open, under investigation or affected"})
 			continue
+		}
+		if exc != nil {
+			match, err := exceptionMatchesFinding(exc, apps, f, now)
+			if err != nil {
+				return applied, skipped, err
+			}
+			if !match {
+				skipped = append(skipped, Skipped{id, "the finding no longer matches the exception condition"})
+				continue
+			}
 		}
 		if err := s.accept(ctx, st, ra, f, actor, now); err != nil {
 			return applied, skipped, err

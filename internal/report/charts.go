@@ -198,12 +198,22 @@ func (p *page) points(x, y, w float64, f *domain.ReportFinding) {
 			at += max(l, 0)
 		}
 	}
-	// What takes points off covers the end of the bar.
-	for _, f := range f.Points {
-		if f.Points < 0 {
-			l := min(w*float64(-f.Points)/1000, at-x)
-			at -= l
-			p.box(at, y+0.6, l, h, parts["reduction"])
+	// Compute unclipped positive and reduction totals so reductions bring the bar endpoint to the stored score.
+	posTotal, redTotal := 0, 0
+	for _, pt := range f.Points {
+		if pt.Points > 0 {
+			posTotal += pt.Points
+		} else if pt.Points < 0 {
+			redTotal += -pt.Points
+		}
+	}
+	net := max(0, min(1000, posTotal-redTotal))
+	// What takes points off covers the region from net back up to min(1000, posTotal).
+	if redTotal > 0 {
+		netX := x + w*float64(net)/1000
+		endX := x + w*float64(min(1000, posTotal))/1000
+		if endX > netX {
+			p.box(netX, y+0.6, endX-netX, h, parts["reduction"])
 		}
 	}
 	p.draw(ink)

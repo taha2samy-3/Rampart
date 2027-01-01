@@ -12,6 +12,7 @@ import (
 	"io"
 	"iter"
 	"log/slog"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -214,6 +215,15 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 		total.Untouched += out.Untouched
 		total.Reactivated += out.Reactivated
 		total.SkippedMinSeverity += out.SkippedMinSeverity
+		if len(out.Fresh) > 0 {
+			if up, ok := p.store.(interface {
+				UpsertRunResults(ctx context.Context, tenantID, runID uuid.UUID, results []*domain.IngestRunResult) error
+			}); ok {
+				if uerr := up.UpsertRunResults(ctx, run.TenantID, run.ID, out.Fresh); uerr != nil {
+					return uerr
+				}
+			}
+		}
 		fresh = append(fresh, out.Fresh...)
 		return nil
 	}
@@ -244,6 +254,7 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 			_ = rc.Close()
 			return Result{}, err
 		}
+		redactFindingFields(&raw)
 		rec := stagedRecord(raw, family, fp, pp.ScanFinished)
 		rec.Attributes, rec.RawPayload = redactEvidence(raw) // D42: never store a secret, whatever the parser emitted (docs/51 1.1)
 		f.buf = append(f.buf, rec)
@@ -288,14 +299,21 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 			stale++
 			continue
 		}
+		if recs.n > 0 { // D13: a report with records we could not read may be missing findings; report even when NoClose/ephemeral (03-037)
+			if reason != "close_held" {
+				status, reason = domain.RunCompletedWithErrors, "record_errors"
+			}
+			continue
+		}
 		if pp.IsEphemeral || pp.NoClose { // D10: no close for ephemeral runs; D22: token scope no_close
 			continue
 		}
-		if recs.n > 0 { // D13: a report with records we could not read may be missing findings; closing on it would hide them
-			status, reason = domain.RunCompletedWithErrors, "record_errors"
+		res, err := p.engine.CloseScopeStepWithOrdering(ctx, f.scope, run.ID, pp.ScanFinished, !pp.NoMassHold)
+		if errors.Is(err, ErrRunStale) {
+			f.stale = true
+			stale++
 			continue
 		}
-		res, err := p.engine.CloseScopeStepWithGuard(ctx, f.scope, run.ID, !pp.NoMassHold)
 		if err != nil {
 			return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeCloseFailed, err)
 		}
@@ -334,8 +352,22 @@ func (p *Processor) Process(ctx context.Context, pp ProcessParams) (Result, erro
 	if err := p.saveRecordErrors(ctx, run, recs); err != nil {
 		return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)
 	}
-	// What is new in this run, for the CI gate; replaced, not appended, so a retried job does not double it.
-	if err := p.store.ReplaceRunResults(ctx, run.TenantID, run.ID, fresh); err != nil {
+	// Persist fresh results durably: when the store supports per-batch UpsertRunResults, upsert any remaining
+	// entries and reload the full durable set so a retry after an earlier committed batch never drops findings (H16).
+	if up, ok := p.store.(interface {
+		UpsertRunResults(ctx context.Context, tenantID, runID uuid.UUID, results []*domain.IngestRunResult) error
+	}); ok {
+		if err := up.UpsertRunResults(ctx, run.TenantID, run.ID, fresh); err != nil {
+			return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)
+		}
+		if lr, lok := p.store.(interface {
+			ListRunResults(ctx context.Context, tenantID, runID uuid.UUID) ([]*domain.IngestRunResult, error)
+		}); lok {
+			if durable, lerr := lr.ListRunResults(ctx, run.TenantID, run.ID); lerr == nil && len(durable) > 0 {
+				fresh = durable
+			}
+		}
+	} else if err := p.store.ReplaceRunResults(ctx, run.TenantID, run.ID, fresh); err != nil {
 		return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)
 	}
 	p.applyCodeowners(ctx, run) // before routing, so a notification names the owner
@@ -623,7 +655,7 @@ func (p *Processor) saveSBOM(ctx context.Context, run *domain.IngestRun, parserI
 	if len(vexStmts) > 0 {
 		var err error
 		if vex, err = p.applyVEXStatements(ctx, run, parserID, vexStmts); err != nil {
-			p.logger.Warn("applying VEX statements from SBOM run", "run", run.ID, "err", err)
+			return count, vex, fmt.Errorf("applying VEX statements from SBOM run: %w", err)
 		}
 	}
 	return count, vex, nil
@@ -670,6 +702,12 @@ func (p *Processor) applyVEXStatements(ctx context.Context, run *domain.IngestRu
 			out.skipped++
 			continue
 		}
+		switch st.Status {
+		case domain.StateNotAffected, domain.StateAffected, domain.StateFixed, domain.StateUnderInvestigation:
+		default:
+			out.skipped++
+			continue
+		}
 		vulnIDs := []string{st.VulnerabilityID}
 		vulnIDs = append(vulnIDs, st.Aliases...)
 		var bases []string
@@ -695,9 +733,9 @@ func (p *Processor) applyVEXStatements(ctx context.Context, run *domain.IngestRu
 			return out, err
 		}
 		for _, f := range cands {
-			// The statement is about what was uploaded: the asset's findings, not every asset of the application
-			// (with the Unassigned application that would be every unrelated asset; docs/51 step 1.2).
-			if f.AssetID != run.AssetID {
+			// The statement is about what was uploaded: the asset's and track's findings, not every asset or branch
+			// of the application (with the Unassigned application that would be every unrelated asset; docs/51 step 1.2, H18).
+			if f.AssetID != run.AssetID || f.Track != run.Track {
 				continue
 			}
 			if st.Purl != "" {
@@ -709,7 +747,7 @@ func (p *Processor) applyVEXStatements(ctx context.Context, run *domain.IngestRu
 				if findingVer == "" {
 					findingVer = f.Location.Package.InstalledVersion
 				}
-				if targetVer != "" && findingVer != "" && targetVer != findingVer {
+				if targetVer != "" && (findingVer == "" || targetVer != findingVer) {
 					continue
 				}
 			}
@@ -848,29 +886,45 @@ func (p *Processor) Finish(ctx context.Context, run *domain.IngestRun, status do
 	telemetry.RecordIngestOutcome(ctx, "closed", run.Stats.Closed)
 }
 
-// verifyUpload reads the object once and checks its size and SHA-256 against what the client declared,
-// before anything is parsed or merged (D9).
-func (p *Processor) verifyUpload(ctx context.Context, u *domain.Upload) error {
+// verifyAndSpoolUpload reads the object once, verifies its size and SHA-256 against what the client declared,
+// and spools the verified bytes to a private temp file so parser detection and parsing read the exact same snapshot (D9, H13/H39).
+func (p *Processor) verifyAndSpoolUpload(ctx context.Context, u *domain.Upload) (string, error) {
 	rc, err := p.objects.Open(ctx, u.ObjectRef)
 	if err != nil {
-		return p.openError(err)
+		return "", p.openError(err)
 	}
 	defer func() { _ = rc.Close() }()
-	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(rc, p.maxReport+1))
+	tmp, err := os.CreateTemp("", "rampart-upload-*")
 	if err != nil {
-		return err
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	keep := false
+	defer func() {
+		_ = tmp.Close()
+		if !keep {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(h, tmp), io.LimitReader(rc, p.maxReport+1))
+	if err != nil {
+		return "", err
 	}
 	if n > p.maxReport {
-		return &jobs.PermanentError{Code: ErrCodeReportTooLarge, Err: fmt.Errorf("the report is larger than %d bytes", p.maxReport)}
+		return "", &jobs.PermanentError{Code: ErrCodeReportTooLarge, Err: fmt.Errorf("the report is larger than %d bytes", p.maxReport)}
 	}
 	if n != u.SizeBytes {
-		return &jobs.PermanentError{Code: ErrCodeSizeMismatch, Err: fmt.Errorf("declared %d bytes, stored %d", u.SizeBytes, n)}
+		return "", &jobs.PermanentError{Code: ErrCodeSizeMismatch, Err: fmt.Errorf("declared %d bytes, stored %d", u.SizeBytes, n)}
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, u.SHA256) {
-		return &jobs.PermanentError{Code: ErrCodeSHA256Mismatch, Err: errors.New("the stored report does not match the declared SHA-256")}
+		return "", &jobs.PermanentError{Code: ErrCodeSHA256Mismatch, Err: errors.New("the stored report does not match the declared SHA-256")}
 	}
-	return nil
+	if err := tmp.Sync(); err != nil {
+		return "", err
+	}
+	keep = true
+	return tmpPath, nil
 }
 
 // HandleParse is the River worker body for a queued ingest run created by `complete` (D2).
@@ -931,11 +985,13 @@ func (p *Processor) processUploadedRun(ctx context.Context, run *domain.IngestRu
 	if err := p.store.UpdateIngestRun(ctx, run); err != nil {
 		return err
 	}
-	if err := p.verifyUpload(ctx, u); err != nil { // D9: before any merge
+	spoolPath, err := p.verifyAndSpoolUpload(ctx, u) // D9, H13/H39: verify and pin bytes once before detection or merge
+	if err != nil {
 		return err
 	}
+	defer func() { _ = os.Remove(spoolPath) }()
 
-	open := func(ctx context.Context) (io.ReadCloser, error) { return p.objects.Open(ctx, u.ObjectRef) }
+	open := func(context.Context) (io.ReadCloser, error) { return os.Open(spoolPath) }
 	parser, isSBOM, err := p.selectParser(ctx, u.TenantID, u.FormatHint, open)
 	if err != nil {
 		return err
@@ -1084,7 +1140,7 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 	if err != nil {
 		return Result{}, p.openError(err)
 	}
-	reader := bufio.NewReaderSize(io.LimitReader(rc, p.maxReport+1), 256<<10)
+	reader := bufio.NewReaderSize(scrubNUL(io.LimitReader(rc, p.maxReport+1)), 256<<10)
 	var parseErr error
 	for raw, perr := range pp.Parser.Parse(ctx, reader, parseCtx) {
 		if perr != nil {
@@ -1113,6 +1169,7 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 			stats.SkippedMinSeverity++
 			continue
 		}
+		redactFindingFields(&raw)
 		buf = append(buf, pending{family, stagedRecord(raw, family, fp, pp.ScanFinished)})
 		if len(buf) >= p.batchRows {
 			if err := flush(); err != nil {
@@ -1150,16 +1207,18 @@ func (p *Processor) processEphemeral(ctx context.Context, pp ProcessParams, base
 	if err != nil {
 		return Result{Stats: stats}, fmt.Errorf("%s: %w", ErrCodeMergeFailed, err)
 	}
-	for _, f := range active {
-		fam, inRun := seen[f.RuleScannerFamily]
-		if !inRun || fam[f.FindingKey] {
-			continue
+	if recs.n == 0 {
+		for _, f := range active {
+			fam, inRun := seen[f.RuleScannerFamily]
+			if !inRun || fam[f.FindingKey] {
+				continue
+			}
+			stats.Closed++
+			results = append(results, &domain.IngestRunResult{
+				TenantID: run.TenantID, IngestRunID: run.ID, FindingKey: f.FindingKey, IsFixed: true, Title: f.Title,
+				Severity: f.Severity, Category: f.Category, Location: f.Location, CreatedAt: pp.ScanFinished,
+			})
 		}
-		stats.Closed++
-		results = append(results, &domain.IngestRunResult{
-			TenantID: run.TenantID, IngestRunID: run.ID, FindingKey: f.FindingKey, IsFixed: true, Title: f.Title,
-			Severity: f.Severity, Category: f.Category, Location: f.Location, CreatedAt: pp.ScanFinished,
-		})
 	}
 	// Replacing, not appending: a retried job must not double the rows.
 	if err := p.store.ReplaceRunResults(ctx, run.TenantID, run.ID, results); err != nil {

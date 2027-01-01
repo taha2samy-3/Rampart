@@ -40,8 +40,13 @@ type SPDXLicenseList struct {
 // id twice) is an error, so the last good list stays.
 func ParseSPDXLicenses(r io.Reader) (*SPDXLicenseList, error) {
 	var l SPDXLicenseList
-	if err := json.NewDecoder(r).Decode(&l); err != nil {
+	dec := json.NewDecoder(r)
+	if err := dec.Decode(&l); err != nil {
 		return nil, fmt.Errorf("spdx licences: %w", err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return nil, fmt.Errorf("spdx licences: unexpected trailing data after JSON document")
 	}
 	if l.Version == "" || len(l.Licenses) == 0 {
 		return nil, fmt.Errorf("spdx licences: the file has no licenseListVersion or no licences; it is not the SPDX licence list")

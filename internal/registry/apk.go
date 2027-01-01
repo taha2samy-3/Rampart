@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -93,10 +94,16 @@ func (f *fetcher) apkIndex(ctx context.Context, ecosystem, arch string) (map[str
 	if arch == "" {
 		arch = defaultAPKArch
 	}
-	key := f.reg.Key + "\x00" + arch
+	key := f.cacheKey("apk", arch)
+	const maxAPKCacheEntries = 64
 	if f.resolver != nil {
 		now := f.resolver.clock()
 		f.resolver.mu.Lock()
+		for k, c := range f.resolver.apkCache {
+			if !now.Before(c.expiresAt) {
+				delete(f.resolver.apkCache, k)
+			}
+		}
 		if c, ok := f.resolver.apkCache[key]; ok && now.Before(c.expiresAt) {
 			f.resolver.mu.Unlock()
 			return c.entries, c.err
@@ -134,8 +141,27 @@ func (f *fetcher) apkIndex(ctx context.Context, ecosystem, arch string) (map[str
 		if err != nil {
 			ttl = apkNegativeTTL
 		}
+		now := f.resolver.clock()
 		f.resolver.mu.Lock()
-		f.resolver.apkCache[key] = &apkIndexCache{entries: entries, err: err, expiresAt: f.resolver.clock().Add(ttl)}
+		for k, c := range f.resolver.apkCache {
+			if !now.Before(c.expiresAt) {
+				delete(f.resolver.apkCache, k)
+			}
+		}
+		for len(f.resolver.apkCache) >= maxAPKCacheEntries {
+			evictKey := ""
+			var earliest time.Time
+			for k, c := range f.resolver.apkCache {
+				if evictKey == "" || c.expiresAt.Before(earliest) {
+					evictKey, earliest = k, c.expiresAt
+				}
+			}
+			if evictKey == "" {
+				break
+			}
+			delete(f.resolver.apkCache, evictKey)
+		}
+		f.resolver.apkCache[key] = &apkIndexCache{entries: entries, err: err, expiresAt: now.Add(ttl)}
 		f.resolver.mu.Unlock()
 	}
 	return entries, err
@@ -190,9 +216,11 @@ func parseAPKIndex(r io.Reader, ecosystem string) (map[string]apkIndexEntry, err
 	out := map[string]apkIndexEntry{}
 	var pkg, ver string
 	var ts int64
+	var seenP, seenV, seenT bool
 	flush := func() {
 		if pkg == "" || ver == "" {
 			pkg, ver, ts = "", "", 0
+			seenP, seenV, seenT = false, false, false
 			return
 		}
 		cur, exists := out[pkg]
@@ -205,6 +233,7 @@ func parseAPKIndex(r io.Reader, ecosystem string) (map[string]apkIndexEntry, err
 			out[pkg] = e
 		}
 		pkg, ver, ts = "", "", 0
+		seenP, seenV, seenT = false, false, false
 	}
 
 	sc := bufio.NewScanner(r)
@@ -217,11 +246,25 @@ func parseAPKIndex(r io.Reader, ecosystem string) (map[string]apkIndexEntry, err
 		}
 		switch {
 		case strings.HasPrefix(line, "P:"):
-			pkg = strings.TrimSpace(line[2:])
+			v := strings.TrimSpace(line[2:])
+			if seenP && v != pkg {
+				return nil, fmt.Errorf("apkindex: conflicting duplicate P: field (%q vs %q)", pkg, v)
+			}
+			pkg, seenP = v, true
 		case strings.HasPrefix(line, "V:"):
-			ver = strings.TrimSpace(line[2:])
+			v := strings.TrimSpace(line[2:])
+			if seenV && v != ver {
+				return nil, fmt.Errorf("apkindex: conflicting duplicate V: field (%q vs %q)", ver, v)
+			}
+			ver, seenV = v, true
 		case strings.HasPrefix(line, "t:"):
-			ts, _ = strconv.ParseInt(strings.TrimSpace(line[2:]), 10, 64)
+			parsed, perr := strconv.ParseInt(strings.TrimSpace(line[2:]), 10, 64)
+			if seenT && perr == nil && parsed != ts {
+				return nil, fmt.Errorf("apkindex: conflicting duplicate t: field (%d vs %d)", ts, parsed)
+			}
+			if perr == nil {
+				ts, seenT = parsed, true
+			}
 		}
 	}
 	if err := sc.Err(); err != nil {

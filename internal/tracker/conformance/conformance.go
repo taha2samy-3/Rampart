@@ -507,13 +507,35 @@ func (t *run) ticket() {
 	if d, missing, _ := call(t, t.c.Describe, &trackerv1.DescribeRequest{Target: t.target()}); !missing && d.GetPreview() {
 		res, missing, problem := call(t, t.c.Preview, &trackerv1.PreviewRequest{Target: t.target(), Issue: issue})
 		t.check("Preview shows the ticket", all(problem, when(missing, "it is not there, and Describe says that it works"), when(problem == "" && !missing && (res.GetTitle() == "" || res.GetBody() == ""), "the title or the text is empty")))
-		if res, _, problem := find(label); !noFind {
-			t.check("Preview opens nothing", all(problem, when(res.GetFound(), "it opened %s", res.GetTicketId())))
+		if found, _, fprob := find(label); !noFind {
+			if !t.check("Preview opens nothing", all(fprob, when(found.GetFound(), "it opened %s", found.GetTicketId()))) && found.GetFound() {
+				ref := found.GetTicketId()
+				ctx, done := context.WithTimeout(context.WithoutCancel(t.ctx), 2*callTimeout+2*t.o.Patience)
+				defer done()
+				t.ctx = ctx
+				if ref == "" {
+					t.check("the ticket opened by Preview is closed at the end", "Preview opened a ticket with an empty id. Look for a ticket with the label "+label+", and close it by hand")
+					return
+				}
+				state, reads := t.stateOf(ref)
+				_, cmissing, cprob := call(t, t.c.Close, &trackerv1.CloseRequest{Target: t.target(), TicketRef: ref, Reason: "The test is over."})
+				_ = cmissing
+				if cprob == "" && reads {
+					cprob = t.until(func() string {
+						s, p := state()
+						return all(p, phaseIs(s, domain.SeenDone))
+					})
+				}
+				if cprob != "" {
+					t.check("the ticket opened by Preview is closed at the end", all(cprob, "close "+orElse(found.GetTicketUrl(), ref)+" by hand"))
+				}
+				return
+			}
 		}
 	}
 
 	made, missing, problem := call(t, t.c.CreateIssue, &trackerv1.CreateIssueRequest{Target: t.target(), Issue: issue})
-	ref, lost := made.GetTicketId(), made == nil && !missing
+	ref, lost := made.GetTicketId(), !missing && made.GetTicketId() == ""
 	state, reads := t.stateOf(ref)
 	shut := func() (bool, string) {
 		_, missing, problem := call(t, t.c.Close, &trackerv1.CloseRequest{Target: t.target(), TicketRef: ref, Reason: "The test is over."})
@@ -596,8 +618,9 @@ func (t *run) ticket() {
 		return
 	}
 	t.check("Close", problem)
-	_, problem = shut()
-	t.check("Close of a closed ticket is a success", problem)
+	_, closeProblem := shut()
+	closeOK := closeProblem == ""
+	t.check("Close of a closed ticket is a success", closeProblem)
 	if reads {
 		t.check("PollStates reads the closed ticket", t.until(func() string {
 			s, problem := state()
@@ -605,24 +628,26 @@ func (t *run) ticket() {
 		}))
 	}
 
-	_, missing, problem = call(t, t.c.Reopen, &trackerv1.ReopenRequest{Target: t.target(), TicketRef: ref})
-	if missing {
+	_, reopenMissing, reopenProblem := call(t, t.c.Reopen, &trackerv1.ReopenRequest{Target: t.target(), TicketRef: ref})
+	if reopenMissing {
 		t.skip("Reopen", "it is not there, so a new ticket names the old one")
 	} else {
-		t.check("Reopen", problem)
-		if reads && problem == "" {
+		t.check("Reopen", reopenProblem)
+		if reads && reopenProblem == "" {
 			t.check("PollStates reads the ticket that is open again", t.until(func() string {
 				s, problem := state()
 				return all(problem, phaseIs(s, domain.SeenTodo, domain.SeenDoing), when(s.GetReason() != "", "it has the old reason %q", s.GetReason()))
 			}))
 		}
-		missing, problem = shut()
-		t.check("Close, a second time", all(problem, when(missing, "it is not there")))
+		var close2Missing bool
+		close2Missing, closeProblem = shut()
+		closeOK = !close2Missing && closeProblem == ""
+		t.check("Close, a second time", all(closeProblem, when(close2Missing, "it is not there")))
 	}
-	if missing || problem == "" { // the last Close worked. Without Reopen it was the one above
+	if closeOK || reads {
 		problem = t.until(isClosed)
 		t.check("the ticket is closed when the test is over", problem)
-		closed = problem == ""
+		closed = problem == "" && (closeOK || reads)
 	}
 }
 
